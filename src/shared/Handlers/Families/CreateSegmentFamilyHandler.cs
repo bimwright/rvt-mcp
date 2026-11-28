@@ -118,7 +118,8 @@ namespace RvtMcp.Plugin.Handlers
                     }
 
                     ModelCurve outerReference, innerReference;
-                    Dimension outerRadius, innerRadius, angular;
+                    Dimension outerRadius, innerRadius, angular, halfAngular;
+                    List<Dimension> originAlignments;
                     ModelCurve negativeLine, positiveLine;
                     stage = "Tx2: creating arc skeleton and native driving dimensions";
                     using (var tx = new Transaction(familyDoc, "RvtMcp segment Tx2: arc skeleton and dimensions"))
@@ -139,9 +140,12 @@ namespace RvtMcp.Plugin.Handlers
                             familyDoc.Regenerate();
                             if (outerReference?.GeometryCurve?.Reference == null || innerReference?.GeometryCurve?.Reference == null)
                                 throw new InvalidOperationException("The reference arcs did not expose stable geometric references.");
-                            // Plan A: do not manufacture an arc-center reference. Curve endpoints only
-                            // expose indices 0 and 1. Radius/angular labels and the radial profile locks
-                            // are the candidate constraint scheme; hosted flex must verify center stability.
+                            // Endpoint 0 is the radial line's origin. Two orthogonal centre-plane locks
+                            // remove translation; a fixed bisector plus a labelled half-angle removes the
+                            // remaining rotational degree of freedom. Arc endpoint index 2 is never valid.
+                            var originPlane = CreateCentrePlane(familyDoc, plan, "RvtMcp Segment Origin X", new XYZ(-outerFt, 0, z0), new XYZ(outerFt, 0, z0));
+                            var bisectorPlane = CreateCentrePlane(familyDoc, plan, "RvtMcp Segment Bisector", new XYZ(0, -outerFt, z0), new XYZ(0, outerFt, z0));
+                            originAlignments = LockRadialOrigins(familyDoc, plan, originPlane, bisectorPlane, negativeLine, positiveLine);
                             outerRadius = familyDoc.FamilyCreate.NewRadialDimension(plan, outerReference.GeometryCurve.Reference, new XYZ(outerFt, 0, z0));
                             innerRadius = familyDoc.FamilyCreate.NewRadialDimension(plan, innerReference.GeometryCurve.Reference, new XYZ(innerFt, 0, z0));
                             familyDoc.Regenerate();
@@ -152,7 +156,14 @@ namespace RvtMcp.Plugin.Handlers
                                 negativeLine.GeometryCurve.Reference, positiveLine.GeometryCurve.Reference);
                             familyDoc.Regenerate();
                             SetLabel(angular, parameters["SegmentAngle"], "SegmentAngle");
-                            if (angular.NumberOfSegments > 1) throw new InvalidOperationException("The angular driving dimension unexpectedly has multiple segments.");
+                            var halfExtension = Arc.Create(center, (innerFt + outerFt) * 0.5, -halfAngle, 0, XYZ.BasisX, XYZ.BasisY);
+                            halfAngular = familyDoc.FamilyCreate.NewAngularDimension(plan, halfExtension,
+                                bisectorPlane.GetReference(), negativeLine.GeometryCurve.Reference);
+                            familyDoc.Regenerate();
+                            SetLabel(halfAngular, parameters["HalfSegmentAngle"], "HalfSegmentAngle");
+                            if (halfAngular.References == null || halfAngular.References.Size != 2)
+                                throw new InvalidOperationException("The half-angle orientation dimension did not retain its bisector and negative-radial references.");
+                            if (angular.NumberOfSegments > 1 || halfAngular.NumberOfSegments > 1) throw new InvalidOperationException("An angular driving dimension unexpectedly has multiple segments.");
                             RequireCommit(tx, "Tx2");
                         }
                         catch { RollBack(tx); throw; }
@@ -176,7 +187,8 @@ namespace RvtMcp.Plugin.Handlers
                             familyDoc.Regenerate();
                             familyData = ReadBack(familyDoc, manager, parameters, extrusion, familyName, typeName,
                                 new[] { outerDiameter, thickness, ringWidth, angle },
-                                new[] { outerReference.Id, innerReference.Id }, new[] { negativeLine.Id, positiveLine.Id }, profileAlignments);
+                                new[] { outerReference.Id, innerReference.Id }, new[] { negativeLine.Id, positiveLine.Id },
+                                new[] { halfAngular.Id }, originAlignments, profileAlignments);
                             RequireCommit(tx, "Tx3");
                         }
                         catch { RollBack(tx); throw; }
@@ -276,7 +288,8 @@ namespace RvtMcp.Plugin.Handlers
             var definitions = new[] {
                 new { Name = "OuterDiameter", Spec = SpecTypeId.Length }, new { Name = "Thickness", Spec = SpecTypeId.Length },
                 new { Name = "RingWidth", Spec = SpecTypeId.Length }, new { Name = "SegmentAngle", Spec = SpecTypeId.Angle },
-                new { Name = "OuterRadius", Spec = SpecTypeId.Length }, new { Name = "InnerRadius", Spec = SpecTypeId.Length }
+                new { Name = "OuterRadius", Spec = SpecTypeId.Length }, new { Name = "InnerRadius", Spec = SpecTypeId.Length },
+                new { Name = "HalfSegmentAngle", Spec = SpecTypeId.Angle }
             };
             var result = new Dictionary<string, FamilyParameter>(StringComparer.Ordinal);
             foreach (var definition in definitions)
@@ -288,7 +301,9 @@ namespace RvtMcp.Plugin.Handlers
                     throw new InvalidOperationException("The family template has an incompatible or already-used parameter named " + definition.Name + ".");
                 var parameter = existing ?? manager.AddParameter(definition.Name, GroupTypeId.Geometry, definition.Spec, false);
                 if (parameter == null || manager.CurrentType.AsDouble(parameter) == null) throw new InvalidOperationException("Family parameter " + definition.Name + " has no numeric value.");
-                if (derived) manager.SetFormula(parameter, definition.Name == "OuterRadius" ? "OuterDiameter / 2" : "OuterDiameter / 2 - Thickness");
+                if (derived || definition.Name == "HalfSegmentAngle")
+                    manager.SetFormula(parameter, definition.Name == "OuterRadius" ? "OuterDiameter / 2"
+                        : definition.Name == "InnerRadius" ? "OuterDiameter / 2 - Thickness" : "SegmentAngle / 2");
                 result.Add(definition.Name, parameter);
             }
             return result;
@@ -300,6 +315,30 @@ namespace RvtMcp.Plugin.Handlers
             dimension.FamilyLabel = parameter;
             var actual = SafeFamilyLabel(dimension);
             if (!SameParameter(actual, parameter)) throw new InvalidOperationException(name + " dimension FamilyLabel was not retained by Revit.");
+        }
+
+        private static ReferencePlane CreateCentrePlane(Document doc, ViewPlan plan, string name, XYZ start, XYZ end)
+        {
+            var plane = doc.FamilyCreate.NewReferencePlane(start, end, XYZ.BasisZ, plan);
+            if (plane == null) throw new InvalidOperationException("Failed to create fixed centre reference plane: " + name);
+            plane.Name = name;
+            plane.Pinned = true;
+            return plane;
+        }
+
+        private static List<Dimension> LockRadialOrigins(Document doc, ViewPlan plan, ReferencePlane origin, ReferencePlane bisector,
+            ModelCurve negative, ModelCurve positive)
+        {
+            var alignments = new List<Dimension>();
+            foreach (var radial in new[] { negative, positive })
+            {
+                if (radial?.GeometryCurve?.GetEndPointReference(0) == null)
+                    throw new InvalidOperationException("A radial reference lost its origin endpoint (endpoint index 0).");
+                // Both orthogonal constraints are required: one leaves a free translation along the plane.
+                alignments.Add(LockAlignment(doc, plan, origin.GetReference(), radial.GeometryCurve.GetEndPointReference(0), "radial origin X"));
+                alignments.Add(LockAlignment(doc, plan, bisector.GetReference(), radial.GeometryCurve.GetEndPointReference(0), "radial origin bisector"));
+            }
+            return alignments;
         }
 
         private static CurveArrArray CreateProfile(XYZ center, double outer, double inner, double halfAngle, double z)
@@ -376,17 +415,25 @@ namespace RvtMcp.Plugin.Handlers
 
         private static object ReadBack(Document doc, FamilyManager manager, IReadOnlyDictionary<string, FamilyParameter> parameters,
             Extrusion extrusion, string familyName, string typeName, double[] requested,
-            ElementId[] arcIds, ElementId[] radialIds, IReadOnlyList<Dimension> profileAlignments)
+            ElementId[] arcIds, ElementId[] radialIds, ElementId[] halfAngleDimensionIds,
+            IReadOnlyList<Dimension> originAlignments, IReadOnlyList<Dimension> profileAlignments)
         {
             var dimensions = new FilteredElementCollector(doc).OfClass(typeof(Dimension)).Cast<Dimension>().ToList();
             var referenceArcs = LiveCurves<Arc>(doc, arcIds, "reference arc");
             var radialReferences = LiveCurves<Line>(doc, radialIds, "radial reference");
+            var originLocks = LiveDimensions(dimensions, originAlignments.Select(d => d.Id).ToArray(), "origin alignment");
+            var halfAngles = LiveDimensions(dimensions, halfAngleDimensionIds, "half-angle");
             var alignments = LiveDimensions(dimensions, profileAlignments.Select(d => d.Id).ToArray(), "profile alignment");
-            var associated = new[] { "OuterRadius", "InnerRadius", "SegmentAngle" }.Select(n => dimensions.Count(d => SameParameter(SafeFamilyLabel(d), parameters[n])) == 1).ToArray();
+            var associated = new[] { "OuterRadius", "InnerRadius", "SegmentAngle", "HalfSegmentAngle" }.Select(n => dimensions.Count(d => SameParameter(SafeFamilyLabel(d), parameters[n])) == 1).ToArray();
             if (associated.Any(a => !a)) throw new InvalidOperationException("A native radius or angle dimension is not associated with its derived family parameter.");
+            if (originLocks.Length != 4 || originLocks.Any(d => !SafeIsLocked(d)))
+                throw new InvalidOperationException("The radial skeleton is not fixed to the family origin by four native alignment locks.");
+            if (halfAngles.Any(d => d.NumberOfSegments > 1 || d.References == null || d.References.Size != 2))
+                throw new InvalidOperationException("The half-angle orientation dimension must reference exactly the bisector plane and negative radial line.");
             if (parameters["OuterRadius"].Formula != "OuterDiameter / 2"
-                || parameters["InnerRadius"].Formula != "OuterDiameter / 2 - Thickness")
-                throw new InvalidOperationException("The native derived-radius formulas no longer match OuterDiameter and Thickness.");
+                || parameters["InnerRadius"].Formula != "OuterDiameter / 2 - Thickness"
+                || parameters["HalfSegmentAngle"].Formula != "SegmentAngle / 2")
+                throw new InvalidOperationException("The native derived-radius or half-angle formulas no longer match their four user parameters.");
             var diameterDriven = associated[0] && parameters["OuterRadius"].Formula == "OuterDiameter / 2";
             var thicknessDriven = diameterDriven && associated[1] && parameters["InnerRadius"].Formula == "OuterDiameter / 2 - Thickness";
             var end = extrusion.get_Parameter(BuiltInParameter.EXTRUSION_END_PARAM);
@@ -407,7 +454,7 @@ namespace RvtMcp.Plugin.Handlers
                     value_deg = isAngle ? Math.Round(actual, 6, MidpointRounding.AwayFromZero) : (double?)null,
                     unit = isAngle ? "deg" : "mm",
                     associated = isAngle ? associated[2] : name == "RingWidth" ? widthAssociated : name == "OuterDiameter" ? diameterDriven : thicknessDriven,
-                    driving_path = isAngle ? "SegmentAngle -> angular FamilyLabel" : name == "RingWidth" ? "RingWidth -> EXTRUSION_END_PARAM" : name == "OuterDiameter" ? "OuterDiameter -> OuterRadius formula -> radial FamilyLabel" : "Thickness -> InnerRadius formula -> radial FamilyLabel"
+                    driving_path = isAngle ? "SegmentAngle -> angular FamilyLabel + HalfSegmentAngle formula -> fixed bisector angular FamilyLabel" : name == "RingWidth" ? "RingWidth -> EXTRUSION_END_PARAM" : name == "OuterDiameter" ? "OuterDiameter -> OuterRadius formula -> radial FamilyLabel" : "Thickness -> InnerRadius formula -> radial FamilyLabel"
                 };
             }).ToArray();
             // Derived labels prove the actual native driving path for diameter and thickness.
@@ -447,7 +494,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 family_name = familyName, document_title = doc.Title, family_type = typeName, native_editable = true, geometry_kind = "arc_extrusion", parameters = read,
                 geometry = new { extrusion_id = RevitCompat.GetId(extrusion.Id).ToString(CultureInfo.InvariantCulture), solid_count = solids.Length, reference_arc_count = referenceArcs.Length,
-                    radial_reference_count = radialReferences.Length, origin_dimension_count = 0, centre_constraint = "pending_hosted_plan_a_flex", labelled_dimension_count = associated.Count(a => a), profile_alignment_count = alignments.Length,
+                    radial_reference_count = radialReferences.Length, origin_dimension_count = originLocks.Length, centre_constraint = "orthogonal_reference_plane_endpoint_locks", orientation_constraint = "fixed_bisector_and_half_angle_label", labelled_dimension_count = associated.Count(a => a), profile_alignment_count = alignments.Length,
                     locked_alignment_count = alignments.Count(SafeIsLocked), bounding_box_mm = new { x = actual[0], y = actual[1], z = actual[2] },
                     expected_bounding_box_mm = new { x = expected[0], y = expected[1], z = expected[2] }, dimensions_match = matches.All(m => m),
                     volume_mm3 = Math.Round(volumeMm3, 0), expected_volume_mm3 = Math.Round(expectedVolumeMm3, 0), volume_matches = volumeMatches }
