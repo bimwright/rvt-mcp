@@ -118,7 +118,7 @@ namespace RvtMcp.Plugin.Handlers
                     }
 
                     ModelCurve outerReference, innerReference;
-                    Dimension outerRadius, innerRadius, angular, halfAngular;
+                    Dimension outerRadius, innerRadius, halfAngular;
                     List<Dimension> originDimensions;
                     ModelCurve negativeLine, positiveLine;
                     stage = "Tx2: creating arc skeleton and native driving dimensions";
@@ -151,11 +151,8 @@ namespace RvtMcp.Plugin.Handlers
                             familyDoc.Regenerate();
                             SetLabel(outerRadius, parameters["OuterRadius"], "OuterRadius");
                             SetLabel(innerRadius, parameters["InnerRadius"], "InnerRadius");
-                            var extension = Arc.Create(center, (innerFt + outerFt) * 0.5, -halfAngle, halfAngle, XYZ.BasisX, XYZ.BasisY);
-                            angular = familyDoc.FamilyCreate.NewAngularDimension(plan, extension,
-                                negativeLine.GeometryCurve.Reference, positiveLine.GeometryCurve.Reference);
-                            familyDoc.Regenerate();
-                            SetLabel(angular, parameters["SegmentAngle"], "SegmentAngle");
+                            // SegmentAngle drives only HalfSegmentAngle. A second full-angle label would
+                            // redundantly constrain the same rotational degree of freedom as this dimension.
                             var halfExtension = Arc.Create(center, (innerFt + outerFt) * 0.5, -halfAngle, 0, XYZ.BasisX, XYZ.BasisY);
                             halfAngular = familyDoc.FamilyCreate.NewAngularDimension(plan, halfExtension,
                                 bisectorPlane.GetReference(), negativeLine.GeometryCurve.Reference);
@@ -163,7 +160,7 @@ namespace RvtMcp.Plugin.Handlers
                             SetLabel(halfAngular, parameters["HalfSegmentAngle"], "HalfSegmentAngle");
                             if (halfAngular.References == null || halfAngular.References.Size != 2)
                                 throw new InvalidOperationException("The half-angle orientation dimension did not retain its bisector and negative-radial references.");
-                            if (angular.NumberOfSegments > 1 || halfAngular.NumberOfSegments > 1) throw new InvalidOperationException("An angular driving dimension unexpectedly has multiple segments.");
+                            if (halfAngular.NumberOfSegments > 1) throw new InvalidOperationException("The half-angle driving dimension unexpectedly has multiple segments.");
                             RequireCommit(tx, "Tx2");
                         }
                         catch { RollBack(tx); throw; }
@@ -444,8 +441,11 @@ namespace RvtMcp.Plugin.Handlers
             var originLocks = LiveDimensions(dimensions, originDimensions.Select(d => d.Id).ToArray(), "origin dimension");
             var halfAngles = LiveDimensions(dimensions, halfAngleDimensionIds, "half-angle");
             var alignments = LiveDimensions(dimensions, profileAlignments.Select(d => d.Id).ToArray(), "profile alignment");
-            var associated = new[] { "OuterRadius", "InnerRadius", "SegmentAngle", "HalfSegmentAngle" }.Select(n => dimensions.Count(d => SameParameter(SafeFamilyLabel(d), parameters[n])) == 1).ToArray();
-            if (associated.Any(a => !a)) throw new InvalidOperationException("A native radius or angle dimension is not associated with its derived family parameter.");
+            var associated = new[] { "OuterRadius", "InnerRadius", "HalfSegmentAngle" }.Select(n => dimensions.Count(d => SameParameter(SafeFamilyLabel(d), parameters[n])) == 1).ToArray();
+            if (associated.Any(a => !a)) throw new InvalidOperationException("A native radius or half-angle dimension is not associated with its derived family parameter.");
+            if (dimensions.Any(d => SameParameter(SafeFamilyLabel(d), parameters["SegmentAngle"])))
+                throw new InvalidOperationException("SegmentAngle must not have a second angular dimension; HalfSegmentAngle is the sole angular driver.");
+            var angleDriven = associated[2] && parameters["HalfSegmentAngle"].Formula == "SegmentAngle / 2";
             if (originLocks.Length != 4 || originLocks.Any(d => !SafeIsLocked(d) || d.References == null || d.References.Size != 2
                 || d.Value == null || Math.Abs(d.Value.Value) > 1e-8))
                 throw new InvalidOperationException("The radial skeleton is not fixed to the family origin by four locked zero-valued linear dimensions.");
@@ -474,8 +474,8 @@ namespace RvtMcp.Plugin.Handlers
                     value_mm = isAngle ? (double?)null : Math.Round(actual, 6, MidpointRounding.AwayFromZero),
                     value_deg = isAngle ? Math.Round(actual, 6, MidpointRounding.AwayFromZero) : (double?)null,
                     unit = isAngle ? "deg" : "mm",
-                    associated = isAngle ? associated[2] : name == "RingWidth" ? widthAssociated : name == "OuterDiameter" ? diameterDriven : thicknessDriven,
-                    driving_path = isAngle ? "SegmentAngle -> angular FamilyLabel + HalfSegmentAngle formula -> fixed bisector angular FamilyLabel" : name == "RingWidth" ? "RingWidth -> EXTRUSION_END_PARAM" : name == "OuterDiameter" ? "OuterDiameter -> OuterRadius formula -> radial FamilyLabel" : "Thickness -> InnerRadius formula -> radial FamilyLabel"
+                    associated = isAngle ? angleDriven : name == "RingWidth" ? widthAssociated : name == "OuterDiameter" ? diameterDriven : thicknessDriven,
+                    driving_path = isAngle ? "SegmentAngle -> HalfSegmentAngle formula -> sole fixed-bisector angular FamilyLabel" : name == "RingWidth" ? "RingWidth -> EXTRUSION_END_PARAM" : name == "OuterDiameter" ? "OuterDiameter -> OuterRadius formula -> radial FamilyLabel" : "Thickness -> InnerRadius formula -> radial FamilyLabel"
                 };
             }).ToArray();
             // Derived labels prove the actual native driving path for diameter and thickness.
