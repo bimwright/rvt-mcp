@@ -162,6 +162,37 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void Validate_OptionalNull_PassesLikeRequestJsonSettings()
+        {
+            var pointSchema = @"{""type"":""object"",""properties"":{""typeId"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},""host_id"":{""type"":""integer""},""rotation_degrees"":{""type"":""number""}},""required"":[""typeId"",""x"",""y""]}";
+            var result = SchemaValidator.Validate(pointSchema,
+                @"{""typeId"":10,""x"":2500,""y"":2000,""z"":null,""host_id"":null,""rotation_degrees"":null}");
+            Assert.True(result.IsValid, result.Error);
+        }
+
+        [Fact]
+        public void Validate_RequiredNull_StillFails()
+        {
+            var result = SchemaValidator.Validate(LevelSchema, @"{""elevation"":null}");
+            Assert.False(result.IsValid);
+            Assert.Contains("'elevation'", result.Error);
+            Assert.Contains("got null", result.Error);
+        }
+
+        [Theory]
+        [InlineData(@"{""typeId"":10,""x"":0,""y"":0,""rotation_degrees"":""36""}", "string")]
+        [InlineData(@"{""typeId"":10,""x"":0,""y"":0,""rotation_degrees"":""NaN""}", "string")]
+        [InlineData(@"{""typeId"":10,""x"":0,""y"":0,""rotation_degrees"":true}", "boolean")]
+        public void Validate_OptionalWrongType_Fails(string parameters, string actualType)
+        {
+            var pointSchema = @"{""type"":""object"",""properties"":{""typeId"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},""rotation_degrees"":{""type"":""number""}},""required"":[""typeId"",""x"",""y""]}";
+            var result = SchemaValidator.Validate(pointSchema, parameters);
+            Assert.False(result.IsValid);
+            Assert.Contains("'rotation_degrees'", result.Error);
+            Assert.Contains("must be number, got " + actualType, result.Error);
+        }
+
+        [Fact]
         public void Validate_MalformedSchema_FailsOpen()
         {
             // Internal bug — don't punish the user. Accept params.

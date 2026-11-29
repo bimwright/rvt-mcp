@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 257,
+  "tool_count": 259,
   "tools": [
     {
       "name": "revit_acquire_coordinates_from_link",
@@ -1970,6 +1970,61 @@
       }
     },
     {
+      "name": "revit_create_parametric_family",
+      "description_hash": "sha256:d3f6766c6aa56ae05ae191069009436e2e9f224756526058c61e4f65700830c7",
+      "inputSchema": {
+        "properties": {
+          "familyName": {
+            "description": "",
+            "type": "String"
+          },
+          "heightMm": {
+            "description": "",
+            "type": "Double"
+          },
+          "lengthMm": {
+            "description": "",
+            "type": "Double"
+          },
+          "outputPath": {
+            "description": "",
+            "type": "String"
+          },
+          "templatePath": {
+            "description": "",
+            "type": "String"
+          },
+          "timeout_seconds": {
+            "description": "",
+            "type": "Int32"
+          },
+          "typeName": {
+            "description": "",
+            "type": "String"
+          },
+          "widthMm": {
+            "description": "",
+            "type": "Double"
+          }
+        },
+        "required": [
+          "familyName",
+          "templatePath",
+          "outputPath",
+          "lengthMm",
+          "widthMm",
+          "heightMm"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "revit_create_pipe",
       "description_hash": "sha256:cfe46fbb009a29ca592ac2e08ee9a205bc0ebfd38a33b8e4bdde83762b8c8899",
       "inputSchema": {
@@ -2069,7 +2124,7 @@
     },
     {
       "name": "revit_create_point_based_element",
-      "description_hash": "sha256:bca6104d60cd8e11cee3962c2e78baf0ee92a3141efb1bb61cf37a614d5dcfc5",
+      "description_hash": "sha256:55d96d68f4acdfa7482919f71d515b1a4799da95b4cf37e505f4d39728eb90d5",
       "inputSchema": {
         "properties": {
           "host_id": {
@@ -2079,6 +2134,10 @@
           "level": {
             "description": "",
             "type": "String"
+          },
+          "rotation_degrees": {
+            "description": "",
+            "type": "Nullable`1"
           },
           "typeId": {
             "description": "",
@@ -2449,6 +2508,66 @@
           "category",
           "name",
           "fields"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "revit_create_segment_family",
+      "description_hash": "sha256:8ae631daa7ebd92892e9284e45fd911616c3b8a9a8678be53059bcf13bf080e2",
+      "inputSchema": {
+        "properties": {
+          "familyName": {
+            "description": "",
+            "type": "String"
+          },
+          "outerDiameterMm": {
+            "description": "",
+            "type": "Double"
+          },
+          "outputPath": {
+            "description": "",
+            "type": "String"
+          },
+          "ringWidthMm": {
+            "description": "",
+            "type": "Double"
+          },
+          "segmentAngleDeg": {
+            "description": "",
+            "type": "Double"
+          },
+          "templatePath": {
+            "description": "",
+            "type": "String"
+          },
+          "thicknessMm": {
+            "description": "",
+            "type": "Double"
+          },
+          "timeout_seconds": {
+            "description": "",
+            "type": "Int32"
+          },
+          "typeName": {
+            "description": "",
+            "type": "String"
+          }
+        },
+        "required": [
+          "familyName",
+          "templatePath",
+          "outputPath",
+          "outerDiameterMm",
+          "thicknessMm",
+          "ringWidthMm",
+          "segmentAngleDeg"
         ],
         "type": "object"
       },

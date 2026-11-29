@@ -10,11 +10,12 @@ namespace RvtMcp.Plugin.Handlers
     public class CreatePointBasedElementHandler : IRevitCommand
     {
         private const double PlacementTolerance = 1.0 / 304.8;
+        private const double AngleTolerance = 1e-6;
         public string Name => "create_point_based_element";
-        public string Description => "Create a OneLevelBased or OneLevelBasedHosted family at model coordinates in mm. " +
+        public string Description => "Create a OneLevelBased or OneLevelBasedHosted family at model coordinates in mm, with optional rotation_degrees (incremental counterclockwise degrees about the vertical Z axis at the placed point relative to the instance's initial orientation). " +
             "Hosted families require host_id; no host is inferred. Non-hosted families ignore host_id with a warning. " +
-            "Work-plane/face and other placement types are unsupported. Host and actual position are verified within 1 mm before commit.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""typeId"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},""level"":{""type"":""string""},""host_id"":{""type"":""integer"",""description"":""Required for OneLevelBasedHosted families; ignored with a warning for OneLevelBased families. Local host ElementId; no automatic host selection.""}},""required"":[""typeId"",""x"",""y""]}";
+            "Work-plane/face and other placement types are unsupported. Host, actual position (within 1 mm), and requested rotation are verified in one transaction before commit; returns requested rotation_degrees and actual_rotation_degrees.";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""typeId"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},""level"":{""type"":""string""},""host_id"":{""type"":""integer"",""description"":""Required for OneLevelBasedHosted families; ignored with a warning for OneLevelBased families. Local host ElementId; no automatic host selection.""},""rotation_degrees"":{""type"":""number"",""description"":""Optional incremental counterclockwise rotation in degrees about the vertical Z axis through the placed point, relative to the placed instance's initial orientation, applied in the same transaction before commit.""}},""required"":[""typeId"",""x"",""y""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -36,6 +37,7 @@ namespace RvtMcp.Plugin.Handlers
             var z = request["z"] == null || request["z"].Type == JTokenType.Null ? 0 : Coordinate(request, "z");
             var levelName = request.Value<string>("level");
             var hostId = request.Value<long?>("host_id");
+            var rotationDegrees = OptionalRotation(request);
 
             var point = new XYZ(x / 304.8, y / 304.8, z / 304.8);
 
@@ -106,7 +108,8 @@ namespace RvtMcp.Plugin.Handlers
                     var actualHost = instance.Host;
                     if (host != null && (actualHost == null || actualHost.Id != host.Id))
                         throw new InvalidOperationException("Revit did not assign the requested host. Placement was rolled back.");
-                    var actualPoint = (instance.Location as LocationPoint)?.Point;
+                    var actualLocation = instance.Location as LocationPoint;
+                    var actualPoint = actualLocation?.Point;
                     // Some OneLevelBased families interpret the input Z as an offset from
                     // the level. Correct only that measured pattern, not arbitrary constraints.
                     if (host == null && actualHost == null && actualPoint != null
@@ -117,15 +120,40 @@ namespace RvtMcp.Plugin.Handlers
                     {
                         ElementTransformUtils.MoveElement(doc, instance.Id, new XYZ(0, 0, point.Z - actualPoint.Z));
                         doc.Regenerate();
-                        actualPoint = (instance.Location as LocationPoint)?.Point;
+                        actualLocation = instance.Location as LocationPoint;
+                        actualPoint = actualLocation?.Point;
                         actualHost = instance.Host;
                         if (actualHost != null)
                             throw new InvalidOperationException("Revit assigned a host during position correction. Placement was rolled back.");
                     }
                     if (host == null && instance.LevelId != level.Id)
                         throw new InvalidOperationException("Revit did not assign the requested level. Placement was rolled back.");
-                    if (actualPoint == null || actualPoint.DistanceTo(point) > PlacementTolerance)
+                    if (actualLocation == null || actualPoint == null || actualPoint.DistanceTo(point) > PlacementTolerance)
                         throw new InvalidOperationException("Revit did not place the instance within 1 mm of the requested model coordinates. Check the host, level and family placement constraints. " + PlacementDiagnostics(point, actualPoint, level) + " Placement was rolled back.");
+
+                    var initialRotation = actualLocation.Rotation;
+                    if (rotationDegrees.HasValue)
+                    {
+                        var radians = (rotationDegrees.Value % 360.0) * Math.PI / 180.0;
+                        if (Math.Abs(radians) > 1e-12)
+                        {
+                            ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateBound(actualPoint, actualPoint + XYZ.BasisZ), radians);
+                            doc.Regenerate();
+                        }
+                        actualLocation = instance.Location as LocationPoint;
+                        actualPoint = actualLocation?.Point;
+                        actualHost = instance.Host;
+                        if (host != null && (actualHost == null || actualHost.Id != host.Id))
+                            throw new InvalidOperationException("Revit changed the host during rotation. Placement was rolled back.");
+                        if (host == null && actualHost != null)
+                            throw new InvalidOperationException("Revit assigned a host during rotation. Placement was rolled back.");
+                        if (host == null && instance.LevelId != level.Id)
+                            throw new InvalidOperationException("Revit changed the level during rotation. Placement was rolled back.");
+                        if (actualLocation == null || actualPoint == null || actualPoint.DistanceTo(point) > PlacementTolerance)
+                            throw new InvalidOperationException("Revit moved the instance outside 1 mm of the requested coordinates during rotation. Placement was rolled back.");
+                        if (Math.Abs(Math.IEEERemainder(actualLocation.Rotation - initialRotation - radians, 2 * Math.PI)) > AngleTolerance)
+                            throw new InvalidOperationException("Revit did not apply the requested rotation_degrees (for example a hosted or constrained family). Placement was rolled back.");
+                    }
 
                     var result = new
                     {
@@ -136,6 +164,8 @@ namespace RvtMcp.Plugin.Handlers
                         placement_type = placementType.ToString(),
                         host_id = actualHost == null ? (long?)null : RevitCompat.GetId(actualHost.Id),
                         location_mm = new { x = actualPoint.X * 304.8, y = actualPoint.Y * 304.8, z = actualPoint.Z * 304.8 },
+                        rotation_degrees = rotationDegrees,
+                        actual_rotation_degrees = actualLocation.Rotation * 180.0 / Math.PI,
                         warning
                     };
                     if (tx.Commit() != TransactionStatus.Committed)
@@ -156,6 +186,18 @@ namespace RvtMcp.Plugin.Handlers
             if (!value.HasValue || double.IsNaN(value.Value) || double.IsInfinity(value.Value))
                 throw new ArgumentException($"{name} must be a finite number in mm.");
             return value.Value;
+        }
+
+        private static double? OptionalRotation(JObject request)
+        {
+            var token = request["rotation_degrees"];
+            if (token == null || token.Type == JTokenType.Null) return null;
+            if (token.Type != JTokenType.Integer && token.Type != JTokenType.Float)
+                throw new ArgumentException("rotation_degrees must be a finite number in degrees.");
+            var value = token.Value<double>();
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException("rotation_degrees must be a finite number in degrees.");
+            return value;
         }
 
         // Records where Revit put the instance before rollback, so a placement miss can be

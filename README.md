@@ -16,7 +16,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-revit-versions"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-257%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-259%20tools-6C47FF" alt="MCP tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-version%20history-informational" alt="changelog" /></a>
 </p>
@@ -90,14 +90,14 @@ Community videos of rvt-mcp at work. Install steps shown in a video can be older
 
 ## Tools
 
-Counts below describe **v2.5.2**: 257 tools with `all`, 260 with adaptive bake and 63 bare defaults.
+Current development catalog: 259 tools with `all`, 262 with adaptive bake and 63 bare defaults.
 
 | Mode | Tools | Notes |
 |------|------:|-------|
-| Fresh install | **257** | `install.ps1` seeds `"toolsets": ["all"]` in `rvtmcp.config.json` |
+| Fresh install | **259** | `install.ps1` seeds `"toolsets": ["all"]` in `rvtmcp.config.json` |
 | Bare `rvt-mcp.exe` | **63** | `query` + `create` + `view` + `meta` |
-| `--toolsets all` | **257** | Full catalog |
-| `all` + adaptive bake | **260** | Adds 3 suggestion-lifecycle tools |
+| `--toolsets all` | **259** | Full catalog |
+| `all` + adaptive bake | **262** | Adds 3 suggestion-lifecycle tools |
 
 Counts exclude your personal baked tools. The installer writes the seeded default only when `rvtmcp.config.json` doesn't already set `toolsets` — your own list survives upgrades, and removing the key (or setting your own CSV) returns a bare server to the 63-tool surface. Read-only filters individual tools by `ReadOnly=true`, including reads inside mixed toolsets. Tools that can write files are excluded even when their default output is inline; agent reports are allowed because they only write per-user report data.
 
@@ -110,7 +110,7 @@ Counts exclude your personal baked tools. The installer writes the seeded defaul
 | `documents` | Opt-in save and checkpoint management for local models and families; local save for workshared models. See [document lifecycle](docs/document-lifecycle.md). |
 | `lint` | View naming patterns, firm-profile detect, warnings summary |
 | `schedule` | List/create schedules, fields, formulas, data |
-| `families` | Load/unload, types, instances, audit, export `.rfa` (project-side) |
+| `families` | Load/unload, types, instances, audit, export `.rfa`; Revit 2027 native rectangular and annular-segment family authoring |
 | `modify` | Operate/color elements, set parameters, change type, workset assign |
 | `delete` | Delete by id |
 | `annotation` | Tags, text, dimensions, regions, keynotes, checks |
