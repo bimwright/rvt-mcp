@@ -81,6 +81,27 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void History_paging_buttons_and_hints_stay_consistent_in_every_catalog()
+        {
+            // A back-navigation hint must name the exact localized button the user can click;
+            // an English "Previous elements" inside a translated sentence points at no real button.
+            foreach (var code in ExpectedLocales.Concat(new[] { "en" }))
+            {
+                var cat = EmbeddedCatalog.Load(typeof(CatalogCompletenessTests).Assembly, code);
+                Assert.Contains(cat["reports.history.previousCall"], cat["reports.history.pageEmpty"]);
+                Assert.Contains(cat["reports.history.previousElements"], cat["reports.history.elementsPageEmpty"]);
+                Assert.Contains(cat["reports.history.refresh"], cat["reports.history.elementsUnavailable"]);
+                // The round-4 merged-line regression put both keys on one physical line; keep them separate.
+                var file = Path.Combine(CatalogRoot(), "strings." + code + ".json");
+                var lines = File.ReadLines(file).Where(l => l.Contains("\"reports.history."));
+                Assert.All(lines, l => Assert.Equal(1, l.Split(new[] { "\": \"" }, System.StringSplitOptions.None).Length - 1));
+            }
+        }
+
+        private static string CatalogRoot([System.Runtime.CompilerServices.CallerFilePath] string testFile = "") =>
+            Path.GetFullPath(Path.Combine(Path.GetDirectoryName(testFile)!, "..", "..", "..", "..", "src", "shared", "Localization", "Catalog"));
+
+        [Fact]
         public void Inline_status_tokens_stay_short_in_every_catalog()
         {
             // These keys render inline between separators in the call trace; a full sentence there mixes

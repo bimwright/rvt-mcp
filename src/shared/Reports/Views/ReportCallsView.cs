@@ -25,7 +25,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 return panel;
             }
             // One call touching several models stores one reference per model: identical visible columns, so render once.
-            var groups = detail.Calls.GroupBy(call => string.IsNullOrEmpty(call.Call.CallId) ? Guid.NewGuid().ToString("N") : call.Call.CallId, StringComparer.Ordinal).ToList();
+            var groups = detail.Calls.GroupBy(call => string.IsNullOrWhiteSpace(call.Call.CallId) ? Guid.NewGuid().ToString("N") : call.Call.CallId, StringComparer.Ordinal).ToList();
             var shown = 0;
             foreach (var group in groups)
             {

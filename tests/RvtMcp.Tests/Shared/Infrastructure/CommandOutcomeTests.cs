@@ -147,8 +147,8 @@ namespace RvtMcp.Tests
             var telemetryRepublish = source.IndexOf("RepublishFlippedOutcome(", telemetry, StringComparison.Ordinal);
             var telemetryPersist = source.IndexOf("failureScope.PersistFinal(preGuard)", telemetryRepublish, StringComparison.Ordinal);
             var telemetrySerialize = source.IndexOf("response = preGuard.ToString(Formatting.None);", telemetry, StringComparison.Ordinal);
-            Assert.True(telemetryRepublish > telemetry && telemetryPersist < telemetrySerialize,
-                "the telemetry flip re-publishes and re-persists BEFORE re-serializing the response");
+            Assert.True(telemetryRepublish > telemetry && telemetryPersist > telemetryRepublish && telemetryPersist < telemetrySerialize,
+                "the telemetry flip re-publishes, THEN re-persists, and only then re-serializes the response");
             Assert.False(source.Substring(telemetry, telemetrySerialize - telemetry + 60).Contains("PublishHistory(request, history, outcome.Success"),
                 "the telemetry block must not call PublishHistory directly — only the gated republish helper, or the capture collides");
             var republishHelper = source.Substring(source.IndexOf("private static JObject RepublishFlippedOutcome(", StringComparison.Ordinal));
@@ -160,6 +160,13 @@ namespace RvtMcp.Tests
             Assert.Contains("if (history == null) return null;", source); // no NullReferenceException when History is disabled
             Assert.DoesNotContain("request.ReportContext?.TaskId", source);
             Assert.DoesNotContain("Success = result.Success", source);
+            // P2 (round 4): a post-Execute exception must flip the report trace to failed too,
+            // before the error response is returned, or the call list keeps the stale success.
+            var catchBlock = source.IndexOf("catch (Exception ex)", responseSerialize, StringComparison.Ordinal);
+            var catchSetOutcome = source.IndexOf("ReportChangeBuffer.Shared.SetOutcome(request.ReportContext.CallId, false)", catchBlock, StringComparison.Ordinal);
+            var catchRespond = source.IndexOf("request.Tcs.TrySetResult(errorEnvelope.ToString(Formatting.None));", catchBlock, StringComparison.Ordinal);
+            Assert.True(catchBlock > 0 && catchSetOutcome > catchBlock && catchSetOutcome < catchRespond,
+                "the exception path sets the report call outcome to false before returning the error response");
 
             var toast = source.IndexOf("_toastNotifier?.OnCompleted(", sessionLog, StringComparison.Ordinal);
             Assert.True(toast > sessionLog, "toast call must follow the session log on the success path");

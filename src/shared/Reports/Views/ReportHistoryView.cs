@@ -92,7 +92,9 @@ namespace RvtMcp.Plugin.Reports.Views
                 if (call["reason"] != null && call["reason"].Type != JTokenType.Null) Text(Value(call["reason"]));
                 var elements = call["elements"] as JArray ?? new JArray();
                 if (elements.Count == 0 && call.Value<int?>("total_elements") == 0) Text(L.T("reports.history.noElements"));
-                else if (elements.Count == 0 && call.Value<int?>("total_elements") > 0) Text(L.T("reports.history.elementsPageEmpty"));
+                // Back-navigation guidance only when a Previous-elements click can actually fix the page.
+                else if (elements.Count == 0 && call.Value<int?>("total_elements") > 0)
+                    Text(L.T(_detail.HistoryElementOffset > 0 ? "reports.history.elementsPageEmpty" : "reports.history.elementsUnavailable"));
                 foreach (var element in elements)
                 {
                     Text(string.Join(" · ", new[] { element.Value<string>("kind"), "#" + element.Value<long>("id"), element.Value<string>("category") }

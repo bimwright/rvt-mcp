@@ -457,6 +457,14 @@ namespace RvtMcp.Plugin
                     request.ScriptState?.Apply(errorEnvelope);
                     historyMarker = historyMarker ?? PublishHistory(request, history, false, null, app.Application.VersionNumber);
                     if (historyMarker != null) errorEnvelope["history_transfer"] = historyMarker;
+                    // An exception after Execute settles the call as failed for the report trace too,
+                    // otherwise the call list shows the pre-exception success while wire, History and
+                    // logs all record the failure.
+                    if (request.ReportContext != null && request.CommandName != "report_task_result")
+                    {
+                        request.ReportContext.Success = false;
+                        Reports.Changes.ReportChangeBuffer.Shared.SetOutcome(request.ReportContext.CallId, false);
+                    }
                     if (changes != null || failureScope != null)
                     {
                         try { errorEnvelope = ResponseEnvelopeGuard.Apply(request.CommandName, request.ParamsJson, errorEnvelope, runtimeConfig); }

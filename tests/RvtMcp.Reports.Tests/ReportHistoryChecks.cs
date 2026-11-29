@@ -148,13 +148,26 @@ internal static class ReportHistoryChecks
             Expect(!Texts(history).Contains("incomplete"), "a complete net-zero call never shows the incomplete warning");
         }
         // P3-2 (round 3): an out-of-range ELEMENT page guides the user back, like the call page does.
+        // The back hint must appear only when a Previous-elements click can actually fix the page (round 4).
         using (var s = new Scenario(DisplayMode.Wide).Show())
         {
             s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
                 ["status"] = "available", ["success"] = true, ["complete"] = true, ["total_elements"] = 12, ["elements"] = new JArray() }) };
+            s.ViewModel.SelectedDetail.HistoryElementOffset = 10;
             var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
             Expect(WaitFor(() => Texts(history).Contains("No elements on this page")), "an out-of-range element page says so instead of rendering blank");
             Expect(!Texts(history).Contains("No element changes recorded"), "an out-of-range element page never claims the call had zero changes");
+            Expect(Visuals<Button>(history).Single(b => (b.Content as string) == "Previous elements").IsEnabled, "the back button offered by the hint is actually enabled");
+        }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            // offset 0 with recorded-but-unread elements: there is no previous page, so no back hint.
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                ["status"] = "available", ["success"] = true, ["complete"] = true, ["total_elements"] = 12, ["elements"] = new JArray() }) };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("Refresh to retry")), "offset 0 with recorded-but-unread elements offers a refresh, not a disabled back button");
+            Expect(!Texts(history).Contains("No elements on this page"), "no back-navigation hint when there is no previous element page");
+            Expect(!Texts(history).Contains("No element changes recorded"), "recorded-but-unread elements never claim the call had zero changes");
         }
         // P2-1 (round 3): a read-only reference must not mask a failed mutating reference in the same call.
         var mixed = FailedMutatingReport();
@@ -181,6 +194,16 @@ internal static class ReportHistoryChecks
         }).ToList();
         var emptyIdPanel = CallsPanel(DisplayMode.Wide, emptyIds);
         Expect(emptyIdPanel.Text.Split(new[] { "get_rooms" }, StringSplitOptions.None).Length == 4, "distinct calls without ids stay visible as separate rows");
+        // P3 (round 4): whitespace-only legacy CallIds must not collapse into one group either.
+        var whitespaceIds = ReadOnlyFailureReport();
+        whitespaceIds.ReportId = "callsr8";
+        whitespaceIds.Changes.Calls = new[] { " ", "  ", "\t" }.Select(id => new ReportCallReference
+        {
+            CallId = id, Session = new string('b', 32), Tool = "get_rooms",
+            At = DemoData.Local(0, 9, 0), ModelKey = "demo-key-a", HistoryRequested = true, Success = true, ReadOnly = true
+        }).ToList();
+        var whitespaceIdPanel = CallsPanel(DisplayMode.Wide, whitespaceIds);
+        Expect(whitespaceIdPanel.Text.Split(new[] { "get_rooms" }, StringSplitOptions.None).Length == 4, "whitespace-only legacy call ids stay visible as separate rows");
     }
 
     private static AgentReport ManyCallsReport()
