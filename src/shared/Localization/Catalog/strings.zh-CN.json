@@ -532,6 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
+  "reports.history.pageEmpty": "本页没有操作记录，请点上一条返回。",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",
@@ -549,6 +550,7 @@
   "update.whatsNew": "更新内容",
   "update.previewPrompt": "预览代理更新提示词",
   "reports.calls.title": "本次任务操作",
+  "reports.calls.more": "另有 {count} 次操作未显示，可使用历史记录分页查看。",
   "reports.history.callSucceeded": "成功",
   "reports.history.readOnly": "只读查询，无模型变更",
   "reports.history.callUnknown": "旧报告未记录最终结果"

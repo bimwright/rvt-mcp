@@ -1,8 +1,10 @@
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using RvtMcp.Plugin.Localization;
+using RvtMcp.Plugin.Reports.Model;
 using RvtMcp.Plugin.Reports.Presentation;
 
 namespace RvtMcp.Plugin.Reports.Views
@@ -23,30 +25,34 @@ namespace RvtMcp.Plugin.Reports.Views
                 return panel;
             }
             // One call touching several models stores one reference per model: identical visible columns, so render once.
-            var seen = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+            var groups = detail.Calls.GroupBy(call => call.Call.CallId ?? Guid.NewGuid().ToString("N"), StringComparer.Ordinal).ToList();
             var shown = 0;
-            foreach (var call in detail.Calls)
+            foreach (var group in groups)
             {
                 if (shown >= VisibleCallLimit) break;
-                if (!string.IsNullOrEmpty(call.Call.CallId) && !seen.Add(call.Call.CallId)) continue;
                 shown++;
+                var call = group.First();
+                var failed = group.Any(item => item.Call.Success == false);
+                var unknown = !failed && group.Any(item => item.Call.Success == null);
                 var line = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
                 line.Children.Add(Text(call.Tool, ReportsStyles.Text));
                 if (!string.IsNullOrEmpty(call.TimeText)) line.Children.Add(Text(" · " + call.TimeText, ReportsStyles.TextSecondary));
-                line.Children.Add(Text(" · " + call.OutcomeText, call.Call.Success == false ? ReportsStyles.WarningText : ReportsStyles.TextSecondary));
+                line.Children.Add(Text(" · " + (failed ? L.T("reports.history.callFailed")
+                    : unknown ? L.T("reports.history.callUnknown") : L.T("reports.history.callSucceeded")), failed ? ReportsStyles.WarningText : ReportsStyles.TextSecondary));
                 if (call.Call.ReadOnly == true) line.Children.Add(Text(" · " + call.ReadOnlyText, ReportsStyles.TextSecondary));
                 if (call.ShowDocument)
                     line.Children.Add(Text(" · " + call.DocumentTitle, ReportsStyles.TextSecondary));
                 panel.Children.Add(line);
-                // Failed call with recorded model changes: earlier partial work may have committed.
-                if (call.Call.Success == false && call.Call.ReadOnly != true && HasRecordedChanges(detail))
+                // The per-call buffer only keeps an outcome, not a per-call change count: a failed mutating
+                // call therefore always warns that recorded work may already have committed.
+                if (failed && call.Call.ReadOnly != true)
                     panel.Children.Add(new TextBlock { Text = L.T("reports.history.callFailedChanges"), Foreground = ReportsStyles.WarningText,
                         FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
             }
+            if (groups.Count > shown)
+                panel.Children.Add(Text(L.T("reports.calls.more", ("count", groups.Count - shown)), ReportsStyles.TextSecondary));
             return panel;
         }
-        private static bool HasRecordedChanges(ReportDetailViewModel detail) =>
-            detail.Report.Changes?.Documents?.Any(d => d != null && (d.Added?.Count > 0 || d.Modified?.Count > 0 || d.Deleted?.Count > 0)) == true;
         private static TextBlock Text(string value, System.Windows.Media.Brush color)
             => new TextBlock { Text = value, Foreground = color, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     }

@@ -532,6 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
+  "reports.history.pageEmpty": "No hay llamadas en esta página. Use Llamada anterior para volver.",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",
@@ -549,6 +550,7 @@
   "update.whatsNew": "Novedades",
   "update.previewPrompt": "Ver prompt de actualización",
   "reports.calls.title": "Actividad de la tarea",
+  "reports.calls.more": "{count} llamadas más; consulte el historial para paginarlas.",
   "reports.history.callSucceeded": "Correcto",
   "reports.history.readOnly": "Consulta de solo lectura; sin cambios en el modelo",
   "reports.history.callUnknown": "El historial antiguo no registró el resultado final"

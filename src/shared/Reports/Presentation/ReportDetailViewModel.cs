@@ -18,7 +18,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
             Links = links.Select(link => new ReportLinkViewModel(
                 report.Documents?.FirstOrDefault(d => d != null && d.Ref == link.Doc), link, navigation, activeDocument)).ToList();
             Changes = new ChangeSectionViewModel(report.Changes, report.Documents, navigation, activeDocument);
-            Calls = report.Changes?.Calls?.Where(call => call != null).Select(call => new ReportCallViewModel(call)).ToList()
+            Calls = report.Changes?.Calls?.Where(call => call != null).Select(call => new ReportCallViewModel(call, _now)).ToList()
                 ?? new List<ReportCallViewModel>();
         }
         public AgentReport Report { get; }

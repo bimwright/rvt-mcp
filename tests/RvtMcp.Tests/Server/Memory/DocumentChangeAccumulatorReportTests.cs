@@ -7,6 +7,22 @@ namespace RvtMcp.Tests.Server.Memory
     public class DocumentChangeAccumulatorReportTests
     {
         [Fact]
+        public void Net_zero_add_delete_keeps_the_real_transaction_history()
+        {
+            var changes = new DocumentChangeAccumulator();
+            changes.AddTransaction("Create then delete");
+            changes.Observe(9, "added", "Walls", "uid");
+            changes.Observe(9, "deleted");
+
+            Assert.True(changes.HasObservedActivity);
+            Assert.Null(changes.Snapshot("Model"));
+            var history = changes.Snapshot("Model", includeNetZero: true);
+            Assert.Equal("net_zero", history.Value<string>("status"));
+            Assert.Equal("Create then delete", history["transactions"].Single().ToString());
+            Assert.Empty(history["added"]["ids"]);
+        }
+
+        [Fact]
         public void Accessor_returns_sorted_final_values_and_hides_incomplete_data()
         {
             var changes = new DocumentChangeAccumulator();

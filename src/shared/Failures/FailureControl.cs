@@ -825,6 +825,8 @@ namespace RvtMcp.Plugin.Failures
                 if (final["history_transfer"] is JObject marker)
                     final["_history"] = new JObject { ["status"] = marker.Value<string>("status") ?? "pending_transfer",
                         ["callId"] = Request.History?.Id, ["complete"] = false };
+                // Without a marker, an earlier pre-populated receipt must not leave a stale "pending_transfer" behind.
+                else final.Remove("_history");
                 final.Remove("history_transfer");
                 if (Encoding.UTF8.GetByteCount(final.ToString(Formatting.None)) > 32768)
                     final["data"] = new JObject { ["omitted"] = true, ["reason"] = "Bounded durable operation result; inspect the original response." };

@@ -236,8 +236,8 @@ namespace RvtMcp.Plugin
                                     {
                                         context.ExecutionSucceeded = result?.Success == true;
                                         context.ReadOnly = ToolReadPolicy.ReadOnlyCommands.Contains(request.CommandName);
-                                        context.DocumentId = actualTarget?.Value<string>("document_id");
-                                        context.DocumentTitle = actualTarget?.Value<string>("document_title");
+                                        context.DocumentId = BoundedDocumentText(actualTarget?.Value<string>("document_id"));
+                                        context.DocumentTitle = BoundedDocumentText(actualTarget?.Value<string>("document_title"));
                                         context.IsFamilyDocument = actualTarget?.Value<bool?>("is_family_document");
                                         context.HistoryRequested = request.History?.IsValid == true && runtimeConfig.EnableChangeHistoryOrDefault;
                                     }
@@ -337,12 +337,16 @@ namespace RvtMcp.Plugin
                     var outcome = CommandOutcome.Normalize(
                         request.CommandName, preGuard.Value<bool>("success"), handlerData,
                         preGuard.Value<string>("error") ?? resultError, rejectError);
+                    historyMarker = historyMarker ?? PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber);
+                    // A storage failure flips the durable receipt, so the exact same outcome is re-published below.
+                    if (historyMarker != null) preGuard["history_transfer"] = historyMarker;
+                    else preGuard.Remove("history_transfer");
+                    // Persist AFTER history publishes, so the durable receipt never lags a capture_failed marker.
                     failureScope.PersistFinal(preGuard);
                     if (!preGuard.Value<bool>("success") && outcome.Success)
                         outcome = CommandOutcome.Normalize(request.CommandName, false, handlerData, preGuard.Value<string>("error"), null);
-                    historyMarker = historyMarker ?? PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber);
-                    if (historyMarker != null) preGuard["history_transfer"] = historyMarker;
-                    else preGuard.Remove("history_transfer");
+                    // A storage failure flips the durable receipt, so the exact same outcome must replace the capture.
+                    if (history != null) historyMarker = PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber);
                     var response = preGuard.ToString(Formatting.None);
                     // Audit identity is independent of the smaller wire receipt after compaction.
                     var audit = new JObject(); SafetyResponseMetadata.Attach(audit, envelope);
@@ -359,6 +363,9 @@ namespace RvtMcp.Plugin
                         response = preGuard.ToString(Formatting.None);
                         if (!preGuard.Value<bool>("success") && outcome.Success)
                             outcome = CommandOutcome.Normalize(request.CommandName, false, handlerData, preGuard.Value<string>("error"), null);
+                        if (history != null)
+                            // Keep the durable capture consistent when a telemetry-persist failure flips the outcome.
+                            historyMarker = PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber) ?? historyMarker;
                     }
                     if (request.ReportContext != null && request.CommandName != "report_task_result")
                     {
@@ -537,6 +544,9 @@ namespace RvtMcp.Plugin
                 return new JObject { ["status"] = "capture_failed" };
             }
         }
+
+        private static string BoundedDocumentText(string value) =>
+            string.IsNullOrEmpty(value) || value.Length <= 512 ? value : value.Substring(0, 512);
 
         public void CancelAll()
         {

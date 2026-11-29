@@ -53,17 +53,53 @@ namespace RvtMcp.Plugin
 
         internal static ReportDocument DescribeForReport(Document doc)
         {
-            JObject identity = null;
-            try { identity = ModelIdentity(doc); }
-            catch (Exception ex) { try { App.DebugLog("Report model identity failed: " + ex.Message); } catch { } }
+            var identity = HistoryIdentity(doc);
             return new ReportDocument
             {
                 Token = DocumentTargetGuard.GetOrCreateToken(doc),
                 ModelKey = identity?.Value<string>("key"),
                 Title = doc.Title,
                 IsFamily = doc.IsFamilyDocument,
-                Kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved)
+                Kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved),
+                HistoryIdentityText = identity?.Value<string>("identity")
             };
+        }
+
+        /// <summary>Identity captured while the Document is valid. This must not rehash a live Document later.</summary>
+        internal static JObject HistoryIdentity(Document doc)
+        {
+            if (doc == null) return null;
+            try
+            {
+                var identity = ModelIdentity(doc);
+                if (identity == null) return null;
+                identity["physicalKey"] = HistoryFileIdentity.TryGet(identity.Value<string>("path"), App.DebugLog);
+                // Optional evidence must not discard an otherwise valid model key.
+                try
+                {
+                    // A lineage hint only proposes choices. A copied RVT can retain it.
+                    string lineage = null;
+#if REVIT2024_OR_GREATER
+                    if (doc.CreationGUID != Guid.Empty) lineage = "creation:" + doc.CreationGUID;
+#else
+                    lineage = doc.IsFamilyDocument ? doc.OwnerFamily?.UniqueId : doc.ProjectInformation?.UniqueId;
+#endif
+                    identity["lineageKey"] = string.IsNullOrEmpty(lineage) ? null : ChangeHistoryIdentity.Create(lineage, "revit-lineage", null).Value<string>("key");
+                }
+                catch (Exception ex) { HistoryDiagnostics.Report("history_lineage_identity", ex, log: App.DebugLog); }
+                identity["workshared"] = doc.IsWorkshared;
+                if (!doc.IsFamilyDocument)
+                {
+                    identity["projectName"] = BakeRedactor.RedactForBake(doc.ProjectInformation?.Name ?? "");
+                    identity["projectNumber"] = BakeRedactor.RedactForBake(doc.ProjectInformation?.Number ?? "");
+                }
+                return identity;
+            }
+            catch (Exception ex)
+            {
+                HistoryDiagnostics.Report("history_identity", ex, log: App.DebugLog);
+                return null;
+            } // Never assign a title-based identity when the authoritative identity is unavailable.
         }
 
         public sealed class Scope : IDisposable
@@ -88,8 +124,7 @@ namespace RvtMcp.Plugin
                 if (!_documents.TryGetValue(doc, out var captured))
                 {
                     if (_documents.Count >= 8) { Incomplete = true; return; }
-                    _documents[doc] = captured = new CapturedDocument
-                    { Title = doc.Title, Identity = _history ? Identity(doc) : null };
+                    _documents[doc] = captured = new CapturedDocument { Title = doc.Title };
                     try { captured.Report = DescribeForReport(doc); }
                     catch (Exception ex)
                     {
@@ -131,40 +166,8 @@ namespace RvtMcp.Plugin
             internal static JObject Identity(Document doc)
             {
                 if (doc == null) return null;
-                try
-                {
-                    var identity = ModelIdentity(doc);
-                    if (identity != null)
-                    {
-                        identity["physicalKey"] = HistoryFileIdentity.TryGet(identity.Value<string>("path"), App.DebugLog);
-                        // Optional evidence must not discard an otherwise valid model key.
-                        try
-                        {
-                            // A lineage hint only proposes choices. A copied RVT can retain it.
-                            string lineage = null;
-#if REVIT2024_OR_GREATER
-                            if (doc.CreationGUID != Guid.Empty) lineage = "creation:" + doc.CreationGUID;
-#else
-                            lineage = doc.IsFamilyDocument ? doc.OwnerFamily?.UniqueId : doc.ProjectInformation?.UniqueId;
-#endif
-                            identity["lineageKey"] = string.IsNullOrEmpty(lineage) ? null : ChangeHistoryIdentity.Create(lineage, "revit-lineage", null).Value<string>("key");
-                        }
-                        catch (Exception ex) { HistoryDiagnostics.Report("history_lineage_identity", ex, log: App.DebugLog); }
-                        identity["workshared"] = doc.IsWorkshared;
-                        if (!doc.IsFamilyDocument)
-                        {
-                            identity["projectName"] = BakeRedactor.RedactForBake(doc.ProjectInformation?.Name ?? "");
-                            identity["projectNumber"] = BakeRedactor.RedactForBake(doc.ProjectInformation?.Number ?? "");
-                        }
-                    }
-                    return identity;
-                }
-                catch (Exception ex)
-                {
-                    HistoryDiagnostics.Report("history_identity", ex, log: App.DebugLog);
-                    return null;
-                } // Never assign a title-based identity when the authoritative identity is unavailable.
-            }
+                return HistoryIdentity(doc);
+            } // Never assign a title-based identity when the authoritative identity is unavailable.
 
             internal CommandChanges ReportSnapshot(bool batchRolledBack)
             {
@@ -194,14 +197,22 @@ namespace RvtMcp.Plugin
                     // before returning. All metadata was captured while it was valid.
                     foreach (var captured in _documents.Values)
                     {
-                        var summary = captured.Changes.Snapshot(captured.Title);
-                        if (summary != null) documents.Add(new JObject
+                        if (!captured.Changes.HasObservedActivity) continue;
+                        // Identity is captured while the Document is valid; a net-zero add/delete still records its call.
+                        captured.Identity = captured.Identity ?? (captured.Report?.ModelKey == null ? null : new JObject
+                        {
+                            ["key"] = captured.Report.ModelKey, ["identity"] = captured.Report.HistoryIdentityText,
+                            ["kind"] = captured.Report.Kind, ["title"] = captured.Title
+                        });
+                        var summary = captured.Changes.Snapshot(captured.Title, includeNetZero: true);
+                        if (captured.Identity == null) Incomplete = true;
+                        documents.Add(new JObject
                         {
                             ["model"] = captured.Identity, ["summary"] = summary,
                             ["elements"] = captured.Changes.HistoryElements()
                         });
                     }
-                if (documents.Count == 0 && _documents.Count > 0) return null;
+                if (documents.Count == 0 && !Incomplete) return null;
                 return new JObject { ["activeModel"] = Identity(activeDocument), ["documents"] = documents,
                     ["complete"] = batchRolledBack || !Incomplete };
             }

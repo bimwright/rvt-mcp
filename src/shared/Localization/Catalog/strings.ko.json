@@ -532,6 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
+  "reports.history.pageEmpty": "이 페이지에는 호출이 없습니다. 이전 호출로 돌아가세요.",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",
@@ -549,6 +550,7 @@
   "update.whatsNew": "변경 사항",
   "update.previewPrompt": "에이전트 업데이트 프롬프트 보기",
   "reports.calls.title": "작업 활동",
+  "reports.calls.more": "추가 호출 {count}개. 기록에서 페이지로 확인하세요.",
   "reports.history.callSucceeded": "성공",
   "reports.history.readOnly": "읽기 전용 쿼리이며 모델이 변경되지 않았습니다",
   "reports.history.callUnknown": "이전 기록에는 최종 결과가 기록되지 않았습니다"

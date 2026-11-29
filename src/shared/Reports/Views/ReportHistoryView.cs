@@ -67,7 +67,12 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             _content.Children.Clear();
             var calls = page?["calls"] as JArray;
-            if (calls == null || calls.Count == 0) Text(Status(page?.Value<string>("status") == "references" ? "no_provenance" : page?.Value<string>("status")));
+            if (calls == null || calls.Count == 0)
+            {
+                if (page?.Value<int?>("total_calls") > 0 && _detail.HistoryCallOffset > 0)
+                    Text(L.T("reports.history.pageEmpty")); // out-of-range page: there are calls on earlier pages
+                else Text(Status(page?.Value<string>("status") == "references" ? "no_provenance" : page?.Value<string>("status")));
+            }
             else foreach (var token in calls)
             {
                 var call = token as JObject;
@@ -86,7 +91,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 Text(L.T("reports.history.reason") + ": " + Status(call.Value<string>("reason_status")));
                 if (call["reason"] != null && call["reason"].Type != JTokenType.Null) Text(Value(call["reason"]));
                 var elements = call["elements"] as JArray ?? new JArray();
-                if (elements.Count == 0) Text(L.T("reports.history.noElements"));
+                if (elements.Count == 0 && call.Value<int?>("total_elements") == 0) Text(L.T("reports.history.noElements"));
                 foreach (var element in elements)
                 {
                     Text(string.Join(" · ", new[] { element.Value<string>("kind"), "#" + element.Value<long>("id"), element.Value<string>("category") }
@@ -109,15 +114,21 @@ namespace RvtMcp.Plugin.Reports.Views
         private static string Value(JToken value)
         {
             if (value == null || value.Type == JTokenType.Null) return L.T("reports.history.notCaptured");
+            var text = value.ToString(Formatting.None);
             // A stored parameter row is { parameter, value, display, truncated }: show it as a readable pair.
             if (value is JObject obj && obj["value"] != null && obj["value"].Type != JTokenType.Null)
             {
-                var display = obj["display"]?.Type == JTokenType.String ? obj.Value<string>("display") : obj["value"].ToString(Formatting.None);
+                var display = obj["display"]?.Type == JTokenType.String ? obj.Value<string>("display")
+                    : obj["value"] is JValue scalar ? scalar.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : obj["value"].ToString(Formatting.None);
                 var prefix = obj["parameter"]?.Type == JTokenType.String ? obj.Value<string>("parameter") + " = " : "";
                 var suffix = obj.Value<bool?>("truncated") == true ? " … " + L.T("reports.history.valueTruncated") : "";
-                return prefix + display + suffix;
+                text = prefix + display + suffix;
+                // Extra evidence (for example a survey snapshot) must remain visible next to the parameter value.
+                var extras = obj.Properties().Where(p => p.Name != "parameter" && p.Name != "value" && p.Name != "display" && p.Name != "truncated")
+                    .Select(p => p.Name + ": " + p.Value.ToString(Formatting.None)).ToList();
+                if (extras.Count > 0) text += "\n" + string.Join("\n", extras);
             }
-            var text = value.ToString(Formatting.None);
             return text.Length <= 2048 ? text : text.Substring(0, 2048) + "… " + L.T("reports.history.valueTruncated");
         }
         private void Text(string value) => _content.Children.Add(new TextBlock { Text = value ?? "", TextWrapping = TextWrapping.Wrap,

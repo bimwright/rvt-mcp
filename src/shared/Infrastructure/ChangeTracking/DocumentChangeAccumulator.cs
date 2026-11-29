@@ -55,6 +55,8 @@ namespace RvtMcp.Plugin
         }
 
         public bool IsIncomplete => _incomplete != null;
+        /// <summary>True when any committed event touched this document, even if add/delete cancelled to a net-zero diff.</summary>
+        public bool HasObservedActivity => _transactions.Count > 0 || _kinds.Count > 0 || _incomplete != null;
 
         public IEnumerable<ChangedElement> ReportElements(string kind)
         {
@@ -79,13 +81,13 @@ namespace RvtMcp.Plugin
             }));
         }
 
-        public JObject Snapshot(string document)
+        public JObject Snapshot(string document, bool includeNetZero = false)
         {
-            if (_kinds.Count == 0 && _incomplete == null) return null;
+            if (_kinds.Count == 0 && _incomplete == null && !includeNetZero) return null;
             var result = new JObject
             {
                 ["document"] = BakeRedactor.RedactForBake(document ?? ""),
-                ["status"] = _incomplete == null ? "complete" : "incomplete",
+                ["status"] = _incomplete != null ? "incomplete" : _kinds.Count == 0 ? "net_zero" : "complete",
                 ["transactions"] = new JArray(_transactions),
                 ["truncated"] = _namesTruncated
             };

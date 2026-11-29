@@ -25,5 +25,9 @@ namespace RvtMcp.Plugin.Reports.Model
         public bool IsFamily { get; set; }
         [JsonProperty("kind")]
         public string Kind { get; set; }
+
+        /// <summary>Canonical identity captured while the Document is valid; never serialized into reports.</summary>
+        [JsonIgnore]
+        internal string HistoryIdentityText { get; set; }
     }
 }

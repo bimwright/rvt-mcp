@@ -146,6 +146,7 @@ namespace RvtMcp.Plugin.Reports.Changes
 
         public void SetOutcome(string callId, bool success)
         {
+            if (callId == null) return;
             lock (_lock)
             {
                 if (_captureIds.TryGetValue(callId, out var capture))
@@ -269,7 +270,7 @@ namespace RvtMcp.Plugin.Reports.Changes
             if (report?.Changes == null) return report?.Source?.CaptureScope == null ? null : new State { Scope = report.Source.CaptureScope };
             var state = new State { Complete = report.Changes.Complete, Truncated = report.Changes.Truncated,
                 HasCapture = true, Scope = report.Changes.Scope, LastSequence = report.Changes.CaptureSequence ?? 0 };
-            if (report.Changes.Calls != null) state.Calls.AddRange(report.Changes.Calls.Select(CopyCall));
+            if (report.Changes.Calls != null) state.Calls.AddRange(report.Changes.Calls.Where(call => call != null).Select(CopyCall));
             foreach (var changes in report.Changes.Documents ?? new List<ReportDocumentChanges>())
             {
                 var metadata = report.Documents?.FirstOrDefault(d => d != null && d.Ref == changes?.Doc);

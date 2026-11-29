@@ -532,6 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
+  "reports.history.pageEmpty": "Na této stránce nejsou žádná volání. Vraťte se tlačítkem Předchozí volání.",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",
@@ -549,6 +550,7 @@
   "update.whatsNew": "Co je nového",
   "update.previewPrompt": "Náhled promptu pro aktualizaci",
   "reports.calls.title": "Aktivita úlohy",
+  "reports.calls.more": "Dalších {count} volání; prolistujte je pomocí historie.",
   "reports.history.callSucceeded": "Úspěšné",
   "reports.history.readOnly": "Dotaz pouze pro čtení; model nebyl změněn",
   "reports.history.callUnknown": "Starší záznam neobsahuje konečný výsledek"

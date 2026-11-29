@@ -135,9 +135,18 @@ namespace RvtMcp.Tests
             Assert.True(fileLog > normalize, "mcp-calls.jsonl (History of past sessions) must log the outcome");
             Assert.True(sessionLog > normalize, "History must record the outcome");
             Assert.True(reportLog > normalize, "the report must use the same final outcome as History and the toast");
-            Assert.True(publish > persist, "History must not record success before the durable final outcome is settled");
+            Assert.True(publish >= 0 && persist > publish, "the durable receipt is persisted after the history marker, never left stale");
             Assert.True(reportLog > 0 && reportLog > source.IndexOf("if ((!logged || !journaled)", StringComparison.Ordinal),
                 "SetOutcome must run AFTER the second PersistFinal, so the report reflects the final settled outcome");
+            var republish = source.IndexOf("historyMarker = PublishHistory(request, history, outcome.Success", persist, StringComparison.Ordinal);
+            var secondPersist = source.IndexOf("failureScope.PersistFinal(preGuard)", persist + 1, StringComparison.Ordinal);
+            Assert.True(republish > persist && (secondPersist < 0 || republish < secondPersist),
+                "a storage flip after history publication must re-publish the same final outcome");
+            var telemetryRepublish = source.IndexOf("PublishHistory(request, history, outcome.Success", secondPersist, StringComparison.Ordinal);
+            Assert.True(telemetryRepublish > secondPersist && reportLog > telemetryRepublish,
+                "the telemetry-failure flip also re-publishes before SetOutcome");
+            var failure = ReadSource("Failures", "FailureControl.cs");
+            Assert.Contains("else final.Remove(\"_history\");", failure); // no stale pending_transfer when the marker is cleared
             Assert.Contains("if (history == null) return null;", source); // no NullReferenceException when History is disabled
             Assert.DoesNotContain("request.ReportContext?.TaskId", source);
             Assert.DoesNotContain("Success = result.Success", source);
@@ -167,10 +176,16 @@ namespace RvtMcp.Tests
         public void Read_only_and_no_change_calls_do_not_synthesize_empty_history_documents()
         {
             // P0-2 regression guard: HistorySnapshot must return null when no real documents changed,
-            // so ChangeHistoryTransfer.Publish writes nothing and ordinary reads never touch SQLite.
+            // so ChangeHistoryTransfer.Publish writes nothing and ordinary reads never touch SQLite
+            // or the .rvt file (an identity lookup would read it on every read).
             var source = ReadSource("Infrastructure/ChangeTracking", "McpChangeTracker.cs");
             var history = source.Substring(source.IndexOf("public JObject HistorySnapshot(", StringComparison.Ordinal));
+            Assert.Contains("if (documents.Count == 0 && !Incomplete) return null;", history);
+            Assert.DoesNotContain("&& _documents.Count > 0", history); // an early return guarded by _documents misses read-only calls
             Assert.DoesNotContain("_documents.Count == 0", history); // no empty-active-model synthesis
+            Assert.Contains("HasObservedActivity", history); // a real call with a net-zero add/delete is still recorded
+            // Read-only commands capture no documents at all, so no .rvt file identity work runs.
+            Assert.DoesNotContain("Identity(activeDocument)", history.Substring(0, history.IndexOf("return new JObject", StringComparison.Ordinal)));
         }
 
         [Fact]

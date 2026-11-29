@@ -532,6 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
+  "reports.history.pageEmpty": "Geen aanroepen op deze pagina. Gebruik Vorige aanroep om terug te gaan.",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",
@@ -549,6 +550,7 @@
   "update.whatsNew": "Wat is er nieuw",
   "update.previewPrompt": "Updateprompt bekijken",
   "reports.calls.title": "Taakactiviteit",
+  "reports.calls.more": "Nog {count} aanroepen; blader door de geschiedenis.",
   "reports.history.callSucceeded": "Geslaagd",
   "reports.history.readOnly": "Alleen-lezen query; geen modelwijzigingen",
   "reports.history.callUnknown": "Geen eindresultaat geregistreerd"

@@ -533,6 +533,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
+  "reports.history.pageEmpty": "No calls on this page. Use Previous call to go back.",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",
@@ -550,6 +551,7 @@
   "update.whatsNew": "What's new",
   "update.previewPrompt": "Preview agent update prompt",
   "reports.calls.title": "Task activity",
+  "reports.calls.more": "{count} more calls; use revit_get_report_history to page through them.",
   "reports.history.callSucceeded": "Succeeded",
   "reports.history.readOnly": "Read-only query; no model changes",
   "reports.history.callUnknown": "History outcome not recorded in this older report"

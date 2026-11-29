@@ -532,6 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
+  "reports.history.pageEmpty": "На этой странице нет вызовов. Нажмите «Предыдущий вызов», чтобы вернуться.",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",
@@ -549,6 +550,7 @@
   "update.whatsNew": "Что нового",
   "update.previewPrompt": "Показать промпт обновления",
   "reports.calls.title": "Действия задачи",
+  "reports.calls.more": "Ещё {count} вызовов; просмотрите их в истории.",
   "reports.history.callSucceeded": "Успешно",
   "reports.history.readOnly": "Запрос только для чтения; модель не изменена",
   "reports.history.callUnknown": "В старой истории не записан окончательный результат"

@@ -26,7 +26,7 @@ internal static class ReportHistoryChecks
             // A real SQLite row always carries a boolean success; missing outcome only occurs on a
             // non-"available" status (legacy report whose ReportCallReference has no success field).
             s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
-                ["status"] = "pending_or_missing", ["reason_status"] = "unknown" }) };
+                ["status"] = "pending_or_missing" }) };
             var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
             Expect(WaitFor(() => Texts(history).Contains("outcome not recorded")), "an older History record never claims success without its outcome");
             Expect(!Texts(history).Contains("Succeeded"), "missing outcome is not rendered as success");
@@ -55,6 +55,33 @@ internal static class ReportHistoryChecks
             var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
             Expect(WaitFor(() => Texts(history).Contains("no exact History references")), "empty provenance has a visible empty state");
         }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["total_calls"] = 2, ["calls"] = new JArray() };
+            s.ViewModel.SelectedDetail.HistoryCallOffset = 2;
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("No calls on this page")), "an out-of-range call page says so instead of claiming no provenance");
+        }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                ["status"] = "available", ["success"] = true, ["total_elements"] = 12, ["elements"] = new JArray() }) };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("Exact call found")), "an empty element page still shows the call");
+            Expect(!Texts(history).Contains("No element changes recorded"), "out-of-range element page never claims the call had zero changes");
+        }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                ["status"] = "available", ["success"] = true, ["total_elements"] = 1, ["elements"] = new JArray(new JObject {
+                    ["id"] = 1, ["kind"] = "modified", ["before"] = new JObject { ["parameter"] = "Comments", ["value"] = "old", ["surveySnapshot"] = new JObject { ["impacted"] = 2 } },
+                    ["after"] = new JObject { ["parameter"] = "Comments", ["value"] = new string('x', 4096), ["display"] = new string('x', 4096) } }) }) };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("surveySnapshot")), "extra evidence is not dropped from a parameter row");
+            Expect(Texts(history).Contains("Comments = old") && !Texts(history).Contains("Comments = \"old\""), "a scalar parameter value renders without JSON quotes");
+            var longText = Visuals<TextBlock>(history).FirstOrDefault(t => t.Text.Contains("After:"));
+            Expect(longText != null && longText.Text.Length <= 2200, "display values stay bounded by the same UI truncation cap");
+        }
 
         using (var s = new Scenario(DisplayMode.Wide).Show())
         {
@@ -64,7 +91,7 @@ internal static class ReportHistoryChecks
             {
                 Interlocked.Increment(ref calls); worker = Thread.CurrentThread.ManagedThreadId; offset = elementOffset; limit = callLimit;
                 return new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
-                    ["call_id"] = new string('a', 32), ["tool"] = "synthetic", ["status"] = "available",
+                    ["call_id"] = new string('a', 32), ["tool"] = "synthetic", ["status"] = "available", ["success"] = true,
                     ["record_id"] = "record-1", ["reason_status"] = "recorded", ["reason"] = new JObject { ["reason"] = "Synthetic request" },
                     ["elements"] = new JArray(new JObject { ["id"] = 1, ["kind"] = "modified",
                         ["before"] = new JObject { ["parameter"] = "Comments", ["value"] = "old" },
@@ -101,6 +128,39 @@ internal static class ReportHistoryChecks
         Expect(compact.PanelExists && compact.Text.Contains("get_rooms") && compact.Text.Contains("Failed") && compact.Text.Contains("Read-only"),
             "compact mode shows the same outcomes, read-only note and plain document title");
         Expect(compact.Buttons == 0, "compact document title is not a dead navigation button");
+        var capped = CallsPanel(DisplayMode.Wide, ManyCallsReport());
+        Expect(capped.Text.Contains("more calls"), "a truncated call list says how many calls are omitted");
+        var multi = CallsPanel(DisplayMode.Wide, MultiModelFailureReport());
+        Expect(multi.Text.Contains("Failed"), "a later failed model reference cannot be hidden by an earlier successful one");
+        Expect(multi.Text.Contains("some recorded changes may still have committed"), "a failed multi-model call warns about partial commits");
+        Expect(multi.Text.Split(new[] { "set_element_parameter_values" }, StringSplitOptions.None).Length == 2, "multi-model references render one row per call");
+    }
+
+    private static AgentReport ManyCallsReport()
+    {
+        var report = ReadOnlyFailureReport();
+        report.ReportId = "callsr4";
+        report.Changes.Calls = Enumerable.Range(0, 65).Select(i => new ReportCallReference
+        {
+            CallId = i.ToString("x32"), Session = new string('b', 32), Tool = "get_rooms",
+            At = DemoData.Local(0, 9, 0), ModelKey = "demo-key-a", HistoryRequested = true, Success = true, ReadOnly = true
+        }).ToList();
+        return report;
+    }
+
+    private static AgentReport MultiModelFailureReport()
+    {
+        var report = FailedMutatingReport();
+        report.ReportId = "callsr5";
+        var first = report.Changes.Calls.First(c => c != null);
+        first.Success = true;
+        report.Changes.Calls.Insert(1, new ReportCallReference
+        {
+            CallId = first.CallId, Session = first.Session, Tool = first.Tool, At = first.At, ModelKey = "demo-key-b",
+            HistoryRequested = true, Success = false, DocumentId = first.DocumentId, DocumentTitle = first.DocumentTitle
+        });
+        report.Changes.Calls.RemoveAt(report.Changes.Calls.Count - 1);
+        return report;
     }
 
     private static (bool PanelExists, string Text, int Buttons) CallsPanel(DisplayMode mode, AgentReport report)
