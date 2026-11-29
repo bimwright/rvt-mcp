@@ -40,11 +40,9 @@ namespace RvtMcp.Plugin.Handlers
             var sin = Math.Sin(half);
             var cos = Math.Cos(half);
             // The annular sector is symmetric about +X. The outer arc apex sits at X=outer.
-            // X minimum: for half<=90deg the inner arc endpoints are the leftmost points
-            // (inner*cos); for half>90deg the outer arc wraps past the Y axis to X=-outer.
-            // X span therefore must include the inner arc — using outer*(1-cos) alone would
-            // describe only the outer arc sagitta and wrongly reject the correct native geometry.
-            var minX = half > Math.PI / 2 ? -outer : inner * cos;
+            // The radial end faces reach the negative X axis once half exceeds 90deg,
+            // but the annular sector does not contain the diametrically opposite -outer point.
+            var minX = half > Math.PI / 2 ? outer * cos : inner * cos;
             var x = outer - minX;
             // Y span: chord width of the outer arc for half<=90deg, full diameter beyond that.
             var y = half > Math.PI / 2 ? 2 * outer : 2 * outer * sin;

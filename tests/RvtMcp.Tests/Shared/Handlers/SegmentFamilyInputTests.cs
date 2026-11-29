@@ -16,9 +16,9 @@ public sealed class SegmentFamilyInputTests
     // not merely the outer-arc sagitta outer*(1-cos). Y is the outer chord; Z is the ring width.
     [InlineData(14000, 2000, 36, 913.238296, 4326.237921)]
     [InlineData(14000, 2000, 90, 2474.516600, 9899.494937)]
-    // Arc midpoint remains at +X: for half>90deg the outer arc wraps to -outer on X.
+    // For half>90deg the outer endpoint is leftmost; the sector never contains -outer.
     [InlineData(14000, 2000, 180, 7000, 14000)]
-    [InlineData(14000, 2000, 240, 14000, 14000)]
+    [InlineData(14000, 2000, 240, 10500, 14000)]
     public void Analytic_annular_sector_bounding_box_handles_short_and_major_arcs(
         double diameter, double width, double angle, double x, double y)
     {
