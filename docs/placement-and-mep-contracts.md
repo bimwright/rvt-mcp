@@ -4,7 +4,7 @@ These changes address issues #11–#13 and shipped in **v0.6.2**. Update both th
 
 ## Place a door, window, or furniture instance
 
-`revit_create_point_based_element` accepts `typeId`, `x`, `y`, optional `z` (default 0), `level` (name), and optional `host_id`. Coordinates are model coordinates in millimeters. Resolve IDs from the active document; linked-model IDs are not local hosts.
+`revit_create_point_based_element` accepts `typeId`, `x`, `y`, optional `z` (default 0), `level` (name), optional `host_id`, and optional `rotation_degrees` (counterclockwise degrees about the vertical Z axis through the placed point, applied in the same transaction before commit). Coordinates are model coordinates in millimeters. Resolve IDs from the active document; linked-model IDs are not local hosts.
 
 | Family placement type | Behavior |
 |---|---|
@@ -21,7 +21,7 @@ Example arguments after resolving a door type, a wall and a level in the current
 {"typeId":12345,"host_id":67890,"x":2500,"y":2000,"z":0,"level":"Level 1"}
 ```
 
-Before committing, the handler regenerates and checks the actual host and `LocationPoint` against the request, with a 1 mm Euclidean tolerance. A mismatch rolls back. Success retains `elementId`, family/type/category and adds `placement_type`, actual `host_id`, `location_mm`, and `warning`. Some constrained families cannot honor a requested elevation; those placements fail rather than reporting the wrong location as success. Lighting and air-terminal tools retain their own contracts.
+Before committing, the handler regenerates and checks the actual host, `LocationPoint` (1 mm Euclidean tolerance), and requested `rotation_degrees` (1e-6 rad tolerance) against the request. A mismatch rolls back. Success retains `elementId`, family/type/category and adds `placement_type`, actual `host_id`, `location_mm`, `rotation_degrees`, and `warning`. Some constrained families cannot honor a requested elevation or rotation; those placements fail rather than reporting the wrong location or orientation as success. Lighting and air-terminal tools retain their own contracts.
 
 ## Extend a pipe from an open connector
 

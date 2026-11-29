@@ -1214,7 +1214,7 @@
       "calls": [
         {
           "command": "create_point_based_element",
-          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null}",
+          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null,\"rotation_degrees\":null}",
           "timeout": null
         }
       ],
@@ -1224,7 +1224,7 @@
       "calls": [
         {
           "command": "create_point_based_element",
-          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null}",
+          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null,\"rotation_degrees\":null}",
           "timeout": null
         }
       ],

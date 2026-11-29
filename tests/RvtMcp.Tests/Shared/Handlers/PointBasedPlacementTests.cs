@@ -21,6 +21,10 @@ public class PointBasedPlacementTests
     [InlineData("metadata_error")]
     [InlineData("missing_x")]
     [InlineData("nonfinite")]
+    [InlineData("rotation_nan")]
+    [InlineData("rotation_inf")]
+    [InlineData("rotation_string")]
+    [InlineData("rotation_bool")]
     [InlineData("unknown_level")]
     [InlineData("WorkPlaneBased")]
     [InlineData("TwoLevelsBased")]
@@ -53,7 +57,41 @@ public class PointBasedPlacementTests
         Assert.Equal(2000, (double)result["data"]!["location_mm"]!["y"]!, 6);
         Assert.Equal(900, (double)result["data"]!["location_mm"]!["z"]!, 6);
         Assert.Equal(scenario == "hosted" ? 20L : (long?)null, (long?)result["data"]!["host_id"]);
+        Assert.Equal(0, (double)result["data"]!["rotation_degrees"]!, 6);
+        Assert.Equal(0, result.Value<int>("rotateCalls"));
         Assert.Equal(scenario == "ignored_host", result["data"]!["warning"]!.Type != JTokenType.Null);
+    }
+
+    [Theory]
+    [InlineData("unhosted_rotate_36", 36, 1)]
+    [InlineData("unhosted_rotate_neg90", -90, 1)]
+    [InlineData("unhosted_rotate_0", 0, 0)]
+    [InlineData("unhosted_rotate_360", 0, 0)]
+    public void OptionalRotationAppliesInSameTransactionAndReportsActualAngle(string scenario, double expectedDegrees, int expectedRotateCalls)
+    {
+        var result = Run(scenario);
+        Assert.True(result.Value<bool>("success"), result.Value<string>("error"));
+        Assert.Equal(1, result.Value<int>("started"));
+        Assert.Equal(1, result.Value<int>("committed"));
+        Assert.Equal(0, result.Value<int>("rolledBack"));
+        Assert.Equal(expectedRotateCalls, result.Value<int>("rotateCalls"));
+        Assert.Equal(2500, (double)result["data"]!["location_mm"]!["x"]!, 6);
+        Assert.Equal(2000, (double)result["data"]!["location_mm"]!["y"]!, 6);
+        Assert.Equal(900, (double)result["data"]!["location_mm"]!["z"]!, 6);
+        Assert.Equal(expectedDegrees, (double)result["data"]!["rotation_degrees"]!, 6);
+    }
+
+    [Theory]
+    [InlineData("unhosted_rotate_rejected")]
+    [InlineData("unhosted_rotate_ignored")]
+    [InlineData("unhosted_rotate_moved_point")]
+    public void FailedOrIgnoredRotationRollsBackPlacement(string scenario)
+    {
+        var result = Run(scenario);
+        Assert.False(result.Value<bool>("success"));
+        Assert.Equal(0, result.Value<int>("committed"));
+        Assert.Equal(0, result.Value<int>("instances"));
+        Assert.Equal(1, result.Value<int>("rolledBack"));
     }
 
     [Theory]
@@ -155,11 +193,12 @@ namespace Autodesk.Revit.DB {
  public class Level:Element {public double Elevation,ProjectElevation;}
  public class Family {public FamilyPlacementType Placement;public bool Throw;public FamilyPlacementType FamilyPlacementType {get{if(Throw)throw new Exception("metadata unavailable");return Placement;}}}
  public class FamilySymbol:Element {public Family Family;public string FamilyName="fixture";public bool IsActive;public void Activate(){IsActive=true;}}
- public class XYZ {public double X,Y,Z;public XYZ(double x,double y,double z){X=x;Y=y;Z=z;}public double DistanceTo(XYZ p)=>Math.Sqrt(Math.Pow(X-p.X,2)+Math.Pow(Y-p.Y,2)+Math.Pow(Z-p.Z,2));}
- public class LocationPoint {public XYZ Point;}
+ public class XYZ {public double X,Y,Z;public XYZ(double x,double y,double z){X=x;Y=y;Z=z;}public static XYZ BasisZ=new XYZ(0,0,1);public static XYZ operator +(XYZ a,XYZ b)=>new XYZ(a.X+b.X,a.Y+b.Y,a.Z+b.Z);public double DistanceTo(XYZ p)=>Math.Sqrt(Math.Pow(X-p.X,2)+Math.Pow(Y-p.Y,2)+Math.Pow(Z-p.Z,2));}
+ public class Line {public XYZ Start,End;public static Line CreateBound(XYZ a,XYZ b)=>new Line{Start=a,End=b};}
+ public class LocationPoint {public XYZ Point;public double Rotation;}
  public class FamilyInstance:Element {public Element Host;public object Location;public ElementId LevelId;}
  public class Document {
-  public string Scenario;public Dictionary<long,Element> Elements=new Dictionary<long,Element>();public int Started,Committed,RolledBack,Calls,Instances;public bool HostOverload;
+  public string Scenario;public Dictionary<long,Element> Elements=new Dictionary<long,Element>();public int Started,Committed,RolledBack,Calls,Instances,RotateCalls;public bool HostOverload;
   public Factory Create=>new Factory(this);public Element GetElement(ElementId id)=>Elements.TryGetValue(id.Value,out var e)?e:null;public void Regenerate(){}
  }
  public class Factory {
@@ -177,6 +216,13 @@ namespace Autodesk.Revit.DB {
    var instance=(FamilyInstance)doc.GetElement(id);var location=(LocationPoint)instance.Location;
    if(!doc.Scenario.EndsWith("move_ignored"))location.Point=new XYZ(location.Point.X+delta.X,location.Point.Y+delta.Y,location.Point.Z+delta.Z);
    if(doc.Scenario.EndsWith("changed_level"))instance.LevelId=new ElementId(2);
+  }
+  public static void RotateElement(Document doc,ElementId id,Line axis,double angle){
+   doc.RotateCalls++;
+   if(doc.Scenario.EndsWith("rotate_rejected"))throw new Exception("Family constraint rejected rotation");
+   var instance=(FamilyInstance)doc.GetElement(id);var location=(LocationPoint)instance.Location;
+   if(!doc.Scenario.EndsWith("rotate_ignored"))location.Rotation+=angle;
+   if(doc.Scenario.EndsWith("rotate_moved_point"))location.Point=new XYZ(location.Point.X+1,location.Point.Y,location.Point.Z);
   }
  }
  public class FilteredElementCollector:IEnumerable<Element>{Document d;Type type;public FilteredElementCollector(Document doc){d=doc;}public FilteredElementCollector OfClass(Type t){type=t;return this;}public IEnumerator<Element> GetEnumerator()=>d.Elements.Values.Where(e=>type.IsInstanceOfType(e)).GetEnumerator();IEnumerator IEnumerable.GetEnumerator()=>GetEnumerator();}
@@ -201,6 +247,14 @@ public class PlacementProbe {
   if(scenario=="unknown_level")args["level"]="unknown";
   if(scenario=="missing_x")args.Remove("x");
   if(scenario=="nonfinite")args["x"]=double.NaN;
+  if(scenario=="rotation_nan")args["rotation_degrees"]=double.NaN;
+  if(scenario=="rotation_inf")args["rotation_degrees"]=double.PositiveInfinity;
+  if(scenario=="rotation_string")args["rotation_degrees"]="36";
+  if(scenario=="rotation_bool")args["rotation_degrees"]=true;
+  if(scenario=="unhosted_rotate_36"||scenario=="unhosted_rotate_rejected"||scenario=="unhosted_rotate_ignored"||scenario=="unhosted_rotate_moved_point")args["rotation_degrees"]=36;
+  if(scenario=="unhosted_rotate_neg90")args["rotation_degrees"]=-90;
+  if(scenario=="unhosted_rotate_0")args["rotation_degrees"]=0;
+  if(scenario=="unhosted_rotate_360")args["rotation_degrees"]=360;
   if(scenario=="unhosted"||scenario=="ignored_host"||scenario.StartsWith("unhosted_")){f.Placement=FamilyPlacementType.OneLevelBased;if(scenario!="ignored_host")args.Remove("host_id");else args["host_id"]=999;}
   if(scenario.Contains("level_relative"))((Level)d.Elements[1]).ProjectElevation=100;
   if(scenario=="unhosted_shared_level_relative")((Level)d.Elements[1]).Elevation=150;
@@ -208,7 +262,7 @@ public class PlacementProbe {
   if(Enum.TryParse<FamilyPlacementType>(scenario,out var placement))f.Placement=placement;
   var app=new Autodesk.Revit.UI.UIApplication{ActiveUIDocument=new Autodesk.Revit.UI.UIDocument{Document=d}};
   var r=new RvtMcp.Plugin.Handlers.CreatePointBasedElementHandler().Execute(app,args.ToString());
-  return JsonConvert.SerializeObject(new{success=r.Success,error=r.Error,data=r.Data,started=d.Started,committed=d.Committed,rolledBack=d.RolledBack,calls=d.Calls,instances=d.Instances,hostOverload=d.HostOverload,levelId=(d.GetElement(new ElementId(30)) as FamilyInstance)?.LevelId.Value});
+  return JsonConvert.SerializeObject(new{success=r.Success,error=r.Error,data=r.Data,started=d.Started,committed=d.Committed,rolledBack=d.RolledBack,calls=d.Calls,rotateCalls=d.RotateCalls,instances=d.Instances,hostOverload=d.HostOverload,levelId=(d.GetElement(new ElementId(30)) as FamilyInstance)?.LevelId.Value});
  }
 }
 """;

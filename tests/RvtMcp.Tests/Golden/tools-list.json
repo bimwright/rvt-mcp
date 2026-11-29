@@ -2120,7 +2120,7 @@
     },
     {
       "name": "revit_create_point_based_element",
-      "description_hash": "sha256:bca6104d60cd8e11cee3962c2e78baf0ee92a3141efb1bb61cf37a614d5dcfc5",
+      "description_hash": "sha256:8b427fd1ebd44fdd13e52e7a7142f8b0ccd144448253255aff2cf29515371001",
       "inputSchema": {
         "properties": {
           "host_id": {
@@ -2130,6 +2130,10 @@
           "level": {
             "description": "",
             "type": "String"
+          },
+          "rotation_degrees": {
+            "description": "",
+            "type": "Nullable`1"
           },
           "typeId": {
             "description": "",
