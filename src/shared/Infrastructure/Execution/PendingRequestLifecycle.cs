@@ -155,6 +155,46 @@ namespace RvtMcp.Plugin
             }
         }
 
+        public bool FailRaiseRejected(string status)
+        {
+            lock (_sync)
+            {
+                if (_state != 0 || _execution.Task.IsCompleted)
+                {
+                    Queued.TryRemove(this, out _);
+                    return false;
+                }
+                _state = 2;
+                Queued.TryRemove(this, out _);
+                var response = Pending("REVIT_REQUEST_NOT_STARTED", "completed", "not_started");
+                response["message"] = "Revit rejected ExternalEvent.Raise (" + (status ?? "unknown") + "); nothing ran.";
+                var json = response.ToString(Formatting.None);
+                _caller.TrySetResult(json);
+                _execution.TrySetResult(json);
+                return true;
+            }
+        }
+
+        public bool CancelIfNotStarted()
+        {
+            lock (_sync)
+            {
+                if (_state != 0 || _execution.Task.IsCompleted)
+                {
+                    Queued.TryRemove(this, out _);
+                    return false;
+                }
+                _state = 2;
+                Queued.TryRemove(this, out _);
+                var response = Pending("REVIT_REQUEST_NOT_STARTED", "completed", "not_started");
+                response["message"] = "Client disconnected before Revit started this request; nothing ran.";
+                var json = response.ToString(Formatting.None);
+                _caller.TrySetResult(json);
+                _execution.TrySetResult(json);
+                return true;
+            }
+        }
+
         // Same outcome as a timeout before start, delivered as soon as a blocking window is confirmed.
         private bool NotStartedNow()
         {

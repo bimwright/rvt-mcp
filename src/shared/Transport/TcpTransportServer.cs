@@ -173,12 +173,14 @@ namespace RvtMcp.Plugin
                 using var writer = new TransportResponseWriter(
                     new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true },
                     () => { try { client.Close(); } catch { } });
+                int authenticated = 0;
                 using var idleGuard = new Timer(_ =>
                 {
-                    if (!writer.IsIdleFor(IdleLimit)) return;
-                    Log("Closing idle client");
+                    var limit = Volatile.Read(ref authenticated) == 0 ? PreAuthIdleLimit : IdleLimit;
+                    if (!writer.IsIdleFor(limit)) return;
+                    Log(Volatile.Read(ref authenticated) == 0 ? "Closing unauthenticated idle client" : "Closing idle client");
                     try { client.Close(); } catch { }
-                }, null, IdleCheckPeriod, IdleCheckPeriod);
+                }, null, PreAuthCheckPeriod, PreAuthCheckPeriod);
 
                 var requestTimestamps = new System.Collections.Generic.Queue<DateTime>();
                 const int RateLimitMax = 20;
@@ -216,7 +218,6 @@ namespace RvtMcp.Plugin
                         break;
                     }
 
-                    writer.Touch();
                     if (string.IsNullOrWhiteSpace(line)) continue;
 
                     // Parse request
@@ -227,7 +228,8 @@ namespace RvtMcp.Plugin
                     }
                     catch
                     {
-                        continue;
+                        Log("Dropped connection after non-JSON frame");
+                        break;
                     }
 
                     string token = request.Value<string>("token");
@@ -243,6 +245,7 @@ namespace RvtMcp.Plugin
                         try { writer.WriteLine(denied); } catch { }
                         break; // drop the connection on auth failure
                     }
+                    Volatile.Write(ref authenticated, 1);
                     if (!_clientConnected) { _clientConnected = true; Log("Client connected"); }
                     writer.Touch();
 
@@ -302,24 +305,11 @@ namespace RvtMcp.Plugin
         private const int MaxLineBytes = 1024 * 1024; // 1 MiB
         // A truly idle gateway is released so another one can connect; a connection with a request in flight is never closed.
         private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(120);
-        private static readonly TimeSpan IdleCheckPeriod = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan PreAuthIdleLimit = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan PreAuthCheckPeriod = TimeSpan.FromSeconds(2);
 
         private static string ReadLineBounded(StreamReader reader, int maxBytes, out bool overflow)
-        {
-            overflow = false;
-            var sb = new System.Text.StringBuilder();
-            int count = 0;
-            while (true)
-            {
-                int ch = reader.Read();
-                if (ch == -1) return sb.Length == 0 ? null : sb.ToString();
-                if (ch == '\n') return sb.ToString();
-                if (ch == '\r') continue;
-                count++;
-                if (count > maxBytes) { overflow = true; return null; }
-                sb.Append((char)ch);
-            }
-        }
+            => BoundedLineReader.ReadLine(reader, maxBytes, out overflow);
 
         private void Log(string message)
         {

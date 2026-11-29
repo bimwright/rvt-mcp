@@ -476,6 +476,15 @@ namespace RvtMcp.Server
                         failure = ConnectFailure.Busy;
                         return null;
                     }
+                    if (RevitTargetBinding.Probe is SystemProcessProbe
+                        && desc.Pid > 0
+                        && !VerifyPipeServerPid(pipe, desc.Pid, out var actualServerPid))
+                    {
+                        try { pipe.Dispose(); } catch { }
+                        openedPipe = null;
+                        DiagnosticLog.Write("Gateway", $"Refused pipe {name}: expected PID {desc.Pid}, got PID {actualServerPid}", desc.HostYear.ToString());
+                        return null;
+                    }
                     var c = NewConn(pipe, desc);
                     openedPipe = null;
                     DiagnosticLog.Write("Gateway", $"Connected to {desc.TargetId} via Named Pipe: {name}", c.Year);
@@ -519,6 +528,21 @@ namespace RvtMcp.Server
                 DiagnosticLog.Write("Gateway", $"Connect to {desc.TargetId} failed ({ex.HResult:X8}): {ex.Message}", desc.HostYear.ToString());
                 return null;
             }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint serverProcessId);
+
+        internal static bool VerifyPipeServerPid(NamedPipeClientStream pipe, int expectedPid, out uint actualPid)
+        {
+            actualPid = 0;
+            if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
+                return true;
+            if (pipe == null || expectedPid <= 0)
+                return false;
+            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out actualPid))
+                return false;
+            return actualPid == (uint)expectedPid;
         }
 
         private static bool PipeExists(string name)
@@ -764,14 +788,30 @@ namespace RvtMcp.Server
             }
         }
 
+        internal const int MinServerMaxResponseLineBytes = 4 * 1024 * 1024;
+
+        private static int EffectiveMaxResponseLineBytes()
+        {
+            var configured = ServerState.Config?.MaxResponseBytesOrDefault ?? (1024 * 1024);
+            var scaled = configured > int.MaxValue / 2 ? int.MaxValue : configured * 2;
+            return Math.Max(MinServerMaxResponseLineBytes, scaled);
+        }
+
         private static void ReadLoop(object state)
         {
             var conn = (Conn)state;
             try
             {
+                var maxBytes = EffectiveMaxResponseLineBytes();
                 while (conn.Closed == 0)
                 {
-                    var line = conn.Reader.ReadLine();
+                    var line = BoundedLineReader.ReadLine(conn.Reader, maxBytes, out var overflow);
+                    if (overflow)
+                    {
+                        DiagnosticLog.Write("Gateway", $"Dropped oversized response frame (>{maxBytes} bytes) from {conn.TargetId}", conn.Year);
+                        CloseConn(conn);
+                        break;
+                    }
                     if (line == null) break;
                     if (string.IsNullOrWhiteSpace(line)) continue;
 

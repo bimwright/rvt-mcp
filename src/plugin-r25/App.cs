@@ -171,7 +171,9 @@ namespace RvtMcp.Plugin
                 };
 
                 _handler.Enqueue(pending);
-                _externalEvent.Raise();
+                var raiseStatus = _externalEvent.Raise();
+                if (raiseStatus != ExternalEventRequest.Accepted && raiseStatus != ExternalEventRequest.Pending)
+                    PendingRequestLifecycle.For(tcs).FailRaiseRejected(raiseStatus.ToString());
             });
             Transport = pipe;
         }

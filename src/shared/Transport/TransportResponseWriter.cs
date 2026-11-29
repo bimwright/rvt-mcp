@@ -13,6 +13,8 @@ namespace RvtMcp.Plugin
     internal sealed class TransportResponseWriter : IDisposable
     {
         private readonly BlockingCollection<string> _frames = new BlockingCollection<string>(256);
+        private readonly ConcurrentDictionary<PendingRequestLifecycle, byte> _activeLifecycles =
+            new ConcurrentDictionary<PendingRequestLifecycle, byte>();
         private const long MaxPendingBytes = 32L * 1024 * 1024;
         private long _pendingBytes;
         private readonly Action _onWriteFailure;
@@ -164,6 +166,7 @@ namespace RvtMcp.Plugin
             Touch();
             var lifecycle = PendingRequestLifecycle.For(tcs);
             lifecycle.Configure(id, request.Value<string>("operation_id"), WriteLine);
+            _activeLifecycles.TryAdd(lifecycle, 0);
             var seconds = request.Value<int?>("timeout_seconds");
             var timeout = RequestWait.EffectiveTimeout(seconds.HasValue ? TimeSpan.FromSeconds(seconds.Value) : (TimeSpan?)null);
             Timer timer = null;
@@ -176,6 +179,7 @@ namespace RvtMcp.Plugin
             tcs.Task.ContinueWith(task =>
             {
                 timer.Dispose();
+                _activeLifecycles.TryRemove(lifecycle, out _);
                 if (task.Status == TaskStatus.RanToCompletion) WriteLine(task.Result);
                 Touch();
                 Interlocked.Decrement(ref _inFlight);
@@ -197,8 +201,18 @@ namespace RvtMcp.Plugin
             }
         }
 
+        private void CancelQueuedRequests()
+        {
+            foreach (var lifecycle in _activeLifecycles.Keys)
+            {
+                if (lifecycle.CancelIfNotStarted())
+                    _activeLifecycles.TryRemove(lifecycle, out _);
+            }
+        }
+
         public void Dispose()
         {
+            CancelQueuedRequests();
             CompleteAdding();
             // Drain queued terminal frames, not unfinished Revit operations. If a peer is not reading,
             // the transport closes its stream after this deadline to abort the blocked writer.
