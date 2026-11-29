@@ -43,6 +43,7 @@
     <Compile Include="..\..\src\shared\Infrastructure\SendCodeSourceBuilder.cs" Link="Shared\Infrastructure\SendCodeSourceBuilder.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\SendCodeDocumentRewriter.cs" Link="Shared\Infrastructure\SendCodeDocumentRewriter.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Scripting\SendCodeCompiler.cs" Link="Shared\Infrastructure\Scripting\SendCodeCompiler.cs" />
+    <Compile Include="..\..\src\shared\Infrastructure\Scripting\SendCodeAssemblyLoader.cs" Link="Shared\Infrastructure\Scripting\SendCodeAssemblyLoader.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Scripting\ScriptCompileHints.cs" Link="Shared\Infrastructure\Scripting\ScriptCompileHints.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Scripting\ApiDescriber.cs" Link="Shared\Infrastructure\Scripting\ApiDescriber.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Scripting\ScriptReferences.cs" Link="Shared\Infrastructure\Scripting\ScriptReferences.cs" />
@@ -83,6 +84,7 @@
     <Compile Include="..\..\src\shared\Infrastructure\CaptureOutputResolver.cs" Link="Shared\Infrastructure\CaptureOutputResolver.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\CaptureOutputPath.cs" Link="Shared\Infrastructure\CaptureOutputPath.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\SchemaValidator.cs" Link="Shared\Infrastructure\SchemaValidator.cs" />
+    <Compile Include="..\..\src\shared\Infrastructure\ParameterUnitConverter.cs" Link="Shared\Infrastructure\ParameterUnitConverter.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Responses\ResponsePaging.cs" Link="Shared\Infrastructure\Responses\ResponsePaging.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\RequestWait.cs" Link="Shared\Infrastructure\Execution\RequestWait.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\PendingRequestLifecycle.cs" Link="Shared\Infrastructure\Execution\PendingRequestLifecycle.cs" />

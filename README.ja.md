@@ -137,7 +137,7 @@ rvt-mcp を使ったコミュニティ動画です。動画内のインストー
 
 ### 引数エラー
 
-必須パラメーターが欠けた呼び出しは実行されず、`INVALID_ARGUMENT` と `invalid_arguments`（`missing`、`did_you_mean` 付きの `unknown`、`received`、`expected`）を返します。パラメーター名は大文字と小文字を区別し、ツールによって snake_case と camelCase が混在するため、`did_you_mean` に従ってください。パラメーターでないキーがあっても呼び出しは止まりません。そのキーは無視され、結果の `_ignored_arguments` に一覧されます。変換できない値は従来どおり `An error occurred invoking '<tool>'.` を返し、正確な原因はサーバーの stderr に出力されます。
+必須パラメーターが欠けた呼び出しは実行されず、`INVALID_ARGUMENT` と `invalid_arguments`（`missing`、`did_you_mean` 付きの `unknown`、`received`、`expected`）を返します。パラメーター名は大文字と小文字を区別し、ツールによって snake_case と camelCase が混在するため、`did_you_mean` に従ってください。非 read-only ツールの未知キー、およびすべてのツール（`revit_batch_execute` のサブコマンドを含む）における安全性・範囲パラメーター（`dryRun`、`confirm`、`scope`、`viewId` など）を対象とする未知キーは、誤記による意図しない変更を防ぐため実行前に `INVALID_ARGUMENT` で拒否されます。read-only ツールの通常の未知キーは従来どおり実行され、結果の `_ignored_arguments` に一覧されます。変換できない値は従来どおり `An error occurred invoking '<tool>'.` を返し、正確な原因はサーバーの stderr に出力されます。
 
 ### send_code、ToolBaker、リボン、表示言語
 
@@ -406,7 +406,7 @@ Response guard は既定 **オン**。UTF-8 の警告は 65536 byte、強い警�
 
 **Revit を再起動した後は（Revit を 1 つしか開いていない場合でも）**、書き込み可能なセッションは `TARGET_CHANGED` を返し、`revit_switch_target` が 1 回呼ばれるまで待ちます。別のモデルが開いている可能性があるため、提案されたインスタンスを確認してから呼び出しを繰り返してください。
 
-`revit_switch_target` はセッションのルーティングを変えるため、非 read-only の注釈に従い `--read-only` では公開されません。全 toolset の read-only は102ツールです。起動時に `--read-only --target pid:<n>` を指定し、対象を変更するときはゲートウェイを再起動してください。一覧と現在の対象の参照は引き続き利用できます。
+`revit_switch_target` はセッションのルーティングを変えるため、非 read-only の注釈に従い `--read-only` では公開されません。全 toolset の read-only は106ツールです。起動時に `--read-only --target pid:<n>` を指定し、対象を変更するときはゲートウェイを再起動してください。一覧と現在の対象の参照は引き続き利用できます。
 
 ---
 
