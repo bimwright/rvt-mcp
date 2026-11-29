@@ -106,8 +106,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
             }
         }
         public ReportDetailViewModel SelectedDetail => _selectedDetail;
-        internal Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset)
-            => _runtime.LoadHistory(reportId, callOffset, elementOffset);
+        internal Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset, int callLimit = 1)
+            => _runtime.LoadHistory(reportId, callOffset, elementOffset, callLimit);
         public bool IsDeleteConfirmationPending => _deleteConfirmation;
         public string DeleteLabel => L.T(_deleteConfirmation ? "reports.delete.confirm" : "reports.delete.button");
         public bool CompactChangesExpanded

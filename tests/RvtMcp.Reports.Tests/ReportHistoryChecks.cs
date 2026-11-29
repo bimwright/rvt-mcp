@@ -15,10 +15,10 @@ internal static class ReportHistoryChecks
         using (var s = new Scenario(DisplayMode.Wide).Show())
         {
             var main = Thread.CurrentThread.ManagedThreadId;
-            var calls = 0; var worker = 0; var offset = -1;
-            s.Runtime.HistoryReader = (id, callOffset, elementOffset) =>
+            var calls = 0; var worker = 0; var offset = -1; var limit = -1;
+            s.Runtime.HistoryReader = (id, callOffset, elementOffset, callLimit) =>
             {
-                Interlocked.Increment(ref calls); worker = Thread.CurrentThread.ManagedThreadId; offset = elementOffset;
+                Interlocked.Increment(ref calls); worker = Thread.CurrentThread.ManagedThreadId; offset = elementOffset; limit = callLimit;
                 return new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
                     ["call_id"] = new string('a', 32), ["tool"] = "synthetic", ["status"] = "available",
                     ["record_id"] = "record-1", ["reason_status"] = "recorded", ["reason"] = new JObject { ["reason"] = "Synthetic request" },
@@ -28,7 +28,8 @@ internal static class ReportHistoryChecks
             Expect(calls == 0, "collapsed History performs no I/O");
             var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
             Expect(WaitFor(() => Texts(history).Contains("Synthetic request")), "expanded History shows the exact reason");
-            Expect(worker != main && calls == 1, "History reads once on a worker thread");
+            Expect(Visuals<TextBlock>(history).Count(t => t.Text.Contains("synthetic")) == 1, "one call is shown with its own element pagination");
+            Expect(worker != main && calls == 1 && limit == 1, "History reads one exact call on a worker thread");
             Expect(Texts(history).Contains("record-1") && Texts(history).Contains("old") && Texts(history).Contains("new"), "record ID and before/after are visible");
             var more = Visuals<Button>(history).Single(b => (b.Content as string) == "More elements"); Click(more);
             Expect(WaitFor(() => offset == 10 && calls == 2), "History pages elements independently");

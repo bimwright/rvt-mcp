@@ -79,7 +79,7 @@ internal static class Snapshots
         foreach (var mode in new[] { DisplayMode.Wide, DisplayMode.Compact })
             Shoot(directory, mode == DisplayMode.Wide ? "wide-history.png" : "compact-history.png", new Scenario(mode), s =>
             {
-                s.Runtime.HistoryReader = (id, c, e) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
                     ["call_id"] = new string('a', 32), ["model_key"] = new string('b', 64), ["tool"] = "synthetic_set_parameter", ["status"] = "available",
                     ["complete"] = true, ["success"] = true, ["record_id"] = "synthetic-record", ["reason_status"] = "recorded",
                     ["reason"] = new JObject { ["reason"] = "Synthetic coordination request" },

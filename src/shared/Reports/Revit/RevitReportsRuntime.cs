@@ -58,8 +58,8 @@ namespace RvtMcp.Plugin.Reports.Revit
         public IReadOnlyList<AgentReport> LoadReports() => ReportServices.Store.LoadNewest();
 
         public void DeleteReport(string reportId) => ReportServices.Store.Delete(reportId);
-        public Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset)
-            => new History.ReportHistoryLookup().Read(reportId, callOffset, elementOffset, 1, 10);
+        public Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset, int callLimit = 1)
+            => new History.ReportHistoryLookup().Read(reportId, callOffset, elementOffset, callLimit, 10);
 
         public void Post(Action action)
         {

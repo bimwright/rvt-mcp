@@ -44,8 +44,8 @@ internal sealed class FakeReportsRuntime : IReportsRuntime
         }
     }
 
-    public Func<string, int, int, Newtonsoft.Json.Linq.JObject> HistoryReader { get; set; }
-    public Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset) => HistoryReader?.Invoke(reportId, callOffset, elementOffset) ?? new Newtonsoft.Json.Linq.JObject { ["status"] = "no_provenance", ["calls"] = new Newtonsoft.Json.Linq.JArray() };
+    public Func<string, int, int, int, Newtonsoft.Json.Linq.JObject> HistoryReader { get; set; } = (id, offset, elements, limit) => null;
+    public Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset, int callLimit = 1) => HistoryReader?.Invoke(reportId, callOffset, elementOffset, callLimit) ?? new Newtonsoft.Json.Linq.JObject { ["status"] = "no_provenance", ["calls"] = new Newtonsoft.Json.Linq.JArray() };
     public void DeleteReport(string reportId)
     {
         lock (_gate) _reports.RemoveAll(r => r.ReportId == reportId);

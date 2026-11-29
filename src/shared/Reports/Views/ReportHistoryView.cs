@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -52,7 +53,7 @@ namespace RvtMcp.Plugin.Reports.Views
             var callOffset = detail.HistoryCallOffset; var elementOffset = detail.HistoryElementOffset;
             _content.Children.Clear(); Text(L.T("reports.history.loading"));
             JObject page;
-            try { page = await Task.Run(() => _vm.LoadHistory(reportId, callOffset, elementOffset)).ConfigureAwait(false); }
+            try { page = await Task.Run(() => _vm.LoadHistory(reportId, callOffset, elementOffset, 1)).ConfigureAwait(false); }
             catch { page = new JObject { ["status"] = "unavailable" }; }
             if (dispatcher.HasShutdownStarted) return;
             _ = dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
@@ -94,7 +95,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 () => { _detail.HistoryCallOffset++; _detail.HistoryElementOffset = 0; Load(); });
             Add(actions, "reports.history.previousElements", _detail.HistoryElementOffset > 0,
                 () => { _detail.HistoryElementOffset = Math.Max(0, _detail.HistoryElementOffset - 10); Load(); });
-            Add(actions, "reports.history.nextElements", calls?.First?["next_element_offset"]?.Type == JTokenType.Integer,
+            Add(actions, "reports.history.nextElements", calls?.OfType<JObject>().FirstOrDefault(c => c["next_element_offset"]?.Type == JTokenType.Integer)?["next_element_offset"]?.Type == JTokenType.Integer,
                 () => { _detail.HistoryElementOffset += 10; Load(); });
         }
         private static string Status(string code) => L.T("reports.history.status." + (code ?? "unavailable"));
