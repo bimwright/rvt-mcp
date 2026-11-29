@@ -63,7 +63,8 @@ namespace RvtMcp.Plugin
                     DefaultHint);
             }
 
-            foreach (var required in GetRequiredFields(schema))
+            var requiredFields = new HashSet<string>(GetRequiredFields(schema), StringComparer.Ordinal);
+            foreach (var required in requiredFields)
             {
                 if (parameters[required] == null)
                     return SchemaValidationResult.Fail(
@@ -80,6 +81,7 @@ namespace RvtMcp.Plugin
                 var name = prop.Name;
                 var actual = parameters[name];
                 if (actual == null) continue; // optional + absent = OK
+                if (actual.Type == JTokenType.Null && !requiredFields.Contains(name)) continue; // optional + null matches RequestJsonSettings (NullValueHandling.Ignore)
 
                 var propSchema = prop.Value as JObject;
                 if (propSchema == null) continue;

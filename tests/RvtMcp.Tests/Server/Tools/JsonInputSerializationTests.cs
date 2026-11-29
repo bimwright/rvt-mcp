@@ -102,5 +102,27 @@ namespace RvtMcp.Tests
             Assert.Equal("benchmark", wire["parameters"].Value<string>("Drawn By"));
             Assert.Equal(50, wire["parameters"].Value<int>("Scale"));
         }
+
+        [Fact]
+        public async Task Create_point_based_element_optional_nulls_and_nonfinite_match_schema_validator()
+        {
+            const string pointSchema = @"{""type"":""object"",""properties"":{""typeId"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},""level"":{""type"":""string""},""host_id"":{""type"":""integer""},""rotation_degrees"":{""type"":""number""}},""required"":[""typeId"",""x"",""y""]}";
+            var settings = (Newtonsoft.Json.JsonSerializerSettings)typeof(ToolGateway)
+                .GetField("RequestJsonSettings", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+
+            var sentNull = await Capture.Send(() => CreateTools.CreatePointBasedElement(10, 2500, 2000, 0, "", null, null));
+            var wireNull = Newtonsoft.Json.JsonConvert.SerializeObject(sentNull.Parameters, settings);
+            Assert.DoesNotContain("rotation_degrees", wireNull);
+            Assert.DoesNotContain("host_id", wireNull);
+            Assert.True(RvtMcp.Plugin.SchemaValidator.Validate(pointSchema, wireNull).IsValid);
+
+            var sentNan = await Capture.Send(() => CreateTools.CreatePointBasedElement(10, 2500, 2000, 0, "", null, double.NaN));
+            var wireNan = Newtonsoft.Json.JsonConvert.SerializeObject(sentNan.Parameters, settings);
+            Assert.False(RvtMcp.Plugin.SchemaValidator.Validate(pointSchema, wireNan).IsValid);
+
+            var sentInf = await Capture.Send(() => CreateTools.CreatePointBasedElement(10, 2500, 2000, 0, "", null, double.PositiveInfinity));
+            var wireInf = Newtonsoft.Json.JsonConvert.SerializeObject(sentInf.Parameters, settings);
+            Assert.False(RvtMcp.Plugin.SchemaValidator.Validate(pointSchema, wireInf).IsValid);
+        }
     }
 }

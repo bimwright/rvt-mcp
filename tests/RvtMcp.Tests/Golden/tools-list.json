@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 260,
+  "tool_count": 259,
   "tools": [
     {
       "name": "revit_acquire_coordinates_from_link",
@@ -2120,7 +2120,7 @@
     },
     {
       "name": "revit_create_point_based_element",
-      "description_hash": "sha256:8b427fd1ebd44fdd13e52e7a7142f8b0ccd144448253255aff2cf29515371001",
+      "description_hash": "sha256:55d96d68f4acdfa7482919f71d515b1a4799da95b4cf37e505f4d39728eb90d5",
       "inputSchema": {
         "properties": {
           "host_id": {
@@ -6547,44 +6547,6 @@
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
-      }
-    },
-    {
-      "name": "revit_probe_extrusion_sketch",
-      "description_hash": "sha256:93497f581cbbe6266e39909d2a5b131d3d75e1b20c019802d44540b242086808",
-      "inputSchema": {
-        "properties": {
-          "commitProbe": {
-            "description": "",
-            "type": "Boolean"
-          },
-          "createDimension": {
-            "description": "",
-            "type": "Boolean"
-          },
-          "createReferencePlane": {
-            "description": "",
-            "type": "Boolean"
-          },
-          "extrusionId": {
-            "description": "",
-            "type": "Nullable`1"
-          },
-          "modelPath": {
-            "description": "",
-            "type": "String"
-          }
-        },
-        "required": [
-          "modelPath"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": true
       }
     },
     {
