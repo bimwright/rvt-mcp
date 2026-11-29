@@ -18,6 +18,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
             Links = links.Select(link => new ReportLinkViewModel(
                 report.Documents?.FirstOrDefault(d => d != null && d.Ref == link.Doc), link, navigation, activeDocument)).ToList();
             Changes = new ChangeSectionViewModel(report.Changes, report.Documents, navigation, activeDocument);
+            Calls = report.Changes?.Calls?.Where(call => call != null).Select(call => new ReportCallViewModel(call)).ToList()
+                ?? new List<ReportCallViewModel>();
         }
         public AgentReport Report { get; }
         public string Summary => Report.Summary;
@@ -29,6 +31,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public MarkdownParseResult Body { get; }
         public IReadOnlyList<ReportLinkViewModel> Links { get; }
         public ChangeSectionViewModel Changes { get; }
+        public IReadOnlyList<ReportCallViewModel> Calls { get; }
         internal bool HistoryExpanded;
         internal int HistoryCallOffset, HistoryElementOffset;
         // Reading state belongs to the detail, not a disposable Compact/Wide visual tree.

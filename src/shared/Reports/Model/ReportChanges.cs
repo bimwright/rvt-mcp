@@ -28,6 +28,11 @@ namespace RvtMcp.Plugin.Reports.Model
         [JsonProperty("at")] public string At { get; set; }
         [JsonProperty("model_key")] public string ModelKey { get; set; }
         [JsonProperty("history_requested")] public bool HistoryRequested { get; set; }
+        [JsonProperty("success", NullValueHandling = NullValueHandling.Ignore)] public bool? Success { get; set; }
+        [JsonProperty("read_only", NullValueHandling = NullValueHandling.Ignore)] public bool? ReadOnly { get; set; }
+        [JsonProperty("document_id", NullValueHandling = NullValueHandling.Ignore)] public string DocumentId { get; set; }
+        [JsonProperty("document_title", NullValueHandling = NullValueHandling.Ignore)] public string DocumentTitle { get; set; }
+        [JsonProperty("is_family_document", NullValueHandling = NullValueHandling.Ignore)] public bool? IsFamilyDocument { get; set; }
     }
 
     public sealed class ReportDocumentChanges

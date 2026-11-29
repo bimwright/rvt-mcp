@@ -36,7 +36,7 @@ namespace RvtMcp.Plugin.Reports.History
             var calls = new JArray();
             foreach (var reference in refs.Skip(callOffset).Take(callLimit).OfType<JObject>())
                 calls.Add(ReadCall(reference, elementOffset, elementLimit));
-            return new JObject { ["report_id"] = reportId, ["scope"] = changes?["scope"] ?? report["source"]?["capture_scope"] ?? "process",
+            return new JObject { ["report_id"] = reportId, ["scope"] = Scope(changes?["scope"]) ?? Scope((report["source"] as JObject)?["capture_scope"]) ?? "process",
                 ["status"] = refs.Count == 0 ? "no_provenance" : "references", ["total_calls"] = refs.Count,
                 ["call_offset"] = callOffset, ["next_call_offset"] = callOffset + callLimit < refs.Count ? (JToken)(callOffset + callLimit) : JValue.CreateNull(),
                 ["calls"] = calls };
@@ -48,7 +48,9 @@ namespace RvtMcp.Plugin.Reports.History
             var session = reference.Value<string>("client_session");
             var model = reference.Value<string>("model_key");
             var result = new JObject { ["call_id"] = call, ["client_session"] = session, ["model_key"] = model,
-                ["tool"] = reference["tool"]?.DeepClone(), ["status"] = "unavailable", ["elements"] = new JArray() };
+                ["tool"] = reference["tool"]?.DeepClone(), ["success"] = reference["success"]?.DeepClone(),
+                ["read_only"] = reference["read_only"]?.DeepClone(), ["document_id"] = reference["document_id"]?.DeepClone(),
+                ["document_title"] = reference["document_title"]?.DeepClone(), ["status"] = "unavailable", ["elements"] = new JArray() };
             if (!IsId(call) || !IsId(session)) { result["status"] = "invalid_reference"; return result; }
             if (reference.Value<bool?>("history_requested") != true) { result["status"] = "disabled"; return result; }
             if (model?.Length != 64 || model.Any(c => !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')))
@@ -96,9 +98,16 @@ FROM change_call_elements WHERE call_id=$call ORDER BY element_id LIMIT $limit O
                 }
             }
             catch (Exception ex) when (ex is SqliteException || ex is IOException || ex is UnauthorizedAccessException)
-            { result["status"] = "unavailable"; result["elements"] = new JArray(); }
+            {
+                // A partial read must not keep stale evidence fields alongside an "unavailable" status.
+                result = new JObject { ["call_id"] = call, ["client_session"] = session, ["model_key"] = model,
+                    ["tool"] = reference["tool"]?.DeepClone(), ["success"] = reference["success"]?.DeepClone(),
+                    ["read_only"] = reference["read_only"]?.DeepClone(), ["document_id"] = reference["document_id"]?.DeepClone(),
+                    ["document_title"] = reference["document_title"]?.DeepClone(), ["status"] = "unavailable", ["elements"] = new JArray() };
+            }
             return result;
         }
+        private static string Scope(JToken value) => value?.Type == JTokenType.String ? value.Value<string>() : null;
         private static bool IsId(string id) => id?.Length == 32 && Guid.TryParseExact(id, "N", out _);
         private static JToken Json(string value)
         {

@@ -92,8 +92,14 @@ namespace RvtMcp.Plugin.Reports.Changes
                 Accumulate(state, command);
                 var keys = command.Documents.Select(d => d.Document.ModelKey).Distinct().ToList();
                 if (keys.Count == 0) keys.Add(null);
+                var at = ReportJson.FormatUtc(DateTime.UtcNow);
+                // A call is only "succeeded" when neither the early handler result nor the final
+                // durable outcome reported a failure; any explicit false is sticky. Both null = legacy unknown.
+                var success = context.ExecutionSucceeded == false || context.Success == false ? false : context.Success ?? context.ExecutionSucceeded;
                 foreach (var key in keys) state.Calls.Add(new ReportCallReference { CallId = context.CallId, Session = context.Session,
-                    Tool = tool, At = ReportJson.FormatUtc(DateTime.UtcNow), ModelKey = key, HistoryRequested = context.HistoryRequested });
+                    Tool = tool, At = at, ModelKey = key, HistoryRequested = context.HistoryRequested,
+                    Success = success, ReadOnly = context.ReadOnly, DocumentId = context.DocumentId,
+                    DocumentTitle = context.DocumentTitle, IsFamilyDocument = context.IsFamilyDocument });
                 var entry = new PendingCapture { Id = context.CallId, Session = context.Session, Sequence = state.LastSequence,
                     State = state, Elements = state.Documents.Sum(d => d.Elements.Count) };
                 _captureIds.Add(entry.Id, _captures.AddLast(entry));
@@ -136,6 +142,26 @@ namespace RvtMcp.Plugin.Reports.Changes
                 foreach (var capture in _captures) Mark(capture.State, token);
                 foreach (var state in _retained.Values) Mark(state, token);
             }
+        }
+
+        public void SetOutcome(string callId, bool success)
+        {
+            lock (_lock)
+            {
+                if (_captureIds.TryGetValue(callId, out var capture))
+                {
+                    SetOutcome(capture.Value.State, callId, success);
+                    return;
+                }
+                foreach (var state in _retained.Values)
+                    SetOutcome(state, callId, success);
+            }
+        }
+
+        private static void SetOutcome(State state, string callId, bool success)
+        {
+            foreach (var call in state.Calls)
+                if (call.CallId == callId) call.Success = success;
         }
 
         public ReportChangeSet TakeForReport(string taskId, Func<AgentReport> loadPrevious = null, ReportSubmissionScope scope = null)
@@ -341,6 +367,8 @@ namespace RvtMcp.Plugin.Reports.Changes
         }
 
         private static ReportCallReference CopyCall(ReportCallReference call) => new ReportCallReference { CallId = call.CallId,
-            Session = call.Session, Tool = call.Tool, At = call.At, ModelKey = call.ModelKey, HistoryRequested = call.HistoryRequested };
+            Session = call.Session, Tool = call.Tool, At = call.At, ModelKey = call.ModelKey, HistoryRequested = call.HistoryRequested,
+            Success = call.Success, ReadOnly = call.ReadOnly, DocumentId = call.DocumentId, DocumentTitle = call.DocumentTitle,
+            IsFamilyDocument = call.IsFamilyDocument };
     }
 }

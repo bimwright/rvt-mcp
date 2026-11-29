@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows.Controls;
 using Newtonsoft.Json.Linq;
+using RvtMcp.Plugin.Reports.Model;
 using RvtMcp.Plugin.Reports.Presentation;
 using RvtMcp.Plugin.Reports.Views;
 using static H;
@@ -10,8 +12,50 @@ using static H;
 internal static class ReportHistoryChecks
 {
     private static string Texts(System.Windows.DependencyObject root) => string.Join(" ", Visuals<TextBlock>(root).Select(t => t.Text));
+
     public static void History()
     {
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            s.Runtime.HistoryReader = (id, c, e, limit) => throw new System.IO.IOException("synthetic unavailable");
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("unavailable")), "failed History reads have a visible, explicit status");
+        }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            // A real SQLite row always carries a boolean success; missing outcome only occurs on a
+            // non-"available" status (legacy report whose ReportCallReference has no success field).
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                ["status"] = "pending_or_missing", ["reason_status"] = "unknown" }) };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("outcome not recorded")), "an older History record never claims success without its outcome");
+            Expect(!Texts(history).Contains("Succeeded"), "missing outcome is not rendered as success");
+        }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                ["status"] = "available", ["reason_status"] = "unknown", ["success"] = true,
+                ["elements"] = new JArray(new JObject { ["id"] = 101, ["kind"] = "modified",
+                    ["before"] = new JObject { ["parameter"] = "Comments", ["value"] = "Before", ["display"] = "Before" },
+                    ["after"] = new JObject { ["parameter"] = "Comments", ["value"] = "After", ["display"] = "After" } }) }) };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("unknown") && Texts(history).Contains("Before") && Texts(history).Contains("After")), "unknown reason is visible alongside parameter before/after values");
+        }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            // Out-of-range call page: references exist but this page is empty. The view must show the
+            // empty-state text, never a raw key like "reports.history.status.references".
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray() };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("no exact History references")), "an empty call page has a visible empty state");
+            Expect(!Texts(history).Contains("reports.history.status"), "no raw localization key leaks on an empty page");
+        }
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("no exact History references")), "empty provenance has a visible empty state");
+        }
+
         using (var s = new Scenario(DisplayMode.Wide).Show())
         {
             var main = Thread.CurrentThread.ManagedThreadId;
@@ -22,7 +66,9 @@ internal static class ReportHistoryChecks
                 return new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
                     ["call_id"] = new string('a', 32), ["tool"] = "synthetic", ["status"] = "available",
                     ["record_id"] = "record-1", ["reason_status"] = "recorded", ["reason"] = new JObject { ["reason"] = "Synthetic request" },
-                    ["elements"] = new JArray(new JObject { ["id"] = 1, ["kind"] = "modified", ["before"] = "old", ["after"] = "new" }),
+                    ["elements"] = new JArray(new JObject { ["id"] = 1, ["kind"] = "modified",
+                        ["before"] = new JObject { ["parameter"] = "Comments", ["value"] = "old" },
+                        ["after"] = new JObject { ["parameter"] = "Comments", ["value"] = "new" } }),
                     ["next_element_offset"] = elementOffset == 0 ? (JToken)10 : JValue.CreateNull() }) };
             };
             Expect(calls == 0, "collapsed History performs no I/O");
@@ -38,4 +84,85 @@ internal static class ReportHistoryChecks
             Expect(compact.IsExpanded && WaitFor(() => Texts(compact).Contains("Synthetic request")), "History expansion and page survive a mode switch");
         }
     }
+
+    public static void TaskCalls()
+    {
+        var mutating = CallsPanel(DisplayMode.Wide, FailedMutatingReport());
+        Expect(mutating.Text.Contains("set_element_parameter_values") && mutating.Text.Contains("get_current_view_info"), "every call is listed");
+        Expect(mutating.Text.Contains("Failed") && mutating.Text.Contains("Succeeded"), "both outcomes are rendered");
+        Expect(mutating.Text.Contains("DEMO-A.rvt"), "document title is shown");
+        Expect(mutating.Buttons == 0, "document title is plain text, not a dead navigation button");
+        Expect(mutating.Text.Contains("some recorded changes may still have committed"), "failed mutating call warns about partial commits");
+        Expect(!mutating.Text.Contains("reports.history."), "no raw localization keys leak");
+        var readOnly = CallsPanel(DisplayMode.Wide, ReadOnlyFailureReport());
+        Expect(readOnly.Text.Contains("Failed"), "failed query is marked failed");
+        Expect(!readOnly.Text.Contains("some recorded changes may still have committed"), "read-only query failure has no partial-commit warning");
+        var compact = CallsPanel(DisplayMode.Compact, ReadOnlyFailureReport());
+        Expect(compact.PanelExists && compact.Text.Contains("get_rooms") && compact.Text.Contains("Failed") && compact.Text.Contains("Read-only"),
+            "compact mode shows the same outcomes, read-only note and plain document title");
+        Expect(compact.Buttons == 0, "compact document title is not a dead navigation button");
+    }
+
+    private static (bool PanelExists, string Text, int Buttons) CallsPanel(DisplayMode mode, AgentReport report)
+    {
+        var s = new Scenario(mode, reports: new List<AgentReport> { report });
+        try
+        {
+            s.Show();
+            s.Select(report.ReportId);
+            var root = mode == DisplayMode.Wide ? (System.Windows.DependencyObject)s.Wide : s.Compact;
+            var calls = Visuals<Panel>(root).FirstOrDefault(p => (p.Tag as string) == "ReportCalls");
+            return (calls != null, calls == null ? "" : string.Join(" ", Visuals<TextBlock>(calls).Select(t => t.Text)),
+                calls == null ? -1 : Visuals<Button>(calls).Count());
+        }
+        finally { s.Dispose(); }
+    }
+
+    private static AgentReport FailedMutatingReport() => new AgentReport
+    {
+        ReportId = "callsr1", TaskId = "calls-task", Outcome = "failed", Summary = "failed call with a recorded change",
+        CreatedUtc = DemoData.Local(0, 9, 0),
+        Documents = new List<ReportDocument> { DemoData.DocA() },
+        Changes = new ReportChanges
+        {
+            Complete = true,
+            // null entry = legacy corrupt report row: it must be skipped, not crash the detail view.
+            Calls = new List<ReportCallReference>
+            {
+                null,
+                new ReportCallReference
+                {
+                    CallId = new string('a', 32), Session = new string('b', 32), Tool = "set_element_parameter_values",
+                    At = DemoData.Local(0, 9, 0), ModelKey = "demo-key-a", HistoryRequested = true, Success = false,
+                    DocumentId = DemoData.TokenA, DocumentTitle = "DEMO-A.rvt"
+                },
+                new ReportCallReference
+                {
+                    CallId = new string('c', 32), Session = new string('b', 32), Tool = "get_current_view_info",
+                    At = DemoData.Local(0, 9, 1), ModelKey = "demo-key-a", HistoryRequested = true, Success = true, ReadOnly = true
+                }
+            },
+            Documents = new List<ReportDocumentChanges> { DemoData.Group("d0", null, new[] { DemoData.Changed(1, "Walls") }, null) }
+        }
+    };
+
+    private static AgentReport ReadOnlyFailureReport() => new AgentReport
+    {
+        ReportId = "callsr2", TaskId = "read-only-task", Outcome = "failed", Summary = "failed read-only query",
+        CreatedUtc = DemoData.Local(0, 9, 0),
+        Documents = new List<ReportDocument> { DemoData.DocA() },
+        Changes = new ReportChanges
+        {
+            Complete = true,
+            Calls = new List<ReportCallReference>
+            {
+                new ReportCallReference
+                {
+                    CallId = new string('d', 32), Session = new string('b', 32), Tool = "get_rooms",
+                    At = DemoData.Local(0, 9, 0), ModelKey = "demo-key-a", HistoryRequested = true, Success = false,
+                    ReadOnly = true, DocumentTitle = "DEMO-A.rvt"
+                }
+            }
+        }
+    };
 }

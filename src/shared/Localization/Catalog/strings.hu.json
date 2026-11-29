@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "Sikertelen",
+  "reports.history.callFailedChanges": "Ez a hívás sikertelen volt; egyes rögzített módosítások mégis érvényesülhettek.",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "Ehhez a híváshoz nincs rögzített eleummódosítás.",
   "update.whatsNew": "Újdonságok",
-  "update.previewPrompt": "Frissítési prompt előnézete"
+  "update.previewPrompt": "Frissítési prompt előnézete",
+  "reports.calls.title": "Feladatműveletek",
+  "reports.history.callSucceeded": "Sikeres",
+  "reports.history.readOnly": "Csak olvasás; a modell nem változott",
+  "reports.history.callUnknown": "A korábbi előzmény nem rögzítette a végeredményt"
 }

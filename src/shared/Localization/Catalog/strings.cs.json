@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "Selhalo",
+  "reports.history.callFailedChanges": "Toto volání selhalo; některé zaznamenané změny se přesto mohly uložit.",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "Pro tento požadavek nebyly zaznamenány žádné změny prvků.",
   "update.whatsNew": "Co je nového",
-  "update.previewPrompt": "Náhled promptu pro aktualizaci"
+  "update.previewPrompt": "Náhled promptu pro aktualizaci",
+  "reports.calls.title": "Aktivita úlohy",
+  "reports.history.callSucceeded": "Úspěšné",
+  "reports.history.readOnly": "Dotaz pouze pro čtení; model nebyl změněn",
+  "reports.history.callUnknown": "Starší záznam neobsahuje konečný výsledek"
 }

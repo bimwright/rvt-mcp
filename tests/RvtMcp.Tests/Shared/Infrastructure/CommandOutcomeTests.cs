@@ -127,10 +127,19 @@ namespace RvtMcp.Tests
             var normalize = source.IndexOf("CommandOutcome.Normalize(", StringComparison.Ordinal);
             var fileLog = source.IndexOf("McpLogger.TryLog(request.CommandName, request.ParamsJson, outcome.Success", StringComparison.Ordinal);
             var sessionLog = source.IndexOf("Success = outcome.Success", StringComparison.Ordinal);
+            var reportLog = source.IndexOf("ReportChangeBuffer.Shared.SetOutcome(request.ReportContext.CallId, outcome.Success)", StringComparison.Ordinal);
+            var publish = source.IndexOf("PublishHistory(request, history, outcome.Success", StringComparison.Ordinal);
+            var persist = source.IndexOf("failureScope.PersistFinal(preGuard)", StringComparison.Ordinal);
 
             Assert.True(guard >= 0 && normalize > guard, "outcome must be judged after the size guard");
             Assert.True(fileLog > normalize, "mcp-calls.jsonl (History of past sessions) must log the outcome");
             Assert.True(sessionLog > normalize, "History must record the outcome");
+            Assert.True(reportLog > normalize, "the report must use the same final outcome as History and the toast");
+            Assert.True(publish > persist, "History must not record success before the durable final outcome is settled");
+            Assert.True(reportLog > 0 && reportLog > source.IndexOf("if ((!logged || !journaled)", StringComparison.Ordinal),
+                "SetOutcome must run AFTER the second PersistFinal, so the report reflects the final settled outcome");
+            Assert.Contains("if (history == null) return null;", source); // no NullReferenceException when History is disabled
+            Assert.DoesNotContain("request.ReportContext?.TaskId", source);
             Assert.DoesNotContain("Success = result.Success", source);
 
             var toast = source.IndexOf("_toastNotifier?.OnCompleted(", sessionLog, StringComparison.Ordinal);
@@ -152,6 +161,16 @@ namespace RvtMcp.Tests
                 var source = File.ReadAllText(Path.Combine(root, "src", "plugin-r" + year, "App.cs"));
                 Assert.Contains("ExpectedContextGeneration = request.Value<long?>(\"expected_context_generation\")", source);
             }
+        }
+
+        [Fact]
+        public void Read_only_and_no_change_calls_do_not_synthesize_empty_history_documents()
+        {
+            // P0-2 regression guard: HistorySnapshot must return null when no real documents changed,
+            // so ChangeHistoryTransfer.Publish writes nothing and ordinary reads never touch SQLite.
+            var source = ReadSource("Infrastructure/ChangeTracking", "McpChangeTracker.cs");
+            var history = source.Substring(source.IndexOf("public JObject HistorySnapshot(", StringComparison.Ordinal));
+            Assert.DoesNotContain("_documents.Count == 0", history); // no empty-active-model synthesis
         }
 
         [Fact]

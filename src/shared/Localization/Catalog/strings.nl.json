@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "Mislukt",
+  "reports.history.callFailedChanges": "Deze aanroep is mislukt; sommige geregistreerde wijzigingen zijn mogelijk toch doorgevoerd.",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "Voor deze aanroep zijn geen elementwijzigingen geregistreerd.",
   "update.whatsNew": "Wat is er nieuw",
-  "update.previewPrompt": "Updateprompt bekijken"
+  "update.previewPrompt": "Updateprompt bekijken",
+  "reports.calls.title": "Taakactiviteit",
+  "reports.history.callSucceeded": "Geslaagd",
+  "reports.history.readOnly": "Alleen-lezen query; geen modelwijzigingen",
+  "reports.history.callUnknown": "Geen eindresultaat geregistreerd"
 }

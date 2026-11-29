@@ -72,6 +72,7 @@ internal static class Program
             Check("28 Reduced motion", ReportFinishChecks.Motion),
             Check("29 Per-mode reading positions", ReportFinishChecks.ModeReading),
             Check("30 Exact History evidence", ReportHistoryChecks.History),
+            Check("31 Task activity call trace", ReportHistoryChecks.TaskCalls),
         };
         if (number != null)
         {

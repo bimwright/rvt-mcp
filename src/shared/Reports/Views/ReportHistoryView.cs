@@ -67,23 +67,30 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             _content.Children.Clear();
             var calls = page?["calls"] as JArray;
-            if (calls == null || calls.Count == 0) Text(Status(page?.Value<string>("status")));
+            if (calls == null || calls.Count == 0) Text(Status(page?.Value<string>("status") == "references" ? "no_provenance" : page?.Value<string>("status")));
             else foreach (var token in calls)
             {
                 var call = token as JObject;
                 if (call == null) continue;
                 Text((call.Value<string>("tool") ?? "") + " · " + call.Value<string>("call_id"));
                 Text(Status(call.Value<string>("status")));
+                var outcome = call.Value<bool?>("success");
+                Text(outcome == false ? L.T("reports.history.callFailed")
+                    : outcome == true ? L.T("reports.history.callSucceeded") : L.T("reports.history.callUnknown"));
+                if (call.Value<bool?>("read_only") == true) Text(L.T("reports.history.readOnly"));
+                else if (outcome == false && call.Value<int?>("total_elements") > 0) Text(L.T("reports.history.callFailedChanges"));
                 if (call["model_key"]?.Type == JTokenType.String) Text(L.T("reports.history.model") + ": " + call.Value<string>("model_key"));
                 if (call.Value<string>("status") != "available") continue;
                 if (call.Value<bool?>("complete") == false) Text(L.T("reports.changes.incomplete"));
-                if (call.Value<bool?>("success") == false) Text(L.T("reports.history.callFailed"));
                 Text(L.T("reports.history.record") + ": " + (call.Value<string>("record_id") ?? "—"));
                 Text(L.T("reports.history.reason") + ": " + Status(call.Value<string>("reason_status")));
                 if (call["reason"] != null && call["reason"].Type != JTokenType.Null) Text(Value(call["reason"]));
-                foreach (var element in call["elements"] as JArray ?? new JArray())
+                var elements = call["elements"] as JArray ?? new JArray();
+                if (elements.Count == 0) Text(L.T("reports.history.noElements"));
+                foreach (var element in elements)
                 {
-                    Text(element.Value<string>("kind") + " · " + element.Value<long>("id") + " · " + element.Value<string>("category"));
+                    Text(string.Join(" · ", new[] { element.Value<string>("kind"), "#" + element.Value<long>("id"), element.Value<string>("category") }
+                        .Where(part => !string.IsNullOrEmpty(part))));
                     Text(L.T("reports.history.before") + ": " + Value(element["before"]));
                     Text(L.T("reports.history.after") + ": " + Value(element["after"]));
                 }
@@ -102,6 +109,14 @@ namespace RvtMcp.Plugin.Reports.Views
         private static string Value(JToken value)
         {
             if (value == null || value.Type == JTokenType.Null) return L.T("reports.history.notCaptured");
+            // A stored parameter row is { parameter, value, display, truncated }: show it as a readable pair.
+            if (value is JObject obj && obj["value"] != null && obj["value"].Type != JTokenType.Null)
+            {
+                var display = obj["display"]?.Type == JTokenType.String ? obj.Value<string>("display") : obj["value"].ToString(Formatting.None);
+                var prefix = obj["parameter"]?.Type == JTokenType.String ? obj.Value<string>("parameter") + " = " : "";
+                var suffix = obj.Value<bool?>("truncated") == true ? " … " + L.T("reports.history.valueTruncated") : "";
+                return prefix + display + suffix;
+            }
             var text = value.ToString(Formatting.None);
             return text.Length <= 2048 ? text : text.Substring(0, 2048) + "… " + L.T("reports.history.valueTruncated");
         }

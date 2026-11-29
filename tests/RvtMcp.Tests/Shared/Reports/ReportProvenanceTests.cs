@@ -33,6 +33,56 @@ namespace RvtMcp.Tests.Shared.Reports
             new ReportSource { ClientSession = session }, _buffer, _store, new ReportSubmissionScope { Session = session, CallIds = ids });
         private static long[] Added(ReportBuildResult report) => report.Report.Changes.Documents.SelectMany(d => d.Added).Select(e => e.Id).ToArray();
 
+        [Fact] public void Recorded_success_uses_the_final_outcome_not_an_early_result()
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var document = new CommandDocumentChanges { Document = new ReportDocument { Token = "doc", ModelKey = new string('c', 64) } };
+            var command = new CommandChanges(); command.Documents.Add(document);
+            _buffer.Push(command, new ReportCallContext { CallId = id, Session = A, Success = true, ExecutionSucceeded = false }, "synthetic");
+            var report = Submit(A, "final", id).Report;
+            Assert.False(report.Changes.Calls.Single().Success);
+            Assert.NotNull(report.Changes.Calls.Single().At);
+            DateTime.ParseExact(report.Changes.Calls.Single().At, "o", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind);
+            var reloaded = _store.LoadForTask("final", A);
+            Assert.Equal(report.ReportId, reloaded.ReportId);
+            Assert.False(reloaded.Changes.Calls.Single().Success);
+            Assert.Equal(report.Changes.Calls.Single().At, reloaded.Changes.Calls.Single().At);
+        }
+        [Fact] public void Final_outcome_only_updates_the_matching_call_even_after_a_failed_report_save()
+        {
+            var own = Push(A, 1); var other = Push(B, 2);
+            // Both calls initially succeed; a later failed report_task_result with a different call ID must not flip them.
+            _buffer.SetOutcome(own, true); _buffer.SetOutcome(other, true);
+            _buffer.TakeForReport("saved", () => null, new ReportSubmissionScope { Session = A, CallIds = new[] { own } });
+            _buffer.SetOutcome(Guid.NewGuid().ToString("N"), false); // the report_task_result's own failed call
+            _buffer.SetOutcome(own, true);
+            var a = Submit(A, "saved", own).Report;
+            var b = Submit(B, "other", other).Report;
+            Assert.True(a.Changes.Calls.Single().Success);
+            Assert.True(b.Changes.Calls.Single().Success);
+        }
+        [Fact] public void Final_failure_updates_every_model_reference_before_saving()
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var command = new CommandChanges();
+            foreach (var token in new[] { "doc-a", "doc-b" })
+                command.Documents.Add(new CommandDocumentChanges { Document = new ReportDocument { Token = token, ModelKey = token == "doc-a" ? new string('c', 64) : new string('d', 64) } });
+            _buffer.Push(command, new ReportCallContext { CallId = id, Session = A, Success = true }, "synthetic");
+            _buffer.SetOutcome(id, false);
+            var report = Submit(A, "final-failure", id).Report;
+            Assert.All(report.Changes.Calls, c => Assert.False(c.Success));
+            Assert.All(_store.LoadForTask("final-failure", A).Changes.Calls, c => Assert.False(c.Success));
+        }
+        [Fact] public void Legacy_record_without_success_does_not_claim_the_call_succeeded()
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var command = new CommandChanges();
+            _buffer.Push(command, new ReportCallContext { CallId = id, Session = A }, "synthetic");
+            var report = Submit(A, "legacy", id).Report;
+            Assert.Null(report.Changes.Calls.Single().Success);
+            Assert.Null(_store.LoadForTask("legacy", A).Changes.Calls.Single().Success);
+        }
         [Fact] public void Two_clients_with_same_task_id_neither_mix_nor_replace()
         {
             Push(A, 1); Push(B, 2);

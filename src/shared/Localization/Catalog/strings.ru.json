@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "Сбой",
+  "reports.history.callFailedChanges": "Этот вызов завершился с ошибкой; некоторые зафиксированные изменения могли быть применены.",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "Для этого вызова изменения элементов не записаны.",
   "update.whatsNew": "Что нового",
-  "update.previewPrompt": "Показать промпт обновления"
+  "update.previewPrompt": "Показать промпт обновления",
+  "reports.calls.title": "Действия задачи",
+  "reports.history.callSucceeded": "Успешно",
+  "reports.history.readOnly": "Запрос только для чтения; модель не изменена",
+  "reports.history.callUnknown": "В старой истории не записан окончательный результат"
 }

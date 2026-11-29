@@ -12,6 +12,12 @@ namespace RvtMcp.Plugin
         [JsonProperty("call_id")] public string CallId { get; set; }
         [JsonProperty("client_session")] public string Session { get; set; }
         [JsonProperty("history_requested")] public bool HistoryRequested { get; set; }
+        [JsonIgnore] public bool? ExecutionSucceeded { get; set; }
+        [JsonProperty("success", NullValueHandling = NullValueHandling.Ignore)] public bool? Success { get; set; }
+        [JsonProperty("read_only", NullValueHandling = NullValueHandling.Ignore)] public bool? ReadOnly { get; set; }
+        [JsonProperty("document_id", NullValueHandling = NullValueHandling.Ignore)] public string DocumentId { get; set; }
+        [JsonProperty("document_title", NullValueHandling = NullValueHandling.Ignore)] public string DocumentTitle { get; set; }
+        [JsonProperty("is_family_document", NullValueHandling = NullValueHandling.Ignore)] public bool? IsFamilyDocument { get; set; }
         /// <summary>clientInfo.name of the agent's MCP client, for the toast title only. Client-declared: display, never trust.</summary>
         [JsonProperty("client_name", NullValueHandling = NullValueHandling.Ignore)] public string ClientName { get; set; }
         [JsonIgnore] public bool IsValid => IsId(CallId) && IsId(Session);

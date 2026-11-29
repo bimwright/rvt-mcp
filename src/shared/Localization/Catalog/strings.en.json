@@ -543,8 +543,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "Failed",
+  "reports.history.callFailedChanges": "This call failed; some recorded changes may still have committed.",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "No element changes recorded for this call.",
   "update.whatsNew": "What's new",
-  "update.previewPrompt": "Preview agent update prompt"
+  "update.previewPrompt": "Preview agent update prompt",
+  "reports.calls.title": "Task activity",
+  "reports.history.callSucceeded": "Succeeded",
+  "reports.history.readOnly": "Read-only query; no model changes",
+  "reports.history.callUnknown": "History outcome not recorded in this older report"
 }

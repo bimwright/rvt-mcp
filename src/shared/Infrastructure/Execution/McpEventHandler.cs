@@ -207,7 +207,7 @@ namespace RvtMcp.Plugin
                         break;
                     }
 
-                    CommandResult result;
+                    CommandResult result = null;
                     failureScope = Failures.FailureControl.Begin(app, request, runtimeConfig.WarningPolicyOrDefault);
                     Failures.FailureControl.ThrowIfStopped();
                     var surveySnapshot = Survey.SurveyHistoryBridge.Before(app, request, runtimeConfig.EnableChangeHistoryOrDefault);
@@ -231,8 +231,16 @@ namespace RvtMcp.Plugin
                             {
                                 if (request.CommandName != "report_task_result")
                                 {
-                                    var context = request.ReportContext == null ? null : new ReportCallContext { CallId = request.ReportContext.CallId,
-                                        Session = request.ReportContext.Session, HistoryRequested = request.History?.IsValid == true && runtimeConfig.EnableChangeHistoryOrDefault };
+                                    var context = request.ReportContext;
+                                    if (context != null)
+                                    {
+                                        context.ExecutionSucceeded = result?.Success == true;
+                                        context.ReadOnly = ToolReadPolicy.ReadOnlyCommands.Contains(request.CommandName);
+                                        context.DocumentId = actualTarget?.Value<string>("document_id");
+                                        context.DocumentTitle = actualTarget?.Value<string>("document_title");
+                                        context.IsFamilyDocument = actualTarget?.Value<bool?>("is_family_document");
+                                        context.HistoryRequested = request.History?.IsValid == true && runtimeConfig.EnableChangeHistoryOrDefault;
+                                    }
                                     var retained = Reports.Changes.ReportChangeBuffer.Shared.Push(capture.ReportSnapshot(rolledBack), context, request.CommandName);
                                     if (context != null) reportCapture = new JObject { ["call_id"] = context.CallId, ["client_session"] = context.Session,
                                         ["status"] = retained ? "captured" : "expired" };
@@ -329,12 +337,12 @@ namespace RvtMcp.Plugin
                     var outcome = CommandOutcome.Normalize(
                         request.CommandName, preGuard.Value<bool>("success"), handlerData,
                         preGuard.Value<string>("error") ?? resultError, rejectError);
-                    historyMarker = historyMarker ?? PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber);
-                    if (historyMarker != null) preGuard["history_transfer"] = historyMarker;
-                    else preGuard.Remove("history_transfer");
                     failureScope.PersistFinal(preGuard);
                     if (!preGuard.Value<bool>("success") && outcome.Success)
                         outcome = CommandOutcome.Normalize(request.CommandName, false, handlerData, preGuard.Value<string>("error"), null);
+                    historyMarker = historyMarker ?? PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber);
+                    if (historyMarker != null) preGuard["history_transfer"] = historyMarker;
+                    else preGuard.Remove("history_transfer");
                     var response = preGuard.ToString(Formatting.None);
                     // Audit identity is independent of the smaller wire receipt after compaction.
                     var audit = new JObject(); SafetyResponseMetadata.Attach(audit, envelope);
@@ -351,6 +359,11 @@ namespace RvtMcp.Plugin
                         response = preGuard.ToString(Formatting.None);
                         if (!preGuard.Value<bool>("success") && outcome.Success)
                             outcome = CommandOutcome.Normalize(request.CommandName, false, handlerData, preGuard.Value<string>("error"), null);
+                    }
+                    if (request.ReportContext != null && request.CommandName != "report_task_result")
+                    {
+                        request.ReportContext.Success = outcome.Success;
+                        Reports.Changes.ReportChangeBuffer.Shared.SetOutcome(request.ReportContext.CallId, outcome.Success);
                     }
 
                     _sessionLog?.Add(new McpCallEntry

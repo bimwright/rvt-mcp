@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "실패",
+  "reports.history.callFailedChanges": "이 호출이 실패했습니다. 기록된 일부 변경 사항은 반영되었을 수 있습니다.",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "이 호출에서는 요소 변경이 기록되지 않았습니다.",
   "update.whatsNew": "변경 사항",
-  "update.previewPrompt": "에이전트 업데이트 프롬프트 보기"
+  "update.previewPrompt": "에이전트 업데이트 프롬프트 보기",
+  "reports.calls.title": "작업 활동",
+  "reports.history.callSucceeded": "성공",
+  "reports.history.readOnly": "읽기 전용 쿼리이며 모델이 변경되지 않았습니다",
+  "reports.history.callUnknown": "이전 기록에는 최종 결과가 기록되지 않았습니다"
 }

@@ -201,7 +201,7 @@ namespace RvtMcp.Plugin
                             ["elements"] = captured.Changes.HistoryElements()
                         });
                     }
-                if (documents.Count == 0) return null;
+                if (documents.Count == 0 && _documents.Count > 0) return null;
                 return new JObject { ["activeModel"] = Identity(activeDocument), ["documents"] = documents,
                     ["complete"] = batchRolledBack || !Incomplete };
             }

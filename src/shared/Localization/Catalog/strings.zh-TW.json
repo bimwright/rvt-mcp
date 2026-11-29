@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "失敗",
+  "reports.history.callFailedChanges": "此次操作失敗，已記錄的部分修改可能已提交到模型。",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "此操作沒有記錄任何圖元變更。",
   "update.whatsNew": "更新內容",
-  "update.previewPrompt": "預覽代理更新提示詞"
+  "update.previewPrompt": "預覽代理更新提示詞",
+  "reports.calls.title": "本次任務操作",
+  "reports.history.callSucceeded": "成功",
+  "reports.history.readOnly": "唯讀查詢，無模型變更",
+  "reports.history.callUnknown": "舊報告未記錄最終結果"
 }

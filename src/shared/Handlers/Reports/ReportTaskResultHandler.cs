@@ -46,6 +46,9 @@ namespace RvtMcp.Plugin.Handlers
                 TargetId = target.Value<string>("target_id"),
                 Pid = target.Value<int>("pid"),
                 HostYear = target.Value<int>("host_year"),
+                DocumentId = target.Value<string>("document_id"),
+                DocumentTitle = target.Value<string>("document_title"),
+                IsFamilyDocument = target.Value<bool?>("is_family_document"),
                 ProcessStartUtc = target.Value<string>("process_start_utc")
             };
             ReportBuildResult result;

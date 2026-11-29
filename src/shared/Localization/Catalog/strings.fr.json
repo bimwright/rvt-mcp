@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "Échec",
+  "reports.history.callFailedChanges": "Cet appel a échoué ; certaines modifications enregistrées ont pu être validées.",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "Aucune modification d’élément enregistrée pour cet appel.",
   "update.whatsNew": "Nouveautés",
-  "update.previewPrompt": "Aperçu du prompt de mise à jour"
+  "update.previewPrompt": "Aperçu du prompt de mise à jour",
+  "reports.calls.title": "Activité de la tâche",
+  "reports.history.callSucceeded": "Réussie",
+  "reports.history.readOnly": "Requête en lecture seule ; aucune modification du modèle",
+  "reports.history.callUnknown": "L’ancien historique n’a pas enregistré le résultat final"
 }

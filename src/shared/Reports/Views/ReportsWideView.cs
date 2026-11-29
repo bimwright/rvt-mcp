@@ -118,6 +118,8 @@ namespace RvtMcp.Plugin.Reports.Views
             _changes.Collapsed += OnChangesToggled;
             var scrolled = new StackPanel();
             scrolled.Children.Add(_body);
+            _callsHost = new Border();
+            scrolled.Children.Add(_callsHost);
             _history = new ReportHistoryView(_vm);
             scrolled.Children.Add(_history);
             _changesScope = new TextBlock { Foreground = ReportsStyles.TextSecondary, FontSize = 12,
@@ -151,6 +153,7 @@ namespace RvtMcp.Plugin.Reports.Views
 
         internal ListBox List => _list;
         internal ScrollViewer DetailScroll => _scroll;
+        private readonly Border _callsHost;
         internal ReportBodyView Body => _body;
         internal Expander Changes => _changes;
         internal Button CopyButton => _copy;
@@ -259,6 +262,7 @@ namespace RvtMcp.Plugin.Reports.Views
             var offset = _scroll.VerticalOffset;
             _shownDetail = detail;
             _body.SetDetail(detail);
+            _callsHost.Child = detail == null ? null : ReportCallsView.Create(detail, new Thickness(12, 4, 12, 0));
             _history.SetDetail(detail);
             _meta.Children.Clear();
             _changesHeader.Children.Clear();

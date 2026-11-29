@@ -74,6 +74,16 @@ namespace RvtMcp.Tests
             Assert.Equal(2, _lookup.Read(_id, elementOffset: 10, callLimit: 1)["calls"][0]["elements"].Count());
             Assert.Equal(b.Value<string>("callId"), _lookup.Read(_id, callOffset: 1, callLimit: 1)["calls"][0].Value<string>("call_id"));
         }
+        [Fact] public void Null_source_or_null_scope_is_a_legacy_report_without_provenance()
+        {
+            var dir = Path.Combine(_root, "reports"); Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "20261031-" + _id + ".json"), new JObject { ["schema_version"] = 1,
+                ["report_id"] = _id, ["source"] = JValue.CreateNull(), ["changes"] = JValue.CreateNull() }.ToString(Formatting.None));
+            Assert.Equal("no_provenance", _lookup.Read(_id).Value<string>("status"));
+            Assert.Equal("process", _lookup.Read(_id).Value<string>("scope"));
+            SaveReport(new JObject { ["scope"] = JValue.CreateNull() });
+            Assert.Equal("process", _lookup.Read(_id).Value<string>("scope"));
+        }
         [Fact] public void Legacy_report_has_no_invented_provenance() { Save(); Assert.Equal("no_provenance", _lookup.Read(_id).Value<string>("status")); }
         [Theory] [InlineData("null")] [InlineData("\"no changes\"")] [InlineData("0")] [InlineData("false")]
         public void Scalar_or_null_changes_are_treated_as_no_provenance(string value)

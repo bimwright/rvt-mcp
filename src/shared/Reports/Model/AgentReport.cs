@@ -44,6 +44,12 @@ namespace RvtMcp.Plugin.Reports.Model
         public int Pid { get; set; }
         [JsonProperty("host_year")]
         public int HostYear { get; set; }
+        [JsonProperty("document_id", NullValueHandling = NullValueHandling.Ignore)]
+        public string DocumentId { get; set; }
+        [JsonProperty("document_title", NullValueHandling = NullValueHandling.Ignore)]
+        public string DocumentTitle { get; set; }
+        [JsonProperty("is_family_document", NullValueHandling = NullValueHandling.Ignore)]
+        public bool? IsFamilyDocument { get; set; }
         [JsonProperty("process_start_utc")]
         public string ProcessStartUtc { get; set; }
     }

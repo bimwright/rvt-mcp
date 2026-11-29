@@ -584,6 +584,8 @@ namespace RvtMcp.Plugin.Reports.Views
             _body = new ReportBodyView { Margin = new Thickness(0, 8, 0, 0) };
             _body.SetDetail(detail);
             Children.Add(_body);
+            var calls = ReportCallsView.Create(detail, new Thickness(0, 10, 0, 0));
+            if (calls != null) Children.Add(calls);
             _history = new ReportHistoryView(_vm);
             _history.SetDetail(detail);
             Children.Add(_history);

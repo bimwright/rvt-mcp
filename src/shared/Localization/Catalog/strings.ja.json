@@ -542,8 +542,14 @@
   "reports.history.status.unknown": "Reason was recorded as unknown.",
   "reports.history.status.recorded": "Reason supplied in History.",
   "reports.history.model": "Model key",
-  "reports.history.callFailed": "This call failed; some recorded changes may still have committed.",
+  "reports.history.callFailed": "失敗",
+  "reports.history.callFailedChanges": "この呼び出しは失敗しました。記録された変更の一部は反映されている可能性があります。",
   "reports.history.notCaptured": "Not captured",
+  "reports.history.noElements": "この呼び出しでは要素の変更は記録されていません。",
   "update.whatsNew": "新機能と変更点",
-  "update.previewPrompt": "エージェント用更新プロンプトを表示"
+  "update.previewPrompt": "エージェント用更新プロンプトを表示",
+  "reports.calls.title": "タスクの操作",
+  "reports.history.callSucceeded": "成功",
+  "reports.history.readOnly": "読み取り専用のクエリ。モデルは変更されていません",
+  "reports.history.callUnknown": "古い履歴には最終結果が記録されていません"
 }

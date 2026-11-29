@@ -81,6 +81,24 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void Inline_status_tokens_stay_short_in_every_catalog()
+        {
+            // These keys render inline between separators in the call trace; a full sentence there mixes
+            // languages and breaks the row layout (the exact regression the review caught on callFailed).
+            var inlineTokens = new[] { "reports.history.callFailed", "reports.history.callSucceeded", "reports.history.callUnknown" };
+            foreach (var code in ExpectedLocales.Concat(new[] { "en" }))
+            {
+                var cat = EmbeddedCatalog.Load(typeof(CatalogCompletenessTests).Assembly, code);
+                foreach (var key in inlineTokens)
+                {
+                    var value = cat[key];
+                    Assert.True(value.Length <= 60, $"{code}:{key} is too long for an inline token: {value}");
+                    Assert.True(!value.Contains(';') && !value.EndsWith('.'), $"{code}:{key} must be a status word, not a sentence: {value}");
+                }
+            }
+        }
+
+        [Fact]
         public void Security_keys_exist_and_stay_recognizable_in_every_catalog()
         {
             var en = En();
