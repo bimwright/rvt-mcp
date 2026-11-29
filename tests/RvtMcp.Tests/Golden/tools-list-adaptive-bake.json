@@ -7365,7 +7365,7 @@
     },
     {
       "name": "revit_set_element_parameter_values",
-      "description_hash": "sha256:2581586e704b72e4c5393c2142f95fcd7a56916290d261af9fdb20cf7a085d6f",
+      "description_hash": "sha256:bb4c986b31fbdc1dc753700f9861dd736c43c97432f13efac8de59fb08114e5b",
       "inputSchema": {
         "properties": {
           "elementIds": {
@@ -7950,7 +7950,7 @@
     },
     {
       "name": "revit_set_type_parameter_values",
-      "description_hash": "sha256:74126984bedb39ba47b1598aecd0335bf4663767c8a54dd35a661b472f0186c0",
+      "description_hash": "sha256:74d07c47d9d05b9a8641e8ea91818c96172567f8301e4dc1998bb87ba0aa900a",
       "inputSchema": {
         "properties": {
           "elementIds": {

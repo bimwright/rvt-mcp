@@ -31,7 +31,7 @@ namespace RvtMcp.Plugin.Handlers
     },
     ""unit"": {
       ""type"": ""string"",
-      ""enum"": [""auto"", ""internal"", ""mm"", ""m2"", ""m3"", ""deg""],
+      ""enum"": [""auto"", ""internal"", ""mm"", ""m"", ""mm2"", ""m2"", ""mm3"", ""m3"", ""deg""],
       ""default"": ""auto""
     },
     ""target"": {
@@ -381,15 +381,16 @@ namespace RvtMcp.Plugin.Handlers
                         error = $"valueType double is incompatible with storage type {parameter.StorageType}.";
                         return false;
                     }
-                    if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble))
+                    if (!ParameterUnitConverter.TryParseAndConvertByGuidDouble(
+                            value,
+                            GetDoubleSpec(parameter),
+                            requestedUnit,
+                            out var internalDouble,
+                            out unitUsed,
+                            out error))
                     {
-                        error = "Value must be a number.";
                         return false;
                     }
-
-                    var internalDouble = ConvertDoubleToInternal(parameter, parsedDouble, requestedUnit, out unitUsed, out error);
-                    if (error != null)
-                        return false;
 
                     return SetAndCheck(parameter.Set(internalDouble), out error);
 
@@ -434,63 +435,6 @@ namespace RvtMcp.Plugin.Handlers
                 }
             }
             return requestedValueType.ToLowerInvariant();
-        }
-
-        private static double ConvertDoubleToInternal(
-            Parameter parameter,
-            double value,
-            string requestedUnit,
-            out string unitUsed,
-            out string error)
-        {
-            error = null;
-            unitUsed = requestedUnit;
-
-            string inferredSpec = GetDoubleSpec(parameter);
-
-            if (string.Equals(requestedUnit, "auto", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(requestedUnit))
-            {
-                if (inferredSpec == "length")
-                {
-                    unitUsed = "mm";
-                    return value / 304.8;
-                }
-                if (inferredSpec == "area")
-                {
-                    unitUsed = "m2";
-                    return value / (304.8 * 304.8);
-                }
-                if (inferredSpec == "volume")
-                {
-                    unitUsed = "m3";
-                    return value / (304.8 * 304.8 * 304.8);
-                }
-                if (inferredSpec == "angle")
-                {
-                    unitUsed = "deg";
-                    return value * Math.PI / 180.0;
-                }
-
-                error = "Cannot auto-infer units for this parameter type. Please specify 'unit' explicitly (internal, mm, m2, m3, deg).";
-                return 0;
-            }
-
-            switch (requestedUnit.ToLowerInvariant())
-            {
-                case "internal":
-                    return value;
-                case "mm":
-                    return value / 304.8;
-                case "m2":
-                    return value / (304.8 * 304.8);
-                case "m3":
-                    return value / (304.8 * 304.8 * 304.8);
-                case "deg":
-                    return value * Math.PI / 180.0;
-                default:
-                    error = $"Unsupported unit override: {requestedUnit}";
-                    return 0;
-            }
         }
 
         private static string GetDoubleSpec(Parameter parameter)

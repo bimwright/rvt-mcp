@@ -307,13 +307,17 @@ namespace RvtMcp.Plugin.Handlers
                 return false;
             }
 
-            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+            if (!ParameterUnitConverter.TryParseAndConvertElementParameterDouble(
+                    value,
+                    GetDoubleSpec(parameter),
+                    out var parsed,
+                    out var internalValue,
+                    out var interpretedUnit,
+                    out error))
             {
-                error = "Value must be a number.";
                 return false;
             }
 
-            var internalValue = ConvertDoubleToInternal(parameter, parsed, out var interpretedUnit);
             result["inputDouble"] = parsed;
             result["inputUnit"] = interpretedUnit;
             result["internalDouble"] = internalValue;
@@ -381,32 +385,6 @@ namespace RvtMcp.Plugin.Handlers
                 default:
                     error = "Unsupported parameter storage type: " + storageType + ".";
                     return null;
-            }
-        }
-
-        private static double ConvertDoubleToInternal(Parameter parameter, double value, out string interpretedUnit)
-        {
-            switch (GetDoubleSpec(parameter))
-            {
-                case "length":
-                    interpretedUnit = "millimeters";
-                    return value / 304.8;
-
-                case "area":
-                    interpretedUnit = "squareMillimeters";
-                    return value / (304.8 * 304.8);
-
-                case "volume":
-                    interpretedUnit = "cubicMillimeters";
-                    return value / (304.8 * 304.8 * 304.8);
-
-                case "angle":
-                    interpretedUnit = "degrees";
-                    return value * Math.PI / 180.0;
-
-                default:
-                    interpretedUnit = "internal";
-                    return value;
             }
         }
 

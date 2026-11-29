@@ -175,16 +175,16 @@ namespace RvtMcp.Plugin.Survey
                         throw new ArgumentException("not_found");
                     targets[raw] = e;
                     scope.Add(raw);
-                    touchesType |= options.ChangeKind == "type" || e is ElementType;
+                    touchesType |= options.ChangeKind == "type" || e is ElementType || e is Family;
                     touchesGroup |= e is Group || e is GroupType || Id(e.GroupId) != -1;
                     touchesDatum |= e is Level || e is Grid || e is ReferencePlane;
-                    var effective = options.ChangeKind == "type" && !(e is ElementType) ? doc.GetElement(e.GetTypeId()) : e;
+                    var effective = options.ChangeKind == "type" && !(e is ElementType) && !(e is Family) ? doc.GetElement(e.GetTypeId()) : e;
                     if (effective == null)
                     {
                         missing = true;
                     }
 
-                    targetJson.Add(new JObject { ["id"] = raw, ["status"] = effective == null ? "type_unresolved" : "resolved", ["uniqueId"] = e.UniqueId, ["category"] = Text(e.Category?.Name), ["changeKind"] = options.ChangeKind, ["typeId"] = e is ElementType ? raw : Id(e.GetTypeId()), ["effectiveTargetId"] = effective == null ? (JToken)JValue.CreateNull() : new JValue(Id(effective.Id)), ["parameters"] = Parameters(effective ?? e), ["snapshotCoverage"] = "selected_builtin_parameters_only" });
+                    targetJson.Add(new JObject { ["id"] = raw, ["status"] = effective == null ? "type_unresolved" : "resolved", ["uniqueId"] = e.UniqueId, ["category"] = Text(e.Category?.Name), ["changeKind"] = options.ChangeKind, ["typeId"] = e is ElementType || e is Family ? raw : Id(e.GetTypeId()), ["effectiveTargetId"] = effective == null ? (JToken)JValue.CreateNull() : new JValue(Id(effective.Id)), ["parameters"] = Parameters(effective ?? e), ["snapshotCoverage"] = "selected_builtin_parameters_only" });
                 }
                 catch (Exception ex)
                 {
@@ -266,6 +266,26 @@ namespace RvtMcp.Plugin.Survey
             var counts = new Dictionary<long, int>();
             foreach (var entry in targets)
             {
+                if (entry.Value is Family fam)
+                {
+                    RunCheck("type", "family_symbols", entry.Key, c =>
+                    {
+                        foreach (var symId in fam.GetFamilySymbolIds())
+                        {
+                            var sid = Id(symId);
+                            if (sid == -1) continue;
+                            Edge("type", entry.Key, symId, "family_type", 1);
+                            if (!types.ContainsKey(sid))
+                            {
+                                types[sid] = new List<long>();
+                                counts[sid] = 0;
+                            }
+                            types[sid].Add(entry.Key);
+                        }
+                    });
+                    continue;
+                }
+
                 var type = entry.Value is ElementType ? entry.Value.Id : entry.Value.GetTypeId();
                 var tid = Id(type);
                 RunCheck("type", "type_reference", entry.Key, c =>
@@ -291,8 +311,8 @@ namespace RvtMcp.Plugin.Survey
             {
                 counts[tid]++;
                 foreach (var root in types[tid])
-                    if (options.Depth == 2 || targets[root] is ElementType)
-                        Edge("type", root, e.Id, "type_instance", targets[root] is ElementType ? 1 : 2);
+                    if (options.Depth == 2 || targets[root] is ElementType || targets[root] is Family)
+                        Edge("type", root, e.Id, "type_instance", targets[root] is ElementType || targets[root] is Family ? 1 : 2);
             }
 
             // This native filter has a defined FamilySymbol contract. Do not extend it to arbitrary types.
