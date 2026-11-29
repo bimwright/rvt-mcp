@@ -229,11 +229,21 @@ namespace RvtMcp.Plugin
             var methods = symbols.OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default).ToArray();
             if (methods.Length == 0 || !methods.All(m => IsApi(m.ContainingType))) return null;
             // The overloads that fit the arguments actually passed come first: Document.Import(string, SATImportOptions, …).
-            var arguments = Arguments(call).Select(a => model.GetTypeInfo(a.Expression).Type).ToArray();
             var compilation = model.Compilation as Microsoft.CodeAnalysis.CSharp.CSharpCompilation;
-            var named = System.Text.RegularExpressions.Regex.Match(d.GetMessage(), @"^Argument (\d+):");
-            var focus = named.Success ? int.Parse(named.Groups[1].Value) - 1 : -1;
-            var ranked = methods.Select((m, i) => (m, i, score: Fit(m, arguments, compilation, focus)))
+            var arguments = Arguments(call).Select(a => model.GetTypeInfo(a.Expression).Type).ToArray();
+            var byRef = Arguments(call).Select(a => a.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.OutKeyword)
+                ? RefKind.Out : a.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.RefKeyword) ? RefKind.Ref : RefKind.None).ToArray();
+            var focus = -1;
+            if (call is InvocationExpressionSyntax invocationCall && onArgument)
+            {
+                var span = d.Location.SourceSpan;
+                var index = invocationCall.ArgumentList.Arguments
+                    .Select((a, i) => (a, i))
+                    .Where(x => x.a.Span.Contains(span) || x.a.FullSpan.Contains(span))
+                    .Select(x => (int?)x.i).FirstOrDefault();
+                if (index.HasValue) focus = index.Value;
+            }
+            var ranked = methods.Select((m, i) => (m, i, score: Fit(m, arguments, byRef, compilation, focus)))
                 .OrderByDescending(x => x.score).ThenBy(x => x.i).Select(x => x.m).ToArray();
             var lines = ranked.Select(Render).Distinct().Take(MaxSignatures).ToArray();
             var more = methods.Length > MaxSignatures ? $" (+{methods.Length - MaxSignatures} more)" : "";
@@ -249,15 +259,22 @@ namespace RvtMcp.Plugin
         /// An overload that accepts the argument the error names ranks first, then the same argument count, then how
         /// many passed arguments match the parameters.
         /// </summary>
-        private static int Fit(IMethodSymbol method, ITypeSymbol[] arguments, Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, int focus)
+        private static int Fit(IMethodSymbol method, ITypeSymbol[] arguments, RefKind[] byRef, Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, int focus)
         {
             var score = method.Parameters.Length == arguments.Length ? 20 : 0;
-            if (focus >= 0 && focus < arguments.Length && focus < method.Parameters.Length && arguments[focus] != null && compilation != null
+            if (focus >= 0 && focus < arguments.Length && focus < method.Parameters.Length
+                && method.Parameters[focus].RefKind == byRef[focus]
+                && arguments[focus] != null && compilation != null
                 && compilation.ClassifyConversion(arguments[focus], method.Parameters[focus].Type).IsImplicit)
                 score += 50;
             for (var i = 0; i < Math.Min(arguments.Length, method.Parameters.Length); i++)
             {
                 var argument = arguments[i];
+                if (method.Parameters[i].RefKind != byRef[i])
+                {
+                    if (byRef[i] != RefKind.None) score -= 100;
+                    continue;
+                }
                 var parameter = method.Parameters[i].Type;
                 if (argument == null || argument.TypeKind == TypeKind.Error) continue;
                 if (SymbolEqualityComparer.Default.Equals(argument, parameter)) score += 2;
