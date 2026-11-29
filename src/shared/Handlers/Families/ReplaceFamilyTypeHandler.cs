@@ -28,7 +28,7 @@ namespace RvtMcp.Plugin.Handlers
     ""from_type_id"": {""type"": ""string"", ""description"": ""Source FamilySymbol (or system type) ElementId.""},
     ""to_type_id"": {""type"": ""string"", ""description"": ""Target FamilySymbol (or system type) ElementId. Must be same category & host-compatible.""},
     ""scope"": {""type"": ""string"", ""enum"": [""all"", ""active_view"", ""selection""], ""default"": ""all""},
-    ""view_id"": {""type"": ""string"", ""description"": ""View id if scope='active_view' override; defaults to active view""},
+    ""view_id"": {""type"": [""string"", ""integer""], ""description"": ""View id if scope='active_view' override; defaults to active view""},
     ""dry_run"": {""type"": ""boolean"", ""default"": false}
   }
 }";
@@ -83,6 +83,14 @@ namespace RvtMcp.Plugin.Handlers
             var scope = (request.Value<string>("scope") ?? "all").ToLowerInvariant();
             if (scope != "all" && scope != "active_view" && scope != "selection")
                 return CommandResult.Fail("scope must be one of: all, active_view, selection.");
+
+            var viewIdToken = request["view_id"];
+            var hasViewId = viewIdToken != null && viewIdToken.Type != JTokenType.Null
+                && !string.IsNullOrWhiteSpace(viewIdToken.ToString());
+            if (hasViewId && scope != "active_view")
+                return CommandResult.Fail(
+                    "view_id is only applied when scope='active_view' (got scope='" + scope + "'). " +
+                    "Pass scope='active_view' to restrict replacement to that view, or omit view_id for scope='" + scope + "'.");
 
             var dryRun = request.Value<bool?>("dry_run") ?? false;
 

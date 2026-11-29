@@ -15,15 +15,32 @@ namespace RvtMcp.Server
     /// <summary>
     /// BW-ARGS-001 argument check for tools/call, run as the innermost step before the SDK binds arguments.
     /// A call missing a required parameter is answered with INVALID_ARGUMENT and never reaches the tool (A1).
-    /// Undeclared top-level keys do not block the call: it runs and the result carries
-    /// <c>_ignored_arguments</c> (A2, owner decision D1 = warn). Only key and parameter names are reported or
-    /// logged for a rejected call, never values (A8/A9). Exceptions from binding or the tool body pass through
-    /// unchanged (A4 deferred, A7).
+    /// Undeclared top-level keys on non-read-only tools, or keys targeting safety/scope parameters (e.g.
+    /// dryRun/confirm/scope/viewId), are also rejected with INVALID_ARGUMENT before dispatch so a misspelled
+    /// preview or scope parameter can never trigger an unintended mutation. Ordinary undeclared keys on
+    /// read-only tools still run and carry <c>_ignored_arguments</c>. Only key and parameter names are
+    /// reported or logged for a rejected call, never values (A8/A9). Exceptions from binding or the tool
+    /// body pass through unchanged (A4 deferred, A7).
     /// </summary>
     internal static class ToolArgumentGuard
     {
         internal const int MaxKeys = 32;
         internal const int MaxNameLength = 64;
+
+        private static readonly HashSet<string> SafetyOrScopeKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "dryrun",
+            "confirm",
+            "scope",
+            "viewid",
+            "viewonly",
+            "cascadedeleteinstances",
+            "overwriteexisting",
+            "allowinplace",
+            "force",
+            "limit",
+            "maxviews"
+        };
 
         /// <summary>Runs <paramref name="next"/> unless required arguments are missing. RejectedArguments is the
         /// key-only payload that replaces the raw arguments in every log of a rejected call; null otherwise.</summary>
@@ -60,6 +77,22 @@ namespace RvtMcp.Server
                     ["received_keys"] = Names(received)
                 };
                 return (Rejection(name, properties, required, missing, unknown, received, nestedUnder),
+                    payload.ToString(Formatting.None));
+            }
+
+            var isReadOnly = tool.ProtocolTool.Annotations?.ReadOnlyHint == true;
+            var rejectUnknown = unknown.Count > 0 && (!isReadOnly || unknown.Any(key => IsSafetyOrScopeMismatch(key, properties)));
+            if (rejectUnknown)
+            {
+                var payload = new JObject
+                {
+                    ["rejected"] = true,
+                    ["reason"] = "unknown_arguments",
+                    ["missing"] = Names(missing),
+                    ["unknown"] = Names(unknown),
+                    ["received_keys"] = Names(received)
+                };
+                return (UnknownRejection(name, properties, required, unknown, received, nestedUnder),
                     payload.ToString(Formatting.None));
             }
 
@@ -108,6 +141,54 @@ namespace RvtMcp.Server
             Content = new[] { new TextContentBlock { Text = text } },
             IsError = text.StartsWith("Error:", StringComparison.Ordinal)
         };
+
+        private static bool IsSafetyOrScopeMismatch(string key, Dictionary<string, JsonElement> properties)
+        {
+            if (SafetyOrScopeKeys.Contains(Normalize(key)))
+                return true;
+            var suggested = Suggest(key, properties);
+            return suggested != null && SafetyOrScopeKeys.Contains(Normalize(suggested));
+        }
+
+        private static CallToolResult UnknownRejection(string tool, Dictionary<string, JsonElement> properties,
+            List<string> required, List<string> unknown, List<string> received, List<string> nestedUnder)
+        {
+            var quoted = string.Join(", ", unknown.Take(MaxKeys).Select(key => "'" + Clip(key) + "'"));
+            var error = "INVALID_ARGUMENT: Parameter validation failed: unknown "
+                + (unknown.Count == 1 ? $"field {quoted} is not a parameter of {tool}" : $"fields {quoted} are not parameters of {tool}");
+            var suggestions = new List<string>();
+            suggestions.AddRange(unknown.Take(MaxKeys).Where(key => Suggest(key, properties) != null)
+                .Select(key => $"Rename '{Clip(key)}' to '{Suggest(key, properties)}'."));
+            suggestions.AddRange(nestedUnder.Take(MaxKeys)
+                .Select(key => $"Move the parameters nested under '{Clip(key)}' to the top level of arguments."));
+            if (suggestions.Count == 0)
+                suggestions.Add($"Remove {quoted} and retry with exact parameter names declared for {tool}.");
+            var body = new JObject
+            {
+                ["success"] = false,
+                ["error"] = error,
+                ["suggestion"] = string.Join(" ", suggestions),
+                ["hint"] = "Argument names are case-sensitive. Received keys: "
+                    + (received.Count == 0 ? "(none)" : string.Join(", ", received.Take(MaxKeys).Select(Clip))) + ".",
+                ["invalid_arguments"] = new JObject
+                {
+                    ["missing"] = new JArray(),
+                    ["unknown"] = Unknown(unknown, properties),
+                    ["received"] = Names(received),
+                    ["expected"] = new JArray(properties.Take(MaxKeys).Select(p => new JObject
+                    {
+                        ["name"] = Clip(p.Key),
+                        ["type"] = TypeOf(p.Value),
+                        ["required"] = required.Contains(p.Key)
+                    }))
+                }
+            };
+            return new CallToolResult
+            {
+                Content = new[] { new TextContentBlock { Text = body.ToString(Formatting.None) } },
+                IsError = true
+            };
+        }
 
         private static CallToolResult Rejection(string tool, Dictionary<string, JsonElement> properties,
             List<string> required, List<string> missing, List<string> unknown, List<string> received, List<string> nestedUnder)

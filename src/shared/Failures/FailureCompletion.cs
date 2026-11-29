@@ -7,6 +7,7 @@ namespace RvtMcp.Failures
         public bool ExecutionStarted { get; set; }
         public bool HandlerSucceeded { get; set; }
         public bool IsReadOnly { get; set; }
+        public bool IsDryRun { get; set; }
         public bool HasPersistedRecord { get; set; }
         public bool HasIncidents { get; set; }
         public bool PolicyStopped { get; set; }
@@ -53,7 +54,9 @@ namespace RvtMcp.Failures
 
             bool ordinaryRead = facts.IsReadOnly && !facts.HasPersistedRecord && !facts.HasIncidents
                 && !facts.PolicyStopped && !facts.NativeOutcomeUnknown && !facts.StorageFailed && !applied;
-            if (ordinaryRead)
+            bool dryRunNoChange = facts.IsDryRun && facts.HandlerSucceeded && !facts.HasPersistedRecord && !facts.HasIncidents
+                && !facts.PolicyStopped && !facts.NativeOutcomeUnknown && !facts.StorageFailed && !applied;
+            if (ordinaryRead || dryRunNoChange)
             {
                 operation.Outcome = "not_started";
                 operation.RequiresReview = false;
