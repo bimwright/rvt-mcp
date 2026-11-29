@@ -30,11 +30,13 @@ namespace RvtMcp.Plugin.Reports.History
             }
             if (report.Value<int?>("schema_version") != 1) throw new IOException("Unsupported report schema.");
             if (report.Value<string>("report_id") != reportId) throw new IOException("Report identity mismatch.");
-            var refs = report["changes"]?["calls"] as JArray ?? new JArray();
+            // Json.NET represents a JSON null as a JValue, not a CLR null: ?. alone does not guard it.
+            var changes = report["changes"] as JObject;
+            var refs = changes?["calls"] as JArray ?? new JArray();
             var calls = new JArray();
             foreach (var reference in refs.Skip(callOffset).Take(callLimit).OfType<JObject>())
                 calls.Add(ReadCall(reference, elementOffset, elementLimit));
-            return new JObject { ["report_id"] = reportId, ["scope"] = report["changes"]?["scope"] ?? report["source"]?["capture_scope"] ?? "process",
+            return new JObject { ["report_id"] = reportId, ["scope"] = changes?["scope"] ?? report["source"]?["capture_scope"] ?? "process",
                 ["status"] = refs.Count == 0 ? "no_provenance" : "references", ["total_calls"] = refs.Count,
                 ["call_offset"] = callOffset, ["next_call_offset"] = callOffset + callLimit < refs.Count ? (JToken)(callOffset + callLimit) : JValue.CreateNull(),
                 ["calls"] = calls };

@@ -21,9 +21,13 @@ namespace RvtMcp.Tests
             ["model_key"] = payload["activeModel"]["key"], ["tool"] = payload["tool"], ["history_requested"] = true };
         private void Save(params JObject[] refs)
         {
+            SaveReport(new JObject { ["scope"] = "calls", ["calls"] = new JArray(refs) });
+        }
+        private void SaveReport(JToken changes, string captureScope = null)
+        {
             var dir = Path.Combine(_root, "reports"); Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, "20261031-" + _id + ".json"), new JObject { ["schema_version"] = 1, ["report_id"] = _id,
-                ["changes"] = new JObject { ["scope"] = "calls", ["calls"] = new JArray(refs) } }.ToString(Formatting.None));
+                ["source"] = new JObject { ["capture_scope"] = captureScope }, ["changes"] = changes }.ToString(Formatting.None));
         }
         private JObject Call() => (JObject)_lookup.Read(_id)["calls"].Single();
         [Fact] public void Exact_call_returns_record_reason_and_before_after_then_reflects_new_reason_without_rewriting_report()
@@ -71,6 +75,23 @@ namespace RvtMcp.Tests
             Assert.Equal(b.Value<string>("callId"), _lookup.Read(_id, callOffset: 1, callLimit: 1)["calls"][0].Value<string>("call_id"));
         }
         [Fact] public void Legacy_report_has_no_invented_provenance() { Save(); Assert.Equal("no_provenance", _lookup.Read(_id).Value<string>("status")); }
+        [Theory] [InlineData("null")] [InlineData("\"no changes\"")] [InlineData("0")] [InlineData("false")]
+        public void Scalar_or_null_changes_are_treated_as_no_provenance(string value)
+        {
+            SaveReport(JToken.Parse(value), "calls");
+            var history = _lookup.Read(_id);
+            Assert.Equal("calls", history.Value<string>("scope"));
+            Assert.Equal("no_provenance", history.Value<string>("status"));
+            Assert.Empty(history["calls"]);
+            Assert.Equal(JTokenType.Null, history["next_call_offset"].Type);
+        }
+        [Fact] public void Report_with_null_changes_falls_back_to_source_capture_scope()
+        {
+            SaveReport(JValue.CreateNull(), "calls");
+            var history = _lookup.Read(_id);
+            Assert.Equal("calls", history.Value<string>("scope"));
+            Assert.Equal("no_provenance", history.Value<string>("status"));
+        }
         [Theory] [InlineData("../../anything")] [InlineData("bad")]
         public void Invalid_report_id_is_rejected_before_file_access(string id) => Assert.Throws<ArgumentException>(() => _lookup.Read(id));
         [Fact] public void Oversized_values_are_labelled_instead_of_unbounded_output()
