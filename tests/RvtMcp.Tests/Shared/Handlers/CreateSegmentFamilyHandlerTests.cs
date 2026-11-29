@@ -39,9 +39,9 @@ public sealed class CreateSegmentFamilyHandlerTests
         Assert.Equal(1, d["geometry"]!.Value<int>("solid_count"));
         Assert.Equal(2, d["geometry"]!.Value<int>("reference_arc_count"));
         Assert.Equal(2, d["geometry"]!.Value<int>("radial_reference_count"));
-        Assert.Equal(4, d["geometry"]!.Value<int>("origin_dimension_count"));
+        Assert.Equal(2, d["geometry"]!.Value<int>("origin_dimension_count"));
         Assert.Equal("orthogonal_zero_point_plane_dimensions", d["geometry"]!.Value<string>("centre_constraint"));
-        Assert.Equal("fixed_bisector_and_half_angle_label", d["geometry"]!.Value<string>("orientation_constraint"));
+        Assert.Equal("horizontal_reference_and_half_angle_label", d["geometry"]!.Value<string>("orientation_constraint"));
         Assert.Equal(3, d["geometry"]!.Value<int>("labelled_dimension_count"));
         Assert.Equal(4, d["geometry"]!.Value<int>("profile_alignment_count"));
         Assert.Equal(4, d["geometry"]!.Value<int>("locked_alignment_count"));
@@ -119,19 +119,19 @@ public sealed class CreateSegmentFamilyHandlerTests
         Assert.Equal(45, r.Value<double>("expanded_angle_deg"), 10);
         Assert.Equal(36, r.Value<double>("restored_angle_deg"), 10);
         Assert.True(r.Value<bool>("origin_stable"), "Origin endpoint locks must hold the sector centre at (0,0).");
-        Assert.True(r.Value<bool>("orientation_stable"), "The fixed bisector must prevent the rigid rotation seen in the hosted defect.");
+        Assert.True(r.Value<bool>("orientation_stable"), "The native horizontal-reference angle constraint must prevent rigid rotation.");
         Assert.False(r.Value<bool>("orientation_changed_at_45"), "45° must resize the sector without rotating its bisector.");
         Assert.Equal(0, r.Value<double>("bbox_restore_delta_mm"), 3);
         Assert.Equal(0, r.Value<double>("centre_restore_delta_mm"), 6);
         Assert.Equal(0, r.Value<double>("apex_restore_delta_mm"), 6);
-        Assert.Equal(4, r.Value<int>("origin_locks"));
-        Assert.Equal(4, r.Value<int>("locked_origin_dimensions"));
+        Assert.Equal(2, r.Value<int>("origin_locks"));
+        Assert.Equal(2, r.Value<int>("locked_origin_dimensions"));
         Assert.Equal(4, r.Value<int>("locked_profile_alignments"));
         Assert.Equal(2, r.Value<int>("bisector_references"));
         Assert.Equal(1, r.Value<int>("angular_dimension_count"));
         Assert.Equal(0, r.Value<int>("segment_angle_label_count"));
         Assert.Equal(1, r.Value<int>("half_angle_label_count"));
-        Assert.Equal(4, r.Value<int>("zero_origin_dimension_count"));
+        Assert.Equal(2, r.Value<int>("zero_origin_dimension_count"));
     }
 
     [Theory]
@@ -219,7 +219,7 @@ namespace Autodesk.Revit.DB {
  public class Document { public static string Scenario;public List<Element> Items=new List<Element>();public List<ModelCurve> References=new List<ModelCurve>();public FamilyManager FamilyManager;public Autodesk.Revit.Creation.FamilyItemFactory FamilyCreate;public int NextId=1,Commits,Rollbacks,Saves,Closes;public string Title="Segment";public Extrusion Extrusion;public bool IsFamilyDocument=true,IsValidObject=true;public Autodesk.Revit.UI.UIApplication OwnerApp;private FileStream Lock;public bool SaveLockReleasedOnClose;
   public Document(){FamilyManager=new FamilyManager(this);FamilyCreate=new Autodesk.Revit.Creation.FamilyItemFactory{Document=this};var l=new Level(this);Items.Add(l);Items.Add(new ViewPlan(this){GenLevel=l});Items.Add(new ReferencePlane(this,"Center (Left/Right)"));Items.Add(new ReferencePlane(this,"Center (Front/Back)"));if(Scenario=="existing_formula"){FamilyManager.CurrentType=new FamilyType("Standard");FamilyManager.Types.Items.Add(FamilyManager.CurrentType);FamilyManager.AddParameter("OuterDiameter",null,SpecTypeId.Length,false).Formula="1 ft";}}
   public void Regenerate(){var outer=FamilyManager.Parameters.Single(x=>x.Definition.Name=="OuterDiameter").Value/2;FamilyManager.Parameters.Single(x=>x.Definition.Name=="OuterRadius").Value=outer;FamilyManager.Parameters.Single(x=>x.Definition.Name=="InnerRadius").Value=outer-FamilyManager.Parameters.Single(x=>x.Definition.Name=="Thickness").Value;var half=FamilyManager.Parameters.Single(x=>x.Definition.Name=="SegmentAngle").Value/2;FamilyManager.Parameters.Single(x=>x.Definition.Name=="HalfSegmentAngle").Value=half;} public Element GetElement(ElementId id)=>Items.Single(e=>e.Id.Value==id.Value);
-  private bool HasOriginAndOrientationLocks(){var origin=Scenario!="unconstrained_origin"&&Items.OfType<Dimension>().Count(d=>d.Kind=="origin_dimension"&&d.IsLocked&&d.Value==0)==4;var orientation=Scenario!="unconstrained_bisector"&&Items.OfType<Dimension>().Any(d=>d.Kind=="angular"&&d.ReferenceCount==2&&d.Ref.Plane=="RvtMcp Segment Bisector"&&d.FamilyLabel?.Definition.Name=="HalfSegmentAngle");return origin&&orientation;}
+  private bool HasOriginAndOrientationLocks(){var origin=Scenario!="unconstrained_origin"&&Items.OfType<Dimension>().Count(d=>d.Kind=="origin_dimension"&&d.IsLocked&&d.Value==0)==2;var orientation=Scenario!="unconstrained_bisector"&&Items.OfType<Dimension>().Any(d=>d.Kind=="angular"&&d.ReferenceCount==2&&d.Ref.Plane=="RvtMcp Segment Origin X"&&d.FamilyLabel?.Definition.Name=="HalfSegmentAngle");return origin&&orientation;}
   private void Rotate(Curve c,double a){c.Start=R(c.Start,a);c.End=R(c.End,a);c.Center=R(c.Center,a);}
   private static XYZ R(XYZ p,double a)=>new XYZ(p.X*Math.Cos(a)-p.Y*Math.Sin(a),p.X*Math.Sin(a)+p.Y*Math.Cos(a),p.Z);
   public void FlexTo(double degrees){var p=FamilyManager.Parameters.Single(x=>x.Definition.Name=="SegmentAngle");p.Value=degrees*Math.PI/180;var outer=FamilyManager.Parameters.Single(x=>x.Definition.Name=="OuterDiameter").Value/2;var thick=FamilyManager.Parameters.Single(x=>x.Definition.Name=="Thickness").Value;var half=p.Value/2;Regenerate();var stable=HasOriginAndOrientationLocks();var rotation=stable?0:5*Math.PI/180;SetArc(References[0].GeometryCurve,outer,half,rotation);SetArc(References[1].GeometryCurve,outer-thick,half,rotation);var arcs=Extrusion.Sketch.GetAllElements().Select(id=>((ModelCurve)GetElement(id)).GeometryCurve).OfType<Arc>().ToArray();SetArc(arcs[0],outer,half,rotation);SetArc(arcs[1],outer-thick,half,rotation);var radial=References.Select(x=>x.GeometryCurve).OfType<Line>().ToArray();for(var i=0;i<2;i++){radial[i].Start=new XYZ(0,0,0);radial[i].End=R(Arc.P(outer,i==0?-half:half,0),rotation);}var lines=Extrusion.Sketch.GetAllElements().Select(id=>((ModelCurve)GetElement(id)).GeometryCurve).OfType<Line>().ToArray();var os=R(Arc.P(outer,-half,0),rotation);var oe=R(Arc.P(outer,half,0),rotation);var ie=R(Arc.P(outer-thick,half,0),rotation);var i0=R(Arc.P(outer-thick,-half,0),rotation);lines[0].Start=oe;lines[0].End=ie;lines[1].Start=i0;lines[1].End=os;}
