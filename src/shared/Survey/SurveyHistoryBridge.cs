@@ -113,6 +113,12 @@ namespace RvtMcp.Plugin.Survey
             }
         }
 
+        private static bool CompleteCapture(JObject history, JObject captured)
+        {
+            var status = captured["summary"]?.Value<string>("status");
+            return history.Value<bool?>("complete") == true && (status == "complete" || status == "net_zero");
+        }
+
         public static void Complete(Prepared prepared, JObject history)
         {
             if (prepared == null || history == null) return;
@@ -121,7 +127,7 @@ namespace RvtMcp.Plugin.Survey
                 try
                 {
                     var unavailable = prepared.Selection.Value<string>("status") != "selected" ? prepared.Selection.Value<string>("reason")
-                        : history.Value<bool?>("complete") != true || captured["summary"]?.Value<string>("status") != "complete" ? "change_capture_incomplete"
+                        : !CompleteCapture(history, captured) ? "change_capture_incomplete"
                         : captured["model"]?.Value<string>("key") != prepared.ModelKey ? "different_changed_document"
                         : prepared.Document == null || !prepared.Document.IsValidObject ? "document_closed"
                         : prepared.Document.PathName != prepared.Path ? "document_context_changed" : null;

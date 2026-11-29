@@ -53,15 +53,16 @@ namespace RvtMcp.Plugin
 
         internal static ReportDocument DescribeForReport(Document doc)
         {
-            var identity = HistoryIdentity(doc);
+            JObject identity = null;
+            try { identity = ModelIdentity(doc); }
+            catch (Exception ex) { try { App.DebugLog("Report model identity failed: " + ex.Message); } catch { } }
             return new ReportDocument
             {
                 Token = DocumentTargetGuard.GetOrCreateToken(doc),
                 ModelKey = identity?.Value<string>("key"),
                 Title = doc.Title,
                 IsFamily = doc.IsFamilyDocument,
-                Kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved),
-                HistoryIdentityText = identity?.Value<string>("identity")
+                Kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved)
             };
         }
 
@@ -124,7 +125,7 @@ namespace RvtMcp.Plugin
                 if (!_documents.TryGetValue(doc, out var captured))
                 {
                     if (_documents.Count >= 8) { Incomplete = true; return; }
-                    _documents[doc] = captured = new CapturedDocument { Title = doc.Title };
+                    _documents[doc] = captured = new CapturedDocument { Title = doc.Title, Identity = _history ? Identity(doc) : null };
                     try { captured.Report = DescribeForReport(doc); }
                     catch (Exception ex)
                     {
@@ -198,14 +199,9 @@ namespace RvtMcp.Plugin
                     foreach (var captured in _documents.Values)
                     {
                         if (!captured.Changes.HasObservedActivity) continue;
-                        // Identity is captured while the Document is valid; a net-zero add/delete still records its call.
-                        captured.Identity = captured.Identity ?? (captured.Report?.ModelKey == null ? null : new JObject
-                        {
-                            ["key"] = captured.Report.ModelKey, ["identity"] = captured.Report.HistoryIdentityText,
-                            ["kind"] = captured.Report.Kind, ["title"] = captured.Title
-                        });
+                        // A missing identity skips only this document (Publish counts it as skipped);
+                        // it must not degrade the capture flag of the fully recorded siblings.
                         var summary = captured.Changes.Snapshot(captured.Title, includeNetZero: true);
-                        if (captured.Identity == null) Incomplete = true;
                         documents.Add(new JObject
                         {
                             ["model"] = captured.Identity, ["summary"] = summary,

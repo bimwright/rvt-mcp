@@ -532,7 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
-  "reports.history.pageEmpty": "Auf dieser Seite sind keine Aufrufe. Mit „Vorheriger Aufruf“ zurückgehen.",
+  "reports.history.pageEmpty": "Auf dieser Seite sind keine Aufrufe. Mit „Vorheriger Aufruf“ zurückgehen.",  "reports.history.elementsPageEmpty": "Auf dieser Seite sind keine Elemente. Mit „Previous elements“ zurückgehen.",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",

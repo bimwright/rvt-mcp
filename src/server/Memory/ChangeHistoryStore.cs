@@ -141,7 +141,8 @@ ON CONFLICT(model_key) DO UPDATE SET metadata_json=$json,last_seen=$at;",
                 var hash = Hash(item.ToString(Formatting.None));
                 var existingHash = Scalar(db, tx, "SELECT capture_hash FROM change_calls WHERE call_id=$id", ("$id", id)) as string;
                 if (existingHash != null && existingHash != hash) throw new InvalidOperationException("Call identifier already has different captured changes.");
-                var complete = payload.Value<bool?>("complete") == true && item["summary"]?.Value<string>("status") == "complete";
+                var status = item["summary"]?.Value<string>("status");
+                var complete = payload.Value<bool?>("complete") == true && (status == "complete" || status == "net_zero");
                 if (existingHash == null)
                 {
                     Execute(db, tx, @"INSERT INTO change_calls VALUES($id,NULL,$at,$tool,$session,$success,$year,$user,$machine,$complete,$transactions,$count,$hash)",

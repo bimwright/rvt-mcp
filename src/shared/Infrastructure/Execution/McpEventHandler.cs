@@ -338,15 +338,20 @@ namespace RvtMcp.Plugin
                         request.CommandName, preGuard.Value<bool>("success"), handlerData,
                         preGuard.Value<string>("error") ?? resultError, rejectError);
                     historyMarker = historyMarker ?? PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber);
-                    // A storage failure flips the durable receipt, so the exact same outcome is re-published below.
                     if (historyMarker != null) preGuard["history_transfer"] = historyMarker;
                     else preGuard.Remove("history_transfer");
                     // Persist AFTER history publishes, so the durable receipt never lags a capture_failed marker.
                     failureScope.PersistFinal(preGuard);
                     if (!preGuard.Value<bool>("success") && outcome.Success)
+                    {
                         outcome = CommandOutcome.Normalize(request.CommandName, false, handlerData, preGuard.Value<string>("error"), null);
-                    // A storage failure flips the durable receipt, so the exact same outcome must replace the capture.
-                    if (history != null) historyMarker = PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber);
+                        // Only a real flip rewrites the capture, and the corrected marker is set
+                        // BEFORE the response is serialized below and re-persisted here.
+                        historyMarker = RepublishFlippedOutcome(request, history, outcome, handlerData, app.Application.VersionNumber, historyMarker);
+                        if (historyMarker != null) preGuard["history_transfer"] = historyMarker;
+                        else preGuard.Remove("history_transfer");
+                        failureScope.PersistFinal(preGuard);
+                    }
                     var response = preGuard.ToString(Formatting.None);
                     // Audit identity is independent of the smaller wire receipt after compaction.
                     var audit = new JObject(); SafetyResponseMetadata.Attach(audit, envelope);
@@ -360,12 +365,17 @@ namespace RvtMcp.Plugin
                     {
                         scriptReceipt["telemetry_status"] = "write_failed";
                         failureScope.PersistFinal(preGuard);
-                        response = preGuard.ToString(Formatting.None);
                         if (!preGuard.Value<bool>("success") && outcome.Success)
+                        {
                             outcome = CommandOutcome.Normalize(request.CommandName, false, handlerData, preGuard.Value<string>("error"), null);
-                        if (history != null)
                             // Keep the durable capture consistent when a telemetry-persist failure flips the outcome.
-                            historyMarker = PublishHistory(request, history, outcome.Success, handlerData, app.Application.VersionNumber) ?? historyMarker;
+                            historyMarker = RepublishFlippedOutcome(request, history, outcome, handlerData, app.Application.VersionNumber, historyMarker);
+                            if (historyMarker != null) preGuard["history_transfer"] = historyMarker;
+                            else preGuard.Remove("history_transfer");
+                            failureScope.PersistFinal(preGuard);
+                        }
+                        // Re-serialize only after the corrected marker is in place.
+                        response = preGuard.ToString(Formatting.None);
                     }
                     if (request.ReportContext != null && request.CommandName != "report_task_result")
                     {
@@ -547,6 +557,23 @@ namespace RvtMcp.Plugin
 
         private static string BoundedDocumentText(string value) =>
             string.IsNullOrEmpty(value) || value.Length <= 512 ? value : value.Substring(0, 512);
+
+        /// <summary>Replace a written capture only when the settled outcome actually flipped (or the
+        /// first attempt never wrote a file). A failed re-publish must not leave the stale
+        /// opposite-outcome capture behind for recovery to ingest.</summary>
+        private static JObject RepublishFlippedOutcome(PendingRequest request, JObject history, CommandOutcome outcome, object data, string revitYear, JObject previous)
+        {
+            if (history == null) return previous;
+            var written = previous?.Value<string>("id") != null;
+            // PublishHistory stamps the written outcome onto the capture object itself.
+            if (written && history.Value<bool?>("success") == outcome.Success) return previous;
+            var result = PublishHistory(request, history, outcome.Success, data, revitYear);
+            if (written && result?.Value<string>("status") == "capture_failed")
+            {
+                try { new ChangeHistoryTransfer().Remove(request.History.Id); } catch { }
+            }
+            return result;
+        }
 
         public void CancelAll()
         {

@@ -25,7 +25,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 return panel;
             }
             // One call touching several models stores one reference per model: identical visible columns, so render once.
-            var groups = detail.Calls.GroupBy(call => call.Call.CallId ?? Guid.NewGuid().ToString("N"), StringComparer.Ordinal).ToList();
+            var groups = detail.Calls.GroupBy(call => string.IsNullOrEmpty(call.Call.CallId) ? Guid.NewGuid().ToString("N") : call.Call.CallId, StringComparer.Ordinal).ToList();
             var shown = 0;
             foreach (var group in groups)
             {
@@ -34,18 +34,20 @@ namespace RvtMcp.Plugin.Reports.Views
                 var call = group.First();
                 var failed = group.Any(item => item.Call.Success == false);
                 var unknown = !failed && group.Any(item => item.Call.Success == null);
+                // Mixed references must not hide a mutating failure behind a read-only sibling.
+                var readOnly = group.All(item => item.Call.ReadOnly == true);
                 var line = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
                 line.Children.Add(Text(call.Tool, ReportsStyles.Text));
                 if (!string.IsNullOrEmpty(call.TimeText)) line.Children.Add(Text(" · " + call.TimeText, ReportsStyles.TextSecondary));
                 line.Children.Add(Text(" · " + (failed ? L.T("reports.history.callFailed")
                     : unknown ? L.T("reports.history.callUnknown") : L.T("reports.history.callSucceeded")), failed ? ReportsStyles.WarningText : ReportsStyles.TextSecondary));
-                if (call.Call.ReadOnly == true) line.Children.Add(Text(" · " + call.ReadOnlyText, ReportsStyles.TextSecondary));
+                if (readOnly) line.Children.Add(Text(" · " + call.ReadOnlyText, ReportsStyles.TextSecondary));
                 if (call.ShowDocument)
                     line.Children.Add(Text(" · " + call.DocumentTitle, ReportsStyles.TextSecondary));
                 panel.Children.Add(line);
                 // The per-call buffer only keeps an outcome, not a per-call change count: a failed mutating
                 // call therefore always warns that recorded work may already have committed.
-                if (failed && call.Call.ReadOnly != true)
+                if (failed && !readOnly)
                     panel.Children.Add(new TextBlock { Text = L.T("reports.history.callFailedChanges"), Foreground = ReportsStyles.WarningText,
                         FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
             }

@@ -73,6 +73,7 @@ internal static class Program
             Check("29 Per-mode reading positions", ReportFinishChecks.ModeReading),
             Check("30 Exact History evidence", ReportHistoryChecks.History),
             Check("31 Task activity call trace", ReportHistoryChecks.TaskCalls),
+            Check("32 History completeness and paging edges", ReportHistoryChecks.RoundThreeEdges),
         };
         if (number != null)
         {

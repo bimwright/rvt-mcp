@@ -137,14 +137,24 @@ namespace RvtMcp.Tests
             Assert.True(reportLog > normalize, "the report must use the same final outcome as History and the toast");
             Assert.True(publish >= 0 && persist > publish, "the durable receipt is persisted after the history marker, never left stale");
             Assert.True(reportLog > 0 && reportLog > source.IndexOf("if ((!logged || !journaled)", StringComparison.Ordinal),
-                "SetOutcome must run AFTER the second PersistFinal, so the report reflects the final settled outcome");
-            var republish = source.IndexOf("historyMarker = PublishHistory(request, history, outcome.Success", persist, StringComparison.Ordinal);
+                "SetOutcome must run AFTER the telemetry PersistFinal, so the report reflects the final settled outcome");
+            var responseSerialize = source.IndexOf("var response = preGuard.ToString(Formatting.None);", persist, StringComparison.Ordinal);
+            var flipRepublish = source.IndexOf("RepublishFlippedOutcome(", persist + 1, StringComparison.Ordinal);
             var secondPersist = source.IndexOf("failureScope.PersistFinal(preGuard)", persist + 1, StringComparison.Ordinal);
-            Assert.True(republish > persist && (secondPersist < 0 || republish < secondPersist),
-                "a storage flip after history publication must re-publish the same final outcome");
-            var telemetryRepublish = source.IndexOf("PublishHistory(request, history, outcome.Success", secondPersist, StringComparison.Ordinal);
-            Assert.True(telemetryRepublish > secondPersist && reportLog > telemetryRepublish,
-                "the telemetry-failure flip also re-publishes before SetOutcome");
+            Assert.True(flipRepublish > persist && flipRepublish < secondPersist && secondPersist < responseSerialize,
+                "a storage flip re-publishes, refreshes the response marker, re-persists, and only then serializes the response");
+            var telemetry = source.IndexOf("scriptReceipt[\"telemetry_status\"] = \"write_failed\";", StringComparison.Ordinal);
+            var telemetryRepublish = source.IndexOf("RepublishFlippedOutcome(", telemetry, StringComparison.Ordinal);
+            var telemetryPersist = source.IndexOf("failureScope.PersistFinal(preGuard)", telemetryRepublish, StringComparison.Ordinal);
+            var telemetrySerialize = source.IndexOf("response = preGuard.ToString(Formatting.None);", telemetry, StringComparison.Ordinal);
+            Assert.True(telemetryRepublish > telemetry && telemetryPersist < telemetrySerialize,
+                "the telemetry flip re-publishes and re-persists BEFORE re-serializing the response");
+            Assert.False(source.Substring(telemetry, telemetrySerialize - telemetry + 60).Contains("PublishHistory(request, history, outcome.Success"),
+                "the telemetry block must not call PublishHistory directly — only the gated republish helper, or the capture collides");
+            var republishHelper = source.Substring(source.IndexOf("private static JObject RepublishFlippedOutcome(", StringComparison.Ordinal));
+            republishHelper = republishHelper.Substring(0, republishHelper.IndexOf("public void CancelAll", StringComparison.Ordinal));
+            Assert.Contains("if (written && history.Value<bool?>(\"success\") == outcome.Success) return previous;", republishHelper);
+            Assert.Contains("new ChangeHistoryTransfer().Remove(request.History.Id);", republishHelper);
             var failure = ReadSource("Failures", "FailureControl.cs");
             Assert.Contains("else final.Remove(\"_history\");", failure); // no stale pending_transfer when the marker is cleared
             Assert.Contains("if (history == null) return null;", source); // no NullReferenceException when History is disabled
@@ -184,6 +194,11 @@ namespace RvtMcp.Tests
             Assert.DoesNotContain("&& _documents.Count > 0", history); // an early return guarded by _documents misses read-only calls
             Assert.DoesNotContain("_documents.Count == 0", history); // no empty-active-model synthesis
             Assert.Contains("HasObservedActivity", history); // a real call with a net-zero add/delete is still recorded
+            Assert.DoesNotContain("if (captured.Identity == null) Incomplete = true;", history); // an unsaved sibling must not degrade a saved model's completeness
+            // Identity, including physicalKey/lineageKey, is captured in Scope.Record while the Document is valid;
+            // HistorySnapshot must not rebuild it from a 4-field Report (that strips rename/copy linking evidence).
+            Assert.DoesNotContain("captured.Report.ModelKey", history);
+            Assert.DoesNotContain("captured.Report.HistoryIdentityText", history);
             // Read-only commands capture no documents at all, so no .rvt file identity work runs.
             Assert.DoesNotContain("Identity(activeDocument)", history.Substring(0, history.IndexOf("return new JObject", StringComparison.Ordinal)));
         }

@@ -26,6 +26,50 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void A_flipped_outcome_replaces_the_same_capture_without_colliding()
+        {
+            // The outcome-flip re-publish path (McpEventHandler.RepublishFlippedOutcome) writes the
+            // same callId twice: the durable capture must hold the FINAL outcome, never the stale
+            // success and never an IOException.
+            var store = new ChangeHistoryStore(_root);
+            var payload = ChangeHistoryTests.Capture();
+            var id = payload.Value<string>("callId");
+            Assert.NotNull(store.Transfer.Publish(id, payload));
+            Assert.True(store.Transfer.Read(id).Value<bool>("success"));
+            payload["success"] = false;
+            Assert.NotNull(store.Transfer.Publish(id, payload));
+            Assert.False(store.Transfer.Read(id).Value<bool>("success"));
+            var receipt = store.Consume(id);
+            Assert.Equal("recorded", receipt.Value<string>("status"));
+            var key = Assert.Single(receipt["models"].OfType<JObject>()).Value<string>("modelKey");
+            var call = Assert.Single(store.Query(key)["calls"]);
+            Assert.False(call.Value<bool>("success"));
+            Assert.Empty(store.Transfer.PendingIds());
+        }
+
+        [Fact]
+        public void Net_zero_capture_is_complete_and_keeps_its_transactions()
+        {
+            // A real create-then-delete call cancels to a net-zero diff. Its history must remain
+            // complete=true (a captured fact), not degrade into the incomplete warning.
+            var store = new ChangeHistoryStore(_root);
+            var accumulator = new DocumentChangeAccumulator();
+            accumulator.AddTransaction("Create then delete");
+            accumulator.Observe(9, "added", "Walls", "uid");
+            accumulator.Observe(9, "deleted");
+            var payload = ChangeHistoryTests.Capture();
+            payload["documents"][0]["summary"] = accumulator.Snapshot("Same model title", includeNetZero: true);
+            payload["documents"][0]["elements"] = accumulator.HistoryElements();
+            var receipt = store.Ingest(payload);
+            var model = Assert.Single(receipt["models"].OfType<JObject>());
+            Assert.True(model.Value<bool>("complete"));
+            Assert.True(receipt.Value<bool>("complete"));
+            var call = Assert.Single(store.Query(payload["activeModel"].Value<string>("key"))["calls"]);
+            Assert.True(call.Value<bool>("complete"));
+            Assert.Equal("Create then delete", call["transactions"].Single().ToString());
+        }
+
+        [Fact]
         public void Unresolved_publication_reports_skip_without_writing_a_file()
         {
             var transfer = new ChangeHistoryTransfer(_root);

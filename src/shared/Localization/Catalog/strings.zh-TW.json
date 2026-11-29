@@ -532,7 +532,7 @@
   "reports.history.nextElements": "More elements",
   "reports.history.valueTruncated": "Value shortened here; read the full page with revit_get_report_history.",
   "reports.history.status.no_provenance": "This report has no exact History references.",
-  "reports.history.pageEmpty": "本頁沒有操作記錄，請點「上一條」返回。",
+  "reports.history.pageEmpty": "本頁沒有操作記錄，請點「上一條」返回。",  "reports.history.elementsPageEmpty": "本頁沒有圖元記錄，請點「上一條圖元」返回。",
   "reports.history.status.unavailable": "History is unavailable or has been removed.",
   "reports.history.status.disabled": "History recording was disabled for this call.",
   "reports.history.status.model_unavailable": "No stable model key was captured.",

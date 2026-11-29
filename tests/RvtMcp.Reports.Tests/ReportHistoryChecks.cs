@@ -136,6 +136,53 @@ internal static class ReportHistoryChecks
         Expect(multi.Text.Split(new[] { "set_element_parameter_values" }, StringSplitOptions.None).Length == 2, "multi-model references render one row per call");
     }
 
+    public static void RoundThreeEdges()
+    {
+        // P1-2 (round 3): a net-zero call is COMPLETE. The view must not show the incomplete warning.
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                ["status"] = "available", ["complete"] = true, ["success"] = true, ["total_elements"] = 0, ["elements"] = new JArray() }) };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("No element changes recorded")), "a complete net-zero call shows its empty element state");
+            Expect(!Texts(history).Contains("incomplete"), "a complete net-zero call never shows the incomplete warning");
+        }
+        // P3-2 (round 3): an out-of-range ELEMENT page guides the user back, like the call page does.
+        using (var s = new Scenario(DisplayMode.Wide).Show())
+        {
+            s.Runtime.HistoryReader = (id, c, e, limit) => new JObject { ["status"] = "references", ["calls"] = new JArray(new JObject {
+                ["status"] = "available", ["success"] = true, ["complete"] = true, ["total_elements"] = 12, ["elements"] = new JArray() }) };
+            var history = Visuals<ReportHistoryView>(s.Wide).Single(); history.IsExpanded = true;
+            Expect(WaitFor(() => Texts(history).Contains("No elements on this page")), "an out-of-range element page says so instead of rendering blank");
+            Expect(!Texts(history).Contains("No element changes recorded"), "an out-of-range element page never claims the call had zero changes");
+        }
+        // P2-1 (round 3): a read-only reference must not mask a failed mutating reference in the same call.
+        var mixed = FailedMutatingReport();
+        mixed.ReportId = "callsr6";
+        var target = mixed.Changes.Calls.Single(c => c != null && c.Success == false);
+        mixed.Changes.Calls.Insert(0, new ReportCallReference
+        {
+            CallId = target.CallId, Session = target.Session, Tool = target.Tool, At = target.At,
+            ModelKey = "demo-key-z", HistoryRequested = true, Success = true, ReadOnly = true,
+            DocumentTitle = target.DocumentTitle
+        });
+        var mixedPanel = CallsPanel(DisplayMode.Wide, mixed);
+        Expect(mixedPanel.Text.Contains("Failed"), "a read-only sibling cannot hide the failed mutating reference");
+        Expect(mixedPanel.Text.Contains("some recorded changes may still have committed"), "mixed read-only/mutating failure still warns about partial commits");
+        Expect(mixedPanel.Text.Split(new[] { "Read-only" }, StringSplitOptions.None).Length == 2,
+            "the failed mixed call shows no read-only badge; only the genuinely read-only row does");
+        // Legacy empty CallId rows must not collapse into one group and vanish.
+        var emptyIds = ReadOnlyFailureReport();
+        emptyIds.ReportId = "callsr7";
+        emptyIds.Changes.Calls = Enumerable.Range(0, 3).Select(_ => new ReportCallReference
+        {
+            CallId = "", Session = new string('b', 32), Tool = "get_rooms",
+            At = DemoData.Local(0, 9, 0), ModelKey = "demo-key-a", HistoryRequested = true, Success = true, ReadOnly = true
+        }).ToList();
+        var emptyIdPanel = CallsPanel(DisplayMode.Wide, emptyIds);
+        Expect(emptyIdPanel.Text.Split(new[] { "get_rooms" }, StringSplitOptions.None).Length == 4, "distinct calls without ids stay visible as separate rows");
+    }
+
     private static AgentReport ManyCallsReport()
     {
         var report = ReadOnlyFailureReport();
