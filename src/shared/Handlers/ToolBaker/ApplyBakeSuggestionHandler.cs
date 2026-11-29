@@ -34,6 +34,7 @@ namespace RvtMcp.Plugin.Handlers
                 return CommandResult.Ok(Failure("invalid_payload", ex.Message, new JObject()));
             }
 
+            var suggestionId = (string)request["suggestion_id"];
             var toolName = (string)request["tool_name"];
             var displayName = (string)request["display_name"] ?? toolName;
             var description = (string)request["description"] ?? string.Empty;
@@ -42,6 +43,8 @@ namespace RvtMcp.Plugin.Handlers
             var sourceCodeInput = (string)request["source_code"];
             var paramsSchema = (string)request["params_schema"] ?? "{}";
 
+            if (string.IsNullOrWhiteSpace(suggestionId))
+                return CommandResult.Ok(Failure("invalid_payload", "suggestion_id is required.", new JObject()));
             if (string.IsNullOrWhiteSpace(toolName))
                 return CommandResult.Ok(Failure("invalid_payload", "tool_name is required.", new JObject()));
             if (string.IsNullOrWhiteSpace(sourceCodeInput))
@@ -227,6 +230,11 @@ namespace RvtMcp.Plugin.Handlers
                 if (started && group != null)
                 {
                     try { group.RollBack(); }
+                    catch { }
+                }
+                if (group != null)
+                {
+                    try { group.Dispose(); }
                     catch { }
                 }
             }

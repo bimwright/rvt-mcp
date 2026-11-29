@@ -144,11 +144,18 @@ namespace RvtMcp.Plugin
             return null;
         }
 
-        public static string Rejection(string command, bool readOnly, bool enableSendCode)
+        public static string Rejection(string command, bool readOnly, bool enableSendCode,
+            bool enableToolbaker = true, bool enableAdaptiveBake = true)
         {
             if (string.Equals(command, "send_code_to_revit", StringComparison.OrdinalIgnoreCase)
                 && !enableSendCode)
                 return "SEND_CODE_DISABLED: send_code is disabled for this session.";
+            if (string.Equals(command, "run_baked_tool", StringComparison.OrdinalIgnoreCase)
+                && !enableToolbaker)
+                return "TOOLBAKER_DISABLED: ToolBaker is disabled for this session.";
+            if (string.Equals(command, "apply_bake", StringComparison.OrdinalIgnoreCase)
+                && (!enableToolbaker || !enableAdaptiveBake))
+                return "ADAPTIVE_BAKE_DISABLED: adaptive bake is disabled for this session.";
             if (readOnly && !IsReadOnly(command))
                 return "READ_ONLY: this tool can change documents or files and is disabled for this session.";
             return null;

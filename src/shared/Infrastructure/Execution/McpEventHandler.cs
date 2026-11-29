@@ -103,7 +103,8 @@ namespace RvtMcp.Plugin
                         if (documentRejection != null) throw new InvalidOperationException(documentRejection);
                     }
                     runtimeConfig = RvtMcpConfig.LoadReadOnly().WithRuntimeOptions(request.RuntimeOptions);
-                    var rejection = ToolReadPolicy.Rejection(request.CommandName, runtimeConfig.ReadOnlyOrDefault, runtimeConfig.EnableSendCodeOrDefault);
+                    var rejection = ToolReadPolicy.Rejection(request.CommandName, runtimeConfig.ReadOnlyOrDefault,
+                        runtimeConfig.EnableSendCodeOrDefault, runtimeConfig.EnableToolbakerOrDefault, runtimeConfig.EnableAdaptiveBakeOrDefault);
                     if (rejection != null) throw new InvalidOperationException(rejection);
                     var command = _dispatcher.GetCommand(request.CommandName);
                     if (command == null)
@@ -468,7 +469,17 @@ namespace RvtMcp.Plugin
 
             if (!_queue.IsEmpty)
             {
-                try { App.Instance?.ExternalEvent?.Raise(); }
+                try
+                {
+                    var raiseStatus = App.Instance?.ExternalEvent?.Raise();
+                    if (raiseStatus.HasValue
+                        && raiseStatus.Value != Autodesk.Revit.UI.ExternalEventRequest.Accepted
+                        && raiseStatus.Value != Autodesk.Revit.UI.ExternalEventRequest.Pending)
+                    {
+                        while (_queue.TryDequeue(out var dropped))
+                            PendingRequestLifecycle.For(dropped.Tcs).FailRaiseRejected(raiseStatus.Value.ToString());
+                    }
+                }
                 catch { }
             }
         }

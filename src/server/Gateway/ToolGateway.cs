@@ -45,8 +45,12 @@ namespace RvtMcp.Server
         public static async Task<JObject> SendToRevit(string command, object parameters = null, int? timeoutSeconds = null, bool requireWriteCapabilities = false,
             ScriptRuntimeMetadata script = null)
         {
-            var config = ServerState.Config ?? new RvtMcpConfig();
-            var rejection = ToolReadPolicy.Rejection(command, config.ReadOnlyOrDefault, config.EnableSendCodeOrDefault);
+            var config = ServerState.Config;
+            var rejection = ToolReadPolicy.Rejection(command,
+                config?.ReadOnlyOrDefault ?? false,
+                config?.EnableSendCodeOrDefault ?? true,
+                config?.EnableToolbakerOrDefault ?? true,
+                config == null ? true : config.EnableAdaptiveBakeOrDefault);
             if (rejection != null) throw new InvalidOperationException(rejection);
             var sendOverride = SendOverride;
             if (sendOverride != null)
