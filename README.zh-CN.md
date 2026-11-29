@@ -20,7 +20,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-revit-versions"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-258%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-version%20history-informational" alt="changelog" /></a>
 </p>
@@ -92,16 +92,16 @@ powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Client claude-deskt
 
 ## Tools
 
-下表数量对应当前构建：`all` 为 258 个、adaptive bake 为 261 个、裸服务器默认为 64 个。
+下表数量对应当前构建：`all` 为 260 个、adaptive bake 为 263 个、裸服务器默认为 66 个。
 
 | 模式 | Tools | 说明 |
 |------|------:|------|
-| 全新安装 | **258** | `install.ps1` 在 `rvtmcp.config.json` 中写入 `"toolsets": ["all"]` |
-| 裸 `rvt-mcp.exe` | **64** | `query` + `create` + `view` + `meta` |
-| `--toolsets all` | **258** | 完整目录 |
-| `all` + adaptive bake | **261** | 再加 3 个 suggestion 生命周期工具 |
+| 全新安装 | **260** | `install.ps1` 在 `rvtmcp.config.json` 中写入 `"toolsets": ["all"]` |
+| 裸 `rvt-mcp.exe` | **66** | `query` + `create` + `view` + `meta` |
+| `--toolsets all` | **260** | 完整目录 |
+| `all` + adaptive bake | **263** | 再加 3 个 suggestion 生命周期工具 |
 
-数量不含个人 baked 工具。只有当 `rvtmcp.config.json` 尚未设置 `toolsets` 时安装器才会写入默认值——你的自定义列表在升级时保留；删除该键（或设置自己的 CSV）则裸服务器回到 64 个工具。Read-only 按 `ReadOnly=true` 逐个筛选工具，因此混合 toolset 中的读取工具仍可用。即使默认 output 是 inline，能写文件的工具也会被排除；agent 报告只写入用户自己的报告数据，因此允许使用。
+数量不含个人 baked 工具。只有当 `rvtmcp.config.json` 尚未设置 `toolsets` 时安装器才会写入默认值——你的自定义列表在升级时保留；删除该键（或设置自己的 CSV）则裸服务器回到 66 个工具。Read-only 按 `ReadOnly=true` 逐个筛选工具，因此混合 toolset 中的读取工具仍可用。即使默认 output 是 inline，能写文件的工具也会被排除；agent 报告只写入用户自己的报告数据，因此允许使用。
 
 | Toolset | 覆盖 |
 |---------|------|
@@ -182,6 +182,8 @@ Toast **默认开启**，可以关闭。在 **Settings → Toast** 中可选择�
 - `revit_stairs` — 通过 `send_code` 引导创建楼梯（仅在你确认后写入）。包含事务/失败/清理模板，无需源码检出。
 
 如果提示所需的 toolset 未启用，它会给出需要添加的确切 `--toolsets` 行——不会以半配置状态运行。缺失的工具允许时，只读保护保持开启；需要可写 toolset 的提示会说明冲突，而不是悄悄更改配置。提示是给代理的指令，不是 server 强制执行的工作流锁。
+
+你还可以使用 `revit_save_skill` 和 `revit_delete_skill` 在 rvt-mcp 本地（`%LOCALAPPDATA%\Bimwright\rvt-mcp\skills\<name>\SKILL.md`）保存和删除自定义 Markdown 工作流技能（无需连接 Revit，`--read-only` 下隐藏）。保存的技能无需重启服务器即可通过 MCP Skills（`skill://<name>/SKILL.md`）和 `revit_get_workflow` 立即可用，无法覆盖或删除内置指南，且仍受所有服务器安全护栏约束。
 
 ---
 

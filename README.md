@@ -16,7 +16,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-revit-versions"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-258%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-version%20history-informational" alt="changelog" /></a>
 </p>
@@ -90,16 +90,16 @@ Community videos of rvt-mcp at work. Install steps shown in a video can be older
 
 ## Tools
 
-Counts below describe the current build: 258 tools with `all`, 261 with adaptive bake and 64 bare defaults.
+Counts below describe the current build: 260 tools with `all`, 263 with adaptive bake and 66 bare defaults.
 
 | Mode | Tools | Notes |
 |------|------:|-------|
-| Fresh install | **258** | `install.ps1` seeds `"toolsets": ["all"]` in `rvtmcp.config.json` |
-| Bare `rvt-mcp.exe` | **64** | `query` + `create` + `view` + `meta` |
-| `--toolsets all` | **258** | Full catalog |
-| `all` + adaptive bake | **261** | Adds 3 suggestion-lifecycle tools |
+| Fresh install | **260** | `install.ps1` seeds `"toolsets": ["all"]` in `rvtmcp.config.json` |
+| Bare `rvt-mcp.exe` | **66** | `query` + `create` + `view` + `meta` |
+| `--toolsets all` | **260** | Full catalog |
+| `all` + adaptive bake | **263** | Adds 3 suggestion-lifecycle tools |
 
-Counts exclude your personal baked tools. The installer writes the seeded default only when `rvtmcp.config.json` doesn't already set `toolsets` — your own list survives upgrades, and removing the key (or setting your own CSV) returns a bare server to the 64-tool surface. Read-only filters individual tools by `ReadOnly=true`, including reads inside mixed toolsets. Tools that can write files are excluded even when their default output is inline; agent reports are allowed because they only write per-user report data.
+Counts exclude your personal baked tools. The installer writes the seeded default only when `rvtmcp.config.json` doesn't already set `toolsets` — your own list survives upgrades, and removing the key (or setting your own CSV) returns a bare server to the 66-tool surface. Read-only filters individual tools by `ReadOnly=true`, including reads inside mixed toolsets. Tools that can write files are excluded even when their default output is inline; agent reports are allowed because they only write per-user report data.
 
 | Toolset | What it covers |
 |---------|----------------|
@@ -179,6 +179,8 @@ The server bundles six workflow guides, available as MCP prompts (`/mcp__rvt-mcp
 - `revit_stairs` — guided stair creation through `send_code` (writes only after your confirmation). Includes the transaction/failure/cleanup template; no source checkout is needed.
 
 If a prompt's toolsets aren't enabled, it answers with the exact `--toolsets` line to add — nothing runs half-configured. Read-only protection stays on when the missing tools allow it; prompts requiring write-capable toolsets explain the conflict rather than silently changing configuration. Prompts are instructions for the agent, not server-enforced workflow locks.
+
+You can also store and remove your own Markdown workflow skills inside rvt-mcp (`%LOCALAPPDATA%\Bimwright\rvt-mcp\skills\<name>\SKILL.md`) with `revit_save_skill` and `revit_delete_skill` (no Revit connection required, hidden under `--read-only`). Saved skills are served immediately via MCP Skills (`skill://<name>/SKILL.md`) and `revit_get_workflow` without restarting the server, cannot overwrite or delete built-in guides, and remain declarative guidance subject to all server safety gates.
 
 ---
 

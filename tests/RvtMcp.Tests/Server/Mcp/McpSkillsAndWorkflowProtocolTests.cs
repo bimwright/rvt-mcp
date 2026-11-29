@@ -41,11 +41,18 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
     private readonly string? _oldDiscovery = ServerAuthToken.DiscoveryDirOverride;
     private readonly string? _oldDiagnosticRoot = DiagnosticLog.LocalAppDataOverride;
     private readonly string? _oldClientName = ToolGateway.ClientName;
+    private readonly string? _oldSkillsDir = UserSkillStore.SkillsDirOverride;
+
+    public McpSkillsAndWorkflowProtocolTests()
+    {
+        UserSkillStore.SkillsDirOverride = Path.Combine(_root, "skills");
+    }
 
     public void Dispose()
     {
         DiagnosticLog.Flush();
         DiagnosticLog.LocalAppDataOverride = _oldDiagnosticRoot;
+        UserSkillStore.SkillsDirOverride = _oldSkillsDir;
         ServerAuthToken.DiscoveryDirOverride = _oldDiscovery;
         ServerState.Config = _oldConfig;
         ServerState.ToolCatalog = _oldCatalog;
@@ -363,6 +370,298 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         Assert.Equal("meta", entry.Toolset);
         Assert.Equal("server_local", entry.Timeout.PolicyKind);
         Assert.True(ToolReadPolicy.IsReadOnly("get_workflow"));
+
+        var saveEntry = Assert.Single(catalog.Tools, e => e.McpName == "revit_save_skill");
+        Assert.Equal("meta", saveEntry.Toolset);
+        Assert.Equal("server_local", saveEntry.Timeout.PolicyKind);
+        Assert.False(ToolReadPolicy.IsReadOnly("save_skill"));
+
+        var deleteEntry = Assert.Single(catalog.Tools, e => e.McpName == "revit_delete_skill");
+        Assert.Equal("meta", deleteEntry.Toolset);
+        Assert.Equal("server_local", deleteEntry.Timeout.PolicyKind);
+        Assert.False(ToolReadPolicy.IsReadOnly("delete_skill"));
+    }
+
+    [Fact]
+    public async Task User_skills_save_update_read_and_delete_live_over_mcp_skills_and_workflow_tool()
+    {
+        var config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+        await WithStdioClientAsync(config, async (client, ct) =>
+        {
+            // Initially only the 6 built-in skills exist.
+            var initial = await client.ListSkillsAsync(cancellationToken: ct);
+            Assert.Equal(6, initial.Count);
+            Assert.Equal("skill://revit-change/SKILL.md", initial[0].Uri);
+
+            // Save a new user skill via MCP tool (no Revit required, no server restart).
+            var saveCall = await client.CallToolAsync(
+                "revit_save_skill",
+                new Dictionary<string, object?>
+                {
+                    ["name"] = "company-bep",
+                    ["description"] = "Company BIM naming and QA checklist.",
+                    ["content"] = "# Company BEP\n\n1. Check view naming.\n2. Verify titleblock revision.",
+                    ["required_toolsets"] = "sheets,lint"
+                },
+                cancellationToken: ct);
+            Assert.NotEqual(true, saveCall.IsError);
+            var saveJson = JObject.Parse(((TextContentBlock)saveCall.Content[0]).Text);
+            Assert.True(saveJson.Value<bool>("ok"));
+            Assert.Equal("created", saveJson.Value<string>("action"));
+            Assert.Equal("skill://company-bep/SKILL.md", saveJson.Value<string>("skill"));
+            Assert.True(File.Exists(saveJson.Value<string>("path")!));
+
+            // Duplicate save without overwrite=true is rejected.
+            var dupCall = await client.CallToolAsync(
+                "revit_save_skill",
+                new Dictionary<string, object?>
+                {
+                    ["name"] = "company-bep",
+                    ["description"] = "Duplicate",
+                    ["content"] = "# Duplicate"
+                },
+                cancellationToken: ct);
+            Assert.True(dupCall.IsError);
+            Assert.Contains("CONFLICT:", ((TextContentBlock)dupCall.Content[0]).Text, StringComparison.Ordinal);
+
+            // Immediately visible in skills/list, skills/get, verified ReadSkillResourceAsync, and revit_get_workflow.
+            var afterSave = await client.ListSkillsAsync(cancellationToken: ct);
+            Assert.Equal(7, afterSave.Count);
+            Assert.Equal("skill://revit-change/SKILL.md", afterSave[0].Uri);
+            Assert.Contains(afterSave, s => s.Uri == "skill://company-bep/SKILL.md");
+
+            var fetched = await client.GetSkillAsync("skill://company-bep/SKILL.md", cancellationToken: ct);
+            Assert.Equal("company-bep", fetched.Frontmatter["name"]?.GetValue<string>());
+            Assert.Equal("Company BIM naming and QA checklist.", fetched.Frontmatter["description"]?.GetValue<string>());
+            var read = await client.ReadSkillResourceAsync(fetched, fetched.Uri, cancellationToken: ct);
+            var skillText = Assert.IsType<TextResourceContents>(Assert.Single(read.Contents)).Text;
+            var (_, _, skillBody) = ParseMarkdownSkill(skillText);
+            Assert.Contains("1. Check view naming.", skillBody);
+
+            var wfListCall = await client.CallToolAsync("revit_get_workflow", cancellationToken: ct);
+            var wfList = JObject.Parse(((TextContentBlock)wfListCall.Content[0]).Text);
+            var userEntry = Assert.Single(wfList["workflows"]!, w => w.Value<string>("name") == "company-bep");
+            Assert.Equal("user", userEntry.Value<string>("source"));
+            Assert.True(userEntry.Value<bool>("available"));
+
+            var wfReadCall = await client.CallToolAsync(
+                "revit_get_workflow",
+                new Dictionary<string, object?> { ["name"] = "company-bep" },
+                cancellationToken: ct);
+            Assert.NotEqual(true, wfReadCall.IsError);
+            Assert.Equal(skillBody.TrimEnd(), ((TextContentBlock)wfReadCall.Content[0]).Text.TrimEnd());
+
+            // Update with overwrite=true refreshes digest and body live.
+            var updateCall = await client.CallToolAsync(
+                "revit_save_skill",
+                new Dictionary<string, object?>
+                {
+                    ["name"] = "company-bep",
+                    ["description"] = "Company BIM checklist v2.",
+                    ["content"] = "# Company BEP v2\n\nUpdated step.",
+                    ["overwrite"] = true
+                },
+                cancellationToken: ct);
+            Assert.NotEqual(true, updateCall.IsError);
+            var updateJson = JObject.Parse(((TextContentBlock)updateCall.Content[0]).Text);
+            Assert.Equal("updated", updateJson.Value<string>("action"));
+
+            var fetchedV2 = await client.GetSkillAsync("skill://company-bep/SKILL.md", cancellationToken: ct);
+            var readV2 = await client.ReadSkillResourceAsync(fetchedV2, fetchedV2.Uri, cancellationToken: ct);
+            var textV2 = Assert.IsType<TextResourceContents>(Assert.Single(readV2.Contents)).Text;
+            Assert.Contains("Updated step.", textV2);
+
+            // Delete removes it immediately from disk, skills/list, skills/get, resources/read, and revit_get_workflow.
+            var delCall = await client.CallToolAsync(
+                "revit_delete_skill",
+                new Dictionary<string, object?> { ["name"] = "skill://company-bep/SKILL.md" },
+                cancellationToken: ct);
+            Assert.NotEqual(true, delCall.IsError);
+            var delJson = JObject.Parse(((TextContentBlock)delCall.Content[0]).Text);
+            Assert.True(delJson.Value<bool>("ok"));
+            Assert.True(delJson.Value<bool>("deleted"));
+            Assert.False(File.Exists(saveJson.Value<string>("path")!));
+
+            var afterDelete = await client.ListSkillsAsync(cancellationToken: ct);
+            Assert.Equal(6, afterDelete.Count);
+            Assert.DoesNotContain(afterDelete, s => s.Uri == "skill://company-bep/SKILL.md");
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                client.GetSkillAsync("skill://company-bep/SKILL.md", cancellationToken: ct).AsTask());
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                client.ReadResourceAsync("skill://company-bep/SKILL.md", cancellationToken: ct).AsTask());
+
+            var missingRead = await client.CallToolAsync(
+                "revit_get_workflow",
+                new Dictionary<string, object?> { ["name"] = "company-bep" },
+                cancellationToken: ct);
+            Assert.True(missingRead.IsError);
+
+            // Second delete reports NOT_FOUND.
+            var delAgain = await client.CallToolAsync(
+                "revit_delete_skill",
+                new Dictionary<string, object?> { ["name"] = "company-bep" },
+                cancellationToken: ct);
+            Assert.True(delAgain.IsError);
+            Assert.Contains("NOT_FOUND:", ((TextContentBlock)delAgain.Content[0]).Text, StringComparison.Ordinal);
+
+            // Privacy: user skill name is not logged verbatim in passive diagnostics.
+            Assert.True(DiagnosticLog.Flush());
+            var logPath = Path.Combine(_root, "Bimwright", "rvt-mcp", "rvt-mcp.log");
+            var log = File.ReadAllText(logPath);
+            Assert.DoesNotContain("company-bep", log);
+            Assert.Contains("[Skills] skills/get uri=(user)", log);
+            Assert.Contains("[Skills] skills/save ok=true", log);
+            Assert.Contains("[Skills] skills/delete ok=true", log);
+        });
+    }
+
+    [Fact]
+    public void User_skills_protect_builtins_validate_inputs_and_support_manual_disk_dropin()
+    {
+        Directory.CreateDirectory(UserSkillStore.SkillsDirectory);
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "query", "meta" } };
+
+        // Built-in collisions refused on both save and delete.
+        foreach (var builtIn in new[] { "change", "revit-change", "revit_change", "model-audit", "model_audit", "skill://revit-change/SKILL.md" })
+        {
+            var saveRes = JObject.Parse(WorkflowGuideTools.SaveSkill(builtIn, "desc", "# body", overwrite: true));
+            Assert.False(saveRes.Value<bool>("ok"));
+            Assert.Contains("INVALID_ARGUMENT:", saveRes.Value<string>("error"), StringComparison.Ordinal);
+
+            var delRes = JObject.Parse(WorkflowGuideTools.DeleteSkill(builtIn));
+            Assert.False(delRes.Value<bool>("ok"));
+            Assert.Contains("INVALID_ARGUMENT:", delRes.Value<string>("error"), StringComparison.Ordinal);
+        }
+
+        // Path traversal, invalid chars, reserved device names, unknown toolsets, oversized content refused.
+        foreach (var badName in new[] { "", "../evil", "a/b", "a\\b", "UpperCase", "has_underscore", "con", "nul" })
+        {
+            var res = JObject.Parse(WorkflowGuideTools.SaveSkill(badName, "desc", "# body"));
+            Assert.False(res.Value<bool>("ok"));
+        }
+
+        var badToolset = JObject.Parse(WorkflowGuideTools.SaveSkill("valid-skill", "desc", "# body", required_toolsets: "nonexistent_toolset"));
+        Assert.False(badToolset.Value<bool>("ok"));
+        Assert.Contains("unknown toolset", badToolset.Value<string>("error"), StringComparison.OrdinalIgnoreCase);
+
+        var oversized = JObject.Parse(WorkflowGuideTools.SaveSkill("too-big", "desc", new string('a', UserSkillStore.MaxSkillFileBytes + 100)));
+        Assert.False(oversized.Value<bool>("ok"));
+        Assert.Contains("exceeding", oversized.Value<string>("error"), StringComparison.OrdinalIgnoreCase);
+
+        // Manual disk drop-in (Windows CRLF) is discovered, normalized, and gated by required_toolsets.
+        var dropDir = Path.Combine(UserSkillStore.SkillsDirectory, "team-sheets-qa");
+        Directory.CreateDirectory(dropDir);
+        File.WriteAllText(
+            Path.Combine(dropDir, "SKILL.md"),
+            "---\r\nname: team-sheets-qa\r\ndescription: \"Team sheet QA checklist\"\r\nrequired_toolsets: sheets\r\n---\r\n\r\n# Sheet QA\r\nCheck titleblock.\r\n");
+
+        var listDefault = JObject.Parse(WorkflowGuideTools.GetWorkflow());
+        var dropEntry = Assert.Single(listDefault["workflows"]!, w => w.Value<string>("name") == "team-sheets-qa");
+        Assert.Equal("user", dropEntry.Value<string>("source"));
+        Assert.False(dropEntry.Value<bool>("available")); // 'sheets' is not in query,meta
+
+        var gatedBody = WorkflowGuideTools.GetWorkflow("team-sheets-qa");
+        Assert.Contains("--toolsets", gatedBody);
+        Assert.Contains("sheets", gatedBody);
+
+        // Enable sheets toolset -> full body renders cleanly.
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "query", "meta", "sheets" } };
+        var openBody = WorkflowGuideTools.GetWorkflow("team-sheets-qa");
+        Assert.Contains("# Sheet QA", openBody);
+        Assert.DoesNotContain("\r", openBody);
+    }
+
+    [Fact]
+    public async Task Read_only_hides_skill_mutation_tools_but_keeps_serving_existing_user_skills()
+    {
+        // Pre-save a user skill before starting a --read-only server.
+        var saved = UserSkillStore.Save("readonly-checklist", "Read-only audit guide.", "# Audit\n1. Inspect warnings.");
+        Assert.True(saved.Ok);
+
+        var readOnlyConfig = new RvtMcpConfig { Toolsets = new List<string> { "all" }, ReadOnly = true };
+        await WithStdioClientAsync(readOnlyConfig, async (client, ct) =>
+        {
+            var tools = await client.ListToolsAsync(cancellationToken: ct);
+            Assert.Contains(tools, t => t.Name == "revit_get_workflow");
+            Assert.DoesNotContain(tools, t => t.Name == "revit_save_skill");
+            Assert.DoesNotContain(tools, t => t.Name == "revit_delete_skill");
+
+            // Direct calls are also blocked defensively.
+            var blockedSave = JObject.Parse(WorkflowGuideTools.SaveSkill("another-skill", "desc", "# body"));
+            Assert.False(blockedSave.Value<bool>("ok"));
+            Assert.Contains("READ_ONLY:", blockedSave.Value<string>("error"), StringComparison.Ordinal);
+
+            var blockedDelete = JObject.Parse(WorkflowGuideTools.DeleteSkill("readonly-checklist"));
+            Assert.False(blockedDelete.Value<bool>("ok"));
+            Assert.Contains("READ_ONLY:", blockedDelete.Value<string>("error"), StringComparison.Ordinal);
+
+            // Existing user skill remains readable via both MCP Skills and revit_get_workflow.
+            var listed = await client.ListSkillsAsync(cancellationToken: ct);
+            Assert.Contains(listed, s => s.Uri == "skill://readonly-checklist/SKILL.md");
+            var skill = await client.GetSkillAsync("skill://readonly-checklist/SKILL.md", cancellationToken: ct);
+            var read = await client.ReadSkillResourceAsync(skill, skill.Uri, cancellationToken: ct);
+            var text = Assert.IsType<TextResourceContents>(Assert.Single(read.Contents)).Text;
+            Assert.Contains("1. Inspect warnings.", text);
+
+            var wf = await client.CallToolAsync(
+                "revit_get_workflow",
+                new Dictionary<string, object?> { ["name"] = "readonly-checklist" },
+                cancellationToken: ct);
+            Assert.NotEqual(true, wf.IsError);
+            Assert.Contains("1. Inspect warnings.", ((TextContentBlock)wf.Content[0]).Text);
+        });
+    }
+
+    [Fact]
+    public async Task Http_stateless_transport_serves_user_skills_live()
+    {
+        Directory.CreateDirectory(_root);
+        DiagnosticLog.LocalAppDataOverride = _root;
+        ServerAuthToken.DiscoveryDirOverride = _root;
+        var config = new RvtMcpConfig { Toolsets = new List<string> { "query", "meta" } };
+        ServerState.Config = config;
+        ServerState.ToolCatalog = ServerToolCatalogBuilder.Build(ToolsetFilter.Resolve(config), config);
+        ToolGateway.Session = new SessionContext(false, _root);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = Program.BuildHttpApp(config, "http://127.0.0.1:0", registerMaintenance: false);
+        await app.StartAsync(cts.Token);
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+            await using var client = await McpClient.CreateAsync(
+                new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(address) }),
+                new McpClientOptions { ClientInfo = new Implementation { Name = "http-user-skills-client", Version = "1.0" } },
+                cancellationToken: cts.Token);
+
+            var saveCall = await client.CallToolAsync(
+                "revit_save_skill",
+                new Dictionary<string, object?>
+                {
+                    ["name"] = "http-bep",
+                    ["description"] = "HTTP custom skill.",
+                    ["content"] = "# HTTP BEP\nCheck grid bubbles."
+                },
+                cancellationToken: cts.Token);
+            Assert.NotEqual(true, saveCall.IsError);
+
+            var listed = await client.ListSkillsAsync(cancellationToken: cts.Token);
+            Assert.Equal(7, listed.Count);
+            var fetched = await client.GetSkillAsync("skill://http-bep/SKILL.md", cancellationToken: cts.Token);
+            var read = await client.ReadSkillResourceAsync(fetched, fetched.Uri, cancellationToken: cts.Token);
+            Assert.Contains("Check grid bubbles.", Assert.IsType<TextResourceContents>(Assert.Single(read.Contents)).Text);
+
+            var delCall = await client.CallToolAsync(
+                "revit_delete_skill",
+                new Dictionary<string, object?> { ["name"] = "http-bep" },
+                cancellationToken: cts.Token);
+            Assert.NotEqual(true, delCall.IsError);
+            Assert.Equal(6, (await client.ListSkillsAsync(cancellationToken: cts.Token)).Count);
+        }
+        finally
+        {
+            await app.StopAsync(CancellationToken.None);
+        }
     }
 
     private async Task WithStdioClientAsync(RvtMcpConfig config, Func<McpClient, CancellationToken, Task> assertion)

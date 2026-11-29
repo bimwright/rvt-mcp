@@ -58,13 +58,16 @@ namespace RvtMcp.Server
             LogSkill("skills/read uri=", uri, sessionId, clientName);
         }
 
-        internal static void LogWorkflowTool(string rawName, WorkflowDefinition matched, string sessionId, string clientName = null)
+        internal static void LogWorkflowTool(string rawName, WorkflowDefinition matched, string sessionId, string clientName = null, bool matchedUserSkill = false)
         {
             var label = string.IsNullOrWhiteSpace(rawName)
                 ? "(list)"
-                : (matched != null ? matched.Id : "(unknown)");
+                : (matched != null ? matched.Id : (matchedUserSkill ? "(user)" : "(unknown)"));
             DiagnosticLog.Write("Workflows", FormatWorkflowTool(label, sessionId ?? "stdio", DateTimeOffset.UtcNow, clientName));
         }
+
+        internal static void LogSkillMutation(string action, bool ok, string sessionId, string clientName = null)
+            => DiagnosticLog.Write("Skills", FormatEntry("skills/" + action + " ok=", ok ? "true" : "false", sessionId ?? "stdio", DateTimeOffset.UtcNow, includeClient: true, clientName: clientName));
 
         private static string FormatEntry(string prefix, string value, string sessionId, DateTimeOffset utc, bool includeClient, string clientName)
         {
@@ -75,7 +78,9 @@ namespace RvtMcp.Server
 
         private static void LogSkill(string prefix, string uri, string sessionId, string clientName)
         {
-            var label = WorkflowCatalog.TryFindBySkillUri(uri, out var def) ? def.SkillUri : "(unknown)";
+            var label = WorkflowCatalog.TryFindBySkillUri(uri, out var def)
+                ? def.SkillUri
+                : (UserSkillStore.TryFindBySkillUri(uri, out _) ? "(user)" : "(unknown)");
             DiagnosticLog.Write("Skills", FormatEntry(prefix, label, sessionId ?? "stdio", DateTimeOffset.UtcNow, includeClient: true, clientName: clientName));
         }
     }

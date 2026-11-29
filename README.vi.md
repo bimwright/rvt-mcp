@@ -20,7 +20,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-revit-versions"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-258%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-version%20history-informational" alt="changelog" /></a>
 </p>
@@ -93,16 +93,16 @@ Video cộng đồng giới thiệu rvt-mcp. Cách cài trong video có thể c�
 
 ## Tools
 
-Các số dưới đây áp dụng cho bản hiện tại: 258 tool với `all`, 261 với adaptive bake và 64 bare defaults.
+Các số dưới đây áp dụng cho bản hiện tại: 260 tool với `all`, 263 với adaptive bake và 66 bare defaults.
 
 | Mode | Tools | Ghi chú |
 |------|------:|---------|
-| Fresh install | **258** | `install.ps1` seeds `"toolsets": ["all"]` trong `rvtmcp.config.json` |
-| Bare `rvt-mcp.exe` | **64** | `query` + `create` + `view` + `meta` |
-| `--toolsets all` | **258** | Full catalog |
-| `all` + adaptive bake | **261** | Thêm 3 tool vòng đời suggestion |
+| Fresh install | **260** | `install.ps1` seeds `"toolsets": ["all"]` trong `rvtmcp.config.json` |
+| Bare `rvt-mcp.exe` | **66** | `query` + `create` + `view` + `meta` |
+| `--toolsets all` | **260** | Full catalog |
+| `all` + adaptive bake | **263** | Thêm 3 tool vòng đời suggestion |
 
-Số lượng chưa tính baked tool cá nhân. Installer chỉ seed khi `rvtmcp.config.json` chưa có `toolsets` — list của bạn sống sót qua upgrade; bỏ key (hoặc đặt CSV riêng) thì bare server về mặt 64 tool. Read-only lọc từng tool theo `ReadOnly=true`, nên vẫn giữ công cụ đọc trong nhóm hỗn hợp. Tool có thể ghi file sẽ bị loại, kể cả khi output mặc định là inline; báo cáo agent được phép vì chỉ ghi dữ liệu báo cáo của người dùng.
+Số lượng chưa tính baked tool cá nhân. Installer chỉ seed khi `rvtmcp.config.json` chưa có `toolsets` — list của bạn sống sót qua upgrade; bỏ key (hoặc đặt CSV riêng) thì bare server về mặt 66 tool. Read-only lọc từng tool theo `ReadOnly=true`, nên vẫn giữ công cụ đọc trong nhóm hỗn hợp. Tool có thể ghi file sẽ bị loại, kể cả khi output mặc định là inline; báo cáo agent được phép vì chỉ ghi dữ liệu báo cáo của người dùng.
 
 | Toolset | Phạm vi |
 |---------|---------|
@@ -183,6 +183,8 @@ Server đóng gói sáu quy trình dùng chung qua MCP prompt (`/mcp__rvt-mcp__r
 - `revit_stairs` — tạo thang có hướng dẫn qua `send_code` (chỉ ghi sau khi bạn xác nhận). Gồm mẫu transaction/xử lý lỗi/dọn dẹp; không cần source checkout.
 
 Nếu toolset mà prompt cần chưa bật, prompt trả lời đúng dòng `--toolsets` cần thêm — không có gì chạy khi cấu hình dở dang. Bảo vệ read-only vẫn bật khi các tool còn thiếu cho phép; prompt cần toolset có quyền ghi sẽ giải thích xung đột thay vì âm thầm đổi cấu hình. Prompt là hướng dẫn cho agent, không phải khóa quy trình do server cưỡng chế.
+
+Bạn cũng có thể tự lưu và gỡ bỏ skill quy trình Markdown riêng ngay trong rvt-mcp (`%LOCALAPPDATA%\Bimwright\rvt-mcp\skills\<name>\SKILL.md`) bằng `revit_save_skill` và `revit_delete_skill` (không cần mở Revit, bị ẩn dưới `--read-only`). Skill đã lưu có hiệu lực ngay qua MCP Skills (`skill://<name>/SKILL.md`) và `revit_get_workflow` mà không cần khởi động lại server, không thể ghi đè hay xóa skill tích hợp sẵn, và vẫn đi qua toàn bộ lớp bảo vệ của server.
 
 ---
 

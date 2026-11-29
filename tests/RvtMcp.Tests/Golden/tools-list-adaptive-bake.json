@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 261,
+  "tool_count": 263,
   "tools": [
     {
       "name": "revit_accept_bake_suggestion",
@@ -3092,6 +3092,28 @@
       }
     },
     {
+      "name": "revit_delete_skill",
+      "description_hash": "sha256:07889cf33715060924f839f47bcc8d69b79be73b4a69cca0769f2825a106b959",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "description": "User skill name (e.g. company-bep) or skill URI (skill://company-bep/SKILL.md).",
+            "type": "String"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "revit_delete_view_template",
       "description_hash": "sha256:4013e3439fe6d9709357539f23cfebf6869d00a697f84b28ce15e46711adc3cd",
       "inputSchema": {
@@ -5155,11 +5177,11 @@
     },
     {
       "name": "revit_get_workflow",
-      "description_hash": "sha256:ee03a22ed5f1030fb6a7f3281722f668afd9878c46eeb42b450ee91c5a125c9d",
+      "description_hash": "sha256:405e9d33a56bfb6bbe41146708a2bad66ca68814a95af372e8c1acfe137c0255",
       "inputSchema": {
         "properties": {
           "name": {
-            "description": "Workflow name (change, getting_started, model_audit, pre_issue_check, drawing_layout, stairs), or omit to list all workflows.",
+            "description": "Workflow or user skill name (e.g. change, getting_started, company-bep, or skill://<name>/SKILL.md), or omit to list all.",
             "type": "String"
           }
         },
@@ -7246,6 +7268,46 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "revit_save_skill",
+      "description_hash": "sha256:abcc6fe3ba9cf403fc40cedef6359123598e6208c0e919734a61067979445472",
+      "inputSchema": {
+        "properties": {
+          "content": {
+            "description": "Markdown procedure body (<=96 KiB UTF-8). Declarative guidance only; server safety gates still apply.",
+            "type": "String"
+          },
+          "description": {
+            "description": "Short single-line description (<=500 chars) shown in skills/list and revit_get_workflow.",
+            "type": "String"
+          },
+          "name": {
+            "description": "Lowercase kebab-case skill name (1-64 chars, e.g. company-bep). Cannot match a built-in skill.",
+            "type": "String"
+          },
+          "overwrite": {
+            "description": "Set true to update an existing user skill; default false refuses overwriting an existing skill.",
+            "type": "Boolean"
+          },
+          "required_toolsets": {
+            "description": "Optional comma-separated required toolsets (e.g. 'sheets,annotation'). Omit if no extra toolsets are required.",
+            "type": "String"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "content"
         ],
         "type": "object"
       },
