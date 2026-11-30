@@ -19,6 +19,7 @@ namespace RvtMcp.Tests.Shared.Infrastructure
         [InlineData("autodesk.spec.aec.structural:barDiameter-2.0.0", ParameterUnitConverter.SpecLength)]
         [InlineData("autodesk.spec.aec.electrical:wireDiameter-2.0.0", ParameterUnitConverter.SpecLength)]
         [InlineData("autodesk.spec.aec.structural:sectionDimension-2.0.0", ParameterUnitConverter.SpecLength)]
+        [InlineData("autodesk.spec.aec.structural:displacement-2.0.0", ParameterUnitConverter.SpecLength)]
         [InlineData("autodesk.spec.aec.piping:roughness-2.0.0", ParameterUnitConverter.SpecLength)]
         [InlineData("autodesk.spec.aec:area-2.0.0", ParameterUnitConverter.SpecArea)]
         [InlineData("autodesk.spec.aec.structural:sectionArea-2.0.0", ParameterUnitConverter.SpecArea)]
@@ -92,6 +93,45 @@ namespace RvtMcp.Tests.Shared.Infrastructure
                 rawValue, ParameterUnitConverter.SpecLength, out _, out _, out _, out var err));
             Assert.NotNull(err);
             Assert.Contains("valueType='display'", err, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("32,5")]
+        [InlineData("32,5 mm")]
+        public void Decimal_comma_is_rejected_with_clear_dot_or_display_hint(string rawValue)
+        {
+            Assert.False(ParameterUnitConverter.TryParseAndConvertElementParameterDouble(
+                rawValue, ParameterUnitConverter.SpecLength, out _, out _, out _, out var err));
+            Assert.NotNull(err);
+            Assert.Contains("Decimal comma", err, StringComparison.Ordinal);
+            Assert.Contains("'.'", err, StringComparison.Ordinal);
+            Assert.Contains("valueType='display'", err, StringComparison.Ordinal);
+
+            Assert.False(ParameterUnitConverter.TryParseInternalDouble(rawValue, out _, out var internalErr));
+            Assert.Contains("Decimal comma", internalErr, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ByGuid_valueType_display_and_internal_reject_conflicting_explicit_unit()
+        {
+            Assert.True(ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit("display", "auto", out var ok1));
+            Assert.Null(ok1);
+            Assert.True(ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit("display", null, out var ok2));
+            Assert.Null(ok2);
+
+            Assert.False(ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit("display", "mm", out var dispConflict));
+            Assert.Contains("Conflicting", dispConflict, StringComparison.OrdinalIgnoreCase);
+
+            Assert.False(ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit("display", "internal", out var dispInternalConflict));
+            Assert.Contains("Conflicting", dispInternalConflict, StringComparison.OrdinalIgnoreCase);
+
+            Assert.True(ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit("internal", "auto", out var ok3));
+            Assert.Null(ok3);
+            Assert.True(ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit("internal", "internal", out var ok4));
+            Assert.Null(ok4);
+
+            Assert.False(ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit("internal", "mm", out var intConflict));
+            Assert.Contains("Conflicting", intConflict, StringComparison.OrdinalIgnoreCase);
         }
 
         [Fact]

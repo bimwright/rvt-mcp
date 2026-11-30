@@ -61,6 +61,7 @@ namespace RvtMcp.Plugin
                 specs["volume"] = ReadSpecUnit(units, SpecTypeId.Volume);
                 specs["angle"] = ReadSpecUnit(units, SpecTypeId.Angle);
                 specs["slope"] = ReadSpecUnit(units, SpecTypeId.Slope);
+                specs["piping_slope"] = ReadSpecUnit(units, SpecTypeId.PipingSlope);
             }
 
             return new JObject

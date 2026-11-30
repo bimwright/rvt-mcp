@@ -50,7 +50,7 @@ namespace RvtMcp.Plugin
             "reinforcementcover",
             "reinforcementspacing",
             "crackwidth",
-            "displacementdeflection",
+            "displacement",
             "roughness",
             "hvacroughness",
             "pipingroughness",
@@ -86,7 +86,6 @@ namespace RvtMcp.Plugin
         {
             "number",
             "currency",
-            "integer",
             "numberofpoles",
             "percentage"
         };
@@ -214,6 +213,42 @@ namespace RvtMcp.Plugin
         }
 
         /// <summary>
+        /// Validates that an explicit valueType ("display" or "internal") on set_parameter_value_by_guid
+        /// does not conflict with an explicit unit parameter.
+        /// </summary>
+        public static bool TryValidateByGuidValueTypeAndUnit(string requestedValueType, string requestedUnit, out string error)
+        {
+            error = null;
+
+            if (string.Equals(requestedValueType, "display", StringComparison.OrdinalIgnoreCase))
+            {
+                bool unitIsAuto = string.IsNullOrEmpty(requestedUnit)
+                    || string.Equals(requestedUnit, "auto", StringComparison.OrdinalIgnoreCase);
+                if (!unitIsAuto)
+                {
+                    error = $"Conflicting units: valueType is 'display' (uses project display units) but unit parameter specifies '{requestedUnit}'.";
+                    return false;
+                }
+                return true;
+            }
+
+            if (string.Equals(requestedValueType, "internal", StringComparison.OrdinalIgnoreCase))
+            {
+                bool unitIsAutoOrInternal = string.IsNullOrEmpty(requestedUnit)
+                    || string.Equals(requestedUnit, "auto", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(requestedUnit, "internal", StringComparison.OrdinalIgnoreCase);
+                if (!unitIsAutoOrInternal)
+                {
+                    error = $"Conflicting units: valueType is 'internal' but unit parameter specifies '{requestedUnit}'.";
+                    return false;
+                }
+                return true;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Parses a numeric string for explicit valueType="internal" (raw Revit internal units, no conversion).
         /// </summary>
         public static bool TryParseInternalDouble(string rawValue, out double parsedNumber, out string error)
@@ -226,6 +261,11 @@ namespace RvtMcp.Plugin
 
             if (!string.IsNullOrEmpty(inlineUnit) && NormalizeUnitToken(inlineUnit) != "internal")
             {
+                if (LooksLikeDecimalComma(inlineUnit))
+                {
+                    error = $"Decimal comma in '{rawValue}' is not supported with valueType='internal'. Use a decimal point '.' (e.g. '0.25'), or pass valueType='display' to parse using Revit's UI locale.";
+                    return false;
+                }
                 error = $"valueType 'internal' does not accept unit suffix '{inlineUnit}'. Pass a plain number in Revit internal units or use valueType='double'.";
                 return false;
             }
@@ -513,12 +553,26 @@ namespace RvtMcp.Plugin
 
         private static string FormatUnsupportedInlineUnitError(string rawValue, string inlineUnit)
         {
+            if (LooksLikeDecimalComma(inlineUnit))
+            {
+                return $"Decimal comma in '{rawValue}' is not supported with valueType='double'. Use a decimal point '.' (e.g. '32.5'), or pass valueType='display' to parse using Revit's UI locale.";
+            }
+
             if (LooksLikeCompoundOrFractionalImperial(inlineUnit))
             {
                 return $"Compound or fractional value '{rawValue}' is not supported with valueType='double'. Pass valueType='display' to parse with project units, or pass a single unit such as '4 in' or '3.5 ft'.";
             }
 
             return $"Unsupported unit suffix: {inlineUnit}";
+        }
+
+        private static bool LooksLikeDecimalComma(string inlineUnit)
+        {
+            if (string.IsNullOrEmpty(inlineUnit))
+                return false;
+
+            var trimmed = inlineUnit.TrimStart();
+            return trimmed.Length >= 2 && trimmed[0] == ',' && char.IsDigit(trimmed[1]);
         }
 
         private static bool LooksLikeCompoundOrFractionalImperial(string inlineUnit)

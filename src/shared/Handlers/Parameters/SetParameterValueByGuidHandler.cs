@@ -345,6 +345,10 @@ namespace RvtMcp.Plugin.Handlers
             if (string.Equals(requestedValueType, "display", StringComparison.OrdinalIgnoreCase))
             {
                 typeUsed = "display";
+                if (!ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit(requestedValueType, requestedUnit, out error))
+                {
+                    return false;
+                }
                 unitUsed = "projectDisplay";
                 if (parameter.SetValueString(value))
                 {
@@ -362,12 +366,8 @@ namespace RvtMcp.Plugin.Handlers
                     error = $"valueType internal is incompatible with storage type {parameter.StorageType}.";
                     return false;
                 }
-                bool unitIsAutoOrInternal = string.IsNullOrEmpty(requestedUnit)
-                    || string.Equals(requestedUnit, "auto", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(requestedUnit, "internal", StringComparison.OrdinalIgnoreCase);
-                if (!unitIsAutoOrInternal)
+                if (!ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit(requestedValueType, requestedUnit, out error))
                 {
-                    error = $"Conflicting units: valueType is 'internal' but unit parameter specifies '{requestedUnit}'.";
                     return false;
                 }
                 if (!ParameterUnitConverter.TryParseInternalDouble(value, out var parsedInternal, out error))

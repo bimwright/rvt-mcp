@@ -517,6 +517,29 @@ namespace RvtMcp.Tests
             Assert.False(ToolGateway.VerifyPipeServerPid(clientPipe, Environment.ProcessId + 1, out _));
         }
 
+        [Fact]
+        public void ScriptReferences_caches_metadata_references_for_repeated_paths()
+        {
+            var path = typeof(object).Assembly.Location;
+            var first = ScriptReferences.FromPaths(new[] { path }, out var skipped1);
+            var second = ScriptReferences.FromPaths(new[] { path }, out var skipped2);
+
+            Assert.Empty(skipped1);
+            Assert.Empty(skipped2);
+            Assert.Single(first);
+            Assert.Single(second);
+            Assert.Same(first[0], second[0]);
+        }
+    }
+
+    [CollectionDefinition("CollectibleAssemblyUnload", DisableParallelization = true)]
+    public class CollectibleAssemblyUnloadCollection
+    {
+    }
+
+    [Collection("CollectibleAssemblyUnload")]
+    public class SendCodeAssemblyUnloadTests
+    {
         // --- VF-01: Collectible ALC unload & caching ---
 
         [Fact]
@@ -550,13 +573,7 @@ public static class DynamicSample
             Assert.Equal(42, json.Value<int>("answer"));
             Assert.Equal("ok", json.Value<string>("label"));
 
-            for (int i = 0; i < 10 && alcRef.IsAlive; i++)
-            {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                GC.Collect();
-            }
-
+            WaitForUnload(alcRef);
             Assert.False(alcRef.IsAlive);
         }
 
@@ -631,12 +648,7 @@ public static class DynamicSample
 
             foreach (var r in new[] { enumAlc, listAlc, dictAlc, graphAlc })
             {
-                for (int i = 0; i < 10 && r.IsAlive; i++)
-                {
-                    GC.Collect();
-                    GC.WaitForPendingFinalizers();
-                    GC.Collect();
-                }
+                WaitForUnload(r);
                 Assert.False(r.IsAlive);
             }
         }
@@ -652,18 +664,16 @@ public static class DynamicSample
             }, out alcRef);
         }
 
-        [Fact]
-        public void ScriptReferences_caches_metadata_references_for_repeated_paths()
+        private static void WaitForUnload(WeakReference alcRef)
         {
-            var path = typeof(object).Assembly.Location;
-            var first = ScriptReferences.FromPaths(new[] { path }, out var skipped1);
-            var second = ScriptReferences.FromPaths(new[] { path }, out var skipped2);
-
-            Assert.Empty(skipped1);
-            Assert.Empty(skipped2);
-            Assert.Single(first);
-            Assert.Single(second);
-            Assert.Same(first[0], second[0]);
+            for (int i = 0; i < 20 && alcRef.IsAlive; i++)
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                if (alcRef.IsAlive)
+                    Thread.Sleep(15);
+            }
         }
     }
 }

@@ -29,6 +29,7 @@ public class GetDocumentStateHandlerTests
         Assert.Equal("Imperial", hostUnits.Value<string>("display_unit_system"));
         Assert.Equal("ft-in", hostUnits["specs"]["length"].Value<string>("label"));
         Assert.Equal("in", hostUnits["specs"]["pipe_size"].Value<string>("label"));
+        Assert.Equal("in/12in", hostUnits["specs"]["piping_slope"].Value<string>("label"));
     }
 
     [Fact]
@@ -166,6 +167,7 @@ namespace Autodesk.Revit.DB {
   public static readonly ForgeTypeId Volume = new ForgeTypeId("autodesk.spec.aec:volume-2.0.0");
   public static readonly ForgeTypeId Angle = new ForgeTypeId("autodesk.spec.aec:angle-2.0.0");
   public static readonly ForgeTypeId Slope = new ForgeTypeId("autodesk.spec.aec:slope-2.0.0");
+  public static readonly ForgeTypeId PipingSlope = new ForgeTypeId("autodesk.spec.aec.piping:slope-2.0.0");
  }
  public class FormatOptions {
   private readonly ForgeTypeId unitId;
