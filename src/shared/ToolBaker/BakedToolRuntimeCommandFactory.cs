@@ -34,6 +34,12 @@ namespace RvtMcp.Plugin.ToolBaker
                     return false;
                 }
 
+                if (IsDisallowedTarget(spec.Tool, dispatcher))
+                {
+                    error = "Preset baked tool cannot target restricted command: " + spec.Tool;
+                    return false;
+                }
+
                 command = new PresetBakedCommand(
                     name,
                     description,
@@ -52,6 +58,15 @@ namespace RvtMcp.Plugin.ToolBaker
                     return false;
                 }
 
+                foreach (var step in spec.Sequence)
+                {
+                    if (IsDisallowedTarget(step, dispatcher))
+                    {
+                        error = "Macro baked tool cannot target restricted command: " + step;
+                        return false;
+                    }
+                }
+
                 command = new MacroBakedCommand(
                     name,
                     description,
@@ -63,6 +78,12 @@ namespace RvtMcp.Plugin.ToolBaker
 
             error = "Unsupported baked runtime source kind.";
             return false;
+        }
+
+        private static bool IsDisallowedTarget(string commandName, CommandDispatcher dispatcher)
+        {
+            return BakedToolRuntimeSource.IsBlockedRuntimeTarget(commandName)
+                || (dispatcher != null && dispatcher.IsBakedCommand(commandName));
         }
 
         private sealed class PresetBakedCommand : IRevitCommand
@@ -93,6 +114,9 @@ namespace RvtMcp.Plugin.ToolBaker
 
             public CommandResult Execute(UIApplication app, string paramsJson)
             {
+                if (IsDisallowedTarget(_handlerTool, _dispatcher))
+                    return CommandResult.Fail("Preset handler is not allowed: " + _handlerTool);
+
                 var handler = _dispatcher?.GetCommand(_handlerTool);
                 if (handler == null)
                     return CommandResult.Fail("Preset handler is not available: " + _handlerTool);
@@ -106,6 +130,10 @@ namespace RvtMcp.Plugin.ToolBaker
                 {
                     return CommandResult.Fail(ex.Message);
                 }
+
+                var validation = SchemaValidator.Validate(handler.ParametersSchema, mergedParams);
+                if (!validation.IsValid)
+                    return CommandResult.Fail(validation.Error);
 
                 Failures.FailureControl.ThrowIfStopped();
                 var result = handler.Execute(app, mergedParams);
@@ -145,9 +173,16 @@ namespace RvtMcp.Plugin.ToolBaker
                 foreach (var step in _sequence)
                 {
                     Failures.FailureControl.ThrowIfStopped();
+                    if (IsDisallowedTarget(step, _dispatcher))
+                        return CommandResult.Fail("Macro handler is not allowed: " + step);
+
                     var handler = _dispatcher?.GetCommand(step);
                     if (handler == null)
                         return CommandResult.Fail("Macro handler is not available: " + step);
+
+                    var validation = SchemaValidator.Validate(handler.ParametersSchema, "{}");
+                    if (!validation.IsValid)
+                        return CommandResult.Fail("Macro step invalid: " + step + " - " + validation.Error);
 
                     var result = handler.Execute(app, "{}");
                     Failures.FailureControl.ThrowIfStopped();

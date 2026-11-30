@@ -44,15 +44,16 @@ bimwright runs on `127.0.0.1` only. The attack surface is:
 
 ### Network binding
 - TCP listener: `127.0.0.1` only (not `0.0.0.0`).
-- Named Pipe: local machine scope.
+- Named Pipe: local machine scope, restricted to the current Windows user (`PipeOptions.CurrentUserOnly` + `FirstPipeInstance`), rejecting remote SMB clients and verifying the target server PID before sending the session token.
 - HTTP SSE path: `127.0.0.1` only, middleware rejects non-localhost `Host` headers.
 - Any non-localhost plugin bind requires explicit `BIMWRIGHT_ALLOW_LAN_BIND=1` opt-in.
 
 ### Dynamic code paths (`send_code_to_revit`, ToolBaker)
-- `send_code_to_revit` is on the default `meta` surface (still hidden by `--read-only` or `--disable-toolbaker`) and executes through the same local authenticated MCP channel as the rest of the Revit tools.
-- Adaptive bake is separate: it only enables suggestion/logging tools and is not required for `send_code_to_revit`.
-- Use `--read-only` or `--disable-toolbaker` when a host profile should not expose dynamic-code execution.
+- `send_code_to_revit` is on the default `meta` surface (hidden and blocked by `--read-only` or `--disable-send-code` / `BIMWRIGHT_ENABLE_SEND_CODE=0`) and executes through the same local authenticated MCP channel as the rest of the Revit tools.
+- ToolBaker (`run_baked_tool`) and adaptive bake (`apply_bake`, suggestion tools) are gated independently via `--disable-toolbaker` and `--disable-adaptive-bake` (both are also disabled under `--read-only`). `--disable-toolbaker` does **not** disable `send_code_to_revit`; combine `--disable-send-code --disable-toolbaker` (or use `--read-only`) when a host profile must not expose any dynamic-code execution.
+- `batch_execute` blocks `send_code_to_revit`, `run_baked_tool`, `apply_bake`, and baked tools; ToolBaker runtime presets/macros cannot target `send_code_to_revit` or other restricted commands.
 - ToolBaker bakes require user approval per tool + operate under the host Revit process trust boundary. Production hardening, including signed-bake verification, remains tracked as v1.0 hardening work.
+- CLI flags on `RvtMcp.Server.exe` (`--read-only`, `--disable-send-code`, `--disable-toolbaker`, `--disable-adaptive-bake`) are forwarded to the plugin per session and can tighten (never relax) the plugin's own configuration; to lock down the plugin host itself against direct local same-user connections, set the corresponding policy in `rvtmcp.config.json` or Revit's process environment.
 - **TTL send_code journal:** When `persistSendCodeBodies` is enabled, raw code bodies (partially redacted for paths and secrets) are stored on the local disk under `%LOCALAPPDATA%\Bimwright\rvt-mcp\send-code-journal.jsonl`. This journal has a maximum 2-day TTL and is completely deleted 7 days after expiration or disablement, unless `BIMWRIGHT_KEEP_ALL_LOGS=1` is set: that keeps it, the one deliberate exception to this time limit (the TTL recording window is unchanged). Secure local environment access is required to prevent unauthorized reading of local journal files.
 
 ## Reporting a vulnerability

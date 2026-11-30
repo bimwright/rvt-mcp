@@ -88,6 +88,7 @@
     <Compile Include="..\shared\Infrastructure\ChangeTracking\HistoryFileIdentity.cs" Link="Shared\Infrastructure\ChangeTracking\HistoryFileIdentity.cs" />
     <Compile Include="..\shared\Views\Toast\ToolActivityClassifier.cs" Link="Shared\Views\Toast\ToolActivityClassifier.cs" />
     <Compile Include="..\shared\Security\McpResponsePrivacy.cs" Link="Shared\Security\McpResponsePrivacy.cs" />
+    <Compile Include="..\shared\Transport\BoundedLineReader.cs" Link="Shared\Transport\BoundedLineReader.cs" />
     <Compile Include="..\shared\Security\ErrorSanitizer.cs" Link="Shared\Security\ErrorSanitizer.cs" />
     <Compile Include="..\shared\ToolCatalog\ToolCatalogModels.cs" Link="Shared\ToolCatalog\ToolCatalogModels.cs" />
     <Compile Include="..\shared\Update\UpdateCheck.cs" Link="Shared\Update\UpdateCheck.cs" />

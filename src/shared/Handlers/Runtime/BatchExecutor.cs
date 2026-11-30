@@ -81,7 +81,7 @@ namespace RvtMcp.Plugin.Handlers
                 }
 
                 // Nested batch_execute would double-wrap the TransactionGroup — block explicitly.
-                if (string.Equals(cmdName, "batch_execute", StringComparison.Ordinal))
+                if (string.Equals(cmdName, "batch_execute", StringComparison.OrdinalIgnoreCase))
                 {
                     outcome.Results.Add(new { index = i, ok = false, error = "Nested batch_execute is not supported." });
                     outcome.AnyFailed = true;
@@ -89,9 +89,19 @@ namespace RvtMcp.Plugin.Handlers
                     continue;
                 }
 
-                if (string.Equals(cmdName, "run_baked_tool", StringComparison.Ordinal))
+                if (string.Equals(cmdName, "run_baked_tool", StringComparison.OrdinalIgnoreCase))
                 {
                     outcome.Results.Add(new { index = i, ok = false, error = RunBakedToolNotSupportedMessage() });
+                    outcome.AnyFailed = true;
+                    if (!continueOnError) return outcome;
+                    continue;
+                }
+
+                // Baking compiles and smoke-runs dynamic code; it must use revit_accept_bake_suggestion
+                // directly so ToolBaker/adaptive-bake policy gates cannot be bypassed through a batch.
+                if (string.Equals(cmdName, "apply_bake", StringComparison.OrdinalIgnoreCase))
+                {
+                    outcome.Results.Add(new { index = i, ok = false, error = "apply_bake cannot be invoked through batch_execute; use revit_accept_bake_suggestion directly." });
                     outcome.AnyFailed = true;
                     if (!continueOnError) return outcome;
                     continue;
@@ -174,6 +184,20 @@ namespace RvtMcp.Plugin.Handlers
 
                 if (r.Success)
                 {
+                    if (TryGetPayloadFailure(r.Data, out var payloadError))
+                    {
+                        outcome.Results.Add(new
+                        {
+                            index = i,
+                            ok = false,
+                            error = payloadError,
+                            data = r.Data
+                        });
+                        outcome.AnyFailed = true;
+                        if (!continueOnError) return outcome;
+                        continue;
+                    }
+
                     if (TryGetPartialFailureCount(r.Data, out var failedCount))
                     {
                         outcome.Results.Add(new
@@ -217,6 +241,45 @@ namespace RvtMcp.Plugin.Handlers
 
         public static string RunBakedToolNotSupportedMessage() =>
             "run_baked_tool cannot be invoked through batch_execute; call run_baked_tool directly.";
+
+        private static bool TryGetPayloadFailure(object data, out string error)
+        {
+            error = null;
+            if (data == null)
+                return false;
+
+            try
+            {
+                var obj = data as JObject ?? JObject.FromObject(data);
+                var successToken = obj["success"];
+                if (successToken != null && successToken.Type == JTokenType.Boolean && !successToken.Value<bool>())
+                {
+                    error = obj.Value<string>("message")
+                        ?? obj.Value<string>("error")
+                        ?? obj.Value<string>("error_code")
+                        ?? "Command reported success=false.";
+                    return true;
+                }
+
+                var errorToken = obj["error"];
+                if (errorToken != null && errorToken.Type == JTokenType.String)
+                {
+                    var errText = errorToken.Value<string>();
+                    if (!string.IsNullOrWhiteSpace(errText))
+                    {
+                        error = errText;
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+            catch
+            {
+                error = null;
+                return false;
+            }
+        }
 
         private static bool TryGetPartialFailureCount(object data, out int failedCount)
         {

@@ -11,7 +11,11 @@ namespace RvtMcp.Plugin
             {
                 if (app == null) return;
                 var doc = app.ActiveUIDocument?.Document;
-                HostHealthSnapshot.ObserveDocument(doc != null, doc?.Title, doc?.IsFamilyDocument);
+                HostHealthSnapshot.ObserveDocument(
+                    doc != null,
+                    doc?.Title,
+                    doc?.IsFamilyDocument,
+                    DocumentUnitsReader.TryGetDisplayUnitSystem(doc));
             }
             catch { HostHealthSnapshot.ForgetDocument(); }
         }

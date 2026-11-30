@@ -137,7 +137,7 @@ Số lượng chưa tính baked tool cá nhân. Installer chỉ seed khi `rvtmcp
 
 ### Lỗi tham số
 
-Lời gọi thiếu tham số bắt buộc sẽ không chạy. Nó trả `INVALID_ARGUMENT` kèm `invalid_arguments` (`missing`, `unknown` có `did_you_mean`, `received`, `expected`). Tên tham số phân biệt hoa thường, và có tool dùng snake_case, có tool dùng camelCase: hãy làm theo `did_you_mean`. Key không phải tham số thì không chặn lời gọi. Key đó bị bỏ qua và được liệt kê trong `_ignored_arguments` của kết quả. Giá trị không chuyển kiểu được vẫn trả `An error occurred invoking '<tool>'.`, nguyên nhân cụ thể nằm trong stderr của server.
+Lời gọi thiếu tham số bắt buộc sẽ không chạy. Nó trả `INVALID_ARGUMENT` kèm `invalid_arguments` (`missing`, `unknown` có `did_you_mean`, `received`, `expected`). Tên tham số phân biệt hoa thường, và có tool dùng snake_case, có tool dùng camelCase: hãy làm theo `did_you_mean`. Key lạ trên các tool không phải read-only — hoặc bất kỳ key lạ nào trùng/gần trùng tham số an toàn/phạm vi (`dryRun`, `confirm`, `scope`, `viewId`…) trên mọi tool, kể cả trong sub-command của `revit_batch_execute` — bị từ chối với `INVALID_ARGUMENT` trước khi chạy để tránh việc gõ nhầm cờ preview/scope gây sửa đổi ngoài ý muốn. Các key lạ thông thường trên tool read-only vẫn chạy và được liệt kê trong `_ignored_arguments`. Giá trị không chuyển kiểu được vẫn trả `An error occurred invoking '<tool>'.`, nguyên nhân cụ thể nằm trong stderr của server.
 
 ### send_code, ToolBaker, ribbon và ngôn ngữ
 
@@ -406,7 +406,7 @@ Mã lỗi target và cách xử lý trong session cho phép ghi. Với `--read-o
 
 **Sau khi khởi động lại Revit — kể cả khi chỉ mở một Revit** — session cho phép ghi trả về `TARGET_CHANGED` và chờ một lần gọi `revit_switch_target` rồi mới gửi lệnh. Revit vừa khởi động lại có thể đang mở model khác; hãy kiểm tra instance được đề xuất, xác nhận rồi gọi lại lệnh.
 
-`revit_switch_target` thay đổi định tuyến phiên nên bị loại khỏi `--read-only`, đúng với annotation non-read-only. Chế độ read-only với all toolsets có 102 tool. Chọn `--read-only --target pid:<n>` khi khởi động gateway và khởi động lại gateway để đổi target; các tool liệt kê và đọc target vẫn dùng được.
+`revit_switch_target` thay đổi định tuyến phiên nên bị loại khỏi `--read-only`, đúng với annotation non-read-only. Chế độ read-only với all toolsets có 106 tool. Chọn `--read-only --target pid:<n>` khi khởi động gateway và khởi động lại gateway để đổi target; các tool liệt kê và đọc target vẫn dùng được.
 
 ---
 

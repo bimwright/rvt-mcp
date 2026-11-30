@@ -62,12 +62,24 @@ namespace RvtMcp.Plugin.Infrastructure.UI
         {
             var sw = Stopwatch.StartNew();
             var pending = new PendingRequest { Id = Guid.NewGuid().ToString(), CommandName = request.ToolName,
-                ParamsJson = request.ParamsJson, Tcs = new TaskCompletionSource<string>() };
+                ParamsJson = request.ParamsJson, Tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            var lifecycle = PendingRequestLifecycle.For(pending.Tcs);
+            lifecycle.Configure(pending.Id, null, null);
             var result = await Task.Run(async () =>
             {
                 _handler.Enqueue(pending);
-                _externalEvent.Raise();
-                var response = JObject.Parse(await pending.Tcs.Task);
+                var raiseStatus = _externalEvent.Raise();
+                if (raiseStatus != Autodesk.Revit.UI.ExternalEventRequest.Accepted
+                    && raiseStatus != Autodesk.Revit.UI.ExternalEventRequest.Pending)
+                    lifecycle.FailRaiseRejected(raiseStatus.ToString());
+
+                var timeout = RequestWait.EffectiveTimeout(null);
+                var completed = await Task.WhenAny(pending.Tcs.Task, Task.Delay(timeout)).ConfigureAwait(false);
+                string rawResponse = completed == pending.Tcs.Task
+                    ? await pending.Tcs.Task.ConfigureAwait(false)
+                    : lifecycle.Timeout();
+
+                var response = JObject.Parse(rawResponse);
                 return new CommandResult { Success = response.Value<bool>("success"), Error = response.Value<string>("error"), Data = response["data"]?.ToObject<object>() };
             });
             sw.Stop();

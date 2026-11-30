@@ -25,6 +25,11 @@ public class GetDocumentStateHandlerTests
         Assert.True(result.Value<bool>("success"), result.ToString());
         Assert.Equal(new[] { "Host", "Busy", "Other" }, result["data"]["documents"].Select(d => d.Value<string>("title")));
         Assert.Equal("local_file", result["data"]["policy"].Value<string>("mode"));
+        var hostUnits = result["data"]["documents"][0]["units"];
+        Assert.Equal("Imperial", hostUnits.Value<string>("display_unit_system"));
+        Assert.Equal("ft-in", hostUnits["specs"]["length"].Value<string>("label"));
+        Assert.Equal("in", hostUnits["specs"]["pipe_size"].Value<string>("label"));
+        Assert.Equal("in/12in", hostUnits["specs"]["piping_slope"].Value<string>("label"));
     }
 
     [Fact]
@@ -123,6 +128,8 @@ public class GetDocumentStateHandlerTests
         var files = new[]
         {
             "src/shared/Handlers/Documents/GetDocumentStateHandler.cs",
+            "src/shared/Infrastructure/DocumentUnitsReader.cs",
+            "src/shared/Infrastructure/ParameterUnitConverter.cs",
             "src/shared/Documents/CheckpointIndex.cs",
             "src/shared/Documents/CheckpointPlanner.cs",
             "src/shared/Documents/DocumentPolicy.cs"
@@ -149,11 +156,42 @@ using Newtonsoft.Json;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 namespace Autodesk.Revit.DB {
+ public enum DisplayUnit { METRIC, IMPERIAL }
+ public class ForgeTypeId { public string TypeId; public ForgeTypeId(string id) { TypeId = id; } }
+ public static class SpecTypeId {
+  public static readonly ForgeTypeId Length = new ForgeTypeId("autodesk.spec.aec:length-2.0.1");
+  public static readonly ForgeTypeId PipeSize = new ForgeTypeId("autodesk.spec.aec.piping:pipeSize-2.0.0");
+  public static readonly ForgeTypeId DuctSize = new ForgeTypeId("autodesk.spec.aec.hvac:ductSize-2.0.0");
+  public static readonly ForgeTypeId PipeInsulationThickness = new ForgeTypeId("autodesk.spec.aec.piping:pipeInsulationThickness-2.0.0");
+  public static readonly ForgeTypeId Area = new ForgeTypeId("autodesk.spec.aec:area-2.0.0");
+  public static readonly ForgeTypeId Volume = new ForgeTypeId("autodesk.spec.aec:volume-2.0.0");
+  public static readonly ForgeTypeId Angle = new ForgeTypeId("autodesk.spec.aec:angle-2.0.0");
+  public static readonly ForgeTypeId Slope = new ForgeTypeId("autodesk.spec.aec:slope-2.0.0");
+  public static readonly ForgeTypeId PipingSlope = new ForgeTypeId("autodesk.spec.aec.piping:slope-2.0.0");
+ }
+ public class FormatOptions {
+  private readonly ForgeTypeId unitId;
+  public FormatOptions(string unitTypeId) { unitId = new ForgeTypeId(unitTypeId); }
+  public ForgeTypeId GetUnitTypeId() => unitId;
+ }
+ public class Units {
+  public FormatOptions GetFormatOptions(ForgeTypeId spec) {
+   if (spec == SpecTypeId.Length) return new FormatOptions("autodesk.unit.unit:feetFractionalInches-1.0.1");
+   if (spec == SpecTypeId.PipeSize || spec == SpecTypeId.DuctSize || spec == SpecTypeId.PipeInsulationThickness)
+    return new FormatOptions("autodesk.unit.unit:fractionalInches-1.0.1");
+   if (spec == SpecTypeId.Area) return new FormatOptions("autodesk.unit.unit:squareFeet-1.0.1");
+   if (spec == SpecTypeId.Volume) return new FormatOptions("autodesk.unit.unit:cubicFeet-1.0.1");
+   if (spec == SpecTypeId.Angle) return new FormatOptions("autodesk.unit.unit:degrees-1.0.1");
+   return new FormatOptions("autodesk.unit.unit:riseDividedBy12Inches-1.0.1");
+  }
+ }
  public class DocumentVersion { public int NumberOfSaves = 1; public Guid VersionGUID = Guid.Empty; }
  public class Document {
   public string Title, PathName; public bool IsFamilyDocument, IsModified, FailState, FailLink;
+  public DisplayUnit DisplayUnitSystem = DisplayUnit.IMPERIAL;
   private bool linked;
   public bool IsLinked { get { if (FailLink) throw new InvalidOperationException("private failure details"); return linked; } set { linked=value; } }
+  public Units GetUnits() => new Units();
   public static DocumentVersion GetDocumentVersion(Document doc) => new DocumentVersion();
  }
 }

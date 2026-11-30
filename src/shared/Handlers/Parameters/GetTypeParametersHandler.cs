@@ -159,9 +159,9 @@ namespace RvtMcp.Plugin.Handlers
                 sourceElementIds.Add(elementId);
         }
 
-        private static object[] GetParameterDtos(Document doc, ElementType typeElement)
+        private static JArray GetParameterDtos(Document doc, ElementType typeElement)
         {
-            var parameters = new List<object>();
+            var parameters = new JArray();
 
             foreach (Parameter parameter in typeElement.Parameters)
             {
@@ -171,19 +171,35 @@ namespace RvtMcp.Plugin.Handlers
                 var valueString = GetValueString(parameter);
                 var raw = GetRawValue(parameter);
 
-                parameters.Add(new
+                var dto = new JObject
                 {
-                    name = parameter.Definition?.Name,
-                    storage = parameter.StorageType.ToString(),
-                    readOnly = parameter.IsReadOnly,
-                    valueString,
-                    raw,
-                    display = GetDisplayValue(doc, parameter, valueString),
-                    dataType = GetDataType(parameter)
-                });
+                    ["name"] = parameter.Definition?.Name,
+                    ["storage"] = parameter.StorageType.ToString(),
+                    ["readOnly"] = parameter.IsReadOnly,
+                    ["valueString"] = valueString,
+                    ["raw"] = raw == null ? JValue.CreateNull() : JToken.FromObject(raw),
+                    ["display"] = GetDisplayValue(doc, parameter, valueString),
+                    ["dataType"] = GetDataType(parameter)
+                };
+
+                if (parameter.StorageType == StorageType.Double && raw is double rawDouble)
+                {
+                    ParameterSpecResolver.Resolve(parameter, out _, out var specKind);
+                    if (ParameterUnitConverter.TryConvertFromInternalToCanonical(
+                            rawDouble,
+                            specKind,
+                            out var canonicalValue,
+                            out var canonicalUnit))
+                    {
+                        dto["canonicalValue"] = canonicalValue;
+                        dto["canonicalUnit"] = canonicalUnit;
+                    }
+                }
+
+                parameters.Add(dto);
             }
 
-            return parameters.ToArray();
+            return parameters;
         }
 
         private static string GetValueString(Parameter parameter)

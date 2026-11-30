@@ -144,7 +144,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 return CommandResult.Ok(new
                 {
-                    unloaded = true,
+                    unloaded = false,
                     family_id = resolvedFamilyId.ToString(CultureInfo.InvariantCulture),
                     family_name = resolvedFamilyName,
                     instances_deleted = instanceCount,

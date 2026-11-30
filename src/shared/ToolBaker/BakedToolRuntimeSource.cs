@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -16,6 +17,28 @@ namespace RvtMcp.Plugin.ToolBaker
     public static class BakedToolRuntimeSource
     {
         private const string MarkerPrefix = "// BIMWRIGHT_BAKED_RUNTIME_SPEC ";
+
+        private static readonly HashSet<string> BlockedRuntimeTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "send_code_to_revit",
+            "apply_bake",
+            "run_baked_tool",
+            "batch_execute",
+            "save_code_module",
+            "delete_code_module",
+            "open_model",
+            "save_document",
+            "save_checkpoint",
+            "manage_checkpoints",
+            "report_task_result"
+        };
+
+        public static bool IsBlockedRuntimeTarget(string commandName)
+        {
+            if (string.IsNullOrWhiteSpace(commandName))
+                return true;
+            return BlockedRuntimeTargets.Contains(commandName.Trim());
+        }
 
         public static string BuildPreset(string tool, JObject fixedArgs)
         {

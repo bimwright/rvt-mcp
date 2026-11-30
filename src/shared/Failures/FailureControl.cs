@@ -687,7 +687,7 @@ namespace RvtMcp.Plugin.Failures
                 FailureCompletion.Apply(Operation, new FailureCompletionFacts
                 {
                     ExecutionStarted = ExecutionStarted, HandlerSucceeded = result?.Success == true,
-                    IsReadOnly = IsRead, HasPersistedRecord = Persisted, HasIncidents = Incidents.Count > 0,
+                    IsReadOnly = IsRead, IsDryRun = IsDryRunData(result?.Data), HasPersistedRecord = Persisted, HasIncidents = Incidents.Count > 0,
                     PolicyStopped = Stopped, NativeCancelled = Cancelled, GroupRolledBack = BatchRolledBack,
                     AnyCommittedChanges = AnyCommitted, NativeCommitted = NativeCommitted,
                     StorageFailed = StorageFailed, NativeOutcomeUnknown = NativeOutcome == "unknown",
@@ -705,6 +705,20 @@ namespace RvtMcp.Plugin.Failures
                     }
                 }
                 if (Stopped && result != null) { result.Success = false; result.Error = ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK"; }
+            }
+
+            private static bool IsDryRunData(object data)
+            {
+                if (data == null) return false;
+                try
+                {
+                    var obj = data as JObject ?? JObject.FromObject(data);
+                    return obj.Value<bool?>("dry_run") == true || obj.Value<bool?>("dryRun") == true;
+                }
+                catch
+                {
+                    return false;
+                }
             }
 
             internal void Enrich(JObject envelope)

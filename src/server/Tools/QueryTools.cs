@@ -38,11 +38,11 @@ namespace RvtMcp.Server
         public static async Task<string> GetElementDetails(long[] elementIds)
             => await ToolGateway.CallAsync("get_element_details", new { elementIds });
 
-        [McpServerTool(Name = "revit_get_element_parameters", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Read instance parameters for one or more elements. Returns storage type, read-only state, display value, raw value, and data/spec ids.")]
+        [McpServerTool(Name = "revit_get_element_parameters", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Read instance parameters for one or more elements. Returns storage type, read-only state, display value, raw value, canonicalValue/canonicalUnit (mm/m2/m3/deg for measurable doubles), and data/spec ids.")]
         public static async Task<string> GetElementParameters(long[] elementIds, bool includeReadOnly = true)
             => await ToolGateway.CallAsync("get_element_parameters", new { elementIds, includeReadOnly });
 
-        [McpServerTool(Name = "revit_get_type_parameters", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Read type parameters from explicit type ids or from the types of provided element ids.")]
+        [McpServerTool(Name = "revit_get_type_parameters", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Read type parameters from explicit type ids or from the types of provided element ids. Includes display value, raw value, and canonicalValue/canonicalUnit (mm/m2/m3/deg) for measurable doubles.")]
         public static async Task<string> GetTypeParameters(long[] elementIds = null, long[] typeIds = null)
             => await ToolGateway.CallAsync("get_type_parameters", new { elementIds, typeIds });
 

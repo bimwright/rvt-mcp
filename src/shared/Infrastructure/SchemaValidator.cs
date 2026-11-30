@@ -38,7 +38,29 @@ namespace RvtMcp.Plugin
     {
         private const string DefaultHint = "See tool description Example section";
 
+        private static readonly HashSet<string> SafetyOrScopeKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "dryrun",
+            "confirm",
+            "scope",
+            "viewid",
+            "viewonly",
+            "cascadedeleteinstances",
+            "overwriteexisting",
+            "allowinplace",
+            "force",
+            "limit",
+            "maxviews"
+        };
+
         public static SchemaValidationResult Validate(string schemaJson, string paramsJson)
+            => Validate(schemaJson, paramsJson, rejectUnknownKeys: false, rejectSafetyScopeKeys: false);
+
+        public static SchemaValidationResult Validate(
+            string schemaJson,
+            string paramsJson,
+            bool rejectUnknownKeys,
+            bool rejectSafetyScopeKeys = false)
         {
             // Empty schema = accept any params (matches handlers that declare "{}")
             if (string.IsNullOrWhiteSpace(schemaJson) || schemaJson.Trim() == "{}")
@@ -63,7 +85,8 @@ namespace RvtMcp.Plugin
                     DefaultHint);
             }
 
-            foreach (var required in GetRequiredFields(schema))
+            var requiredSet = new HashSet<string>(GetRequiredFields(schema), StringComparer.Ordinal);
+            foreach (var required in requiredSet)
             {
                 if (parameters[required] == null)
                     return SchemaValidationResult.Fail(
@@ -75,24 +98,50 @@ namespace RvtMcp.Plugin
             var properties = schema["properties"] as JObject;
             if (properties == null) return SchemaValidationResult.Ok();
 
+            var extraAllowed = schema["additionalProperties"] != null
+                && schema["additionalProperties"].Type == JTokenType.Boolean
+                && schema["additionalProperties"].Value<bool>();
+            if (!extraAllowed && (rejectUnknownKeys || rejectSafetyScopeKeys))
+            {
+                var declaredNames = properties.Properties().Select(p => p.Name).ToList();
+                foreach (var incoming in parameters.Properties())
+                {
+                    if (properties[incoming.Name] != null) continue;
+                    var suggestion = SuggestDeclaredName(incoming.Name, declaredNames);
+                    var isSafetyScope = SafetyOrScopeKeys.Contains(NormalizeKey(incoming.Name))
+                        || (suggestion != null && SafetyOrScopeKeys.Contains(NormalizeKey(suggestion)));
+                    if (!rejectUnknownKeys && !isSafetyScope) continue;
+
+                    var fixHint = suggestion != null
+                        ? $"Rename '{incoming.Name}' to '{suggestion}'."
+                        : $"Remove unrecognized field '{incoming.Name}'.";
+                    return SchemaValidationResult.Fail(
+                        $"INVALID_ARGUMENT: Parameter validation failed: unknown field '{incoming.Name}' is not declared for this command",
+                        fixHint,
+                        "Declared fields: " + string.Join(", ", declaredNames));
+                }
+            }
+
             foreach (var prop in properties.Properties())
             {
                 var name = prop.Name;
                 var actual = parameters[name];
                 if (actual == null) continue; // optional + absent = OK
+                if (actual.Type == JTokenType.Null && !requiredSet.Contains(name)) continue;
 
                 var propSchema = prop.Value as JObject;
                 if (propSchema == null) continue;
 
-                var expectedType = propSchema.Value<string>("type");
-                if (!IsTypeMatch(expectedType, actual))
+                var expectedTypes = GetExpectedTypes(propSchema);
+                var expectedTypeLabel = expectedTypes.Count > 0 ? string.Join("|", expectedTypes) : null;
+                if (!IsTypeMatch(expectedTypes, actual))
                     return SchemaValidationResult.Fail(
-                        $"Parameter validation failed: field '{name}' must be {expectedType}, got {GetJsonType(actual)}",
-                        $"Pass {name} as {expectedType}: {BuildHint(schema, name)}",
+                        $"Parameter validation failed: field '{name}' must be {expectedTypeLabel}, got {GetJsonType(actual)}",
+                        $"Pass {name} as {expectedTypeLabel}: {BuildHint(schema, name)}",
                         FieldHint(schema, name));
 
                 var enumArr = propSchema["enum"] as JArray;
-                if (enumArr != null && enumArr.Count > 0 && expectedType == "string")
+                if (enumArr != null && enumArr.Count > 0 && expectedTypes.Contains("string") && actual.Type == JTokenType.String)
                 {
                     var value = actual.Value<string>();
                     var matched = false;
@@ -114,7 +163,7 @@ namespace RvtMcp.Plugin
                     }
                 }
 
-                if (expectedType == "array" && actual.Type == JTokenType.Array)
+                if (expectedTypes.Contains("array") && actual.Type == JTokenType.Array)
                 {
                     var items = propSchema["items"] as JObject;
                     var itemType = items?.Value<string>("type");
@@ -194,7 +243,8 @@ namespace RvtMcp.Plugin
             if (enumArr != null && enumArr.Count > 0)
                 return "one of [" + string.Join(", ", FormatEnum(enumArr)) + "]";
 
-            var type = propSchema.Value<string>("type") ?? "any";
+            var types = GetExpectedTypes(propSchema);
+            var type = types.Count > 0 ? string.Join("|", types) : "any";
             if (type == "array" && propSchema["items"] is JObject items)
                 return "array of " + Describe(items);
             if (type == "object" && propSchema["properties"] is JObject props && props.HasValues)
@@ -228,6 +278,37 @@ namespace RvtMcp.Plugin
                 if (!string.IsNullOrEmpty(s)) result.Add(s);
             }
             return result;
+        }
+
+        private static List<string> GetExpectedTypes(JObject propSchema)
+        {
+            var result = new List<string>();
+            var typeToken = propSchema["type"];
+            if (typeToken == null) return result;
+            if (typeToken.Type == JTokenType.String)
+            {
+                var s = typeToken.Value<string>();
+                if (!string.IsNullOrEmpty(s)) result.Add(s);
+            }
+            else if (typeToken is JArray arr)
+            {
+                foreach (var item in arr)
+                {
+                    var s = item.Value<string>();
+                    if (!string.IsNullOrEmpty(s)) result.Add(s);
+                }
+            }
+            return result;
+        }
+
+        private static bool IsTypeMatch(List<string> expectedTypes, JToken token)
+        {
+            if (expectedTypes == null || expectedTypes.Count == 0) return true;
+            foreach (var expected in expectedTypes)
+            {
+                if (IsTypeMatch(expected, token)) return true;
+            }
+            return false;
         }
 
         private static bool IsTypeMatch(string expected, JToken token)
@@ -267,13 +348,29 @@ namespace RvtMcp.Plugin
                 yield return "\"" + item.Value<string>() + "\"";
         }
 
+        private static string NormalizeKey(string key) =>
+            (key ?? string.Empty).Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
+
+        private static string SuggestDeclaredName(string key, List<string> declaredNames)
+        {
+            var normalized = NormalizeKey(key);
+            foreach (var name in declaredNames)
+            {
+                if (NormalizeKey(name) == normalized)
+                    return name;
+            }
+            return null;
+        }
+
         private static string BuildHint(JObject schema, string fieldName)
         {
             var prop = (schema["properties"] as JObject)?[fieldName] as JObject;
             if (prop == null) return "{\"" + fieldName + "\": ...}";
 
+            var types = GetExpectedTypes(prop);
+            var primaryType = types.Count > 0 ? types[0] : null;
             string example;
-            switch (prop.Value<string>("type"))
+            switch (primaryType)
             {
                 case "string":  example = "\"value\""; break;
                 case "number":  example = "3000"; break;

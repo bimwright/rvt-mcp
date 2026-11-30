@@ -33,7 +33,7 @@ namespace RvtMcp.Plugin
             ["get_schedulable_fields"] = "Retry with `scheduleId` and a narrower `kindFilter`.",
             ["find_schedule_elements"] = "Retry with `scheduleId`, `includeParameters=false`, and a smaller `limit`.",
             ["list_loaded_families"] = "Retry with `categoryFilter`, `kindFilter`, `includeInstanceCount=false`, and a smaller `limit`.",
-            ["replace_family_type"] = "Retry with `scope=view`, an exact `viewId`, or `dryRun=true`.",
+            ["replace_family_type"] = "Retry with `scope=active_view`, an exact `viewId`, or `dryRun=true`.",
             ["get_family_instances"] = "Retry with exact `familyId`, `viewOnly=true`, and a smaller `limit`.",
             ["create_group_from_elements"] = "Retry with fewer `elementIds`.",
             ["set_element_parameter_values"] = "Split `elementIds` into smaller batches.",

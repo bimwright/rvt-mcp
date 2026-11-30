@@ -32,7 +32,7 @@ namespace RvtMcp.Server
 
         // INSTR-SAFETY-BLOCK / FC-SRV-06 / BW-PERM-001 R-C: always the last block.
         internal const string SafetyAndPermissions =
-            "Safety & permissions: prefer read tools and dry_run previews. "
+            "Safety & permissions: prefer read tools and dryRun/dry_run previews. "
             + "Before deleting or overwriting anything not created in this session, name exact element IDs or paths, "
             + "get user confirmation, then pass those literal values. "
             + "If a permission check or auto mode refuses a call, do not repeat it via revit_batch_execute, a baked tool, or revit_send_code_to_revit; tell the user. "

@@ -134,7 +134,7 @@ At session start, select the intended Revit instance if needed, then call `revit
 
 ### Argument errors
 
-A call missing a required parameter does not run. It returns `INVALID_ARGUMENT` with `invalid_arguments` (`missing`, `unknown` with `did_you_mean`, `received`, `expected`). Parameter names are case-sensitive, and some tools use snake_case while others use camelCase: follow `did_you_mean`. A key that is not a parameter does not stop the call. It is ignored, and the result lists it under `_ignored_arguments`. A value that cannot be converted still returns `An error occurred invoking '<tool>'.`, with the exact cause in the server's stderr.
+A call missing a required parameter does not run. It returns `INVALID_ARGUMENT` with `invalid_arguments` (`missing`, `unknown` with `did_you_mean`, `received`, `expected`). Parameter names are case-sensitive, and some tools use snake_case while others use camelCase: follow `did_you_mean`. Unknown keys on non-read-only tools — and unknown keys targeting safety or scope parameters (`dryRun`, `confirm`, `scope`, `viewId`, etc.) on any tool, including inside `revit_batch_execute` sub-commands — are rejected with `INVALID_ARGUMENT` before execution so a misspelled preview or scope flag can never trigger an unintended mutation. Ordinary unknown keys on read-only tools still run and are listed under `_ignored_arguments`. A value that cannot be converted still returns `An error occurred invoking '<tool>'.`, with the exact cause in the server's stderr.
 
 ### send_code, ToolBaker, ribbon and languages
 
@@ -419,7 +419,7 @@ Target error codes and recovery in writable sessions. Read-only sessions use the
 
 **Read-only sessions:** call `revit_list_available_targets`, choose `--target pid:<n>` at gateway startup and restart the gateway whenever the target changes. `revit_switch_target` is unavailable; the target errors above provide startup/restart guidance instead of recommending that tool.
 
-`revit_switch_target` changes session routing and is excluded from `--read-only`, matching its non-read-only annotation. Read-only mode exposes 102 tools with all toolsets. Select the intended process using `--read-only --target pid:<n>` at gateway startup; to change it, restart the gateway with the new selector. `revit_list_available_targets` and `revit_get_current_target` remain available for inspection.
+`revit_switch_target` changes session routing and is excluded from `--read-only`, matching its non-read-only annotation. Read-only mode exposes 106 tools with all toolsets. Select the intended process using `--read-only --target pid:<n>` at gateway startup; to change it, restart the gateway with the new selector. `revit_list_available_targets` and `revit_get_current_target` remain available for inspection.
 
 `DOCUMENT_UNCONFIRMED` and `DOCUMENT_CHANGED` are add-in refusals: the request reached Revit but the model operation did not start. Check the reported `_target`, then confirm the intended document. Gateway and add-ins must both support `document_target_v1`; update them together. An add-in connected to an older gateway returns `PAIRING_REQUIRED` instead: update the server, because that gateway cannot confirm a document.
 

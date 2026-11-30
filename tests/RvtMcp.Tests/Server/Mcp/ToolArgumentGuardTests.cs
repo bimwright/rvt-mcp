@@ -179,17 +179,29 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public async Task V8_extra_key_runs_and_reports_ignored_arguments()
+        public async Task V8_extra_key_on_read_only_tool_runs_and_reports_ignored_arguments()
         {
             await using var h = await Harness.StartAsync();
-            var r = await h.CallAsync("revit_create_level", "{\"elevation\":900,\"extra\":1}");
+            var r = await h.CallAsync("revit_get_model_warnings_summary", "{\"extra\":1}");
             Assert.False(r.IsError);
             var ignored = (JObject)r.Data["_ignored_arguments"];
             var entry = Assert.Single(ignored["unknown"]);
             Assert.Equal("extra", entry.Value<string>("key"));
             Assert.Null(entry["did_you_mean"]);
             Assert.Contains("were ignored", ignored.Value<string>("note"));
-            Assert.Equal(900d, Assert.Single(h.Dispatched).Args.Value<double>("elevation"));
+            Assert.Single(h.Dispatched);
+        }
+
+        [Fact]
+        public async Task V8_extra_key_on_mutating_tool_is_rejected_before_dispatch()
+        {
+            await using var h = await Harness.StartAsync();
+            var r = await h.CallAsync("revit_create_level", "{\"elevation\":900,\"extra\":1}");
+            Assert.True(r.IsError);
+            Assert.StartsWith("INVALID_ARGUMENT:", r.Data.Value<string>("error"));
+            var entry = Assert.Single(r.Data["invalid_arguments"]["unknown"]);
+            Assert.Equal("extra", entry.Value<string>("key"));
+            Assert.Empty(h.Dispatched);
         }
 
         [Fact]
@@ -316,7 +328,7 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public async Task Rejection_like_keys_on_valid_send_code_do_not_bypass_code_hashing()
+        public async Task Rejection_like_keys_on_send_code_are_rejected_without_leaking_code()
         {
             await using var h = await Harness.StartAsync();
             var code = "return \"" + Marker + "\";";
@@ -325,9 +337,24 @@ namespace RvtMcp.Tests
                 ["code"] = code, ["rejected"] = true, ["reason"] = "missing_required", ["received_keys"] = new JArray("Code")
             };
             var result = await h.CallAsync("revit_send_code_to_revit", arguments.ToString(Newtonsoft.Json.Formatting.None));
+            Assert.True(result.IsError);
+            Assert.Empty(h.Dispatched);
+            var line = JObject.Parse(Assert.Single(h.JournalLines()));
+            var logged = JObject.Parse(line.Value<string>("Params"));
+            Assert.True(logged.Value<bool>("rejected"));
+            Assert.Equal("unknown_arguments", logged.Value<string>("reason"));
+            Assert.DoesNotContain(Marker, h.JournalText());
+        }
+
+        [Fact]
+        public async Task Valid_send_code_still_hashes_code_and_hides_body_in_journal()
+        {
+            await using var h = await Harness.StartAsync();
+            var code = "return \"" + Marker + "\";";
+            var arguments = new JObject { ["code"] = code, ["usage_context"] = "test" };
+            var result = await h.CallAsync("revit_send_code_to_revit", arguments.ToString(Newtonsoft.Json.Formatting.None));
             Assert.False(result.IsError);
             Assert.Single(h.Dispatched);
-            Assert.NotNull(result.Data["_ignored_arguments"]);
             var line = JObject.Parse(Assert.Single(h.JournalLines()));
             var logged = JObject.Parse(line.Value<string>("Params"));
             Assert.Equal(BakeRedactor.HashBody(code), logged.Value<string>("code_hash"));
@@ -385,22 +412,26 @@ namespace RvtMcp.Tests
                     new Dictionary<string, object>(), cancellationToken: deadline.Token);
                 var pascal = await client.CallToolAsync("revit_create_level",
                     new Dictionary<string, object> { ["Elevation"] = 987654.25 }, cancellationToken: deadline.Token);
-                var extra = await client.CallToolAsync("revit_create_level",
+                var extraWrite = await client.CallToolAsync("revit_create_level",
                     new Dictionary<string, object> { ["elevation"] = 900, ["extra"] = 1 }, cancellationToken: deadline.Token);
+                var extraRead = await client.CallToolAsync("revit_get_document_state",
+                    new Dictionary<string, object> { ["extra"] = 1 }, cancellationToken: deadline.Token);
 
                 Assert.True(missing.IsError);
                 Assert.StartsWith("INVALID_ARGUMENT:", JObject.Parse(((TextContentBlock)missing.Content[0]).Text).Value<string>("error"));
                 Assert.True(pascal.IsError);
                 Assert.Equal("elevation", JObject.Parse(((TextContentBlock)pascal.Content[0]).Text)
                     ["invalid_arguments"]["unknown"][0].Value<string>("did_you_mean"));
-                Assert.NotEqual(true, extra.IsError);
-                Assert.Equal("extra", JObject.Parse(((TextContentBlock)extra.Content[0]).Text)
+                Assert.True(extraWrite.IsError);
+                Assert.StartsWith("INVALID_ARGUMENT:", JObject.Parse(((TextContentBlock)extraWrite.Content[0]).Text).Value<string>("error"));
+                Assert.NotEqual(true, extraRead.IsError);
+                Assert.Equal("extra", JObject.Parse(((TextContentBlock)extraRead.Content[0]).Text)
                     ["_ignored_arguments"]["unknown"][0].Value<string>("key"));
-                Assert.Equal(900d, Assert.Single(dispatched).Args.Value<double>("elevation"));
+                Assert.Single(dispatched);
 
                 var journal = Directory.GetFiles(root, "*.jsonl").SelectMany(File.ReadAllLines).Select(JObject.Parse).ToList();
-                Assert.Equal(3, journal.Count);
-                Assert.All(journal.Take(2), line => Assert.True(JObject.Parse(line.Value<string>("Params")).Value<bool>("rejected")));
+                Assert.Equal(4, journal.Count);
+                Assert.All(journal.Take(3), line => Assert.True(JObject.Parse(line.Value<string>("Params")).Value<bool>("rejected")));
                 Assert.DoesNotContain(journal, line => line.ToString().Contains("987654"));
                 await client.DisposeAsync();
                 await app.StopAsync(deadline.Token);

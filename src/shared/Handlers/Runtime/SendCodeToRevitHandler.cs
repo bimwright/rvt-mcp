@@ -31,31 +31,55 @@ namespace RvtMcp.Plugin.Handlers
                 // Gather references from loaded assemblies (safe for any .NET runtime).
                 // File.Exists guards stale add-ins whose dll was deleted after Revit
                 // loaded them into the AppDomain (assembly Location points nowhere).
-                var compiled = RoslynHost.CompileLegacy(code, ReferencePaths(RoslynHost.LoadedAssemblies()
+                var referencePaths = ReferencePaths(RoslynHost.LoadedAssemblies()
                     .Where(a => File.Exists(a.Location))
                     .GroupBy(a => a.GetName().Name)
-                    .Select(g => g.OrderByDescending(a => a.GetName().Version).First())));
-                var skipped = LogSkipped(compiled.Skipped);
-
-                if (!compiled.Success)
+                    .Select(g => g.OrderByDescending(a => a.GetName().Version).First()));
+                var cacheKey = SendCodeAssemblyLoader.ComputeCacheKey("legacy", code, referencePaths);
+                byte[] assemblyBytes;
+                SkippedScriptReference[] skipped;
+                if (SendCodeAssemblyLoader.TryGetCachedBytes(cacheKey, out var cachedBytes))
                 {
-                    Failures.FailureControl.NotifyCompileFailed();
-                    return Fail(compiled.Error + SkippedNote(skipped));
+                    assemblyBytes = cachedBytes;
+                    skipped = Array.Empty<SkippedScriptReference>();
+                }
+                else
+                {
+                    var compiled = RoslynHost.CompileLegacy(code, referencePaths);
+                    skipped = LogSkipped(compiled.Skipped);
+
+                    if (!compiled.Success)
+                    {
+                        Failures.FailureControl.NotifyCompileFailed();
+                        return Fail(compiled.Error + SkippedNote(skipped));
+                    }
+
+                    assemblyBytes = compiled.AssemblyBytes;
+                    SendCodeAssemblyLoader.CacheBytes(cacheKey, assemblyBytes);
                 }
 
-                var assembly = Assembly.Load(compiled.AssemblyBytes);
-                var type = assembly.GetType("McpDynamicScript");
+                string entryError = null;
+                object output = SendCodeAssemblyLoader.Execute(assemblyBytes, cacheKey, assembly =>
+                {
+                    var type = assembly.GetType("McpDynamicScript");
+                    if (type == null)
+                    {
+                        entryError = "Class 'McpDynamicScript' not found. Ensure your code defines this class with a static Run(UIApplication) method.";
+                        return null;
+                    }
 
-                if (type == null)
-                    return Fail("Class 'McpDynamicScript' not found. Ensure your code defines this class with a static Run(UIApplication) method.");
+                    var method = type.GetMethod("Run", BindingFlags.Public | BindingFlags.Static);
+                    if (method == null)
+                    {
+                        entryError = "Method 'Run(UIApplication)' not found in McpDynamicScript.";
+                        return null;
+                    }
 
-                var method = type.GetMethod("Run", BindingFlags.Public | BindingFlags.Static);
-                if (method == null)
-                    return Fail("Method 'Run(UIApplication)' not found in McpDynamicScript.");
-
-                object output;
-                using (McpDocument.Begin(app))
-                    output = method.Invoke(null, new object[] { app });
+                    using (McpDocument.Begin(app))
+                        return method.Invoke(null, new object[] { app });
+                });
+                if (entryError != null)
+                    return Fail(entryError);
                 // Live wire returns raw output so the agent can read structured JSON
                 // (anonymous objects serialize properly, strings stay strings, numbers stay numbers).
                 // Persistence paths (McpLogger, McpSessionLog, JournalEntry, bake suggestions, usage
@@ -140,12 +164,21 @@ namespace RvtMcp.Plugin.Handlers
                         diagnostics = Array.Empty<object>(), module_signatures = compiled.ModuleSignatures,
                         compile_host = ScriptCompileHost.Capture(int.Parse(app.Application.VersionNumber, System.Globalization.CultureInfo.InvariantCulture)) });
                 }
-                var assembly = Assembly.Load(compiled.AssemblyBytes);
-                var method = assembly.GetType(ScriptCompileResult.EntryType).GetMethod("Invoke", BindingFlags.Public | BindingFlags.Static,
-                    null, new[] { typeof(UIApplication), typeof(string) }, null);
-                object output;
+                var moduleSalt = modules == null ? string.Empty
+                    : string.Join("\u001e", modules.Select(m => (m.Name ?? string.Empty) + "\u001f" + (m.Code ?? string.Empty)));
+                var enhancedKey = SendCodeAssemblyLoader.ComputeCacheKey(
+                    "enhanced:" + input.Data.IsProvided + ":" + input.ResultContract,
+                    input.Code,
+                    references,
+                    moduleSalt);
                 state?.Invoking();
-                using (McpDocument.Begin(app)) output = method.Invoke(null, new object[] { app, input.Data.Json });
+                object output = SendCodeAssemblyLoader.Execute(compiled.AssemblyBytes, enhancedKey, assembly =>
+                {
+                    var method = assembly.GetType(ScriptCompileResult.EntryType).GetMethod("Invoke", BindingFlags.Public | BindingFlags.Static,
+                        null, new[] { typeof(UIApplication), typeof(string) }, null);
+                    using (McpDocument.Begin(app))
+                        return method.Invoke(null, new object[] { app, input.Data.Json });
+                });
                 output = state == null ? output : state.Complete(output);
                 if (compiled.Repair != null)
                 {

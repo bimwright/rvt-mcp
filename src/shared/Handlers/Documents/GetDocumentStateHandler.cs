@@ -130,6 +130,7 @@ namespace RvtMcp.Plugin.Handlers
                 backup = new BackupLimitRegistry().Get(path);
                 checkpoints = CheckpointSummary(path);
             }
+            var units = DocumentUnitsReader.ReadDocumentUnits(doc, warnings);
             return new JObject
             {
                 ["title"] = doc.Title,
@@ -145,6 +146,7 @@ namespace RvtMcp.Plugin.Handlers
                 ["host_year"] = hostYear,
                 ["upgrade_on_save"] = versions?.UpgradeOnSave == null ? JValue.CreateNull() : new JValue(versions.UpgradeOnSave.Value),
                 ["central_path"] = context.CentralPath,
+                ["units"] = units ?? (JToken)JValue.CreateNull(),
                 ["file_version"] = new JObject { ["memory"] = memory, ["disk"] = disk, ["status"] = versionStatus },
                 ["file_bytes"] = bytes == null ? JValue.CreateNull() : new JValue(bytes.Value),
                 ["free_disk_bytes"] = free == null ? JValue.CreateNull() : new JValue(free.Value),

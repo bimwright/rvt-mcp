@@ -57,6 +57,12 @@ namespace RvtMcp.Plugin.Handlers
                     if (documentError != null) return BatchExecutor.InvokeResult.Fail(documentError);
                     var handler = _dispatcher.GetCommand(cmdName);
                     if (handler == null) return BatchExecutor.InvokeResult.Unknown();
+                    var validation = SchemaValidator.Validate(
+                        handler.ParametersSchema,
+                        subParams,
+                        rejectUnknownKeys: !ToolReadPolicy.IsReadOnly(cmdName),
+                        rejectSafetyScopeKeys: true);
+                    if (!validation.IsValid) return BatchExecutor.InvokeResult.Fail(validation.Error);
                     var r = handler.Execute(app, subParams);
                     return r.Success
                         ? BatchExecutor.InvokeResult.Ok(r.Data)

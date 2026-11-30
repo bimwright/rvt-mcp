@@ -136,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Client claude-deskt
 
 ### 参数错误
 
-缺少必填参数的调用不会执行，而是返回 `INVALID_ARGUMENT` 及 `invalid_arguments`（`missing`、带 `did_you_mean` 的 `unknown`、`received`、`expected`）。参数名区分大小写，且不同工具分别使用 snake_case 和 camelCase：请按 `did_you_mean` 修正。不属于参数的键不会阻止调用：该键会被忽略，并列在结果的 `_ignored_arguments` 中。无法转换的值仍返回 `An error occurred invoking '<tool>'.`，具体原因见服务器的 stderr。
+缺少必填参数的调用不会执行，而是返回 `INVALID_ARGUMENT` 及 `invalid_arguments`（`missing`、带 `did_you_mean` 的 `unknown`、`received`、`expected`）。参数名区分大小写，且不同工具分别使用 snake_case 和 camelCase：请按 `did_you_mean` 修正。非只读工具上的未知键，以及任何工具（包括 `revit_batch_execute` 子命令）上针对安全或范围参数（`dryRun`、`confirm`、`scope`、`viewId` 等）的未知键，都会在执行前以 `INVALID_ARGUMENT` 拒绝，防止拼错预览或范围参数导致意外修改。只读工具上的普通未知键仍会执行，并列在结果的 `_ignored_arguments` 中。无法转换的值仍返回 `An error occurred invoking '<tool>'.`，具体原因见服务器的 stderr。
 
 ### send_code、ToolBaker、ribbon 与界面语言
 
@@ -405,7 +405,7 @@ Response guard 默认 **开启**：UTF-8 警告阈值 65536 byte，强警告高�
 
 **Revit 重启后（即使只打开了一个 Revit）**，允许写入的会话会返回 `TARGET_CHANGED`，并等待一次 `revit_switch_target` 调用。重启后的 Revit 可能打开了另一个模型；请检查建议的实例，确认后再重复调用。
 
-`revit_switch_target` 会修改会话路由，因此按非只读注解从 `--read-only` 中移除。启用全部 toolsets 时只读模式提供102个工具。启动网关时使用 `--read-only --target pid:<n>` 选择目标，修改目标时重启网关；目标列表与当前目标查询仍可使用。
+`revit_switch_target` 会修改会话路由，因此按非只读注解从 `--read-only` 中移除。启用全部 toolsets 时只读模式提供106个工具。启动网关时使用 `--read-only --target pid:<n>` 选择目标，修改目标时重启网关；目标列表与当前目标查询仍可使用。
 
 ---
 

@@ -26,12 +26,12 @@ namespace RvtMcp.Plugin.Handlers
     },
     ""valueType"": {
       ""type"": ""string"",
-      ""enum"": [""auto"", ""string"", ""integer"", ""double"", ""elementId"", ""display""],
+      ""enum"": [""auto"", ""string"", ""integer"", ""double"", ""elementId"", ""display"", ""internal""],
       ""default"": ""auto""
     },
     ""unit"": {
       ""type"": ""string"",
-      ""enum"": [""auto"", ""internal"", ""mm"", ""m2"", ""m3"", ""deg""],
+      ""enum"": [""auto"", ""internal"", ""mm"", ""cm"", ""m"", ""in"", ""ft"", ""mm2"", ""cm2"", ""m2"", ""in2"", ""ft2"", ""mm3"", ""m3"", ""in3"", ""ft3"", ""deg"", ""rad""],
       ""default"": ""auto""
     },
     ""target"": {
@@ -213,7 +213,7 @@ namespace RvtMcp.Plugin.Handlers
                         var oldVal = GetRawValue(t.Parameter);
                         var oldDisplay = GetDisplayValue(doc, t.Parameter);
 
-                        if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, out var unitUsed, out var typeUsed, out var err))
+                        if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, out var unitUsed, out var typeUsed, out var specId, out var specKind, out var err))
                         {
                             tx.RollBack();
                             return CommandResult.Fail($"Failed to set parameter value for element {t.ElementId}: {err}");
@@ -229,6 +229,8 @@ namespace RvtMcp.Plugin.Handlers
                             category = t.CategoryName,
                             parameterName = t.Parameter.Definition.Name,
                             storageType = t.Parameter.StorageType.ToString(),
+                            specId,
+                            specKind,
                             oldValue = oldVal,
                             oldDisplayValue = oldDisplay,
                             newValue = newVal,
@@ -261,7 +263,7 @@ namespace RvtMcp.Plugin.Handlers
                             var oldVal = GetRawValue(t.Parameter);
                             var oldDisplay = GetDisplayValue(doc, t.Parameter);
 
-                            if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, out var unitUsed, out var typeUsed, out var err))
+                            if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, out var unitUsed, out var typeUsed, out var specId, out var specKind, out var err))
                             {
                                 subTx.RollBack();
                                 failed.Add(new { elementId = t.ElementId, error = err });
@@ -284,6 +286,8 @@ namespace RvtMcp.Plugin.Handlers
                                    category = t.CategoryName,
                                    parameterName = t.Parameter.Definition.Name,
                                    storageType = t.Parameter.StorageType.ToString(),
+                                   specId,
+                                   specKind,
                                    oldValue = oldVal,
                                    oldDisplayValue = oldDisplay,
                                    newValue = newVal,
@@ -329,21 +333,49 @@ namespace RvtMcp.Plugin.Handlers
             string requestedUnit,
             out string unitUsed,
             out string typeUsed,
+            out string specId,
+            out string specKind,
             out string error)
         {
             error = null;
             unitUsed = null;
             typeUsed = requestedValueType;
+            ParameterSpecResolver.Resolve(parameter, out specId, out specKind);
 
             if (string.Equals(requestedValueType, "display", StringComparison.OrdinalIgnoreCase))
             {
                 typeUsed = "display";
+                if (!ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit(requestedValueType, requestedUnit, out error))
+                {
+                    return false;
+                }
+                unitUsed = "projectDisplay";
                 if (parameter.SetValueString(value))
                 {
                     return true;
                 }
-                error = "Revit rejected the parameter display value.";
+                error = "Revit rejected the parameter display value (parsed using active project units and Revit UI locale).";
                 return false;
+            }
+
+            if (string.Equals(requestedValueType, "internal", StringComparison.OrdinalIgnoreCase))
+            {
+                typeUsed = "internal";
+                if (parameter.StorageType != StorageType.Double)
+                {
+                    error = $"valueType internal is incompatible with storage type {parameter.StorageType}.";
+                    return false;
+                }
+                if (!ParameterUnitConverter.TryValidateByGuidValueTypeAndUnit(requestedValueType, requestedUnit, out error))
+                {
+                    return false;
+                }
+                if (!ParameterUnitConverter.TryParseInternalDouble(value, out var parsedInternal, out error))
+                {
+                    return false;
+                }
+                unitUsed = "internal";
+                return SetAndCheck(parameter.Set(parsedInternal), out error);
             }
 
             var effectiveValueType = ResolveValueType(parameter.StorageType, requestedValueType, out error);
@@ -381,15 +413,16 @@ namespace RvtMcp.Plugin.Handlers
                         error = $"valueType double is incompatible with storage type {parameter.StorageType}.";
                         return false;
                     }
-                    if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble))
+                    if (!ParameterUnitConverter.TryParseAndConvertByGuidDouble(
+                            value,
+                            specKind,
+                            requestedUnit,
+                            out var internalDouble,
+                            out unitUsed,
+                            out error))
                     {
-                        error = "Value must be a number.";
                         return false;
                     }
-
-                    var internalDouble = ConvertDoubleToInternal(parameter, parsedDouble, requestedUnit, out unitUsed, out error);
-                    if (error != null)
-                        return false;
 
                     return SetAndCheck(parameter.Set(internalDouble), out error);
 
@@ -434,92 +467,6 @@ namespace RvtMcp.Plugin.Handlers
                 }
             }
             return requestedValueType.ToLowerInvariant();
-        }
-
-        private static double ConvertDoubleToInternal(
-            Parameter parameter,
-            double value,
-            string requestedUnit,
-            out string unitUsed,
-            out string error)
-        {
-            error = null;
-            unitUsed = requestedUnit;
-
-            string inferredSpec = GetDoubleSpec(parameter);
-
-            if (string.Equals(requestedUnit, "auto", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(requestedUnit))
-            {
-                if (inferredSpec == "length")
-                {
-                    unitUsed = "mm";
-                    return value / 304.8;
-                }
-                if (inferredSpec == "area")
-                {
-                    unitUsed = "m2";
-                    return value / (304.8 * 304.8);
-                }
-                if (inferredSpec == "volume")
-                {
-                    unitUsed = "m3";
-                    return value / (304.8 * 304.8 * 304.8);
-                }
-                if (inferredSpec == "angle")
-                {
-                    unitUsed = "deg";
-                    return value * Math.PI / 180.0;
-                }
-
-                error = "Cannot auto-infer units for this parameter type. Please specify 'unit' explicitly (internal, mm, m2, m3, deg).";
-                return 0;
-            }
-
-            switch (requestedUnit.ToLowerInvariant())
-            {
-                case "internal":
-                    return value;
-                case "mm":
-                    return value / 304.8;
-                case "m2":
-                    return value / (304.8 * 304.8);
-                case "m3":
-                    return value / (304.8 * 304.8 * 304.8);
-                case "deg":
-                    return value * Math.PI / 180.0;
-                default:
-                    error = $"Unsupported unit override: {requestedUnit}";
-                    return 0;
-            }
-        }
-
-        private static string GetDoubleSpec(Parameter parameter)
-        {
-            string typeId;
-            try { typeId = parameter.Definition?.GetDataType()?.TypeId; }
-            catch { return null; }
-
-            if (string.IsNullOrWhiteSpace(typeId))
-                return null;
-
-            if (TypeIdMatchesSpec(typeId, "length")) return "length";
-            if (TypeIdMatchesSpec(typeId, "area")) return "area";
-            if (TypeIdMatchesSpec(typeId, "volume")) return "volume";
-            if (TypeIdMatchesSpec(typeId, "angle")) return "angle";
-
-            return null;
-        }
-
-        private static bool TypeIdMatchesSpec(string typeId, string specName)
-        {
-            var lower = typeId.ToLowerInvariant();
-            var colonPattern = ":" + specName;
-            var dotPattern = "." + specName;
-
-            return lower.EndsWith(colonPattern, StringComparison.Ordinal)
-                || lower.EndsWith(dotPattern, StringComparison.Ordinal)
-                || lower.Contains(colonPattern + "-")
-                || lower.Contains(dotPattern + "-");
         }
 
         private static JToken GetRawValue(Parameter parameter)

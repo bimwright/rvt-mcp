@@ -297,6 +297,8 @@ namespace RvtMcp.Plugin
             {
                 ReadOnly = ReadOnlyOrDefault,
                 EnableSendCode = EnableSendCodeOrDefault,
+                EnableToolbaker = EnableToolbakerOrDefault,
+                EnableAdaptiveBake = EnableAdaptiveBakeOrDefault,
                 EnableCallLog = EnableCallLogOrDefault,
                 EnableChangeHistory = EnableChangeHistoryOrDefault,
                 EnableResponseGuard = EnableResponseGuardOrDefault,
@@ -313,9 +315,13 @@ namespace RvtMcp.Plugin
         {
             if (runtime == null) return this;
             var result = (RvtMcpConfig)MemberwiseClone();
-            // A client may tighten read-only/send-code restrictions, never relax them.
+            // A client may tighten read-only/send-code/toolbaker restrictions, never relax them.
             result.ReadOnly = ReadOnlyOrDefault || runtime.ReadOnlyOrDefault;
             result.EnableSendCode = EnableSendCodeOrDefault && runtime.EnableSendCodeOrDefault;
+            result.EnableToolbaker = EnableToolbakerOrDefault && runtime.EnableToolbakerOrDefault;
+            result.EnableAdaptiveBake = EnableAdaptiveBake == false
+                ? false
+                : (runtime.EnableAdaptiveBake ?? EnableAdaptiveBake);
             result.EnableCallLog = runtime.EnableCallLog ?? EnableCallLog;
             result.EnableChangeHistory = runtime.EnableChangeHistory ?? EnableChangeHistory;
             result.EnableResponseGuard = runtime.EnableResponseGuard ?? EnableResponseGuard;

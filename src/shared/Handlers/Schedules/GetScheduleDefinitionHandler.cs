@@ -552,10 +552,13 @@ namespace RvtMcp.Plugin.Handlers
             if (spec == null) return value;
             try
             {
-                if (spec == SpecTypeId.Length) return value * 304.8;
-                if (spec == SpecTypeId.Area) return value * 0.092903;
-                if (spec == SpecTypeId.Volume) return value * 0.0283168;
-                if (spec == SpecTypeId.Angle) return value * (180.0 / Math.PI);
+                switch (ParameterSpecResolver.ResolveDataType(spec))
+                {
+                    case ParameterUnitConverter.SpecLength: return value * ParameterUnitConverter.MillimetersPerFoot;
+                    case ParameterUnitConverter.SpecArea: return value * ParameterUnitConverter.SquareMetersPerSquareFoot;
+                    case ParameterUnitConverter.SpecVolume: return value * ParameterUnitConverter.CubicMetersPerCubicFoot;
+                    case ParameterUnitConverter.SpecAngle: return value * (180.0 / Math.PI);
+                }
             }
             catch { }
             return value;
@@ -566,10 +569,13 @@ namespace RvtMcp.Plugin.Handlers
             if (spec == null) return null;
             try
             {
-                if (spec == SpecTypeId.Length) return "mm";
-                if (spec == SpecTypeId.Area) return "m²";
-                if (spec == SpecTypeId.Volume) return "m³";
-                if (spec == SpecTypeId.Angle) return "degrees";
+                switch (ParameterSpecResolver.ResolveDataType(spec))
+                {
+                    case ParameterUnitConverter.SpecLength: return "mm";
+                    case ParameterUnitConverter.SpecArea: return "m²";
+                    case ParameterUnitConverter.SpecVolume: return "m³";
+                    case ParameterUnitConverter.SpecAngle: return "degrees";
+                }
             }
             catch { }
             return null;

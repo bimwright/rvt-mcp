@@ -16,6 +16,11 @@ namespace RvtMcp.Plugin
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CancelIoEx(SafeHandle handle, IntPtr overlapped);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool GetNamedPipeClientComputerNameW(SafePipeHandle pipe, StringBuilder clientComputerName, uint clientComputerNameLength);
+
+        private const int ErrorPipeLocal = 229;
+
         private readonly string _discoveryDirectory;
         private readonly Action<string> _log;
         private readonly string _pipeNameOverride;
@@ -165,11 +170,37 @@ namespace RvtMcp.Plugin
 
         // Asynchronous (overlapped) so the transport writer thread can write while the listener thread
         // waits in Read. A synchronous handle serializes the two and deadlocks the handshake.
+        // CurrentUserOnly restricts the pipe DACL to the current Windows user (preventing other local
+        // users from opening the pipe for read-only DoS) and FirstPipeInstance prevents pipe squatting.
         internal static NamedPipeServerStream CreatePipe(string pipeName) => new NamedPipeServerStream(
-            pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            pipeName,
+            PipeDirection.InOut,
+            1,
+            PipeTransmissionMode.Byte,
+#if NET
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | PipeOptions.FirstPipeInstance
+#else
+            PipeOptions.Asynchronous
+#endif
+        );
+
+        internal static bool IsLocalPipeClient(SafePipeHandle handle)
+        {
+            if (handle == null || handle.IsInvalid || handle.IsClosed) return false;
+            var name = new StringBuilder(256);
+            if (!GetNamedPipeClientComputerNameW(handle, name, (uint)name.Capacity))
+                return Marshal.GetLastWin32Error() == ErrorPipeLocal;
+            return false;
+        }
 
         private void HandleClient(NamedPipeServerStream pipe)
         {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && !IsLocalPipeClient(pipe.SafePipeHandle))
+            {
+                Log("Rejected remote pipe client");
+                return;
+            }
+
             lock (_clientGate) { _activeClient = pipe; }
             var conn = ToolCatalogStore.BeginConnection();
             try
@@ -185,13 +216,15 @@ namespace RvtMcp.Plugin
                     // DisconnectNamedPipe discards unread bytes. Wait on the writer thread only,
                     // within Dispose's drain deadline, so the peer can read the terminal frame first.
                     () => { if (_running && pipe.IsConnected) pipe.WaitForPipeDrain(); });
+                int authenticated = 0;
                 using var idleGuard = new Timer(_ =>
                 {
-                    if (!writer.IsIdleFor(TimeSpan.FromSeconds(120))) return;
-                    Log("Closing idle client");
+                    var limit = Volatile.Read(ref authenticated) == 0 ? PreAuthIdleLimit : IdleLimit;
+                    if (!writer.IsIdleFor(limit)) return;
+                    Log(Volatile.Read(ref authenticated) == 0 ? "Closing unauthenticated idle client" : "Closing idle client");
                     try { CancelIoEx(pipe.SafePipeHandle, IntPtr.Zero); } catch { }
                     try { pipe.Disconnect(); } catch { }
-                }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+                }, null, PreAuthCheckPeriod, PreAuthCheckPeriod);
 
                 var requestTimestamps = new System.Collections.Generic.Queue<DateTime>();
                 const int RateLimitMax = 20;
@@ -239,7 +272,8 @@ namespace RvtMcp.Plugin
                     }
                     catch
                     {
-                        continue;
+                        Log("Dropped connection after non-JSON frame");
+                        break;
                     }
 
                     string token = request.Value<string>("token");
@@ -255,6 +289,7 @@ namespace RvtMcp.Plugin
                         try { writer.WriteLine(denied); } catch { }
                         break; // drop the connection on auth failure
                     }
+                    Volatile.Write(ref authenticated, 1);
                     if (!_clientConnected) { _clientConnected = true; Log("Client connected"); }
                     writer.Touch();
 
@@ -311,23 +346,12 @@ namespace RvtMcp.Plugin
         }
 
         private const int MaxLineBytes = 1024 * 1024; // 1 MiB
+        private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(120);
+        private static readonly TimeSpan PreAuthIdleLimit = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan PreAuthCheckPeriod = TimeSpan.FromSeconds(2);
 
         private static string ReadLineBounded(StreamReader reader, int maxBytes, out bool overflow)
-        {
-            overflow = false;
-            var sb = new System.Text.StringBuilder();
-            int count = 0;
-            while (true)
-            {
-                int ch = reader.Read();
-                if (ch == -1) return sb.Length == 0 ? null : sb.ToString();
-                if (ch == '\n') return sb.ToString();
-                if (ch == '\r') continue;
-                count++;
-                if (count > maxBytes) { overflow = true; return null; }
-                sb.Append((char)ch);
-            }
-        }
+            => BoundedLineReader.ReadLine(reader, maxBytes, out overflow);
 
         private void Log(string message)
         {

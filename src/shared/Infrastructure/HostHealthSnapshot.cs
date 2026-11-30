@@ -19,7 +19,7 @@ namespace RvtMcp.Plugin
         }
 
         // Only a successful UI-thread read updates this snapshot. Never retain native wrappers or paths.
-        internal static void ObserveDocument(bool hasDocument, string title, bool? isFamily)
+        internal static void ObserveDocument(bool hasDocument, string title, bool? isFamily, string displayUnitSystem = null)
         {
             lock (Gate)
             {
@@ -27,7 +27,8 @@ namespace RvtMcp.Plugin
                 {
                     ["has_active_document"] = hasDocument,
                     ["document_title"] = title,
-                    ["is_family_document"] = isFamily
+                    ["is_family_document"] = isFamily,
+                    ["display_unit_system"] = displayUnitSystem
                 };
                 _observedUtc = DateTimeOffset.UtcNow.ToString("o");
             }
@@ -57,7 +58,8 @@ namespace RvtMcp.Plugin
                     ["document_observed_utc"] = _observedUtc,
                     ["has_active_document"] = _document?["has_active_document"]?.DeepClone(),
                     ["document_title"] = _document?["document_title"]?.DeepClone(),
-                    ["is_family_document"] = _document?["is_family_document"]?.DeepClone()
+                    ["is_family_document"] = _document?["is_family_document"]?.DeepClone(),
+                    ["display_unit_system"] = _document?["display_unit_system"]?.DeepClone()
                 };
         }
     }
