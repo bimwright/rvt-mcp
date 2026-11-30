@@ -12,7 +12,7 @@ namespace RvtMcp.Server
         public static async Task<string> ListSchedules(string categoryFilter = "", string namePattern = "")
             => await ToolGateway.CallAsync("list_schedules", new { categoryFilter, namePattern });
 
-        [McpServerTool(Name = "revit_get_schedule_definition", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Get the full structural definition of a schedule: fields (parameter/formula/combined), filters, sort/group, and settings. Identify schedule by `scheduleId` (long) or `scheduleName`.")]
+        [McpServerTool(Name = "revit_get_schedule_definition", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Get a schedule's fields, filters, sort/group and settings. Each field includes its actual sheet columnWidth in millimeters. Identify by scheduleId or scheduleName.")]
         public static async Task<string> GetScheduleDefinition(long? scheduleId = null, string scheduleName = "")
             => await ToolGateway.CallAsync("get_schedule_definition", new { scheduleId, scheduleName });
 
@@ -20,11 +20,11 @@ namespace RvtMcp.Server
         public static async Task<string> GetScheduleData(long? scheduleId = null, string scheduleName = "", int startRow = 0, int maxRows = 200, bool includeCellMeta = false)
             => await ToolGateway.CallAsync("get_schedule_data", new { scheduleId, scheduleName, startRow, maxRows, includeCellMeta });
 
-        [McpServerTool(Name = "revit_get_schedule_formulas", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Extract all calculated (formula) and combined-parameter fields from a schedule, with parsed formula dependencies. Useful for auditing, debugging, or copying formulas between schedules.")]
+        [McpServerTool(Name = "revit_get_schedule_formulas", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Extract calculated (formula/percentage) and combined-parameter fields from a schedule. Revit's public API does not expose calculated-field formula text, so those fields report formulaTextAvailable=false with their operands where known (percentage fields report percentageOfFieldName/percentageByFieldName); combined fields return full segments. Read-only auditing, not authoring.")]
         public static async Task<string> GetScheduleFormulas(long? scheduleId = null, string scheduleName = "")
             => await ToolGateway.CallAsync("get_schedule_formulas", new { scheduleId, scheduleName });
 
-        [McpServerTool(Name = "revit_get_schedulable_fields", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("List parameters that CAN be added as fields to a schedule but have not been added yet. Pre-step for add_schedule_field — call this to discover valid parameter names.")]
+        [McpServerTool(Name = "revit_get_schedulable_fields", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("List parameters that can still be added to a schedule, using the document's localized display names. Call before revit_add_schedule_field to discover valid parameter names.")]
         public static async Task<string> GetSchedulableFields(long? scheduleId = null, string scheduleName = "", string[] kindFilter = null)
             => await ToolGateway.CallAsync("get_schedulable_fields", new { scheduleId, scheduleName, kindFilter });
 
@@ -32,9 +32,9 @@ namespace RvtMcp.Server
         public static async Task<string> FindScheduleElements(long? scheduleId = null, string scheduleName = "", bool groupByCategory = true, bool includeParameters = false, int limit = 500)
             => await ToolGateway.CallAsync("find_schedule_elements", new { scheduleId, scheduleName, groupByCategory, includeParameters, limit });
 
-        [McpServerTool(Name = "revit_create_schedule", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a new schedule from a declarative spec. Supports three field kinds in one transaction: parameter (existing Revit param), formula (calculated value field), and combined (concatenated parameters with separators). Optional filters, sort/group, and isItemized.")]
+        [McpServerTool(Name = "revit_create_schedule", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a new schedule from a declarative spec. category, parameterName, fieldName and phase use the document's actual Revit display names (localized UI names, not hard-coded English). Supports parameter and combined fields in one transaction, with optional filters, sort/group and isItemized. A type='formula' field is rejected: the Revit API cannot create calculated fields. Example in a Chinese document: category='墙', parameterName='族与类型'.")]
         public static async Task<string> CreateSchedule(string category, string name,
-            [System.ComponentModel.Description("JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"parameterName\":\"Level\"}].")] string fields,
+            [System.ComponentModel.Description("JSON array of field objects; parameterName must be the document's actual localized display name. Chinese example: [{\"parameterName\":\"族与类型\"},{\"parameterName\":\"长度\"}]. English example: [{\"parameterName\":\"Family and Type\"},{\"parameterName\":\"Length\"}].")] string fields,
             [System.ComponentModel.Description("JSON array of {fieldName,operator,value}; the field must be in fields. ElementId fields such as Level accept names or numeric IDs.")] string filters = null,
             [System.ComponentModel.Description("JSON array of {fieldName,ascending}; ascending is boolean. order/sortOrder also accept Ascending or Descending; conflicting values are rejected.")] string sortGroup = null,
             bool isItemized = true,
@@ -47,7 +47,7 @@ namespace RvtMcp.Server
                 return new { category, name, fields = parsedFields, filters = parsedFilters, sortGroup = parsedSortGroup, isItemized, phase };
             });
 
-        [McpServerTool(Name = "revit_add_schedule_field", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Add one new field to an existing schedule. Supports parameter, formula, or combined-parameter kinds via a discriminated-union spec. Optional insertIndex, columnHeading, hidden, columnWidth (mm).")]
+        [McpServerTool(Name = "revit_add_schedule_field", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Add one new field to an existing schedule. Call revit_get_schedulable_fields first and use its actual parameterName (localized to the Revit document, e.g. '注释' in Chinese). Supports type 'parameter' and 'combined' (segments reference schedulable parameter names or IDs; a combined field needs at least two segments — Revit rejects single-segment lists); type 'formula' is rejected because the Revit API cannot create calculated fields. Optional insertIndex, columnHeading, hidden, columnWidth (mm; the response returns the width Revit retained).")]
         public static async Task<string> AddScheduleField(string field, long? scheduleId = null, string scheduleName = "", int? insertIndex = null, string columnHeading = "", bool hidden = false, double? columnWidth = null)
             => await ToolGateway.CallWithParamsAsync("add_schedule_field", () =>
             {
@@ -55,9 +55,9 @@ namespace RvtMcp.Server
                 return new { scheduleId, scheduleName, field = parsedField, insertIndex, columnHeading, hidden, columnWidth };
             });
 
-        [McpServerTool(Name = "revit_update_schedule_field", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Modify existing schedule fields; restore them with Revit Undo. Modify an existing schedule field's properties: columnHeading, hidden, columnWidth, horizontalAlignment, headingOrientation, formula (only if calculated), combinedParameters (only if combined), isTotal, isPercentage, displayType. Cannot change the underlying parameter of a parameter field — use remove + add instead. Call revit_survey_change_impact first and read back the result.")]
+        [McpServerTool(Name = "revit_update_schedule_field", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Modify schedule field properties; restore them with Revit Undo. Supports localized columnHeading, hidden, columnWidth (mm; returns the width Revit retained), alignment, heading orientation, combinedParameters (only on a combined field; at least two segments — Revit rejects single-segment lists), isTotal (Totals/Standard) and displayType. isPercentage is read-only from FieldType. The 'formula' change key is rejected: the Revit API exposes no formula-text setter. Cannot change the underlying parameter; delete the field in the Revit schedule field editor, then revit_add_schedule_field. Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> UpdateScheduleField(
-            [System.ComponentModel.Description("JSON object identifying a field, e.g. {\"fieldName\":\"Level\"} or {\"fieldIndex\":3}; not a plain name or number.")] string fieldRef,
+            [System.ComponentModel.Description("JSON object identifying a field, e.g. {\"fieldName\":\"注释\"} in a Chinese document or {\"fieldIndex\":3}; fieldName is localized. Not a plain name or number.")] string fieldRef,
             [System.ComponentModel.Description("JSON object of changes, e.g. {\"hidden\":true}.")] string changes,
             long? scheduleId = null, string scheduleName = "")
             => await ToolGateway.CallWithParamsAsync("update_schedule_field", () =>

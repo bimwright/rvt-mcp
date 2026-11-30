@@ -89,7 +89,7 @@
     },
     {
       "name": "revit_add_schedule_field",
-      "description_hash": "sha256:0ec4aa1838c057fb968dc1f25c5c81c400ec06fe66127264a511569851fe6106",
+      "description_hash": "sha256:b3ab121583f14fbcc770c7df058130bf32e2691c7d975eba8c62ca8ddaa3cd63",
       "inputSchema": {
         "properties": {
           "columnHeading": {
@@ -846,7 +846,7 @@
     },
     {
       "name": "revit_capture_view_image",
-      "description_hash": "sha256:31e09cdddf8c61fde4e5e50fab5a47024268419606fd1c8d089bee140e46b438",
+      "description_hash": "sha256:9778dd39180fe3cd740edf50dfac2632860c09e6003b3d6957b4222fb8ddb254",
       "inputSchema": {
         "properties": {
           "image_format": {
@@ -2507,7 +2507,7 @@
     },
     {
       "name": "revit_create_schedule",
-      "description_hash": "sha256:f7f36435578d3883d758794f52b80c261930e34ea279258a8bb78a50117a7d83",
+      "description_hash": "sha256:8d81599f1fa3d91b6dba49dd516792e24b0c506897291c766dfd2e4099efdd77",
       "inputSchema": {
         "properties": {
           "category": {
@@ -2515,7 +2515,7 @@
             "type": "String"
           },
           "fields": {
-            "description": "JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"parameterName\":\"Level\"}].",
+            "description": "JSON array of field objects; parameterName must be the document's actual localized display name. Chinese example: [{\"parameterName\":\"族与类型\"},{\"parameterName\":\"长度\"}]. English example: [{\"parameterName\":\"Family and Type\"},{\"parameterName\":\"Length\"}].",
             "type": "String"
           },
           "filters": {
@@ -4962,7 +4962,7 @@
     },
     {
       "name": "revit_get_schedulable_fields",
-      "description_hash": "sha256:c0f56764efc5034b192e75c0bf004bbdbef44edc65bbd46e37514ee946c471fe",
+      "description_hash": "sha256:4c70d24657375087d634b090cc98283912365564456848c7c10e8cd178365316",
       "inputSchema": {
         "properties": {
           "kindFilter": {
@@ -5026,7 +5026,7 @@
     },
     {
       "name": "revit_get_schedule_definition",
-      "description_hash": "sha256:67e18977e92948e118798947f3676ba8586d5094f4adf90621ca323a05b9f888",
+      "description_hash": "sha256:0f07896c4392aff4501f6e28b826c335387c542fb18bc883a02096220a7a7c9a",
       "inputSchema": {
         "properties": {
           "scheduleId": {
@@ -5050,7 +5050,7 @@
     },
     {
       "name": "revit_get_schedule_formulas",
-      "description_hash": "sha256:0085c137a5bfd72bc6079ca81413a5cc576bd9bcca36b72a2092ff3ce7c1cba4",
+      "description_hash": "sha256:f8c170481a187842ddd3c55a893c031c4ebd0ef9b35ed6ad89d21046364b6018",
       "inputSchema": {
         "properties": {
           "scheduleId": {
@@ -8809,7 +8809,7 @@
     },
     {
       "name": "revit_update_schedule_field",
-      "description_hash": "sha256:5f5b2b743d98daec6632b55e289f60c0b7634bdc33a912afa9a938a1badf3d76",
+      "description_hash": "sha256:3384f68aae66db10788a82b69d27eeddb4418f803ad53bda9265c74d058abb23",
       "inputSchema": {
         "properties": {
           "changes": {
@@ -8817,7 +8817,7 @@
             "type": "String"
           },
           "fieldRef": {
-            "description": "JSON object identifying a field, e.g. {\"fieldName\":\"Level\"} or {\"fieldIndex\":3}; not a plain name or number.",
+            "description": "JSON object identifying a field, e.g. {\"fieldName\":\"注释\"} in a Chinese document or {\"fieldIndex\":3}; fieldName is localized. Not a plain name or number.",
             "type": "String"
           },
           "scheduleId": {

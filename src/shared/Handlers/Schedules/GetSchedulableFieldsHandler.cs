@@ -11,7 +11,7 @@ namespace RvtMcp.Plugin.Handlers
     public class GetSchedulableFieldsHandler : IRevitCommand
     {
         public string Name => "get_schedulable_fields";
-        public string Description => "List parameters that CAN be added as fields to a schedule but have not been added yet. Pre-step for add_schedule_field — call this to discover valid parameter names.";
+        public string Description => "List parameters that can still be added to a schedule, using the document's localized display names. Call before add_schedule_field to discover valid parameter names.";
         public string ParametersSchema => @"{""type"":""object"",""properties"":{""scheduleId"":{""type"":""integer""},""scheduleName"":{""type"":""string""},""kindFilter"":{""type"":""array"",""items"":{""type"":""string""}}}}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)

@@ -14,8 +14,10 @@ namespace RvtMcp.Plugin.Handlers
 
         public string Description =>
             "Modify an existing schedule field's properties: columnHeading, hidden, columnWidth, " +
-            "horizontalAlignment, headingOrientation, formula (only if calculated), combinedParameters " +
-            "(only if combined), isTotal, isPercentage, displayType. Cannot change the underlying " +
+            "horizontalAlignment, headingOrientation, combinedParameters (only if combined), " +
+            "isTotal (maps to DisplayType=Totals/Standard with readback) and displayType. " +
+            "isPercentage is read-only from FieldType. The formula change key is rejected: Revit's public " +
+            "API exposes no formula text getter/setter for calculated fields. Cannot change the underlying " +
             "parameter of a parameter field — use remove + add instead.";
 
         public string ParametersSchema =>
@@ -148,7 +150,9 @@ namespace RvtMcp.Plugin.Handlers
 
             if (changes["parameterName"] != null || changes["parameterId"] != null)
                 return CommandResult.Fail(
-                    "Cannot change a field's underlying parameter. Remove the field and add a new one with the desired parameter.");
+                    "Cannot change a field's underlying parameter. There is no remove-field tool; " +
+                    "delete the field in the Revit schedule field editor and then call revit_add_schedule_field " +
+                    "with the desired parameter.");
 
             var applied = new List<string>();
             var skipped = new List<object>();
@@ -193,12 +197,7 @@ namespace RvtMcp.Plugin.Handlers
                                         break;
                                     }
                                     var mm = val.Value<double>();
-                                    if (mm <= 0)
-                                    {
-                                        skipped.Add(new { key, reason = "columnWidth must be > 0." });
-                                        break;
-                                    }
-                                    TrySetDoubleMember(targetField, "ColumnWidth", mm / 304.8);
+                                    ScheduleColumnWidth.SetMillimeters(targetField, mm);
                                     applied.Add(key);
                                     break;
                                 }
@@ -240,21 +239,7 @@ namespace RvtMcp.Plugin.Handlers
                                 }
                                 case "formula":
                                 {
-                                    bool hasFormula = false;
-                                    try { hasFormula = GetBoolMember(targetField, "HasFormula"); } catch { hasFormula = false; }
-                                    if (!hasFormula)
-                                    {
-                                        skipped.Add(new { key, reason = "Field is not a calculated/formula field." });
-                                        break;
-                                    }
-
-                                    var s = val.Type == JTokenType.Null ? null : val.Value<string>();
-                                    if (!TrySetFormula(targetField, s, out var setFormulaErr))
-                                    {
-                                        skipped.Add(new { key, reason = setFormulaErr });
-                                        break;
-                                    }
-                                    applied.Add(key);
+                                    skipped.Add(new { key, reason = ScheduleFieldCapability.FormulaNotAuthorable });
                                     break;
                                 }
                                 case "combinedParameters":
@@ -272,7 +257,13 @@ namespace RvtMcp.Plugin.Handlers
                                         break;
                                     }
 
-                                    if (!TryBuildCombinedParameters(doc, definition, (JArray)val, out var combinedList, out var buildErr))
+                                    if (!ScheduleCombinedFieldSupport.IsAvailable(definition))
+                                    {
+                                        skipped.Add(new { key, reason = ScheduleFieldCapability.CombinedUnavailable });
+                                        break;
+                                    }
+
+                                    if (!TryBuildCombinedParameters(doc, definition, (JArray)val, out var combinedSegments, out var buildErr))
                                     {
                                         skipped.Add(new { key, reason = buildErr });
                                         break;
@@ -280,7 +271,7 @@ namespace RvtMcp.Plugin.Handlers
 
                                     try
                                     {
-                                        SetCombinedParameters(targetField, combinedList);
+                                        ScheduleCombinedFieldSupport.SetSegments(definition, targetField, combinedSegments);
                                         applied.Add(key);
                                     }
                                     catch (Exception ex)
@@ -296,32 +287,30 @@ namespace RvtMcp.Plugin.Handlers
                                         skipped.Add(new { key, reason = "Expected boolean." });
                                         break;
                                     }
-                                    if (!IsNumericSpec(targetField))
+                                    if (val.Value<bool>() && !targetField.CanTotal())
                                     {
-                                        skipped.Add(new { key, reason = "isTotal only applies to numeric fields (Length/Area/Volume/Number/Integer/Currency)." });
+                                        skipped.Add(new { key, reason = "Revit ScheduleField.CanTotal() is false for this field." });
                                         break;
                                     }
-                                    if (!TrySetBoolMember(targetField, "IsTotal", val.Value<bool>(), out var totalErr))
-                                    {
-                                        skipped.Add(new { key, reason = totalErr });
-                                        break;
-                                    }
+                                    targetField.DisplayType = val.Value<bool>()
+                                        ? ScheduleFieldDisplayType.Totals
+                                        : ScheduleFieldDisplayType.Standard;
+                                    var retainedDisplayType = targetField.DisplayType;
+                                    var expectedDisplayType = val.Value<bool>()
+                                        ? ScheduleFieldDisplayType.Totals
+                                        : ScheduleFieldDisplayType.Standard;
+                                    if (retainedDisplayType != expectedDisplayType)
+                                        throw new InvalidOperationException("Revit did not retain the requested totals display type.");
                                     applied.Add(key);
                                     break;
                                 }
                                 case "isPercentage":
                                 {
-                                    if (val.Type != JTokenType.Boolean)
+                                    skipped.Add(new
                                     {
-                                        skipped.Add(new { key, reason = "Expected boolean." });
-                                        break;
-                                    }
-                                    if (!TrySetBoolMember(targetField, "IsPercentage", val.Value<bool>(), out var pctErr))
-                                    {
-                                        skipped.Add(new { key, reason = pctErr });
-                                        break;
-                                    }
-                                    applied.Add(key);
+                                        key,
+                                        reason = "isPercentage is read-only and derived from ScheduleField.FieldType. Create percentage fields in the Revit UI; use displayType for Standard/Totals/Min/Max/MinMax."
+                                    });
                                     break;
                                 }
                                 case "displayType":
@@ -381,6 +370,7 @@ namespace RvtMcp.Plugin.Handlers
                 fieldId = finalFieldIndex,
                 fieldIndex = finalFieldIndex,
                 fieldName = finalFieldName,
+                columnWidth = ScheduleColumnWidth.GetMillimeters(targetField),
                 applied = applied.ToArray(),
                 skipped = skipped.ToArray()
             });
@@ -396,150 +386,15 @@ namespace RvtMcp.Plugin.Handlers
             return -1;
         }
 
-        private static bool GetBoolMember(object target, string memberName)
-        {
-            try
-            {
-                var prop = target.GetType().GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                var value = prop?.GetValue(target);
-                return value is bool b && b;
-            }
-            catch { return false; }
-        }
-
-        private static void TrySetDoubleMember(object target, string memberName, double value)
-        {
-            try
-            {
-                var prop = target.GetType().GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                if (prop != null && prop.CanWrite) prop.SetValue(target, value);
-            }
-            catch { }
-        }
-
         /// <summary>
-        /// Detect whether the field's spec type is "numeric" enough to legally support IsTotal.
-        /// </summary>
-        private static bool IsNumericSpec(ScheduleField field)
-        {
-            try
-            {
-                var spec = field.GetSpecTypeId();
-                if (spec == null) return false;
-                if (spec == SpecTypeId.Length) return true;
-                if (spec == SpecTypeId.Area) return true;
-                if (spec == SpecTypeId.Volume) return true;
-                if (spec == SpecTypeId.Number) return true;
-                if (spec == SpecTypeId.Currency) return true;
-
-                // SpecTypeId.Int.Integer — reflection-tolerant lookup; the nested "Int" class
-                // exists in newer Revit API surfaces and we want to remain version-safe.
-                try
-                {
-                    var intNested = typeof(SpecTypeId).GetNestedType("Int", BindingFlags.Public | BindingFlags.Static);
-                    if (intNested != null)
-                    {
-                        var intProp = intNested.GetProperty("Integer", BindingFlags.Public | BindingFlags.Static);
-                        if (intProp != null)
-                        {
-                            var v = intProp.GetValue(null) as ForgeTypeId;
-                            if (v != null && spec == v) return true;
-                        }
-                    }
-                }
-                catch { }
-
-                return false;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Sets a ScheduleField.Formula via the property if writable, otherwise via SetFormula().
-        /// Returns false with a reason if neither route is available.
-        /// </summary>
-        private static bool TrySetFormula(ScheduleField field, string formula, out string error)
-        {
-            error = null;
-
-            // Property route
-            try
-            {
-                var prop = typeof(ScheduleField).GetProperty("Formula", BindingFlags.Public | BindingFlags.Instance);
-                if (prop != null && prop.CanWrite)
-                {
-                    prop.SetValue(field, formula);
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                error = "Set Formula property failed: " + ex.Message;
-                return false;
-            }
-
-            // Method route
-            try
-            {
-                var method = typeof(ScheduleField).GetMethod(
-                    "SetFormula",
-                    BindingFlags.Public | BindingFlags.Instance,
-                    null,
-                    new[] { typeof(string) },
-                    null);
-                if (method != null)
-                {
-                    method.Invoke(field, new object[] { formula });
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                error = "SetFormula() failed: " + ex.Message;
-                return false;
-            }
-
-            error = "Neither ScheduleField.Formula setter nor SetFormula(string) is available in this Revit version.";
-            return false;
-        }
-
-        /// <summary>
-        /// Sets a bool-typed property on ScheduleField via reflection. Returns false with
-        /// a reason if the property does not exist / isn't writable / throws.
-        /// </summary>
-        private static bool TrySetBoolMember(ScheduleField field, string memberName, bool value, out string error)
-        {
-            error = null;
-            try
-            {
-                var prop = typeof(ScheduleField).GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                if (prop == null || !prop.CanWrite)
-                {
-                    error = memberName + " is not writable in this Revit version.";
-                    return false;
-                }
-                prop.SetValue(field, value);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = "Set " + memberName + " failed: " + ex.Message;
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Build a typed combined-parameter data list from JSON specs. Resolves parameter names
+        /// Build a typed combined-parameter segment list from JSON specs. Resolves parameter names
         /// against the ScheduleDefinition's schedulable fields to obtain ParameterIds.
         /// </summary>
         private static bool TryBuildCombinedParameters(
             Document doc,
             ScheduleDefinition definition,
             JArray segments,
-            out System.Collections.IList result,
+            out List<ScheduleCombinedFieldSupport.SegmentInput> result,
             out string error)
         {
             result = null;
@@ -548,6 +403,11 @@ namespace RvtMcp.Plugin.Handlers
             if (segments.Count == 0)
             {
                 error = "combinedParameters array is empty.";
+                return false;
+            }
+            if (segments.Count < 2)
+            {
+                error = "combinedParameters needs at least two segments (Revit rejects single-segment lists: IsValidCombinedParameters=false). Use a parameter field for a single parameter.";
                 return false;
             }
 
@@ -570,7 +430,7 @@ namespace RvtMcp.Plugin.Handlers
                 catch { }
             }
 
-            var list = CreateCombinedParameterList();
+            var list = new List<ScheduleCombinedFieldSupport.SegmentInput>();
 
             for (int i = 0; i < segments.Count; i++)
             {
@@ -612,129 +472,25 @@ namespace RvtMcp.Plugin.Handlers
                     return false;
                 }
 
-                object data;
-                try
+                if (segTok["truncated"] != null || segTok["truncate"] != null || segTok["numberOfCharacters"] != null)
                 {
-                    data = CreateCombinedParameterData(paramId);
-                }
-                catch (Exception ex)
-                {
-                    error = "combinedParameters[" + i + "]: CombinedParameterData.Create failed: " + ex.Message;
+                    error = "combinedParameters[" + i + "]: truncated/numberOfCharacters are not supported. " +
+                            "The Revit API (TableCellCombinedParameterData) has no truncation members in any version, " +
+                            "so truncation can only be set in the Revit UI.";
                     return false;
                 }
 
-                try
+                list.Add(new ScheduleCombinedFieldSupport.SegmentInput
                 {
-                    var prefix = segTok.Value<string>("prefix");
-                    if (prefix != null) TrySetObjectProperty(data, "Prefix", prefix);
-                }
-                catch { }
-
-                try
-                {
-                    var separator = segTok.Value<string>("separator");
-                    if (separator != null) TrySetObjectProperty(data, "Separator", separator);
-                }
-                catch { }
-
-                try
-                {
-                    var suffix = segTok.Value<string>("suffix");
-                    if (suffix != null) TrySetObjectProperty(data, "Suffix", suffix);
-                }
-                catch { }
-
-                try
-                {
-                    var truncToken = segTok["truncated"] ?? segTok["truncate"];
-                    if (truncToken != null && truncToken.Type == JTokenType.Boolean)
-                        TrySetObjectProperty(data, "Truncated", truncToken.Value<bool>());
-                }
-                catch { }
-
-                try
-                {
-                    var nocToken = segTok["numberOfCharacters"];
-                    if (nocToken != null && nocToken.Type == JTokenType.Integer)
-                        TrySetObjectProperty(data, "NumberOfCharacters", nocToken.Value<int>());
-                }
-                catch { }
-
-                list.Add(data);
+                    ParameterId = paramId,
+                    Prefix = segTok.Value<string>("prefix"),
+                    Separator = segTok.Value<string>("separator"),
+                    Suffix = segTok.Value<string>("suffix"),
+                });
             }
 
             result = list;
             return true;
-        }
-
-        private static System.Collections.IList CreateCombinedParameterList()
-        {
-            var dataType = GetCombinedParameterDataType();
-            var listType = typeof(List<>).MakeGenericType(dataType);
-            return (System.Collections.IList)Activator.CreateInstance(listType);
-        }
-
-        private static Type GetCombinedParameterDataType()
-        {
-            var method = typeof(ScheduleField).GetMethod("GetCombinedParameters", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-            if (method == null)
-                throw new InvalidOperationException("ScheduleField.GetCombinedParameters is unavailable in this Revit API version.");
-
-            var returnType = method.ReturnType;
-            if (returnType.IsGenericType)
-                return returnType.GetGenericArguments()[0];
-
-            foreach (var iface in returnType.GetInterfaces())
-            {
-                if (iface.IsGenericType && iface.GetGenericArguments().Length == 1)
-                    return iface.GetGenericArguments()[0];
-            }
-
-            throw new InvalidOperationException("Could not determine the combined-parameter data element type.");
-        }
-
-        private static object CreateCombinedParameterData(ElementId paramId)
-        {
-            var type = GetCombinedParameterDataType();
-            foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
-            {
-                if (method.Name != "Create") continue;
-                var ps = method.GetParameters();
-                if (ps.Length == 0 || ps[0].ParameterType != typeof(ElementId)) continue;
-
-                var args = new object[ps.Length];
-                args[0] = paramId;
-                for (var i = 1; i < ps.Length; i++)
-                {
-                    if (ps[i].ParameterType == typeof(ElementId)) args[i] = ElementId.InvalidElementId;
-                    else if (ps[i].HasDefaultValue) args[i] = ps[i].DefaultValue;
-                    else args[i] = ps[i].ParameterType.IsValueType ? Activator.CreateInstance(ps[i].ParameterType) : null;
-                }
-
-                try { return method.Invoke(null, args); }
-                catch { }
-            }
-
-            throw new InvalidOperationException("Could not invoke CombinedParameterData.Create with any known signature.");
-        }
-
-        private static void SetCombinedParameters(ScheduleField field, System.Collections.IList combinedList)
-        {
-            var method = typeof(ScheduleField).GetMethod("SetCombinedParameters", BindingFlags.Public | BindingFlags.Instance);
-            if (method == null)
-                throw new InvalidOperationException("ScheduleField.SetCombinedParameters is unavailable in this Revit API version.");
-            method.Invoke(field, new object[] { combinedList });
-        }
-
-        private static void TrySetObjectProperty(object target, string propertyName, object value)
-        {
-            if (target == null) return;
-            try
-            {
-                var prop = target.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
-                if (prop != null && prop.CanWrite) prop.SetValue(target, value);
-            }
-            catch { }
         }
     }
 }
