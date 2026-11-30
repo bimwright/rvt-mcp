@@ -31,7 +31,7 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
-Changes queued since `v2.5.2` (planned for `v2.5.3`).
+Changes on `master` since `v2.5.2` (not yet released).
 
 - Catalog counts: `--toolsets all` **257**, adaptive bake **260**, and bare defaults **63**.
 
@@ -42,7 +42,7 @@ Changes queued since `v2.5.2` (planned for `v2.5.3`).
 - Support explicit `valueType="display"` (Revit native `Parameter.SetValueString` using project units/locale) and `valueType="internal"` (raw Revit internal double, no conversion) across all three generic parameter setters; reject plain doubles on unmapped physical specs (`Slope`, `Flow`, `Pressure`, etc.) instead of silently writing raw internal values, and reject conflicting `unit` overrides when `valueType` is `display` or `internal`.
 - Add canonical metric readback (`canonicalValue` / `canonicalUnit` in `mm`/`m2`/`m3`/`deg`) alongside `rawValue` and `displayValue` in `revit_get_element_parameters` and `revit_get_type_parameters`, and return `specId`/`specKind` on parameter-write results.
 - Route `revit_create_view_filter`, `revit_workflow_data_roundtrip`, `revit_get_titleblock_parameters`, `revit_set_titleblock_parameters`, `revit_list_family_types_in_family`, `revit_get_schedule_definition`, `revit_apply_schedule_filter_sort`, and `revit_create_schedule` through the shared `ParameterSpecResolver` so length-family MEP/structural specs (`PipeSize`, `DuctSize`, `SheetLength`, etc.) convert consistently in millimeters across both reads and writes instead of falling back to raw feet.
-- Migration note for `revit_workflow_data_roundtrip`: CSV/JSON files exported by `v2.5.2` stored MEP length columns (`PipeSize`, `DuctSize`, etc.) in raw Revit feet without unit metadata. Re-export data before importing on `v2.5.3` (or run with `dryRun: true` first) so feet values are not imported as millimeters.
+- Migration note for `revit_workflow_data_roundtrip`: CSV/JSON files exported by `v2.5.2` stored MEP length columns (`PipeSize`, `DuctSize`, etc.) in raw Revit feet without unit metadata. Re-export data before importing after this change (or run with `dryRun: true` first) so feet values are not imported as millimeters.
 - Expose project display units on inspection: `revit_health` now reports `display_unit_system` (`Metric`/`Imperial`), and `revit_get_document_state` adds a `units` block with `display_unit_system` and per-spec `FormatOptions` (`length`, `pipe_size`, `duct_size`, `pipe_insulation_thickness`, `area`, `volume`, `angle`, `slope`, `piping_slope`).
 
 ### Query, filtering, and UI
