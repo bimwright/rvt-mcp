@@ -109,13 +109,13 @@ namespace RvtMcp.Plugin.Handlers
                 try { circuitName = sys.Name; } catch { }
 
                 double? ratingAmps = null;
-                try { ratingAmps = sys.Rating; } catch { }
+                try { ratingAmps = UnitUtils.ConvertFromInternalUnits(sys.Rating, UnitTypeId.Amperes); } catch { }
 
                 double? loadVa = null;
-                try { loadVa = sys.ApparentLoad; } catch { }
+                try { loadVa = UnitUtils.ConvertFromInternalUnits(sys.ApparentLoad, UnitTypeId.VoltAmperes); } catch { }
 
                 double? voltage = null;
-                try { voltage = sys.Voltage; } catch { }
+                try { voltage = UnitUtils.ConvertFromInternalUnits(sys.Voltage, UnitTypeId.Volts); } catch { }
 
                 int? poles = null;
                 try { poles = sys.PolesNumber; } catch { }
