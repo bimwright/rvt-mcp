@@ -292,6 +292,8 @@ namespace RvtMcp.Plugin.Handlers
                 case ParameterUnitConverter.SpecAngle:
                     return value * Math.PI / 180.0;
                 default:
+                    // Titleblock parameters do not expose valueType='display'/'internal' overrides;
+                    // pass through dimensionless and any rare unmapped physical values unchanged.
                     return value;
             }
         }
