@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Plumbing;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -21,7 +22,8 @@ namespace RvtMcp.Plugin.Handlers
             "connectors is an array of {element_id, connector_index} objects identifying the connectors to join: " +
             "elbow/union/transition require exactly 2, tee requires 3, cross requires 4. " +
             "connector_index is the connector_id from get_mep_element_connectors, not the ordinal. " +
-            "Returns the created fitting's id and category.";
+            "Returns the created fitting's id and category. When Revit rejects the fitting, the error names " +
+            "the likely cause when the MEP type has no fitting family wired to its routing preferences.";
 
         public string ParametersSchema => @"{""type"":""object"",""required"":[""fitting_kind"",""connectors""],""properties"":{""fitting_kind"":{""type"":""string"",""enum"":[""elbow"",""tee"",""union"",""cross"",""transition""]},""connectors"":{""type"":""array"",""description"":""Array of {element_id, connector_index} objects. connector_index is the connector_id from get_mep_element_connectors. elbow/union/transition need 2, tee needs 3, cross needs 4."",""items"":{""type"":""object"",""properties"":{""element_id"":{""type"":""integer""},""connector_index"":{""type"":""integer"",""description"":""Connector id: the connector_id field from get_mep_element_connectors, NOT the ordinal.""}}}}}}";
 
@@ -165,7 +167,8 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     if (tx.HasStarted()) tx.RollBack();
                     return Error(fittingKind,
-                        "Failed to create " + fittingKind + " fitting: " + ex.Message);
+                        "Failed to create " + fittingKind + " fitting: " + ex.Message +
+                        DiagnoseFittingFailure(doc, connectors, fittingKind));
                 }
             }
         }
@@ -181,6 +184,90 @@ namespace RvtMcp.Plugin.Handlers
                 fitting_category = (string)null,
                 error = message
             });
+        }
+
+        /// <summary>
+        /// Revit's fitting factory methods throw bare InvalidOperationException ("failed to insert
+        /// elbow") whenever the MEP curve type has no fitting family wired to the matching routing
+        /// preference group. Detect that state and name it: which group is empty, whether the
+        /// document carries any fitting family of the matching category, and how to fix it.
+        /// </summary>
+        private static string DiagnoseFittingFailure(Document doc, Connector[] connectors, string fittingKind)
+        {
+            try
+            {
+                if (connectors == null || connectors.Length == 0 || connectors[0] == null)
+                    return "";
+
+                var curve = connectors[0]?.Owner as MEPCurve;
+                if (curve == null)
+                    return "";
+
+                var curveType = doc.GetElement(curve.GetTypeId()) as MEPCurveType;
+                if (curveType == null)
+                    return "";
+
+                var rpm = curveType.RoutingPreferenceManager;
+                if (rpm == null)
+                    return "";
+
+                RoutingPreferenceRuleGroupType groupType;
+                switch (fittingKind)
+                {
+                    case "elbow":
+                        groupType = RoutingPreferenceRuleGroupType.Elbows;
+                        break;
+                    case "tee":
+                    case "cross":
+                        groupType = RoutingPreferenceRuleGroupType.Junctions;
+                        break;
+                    case "union":
+                        groupType = RoutingPreferenceRuleGroupType.Unions;
+                        break;
+                    case "transition":
+                        groupType = RoutingPreferenceRuleGroupType.Transitions;
+                        break;
+                    default:
+                        return "";
+                }
+
+                // Pipe and duct fittings live under different categories; pick by curve type.
+                bool isPipe = curve is Pipe;
+                var fittingCategory = isPipe ? BuiltInCategory.OST_PipeFitting : BuiltInCategory.OST_DuctFitting;
+                string categoryLabel = isPipe ? "pipe fittings" : "duct fittings";
+
+                var groupRules = 0;
+                try { groupRules = rpm.GetNumberOfRules(groupType); } catch { }
+
+                var fittingSymbols = 0;
+                try
+                {
+                    fittingSymbols = new FilteredElementCollector(doc)
+                        .OfCategory(fittingCategory)
+                        .OfClass(typeof(FamilySymbol))
+                        .GetElementCount();
+                }
+                catch { }
+
+                if (groupRules > 0)
+                    return ""; // Group is wired; the failure has some other cause — do not mislead.
+
+                if (fittingSymbols == 0)
+                    return " Likely cause: the document has no " + categoryLabel +
+                           " family loaded, and the type '" + curveType.Name + "' has 0 " + groupType +
+                           " routing preference rules, so Revit has nothing to insert. " +
+                           "Fix: load a fitting family (e.g. revit_load_family_from_path) and add a " +
+                           groupType + " routing preference rule to the type.";
+
+                return " Likely cause: the type '" + curveType.Name + "' has 0 " + groupType +
+                       " routing preference rules, so Revit does not know which fitting to insert. " +
+                       "Fix: add a " + groupType + " routing preference rule pointing at a " +
+                       categoryLabel + " family symbol to the type.";
+            }
+            catch
+            {
+                return "";
+            }
         }
 
         private static ConnectorManager GetConnectorManager(Element el)
