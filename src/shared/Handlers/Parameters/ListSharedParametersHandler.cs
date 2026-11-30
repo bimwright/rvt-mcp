@@ -62,6 +62,14 @@ namespace RvtMcp.Plugin.Handlers
                 resolvedPath = app.Application.SharedParametersFilename;
             }
 
+            // Same default as create_shared_parameter (canonical LocalAppData file), so listing
+            // sees the parameters this MCP creates even when Revit has no file configured.
+            if (string.IsNullOrEmpty(resolvedPath))
+            {
+                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                resolvedPath = Path.Combine(localApp, "Bimwright", "rvt-mcp", "shared-parameters.txt");
+            }
+
             if (string.IsNullOrEmpty(resolvedPath) || !File.Exists(resolvedPath))
             {
                 return CommandResult.Ok(new
@@ -82,9 +90,11 @@ namespace RvtMcp.Plugin.Handlers
 
             try
             {
-                if (!string.IsNullOrEmpty(customPath))
+                // Point Revit at the resolved file whenever it differs from the app-level
+                // setting (custom path or the LocalAppData default fallback).
+                if (!string.Equals(originalFilename, resolvedPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    app.Application.SharedParametersFilename = customPath;
+                    app.Application.SharedParametersFilename = resolvedPath;
                 }
 
                 defFile = app.Application.OpenSharedParameterFile();
@@ -95,7 +105,7 @@ namespace RvtMcp.Plugin.Handlers
             }
             finally
             {
-                if (!string.IsNullOrEmpty(customPath))
+                if (!string.Equals(originalFilename, resolvedPath, StringComparison.OrdinalIgnoreCase))
                 {
                     app.Application.SharedParametersFilename = originalFilename;
                 }

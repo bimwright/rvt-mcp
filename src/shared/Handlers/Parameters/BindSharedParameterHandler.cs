@@ -83,24 +83,37 @@ namespace RvtMcp.Plugin.Handlers
                 resolvedPath = app.Application.SharedParametersFilename;
             }
 
+            // Same default as create_shared_parameter: when Revit has no shared parameter file
+            // configured, both tools fall back to the canonical LocalAppData path so a parameter
+            // created through this MCP and immediately bound round-trips without the caller
+            // having to repeat the path.
+            if (string.IsNullOrEmpty(resolvedPath))
+            {
+                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                resolvedPath = Path.Combine(localApp, "Bimwright", "rvt-mcp", "shared-parameters.txt");
+            }
+
             if (string.IsNullOrEmpty(resolvedPath) || !File.Exists(resolvedPath))
             {
-                return CommandResult.Fail("Shared parameters file does not exist or is not set.");
+                return CommandResult.Fail(
+                    "Shared parameters file does not exist or is not set. " +
+                    "Expected the default shared parameters file at '" + resolvedPath + "'. " +
+                    "Create it first (e.g. revit_create_shared_parameter) or pass sharedParameterFilePath.");
             }
 
             string originalFilename = app.Application.SharedParametersFilename;
             DefinitionFile defFile = null;
             try
             {
-                if (!string.IsNullOrEmpty(customPath))
+                if (!string.IsNullOrEmpty(customPath) || !string.Equals(originalFilename, resolvedPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    app.Application.SharedParametersFilename = customPath;
+                    app.Application.SharedParametersFilename = resolvedPath;
                 }
                 defFile = app.Application.OpenSharedParameterFile();
             }
             finally
             {
-                if (!string.IsNullOrEmpty(customPath))
+                if (!string.IsNullOrEmpty(customPath) || !string.Equals(originalFilename, resolvedPath, StringComparison.OrdinalIgnoreCase))
                 {
                     app.Application.SharedParametersFilename = originalFilename;
                 }
