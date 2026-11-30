@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
 
@@ -49,6 +50,13 @@ namespace RvtMcp.Plugin.Handlers
                     if (items.Count >= limit) break;
 
                     var hostId = TryGetLongParam(load, BuiltInParameter.HOST_ID_PARAM);
+                    // Revit 2027 no longer exposes the load host as HOST_ID_PARAM; read it from LoadBase.
+                    if (!hostId.HasValue)
+                    {
+                        var loadBase = load as LoadBase;
+                        if (loadBase != null && loadBase.HostElementId != null && loadBase.HostElementId != ElementId.InvalidElementId)
+                            hostId = RevitCompat.GetId(loadBase.HostElementId);
+                    }
                     if (elementId.HasValue && hostId != elementId) continue;
 
                     items.Add(new
