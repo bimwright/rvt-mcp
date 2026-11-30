@@ -251,7 +251,6 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Parameters", "Parameters", "{4B28023D-8BE1-552B-99A4-C6E4E1515B3E}"
 	ProjectSection(SolutionItems) = preProject
 		shared\Handlers\Parameters\BindSharedParameterHandler.cs = shared\Handlers\Parameters\BindSharedParameterHandler.cs
-		shared\Handlers\Parameters\CreateProjectParameterHandler.cs = shared\Handlers\Parameters\CreateProjectParameterHandler.cs
 		shared\Handlers\Parameters\CreateSharedParameterHandler.cs = shared\Handlers\Parameters\CreateSharedParameterHandler.cs
 		shared\Handlers\Parameters\ExportSharedParameterFileHandler.cs = shared\Handlers\Parameters\ExportSharedParameterFileHandler.cs
 		shared\Handlers\Parameters\GetElementParametersHandler.cs = shared\Handlers\Parameters\GetElementParametersHandler.cs

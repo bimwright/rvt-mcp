@@ -211,7 +211,6 @@
   "revit_list_shared_parameters": "List all shared parameters defined in the shared parameter file. Returns guid, name, dataTypeId, isBound, bindingKind, categories.",
   "revit_create_shared_parameter": "Create a shared parameter definition in the shared parameter file.",
   "revit_bind_shared_parameter": "Bind a shared parameter from the shared parameter file to categories in the project.",
-  "revit_create_project_parameter": "Create a pure project parameter. Note: The public Revit API does not support non-shared project parameter creation; this command will fail explicitly stating i…",
   "revit_list_project_parameter_bindings": "List all project parameter bindings in the document, including name, GUID (if shared), categories, and binding type.",
   "revit_remove_parameter_binding": "Remove a parameter binding or specific categories from a binding in the document.",
   "revit_export_shared_parameter_file": "Export a shared parameter file as structured DTO data. output=file writes JSON to a local same-machine absolute path with schema and bounded preview; remote cl…",

@@ -14,7 +14,6 @@ namespace RvtMcp.Tests
         private static readonly string[] ParametersToolsInClass =
         {
             "revit_bind_shared_parameter",
-            "revit_create_project_parameter",
             "revit_create_shared_parameter",
             "revit_export_shared_parameter_file",
             "revit_list_project_parameter_bindings",
@@ -90,19 +89,6 @@ namespace RvtMcp.Tests
             var sent = await Capture.Send(() => ParametersTools.BindSharedParameter("g1", new[] { "Walls" }));
 
             Assert.Equal("", sent.Json().Value<string>("parameterGroupId"));
-        }
-
-        [Fact]
-        public async Task Create_project_parameter_sends_spec()
-        {
-            var sent = await Capture.Send(() => ParametersTools.CreateProjectParameter(
-                "PP", "autodesk.spec:spec.string-2.0.0", new[] { "Sheets" }, "instance", "pg"));
-
-            Assert.Equal("create_project_parameter", sent.Command);
-            var json = sent.Json();
-            Assert.Equal("PP", json.Value<string>("name"));
-            Assert.Single(json["categories"]);
-            Assert.Equal("instance", json.Value<string>("bindingKind"));
         }
 
         [Fact]

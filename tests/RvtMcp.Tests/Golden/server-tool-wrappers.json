@@ -1231,28 +1231,6 @@
       "result": "Error: golden probe failure"
     }
   },
-  "revit_create_project_parameter": {
-    "success": {
-      "calls": [
-        {
-          "command": "create_project_parameter",
-          "params": "{\"name\":\"probe\",\"dataTypeId\":\"probe\",\"categories\":null,\"bindingKind\":\"instance\",\"parameterGroupId\":\"\"}",
-          "timeout": null
-        }
-      ],
-      "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
-    },
-    "failure": {
-      "calls": [
-        {
-          "command": "create_project_parameter",
-          "params": "{\"name\":\"probe\",\"dataTypeId\":\"probe\",\"categories\":null,\"bindingKind\":\"instance\",\"parameterGroupId\":\"\"}",
-          "timeout": null
-        }
-      ],
-      "result": "Error: golden probe failure"
-    }
-  },
   "revit_create_rebar_set": {
     "success": {
       "calls": [

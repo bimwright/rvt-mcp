@@ -240,7 +240,6 @@ namespace RvtMcp.Plugin
             Register(new Handlers.ListSharedParametersHandler());
             Register(new Handlers.CreateSharedParameterHandler());
             Register(new Handlers.BindSharedParameterHandler());
-            Register(new Handlers.CreateProjectParameterHandler());
             Register(new Handlers.ListProjectParameterBindingsHandler());
             Register(new Handlers.RemoveParameterBindingHandler());
             Register(new Handlers.ExportSharedParameterFileHandler());

@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 259,
+  "tool_count": 258,
   "tools": [
     {
       "name": "revit_acquire_coordinates_from_link",
@@ -2160,46 +2160,6 @@
           "typeId",
           "x",
           "y"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      }
-    },
-    {
-      "name": "revit_create_project_parameter",
-      "description_hash": "sha256:bf96fe7b506e145f1be885d65a6aff7b023d54ff25c4634358f296ed5b6041ea",
-      "inputSchema": {
-        "properties": {
-          "bindingKind": {
-            "description": "",
-            "type": "String"
-          },
-          "categories": {
-            "description": "",
-            "type": "String[]"
-          },
-          "dataTypeId": {
-            "description": "",
-            "type": "String"
-          },
-          "name": {
-            "description": "",
-            "type": "String"
-          },
-          "parameterGroupId": {
-            "description": "",
-            "type": "String"
-          }
-        },
-        "required": [
-          "name",
-          "dataTypeId",
-          "categories"
         ],
         "type": "object"
       },
