@@ -8,6 +8,8 @@ namespace RvtMcp.Tests.Shared.Infrastructure
     {
         [Theory]
         [InlineData("autodesk.spec.aec:length-2.0.1", ParameterUnitConverter.SpecLength)]
+        [InlineData("autodesk.spec.aec:distance-2.0.0", ParameterUnitConverter.SpecLength)]
+        [InlineData("autodesk.spec.aec:sheetLength-2.0.0", ParameterUnitConverter.SpecLength)]
         [InlineData("autodesk.spec.aec.piping:pipeSize-2.0.0", ParameterUnitConverter.SpecLength)]
         [InlineData("autodesk.spec.aec.piping:pipeSize-2.0.1", ParameterUnitConverter.SpecLength)]
         [InlineData("autodesk.spec.aec.hvac:ductSize-2.0.0", ParameterUnitConverter.SpecLength)]

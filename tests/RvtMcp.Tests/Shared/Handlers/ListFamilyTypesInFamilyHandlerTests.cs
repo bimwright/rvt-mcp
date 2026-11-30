@@ -15,6 +15,8 @@ public class ListFamilyTypesInFamilyHandlerTests
     private static readonly Lazy<Func<string, JObject>> Probe = new(() => HandlerProbe.Compile(Seam, new[]
     {
         "src/shared/Handlers/Families/ListFamilyTypesInFamilyHandler.cs",
+        "src/shared/Infrastructure/ParameterSpecResolver.cs",
+        "src/shared/Infrastructure/ParameterUnitConverter.cs",
         "src/shared/Infrastructure/Responses/ResponsePaging.cs",
         "src/shared/Infrastructure/RevitCompat.cs",
     }));
@@ -51,6 +53,9 @@ public class ListFamilyTypesInFamilyHandlerTests
         Assert.True(result.Value<bool>("success"), result.Value<string>("error"));
         Assert.Equal("loadable", result["data"]!.Value<string>("kind"));
         Assert.Equal(new[] { "30" }, result["data"]!["types"]!.Select(t => t.Value<string>("id")).ToArray());
+        var nominalDia = result["data"]!["types"]![0]!["parameters"]!["Nominal Diameter"]!;
+        Assert.Equal(32.0, nominalDia.Value<double>("value"), 3);
+        Assert.Equal("mm", nominalDia.Value<string>("unit"));
     }
 
     // Doubles model element types with a family name and category, and type parameters.
@@ -69,8 +74,22 @@ namespace Autodesk.Revit.DB {
  public class ElementId { public int IntegerValue; public ElementId(int id){IntegerValue=id;} public static ElementId InvalidElementId=new ElementId(-1);
   public override bool Equals(object o)=>o is ElementId e&&e.IntegerValue==IntegerValue; public override int GetHashCode()=>IntegerValue;
   public static bool operator==(ElementId a,ElementId b)=>Equals(a,b); public static bool operator!=(ElementId a,ElementId b)=>!Equals(a,b); }
- public class ForgeTypeId {}
- public static class SpecTypeId { public static ForgeTypeId Length=new ForgeTypeId(),Area=new ForgeTypeId(),Volume=new ForgeTypeId(),Angle=new ForgeTypeId(); }
+ public class ForgeTypeId { public string TypeId; public ForgeTypeId(string id=""){TypeId=id;}
+  public override bool Equals(object o)=>o is ForgeTypeId f&&string.Equals(TypeId,f.TypeId,StringComparison.Ordinal); public override int GetHashCode()=>(TypeId??"").GetHashCode(); }
+ public static class SpecTypeId {
+  public static ForgeTypeId Length=new ForgeTypeId("autodesk.spec.aec:length-2.0.1"),
+   PipeSize=new ForgeTypeId("autodesk.spec.aec.piping:pipeSize-2.0.0"),
+   Area=new ForgeTypeId("autodesk.spec.aec:area-2.0.0"),
+   Volume=new ForgeTypeId("autodesk.spec.aec:volume-2.0.0"),
+   Angle=new ForgeTypeId("autodesk.spec.aec:angle-2.0.0");
+ }
+ public static class UnitTypeId {
+  public static ForgeTypeId Millimeters=new ForgeTypeId("autodesk.unit.unit:millimeters-1.0.1"),
+   SquareMeters=new ForgeTypeId("autodesk.unit.unit:squareMeters-1.0.1"),
+   CubicMeters=new ForgeTypeId("autodesk.unit.unit:cubicMeters-1.0.1"),
+   Degrees=new ForgeTypeId("autodesk.unit.unit:degrees-1.0.1");
+ }
+ public static class UnitUtils { public static IList<ForgeTypeId> GetValidUnits(ForgeTypeId spec)=>new List<ForgeTypeId>(); }
  public class Definition { public string Name; public ForgeTypeId Spec; public ForgeTypeId GetDataType()=>Spec; }
  public class InternalDefinition:Definition { public BuiltInParameter BuiltInParameter; }
  public class Parameter { public Definition Definition; public StorageType StorageType; public double D;
@@ -111,7 +130,8 @@ public static class Probe {
   doc.Add(new WallType{Id=new ElementId(12),Name="Generic 300",FamilyName="Basic Wall",Category=walls});
   doc.Add(new WallType{Id=new ElementId(13),Name="Storefront",FamilyName="Curtain Wall",Category=walls});
   doc.Add(new FloorType{Id=new ElementId(20),Name="Generic 150",FamilyName="Floor",Category=floors});
-  doc.Add(new FamilySymbol{Id=new ElementId(30),Name="900 x 2100",FamilyName="Single Door",Category=doors});
+  var s30=doc.Add(new FamilySymbol{Id=new ElementId(30),Name="900 x 2100",FamilyName="Single Door",Category=doors});
+  s30.Parameters.Items.Add(new Parameter{Definition=new InternalDefinition{Name="Nominal Diameter",Spec=SpecTypeId.PipeSize,BuiltInParameter=BuiltInParameter.INVALID},StorageType=StorageType.Double,D=32.0/304.8});
   var fam=doc.Add(new Family{Id=new ElementId(40),Name="Single Door",FamilyCategory=doors}); fam.Symbols.Add(new ElementId(30));
   var app=new UIApplication{ActiveUIDocument=new UIDocument{Document=doc}};
   var r=new RvtMcp.Plugin.Handlers.ListFamilyTypesInFamilyHandler().Execute(app,new JObject{["family_id"]=familyId}.ToString());

@@ -280,59 +280,20 @@ namespace RvtMcp.Plugin.Handlers
 
         private static double ConvertDoubleToInternal(Parameter parameter, double value)
         {
-            string spec = GetDoubleSpec(parameter);
+            ParameterSpecResolver.Resolve(parameter, out _, out var spec);
             switch (spec)
             {
-                case "length":
-                    return value / 304.8;
-                case "area":
-                    return value / 0.09290304;
-                case "volume":
-                    return value / 0.028316846592;
-                case "angle":
+                case ParameterUnitConverter.SpecLength:
+                    return value / ParameterUnitConverter.MillimetersPerFoot;
+                case ParameterUnitConverter.SpecArea:
+                    return value / ParameterUnitConverter.SquareMetersPerSquareFoot;
+                case ParameterUnitConverter.SpecVolume:
+                    return value / ParameterUnitConverter.CubicMetersPerCubicFoot;
+                case ParameterUnitConverter.SpecAngle:
                     return value * Math.PI / 180.0;
                 default:
                     return value;
             }
-        }
-
-        private static string GetDoubleSpec(Parameter parameter)
-        {
-            string typeId;
-            try
-            {
-                typeId = parameter.Definition?.GetDataType()?.TypeId;
-            }
-            catch
-            {
-                return null;
-            }
-
-            if (string.IsNullOrWhiteSpace(typeId))
-                return null;
-
-            if (TypeIdMatchesSpec(typeId, "length"))
-                return "length";
-            if (TypeIdMatchesSpec(typeId, "area"))
-                return "area";
-            if (TypeIdMatchesSpec(typeId, "volume"))
-                return "volume";
-            if (TypeIdMatchesSpec(typeId, "angle"))
-                return "angle";
-
-            return null;
-        }
-
-        private static bool TypeIdMatchesSpec(string typeId, string specName)
-        {
-            var lower = typeId.ToLowerInvariant();
-            var colonPattern = ":" + specName;
-            var dotPattern = "." + specName;
-
-            return lower.EndsWith(colonPattern, StringComparison.Ordinal)
-                || lower.EndsWith(dotPattern, StringComparison.Ordinal)
-                || lower.Contains(colonPattern + "-")
-                || lower.Contains(dotPattern + "-");
         }
     }
 }

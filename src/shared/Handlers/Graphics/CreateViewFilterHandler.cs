@@ -507,28 +507,23 @@ namespace RvtMcp.Plugin.Handlers
             if (dataType == null)
                 return false;
 
-            if (dataType.Equals(SpecTypeId.Length))
+            switch (ParameterSpecResolver.ResolveDataType(dataType))
             {
-                internalValue = value / 304.8;
-                return true;
+                case ParameterUnitConverter.SpecLength:
+                    internalValue = value / ParameterUnitConverter.MillimetersPerFoot;
+                    return true;
+                case ParameterUnitConverter.SpecArea:
+                    internalValue = value / ParameterUnitConverter.SquareMetersPerSquareFoot;
+                    return true;
+                case ParameterUnitConverter.SpecVolume:
+                    internalValue = value / ParameterUnitConverter.CubicMetersPerCubicFoot;
+                    return true;
+                case ParameterUnitConverter.SpecAngle:
+                    internalValue = value * Math.PI / 180.0;
+                    return true;
+                default:
+                    return false;
             }
-            if (dataType.Equals(SpecTypeId.Area))
-            {
-                internalValue = value / 0.09290304;
-                return true;
-            }
-            if (dataType.Equals(SpecTypeId.Volume))
-            {
-                internalValue = value / 0.02831685;
-                return true;
-            }
-            if (dataType.Equals(SpecTypeId.Angle))
-            {
-                internalValue = value * Math.PI / 180.0;
-                return true;
-            }
-
-            return false;
         }
 
         private static bool TryResolveParameterDataType(Document doc, ElementId paramId, string paramName,

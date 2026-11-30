@@ -483,48 +483,38 @@ namespace RvtMcp.Plugin.Handlers
         private static object ConvertDoubleFromInternal(Parameter parameter)
         {
             var raw = parameter.AsDouble();
-            var typeId = GetDataTypeId(parameter);
-            if (MatchesSpec(typeId, "length"))
-                return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.Millimeters), 3);
-            if (MatchesSpec(typeId, "area"))
-                return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.SquareMeters), 4);
-            if (MatchesSpec(typeId, "volume"))
-                return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.CubicMeters), 4);
-            if (MatchesSpec(typeId, "angle"))
-                return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.Degrees), 4);
-            return Math.Round(raw, 6);
+            ParameterSpecResolver.Resolve(parameter, out _, out var specKind);
+            switch (specKind)
+            {
+                case ParameterUnitConverter.SpecLength:
+                    return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.Millimeters), 3);
+                case ParameterUnitConverter.SpecArea:
+                    return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.SquareMeters), 4);
+                case ParameterUnitConverter.SpecVolume:
+                    return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.CubicMeters), 4);
+                case ParameterUnitConverter.SpecAngle:
+                    return Math.Round(UnitUtils.ConvertFromInternalUnits(raw, UnitTypeId.Degrees), 4);
+                default:
+                    return Math.Round(raw, 6);
+            }
         }
 
         private static double ConvertDoubleToInternal(Parameter parameter, double value)
         {
-            var typeId = GetDataTypeId(parameter);
-            if (MatchesSpec(typeId, "length"))
-                return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.Millimeters);
-            if (MatchesSpec(typeId, "area"))
-                return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.SquareMeters);
-            if (MatchesSpec(typeId, "volume"))
-                return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.CubicMeters);
-            if (MatchesSpec(typeId, "angle"))
-                return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.Degrees);
-            return value;
-        }
-
-        private static string GetDataTypeId(Parameter parameter)
-        {
-            try { return parameter.Definition?.GetDataType()?.TypeId; }
-            catch { return null; }
-        }
-
-        private static bool MatchesSpec(string typeId, string specName)
-        {
-            if (string.IsNullOrWhiteSpace(typeId))
-                return false;
-
-            var lower = typeId.ToLowerInvariant();
-            return lower.EndsWith(":" + specName, StringComparison.Ordinal)
-                || lower.EndsWith("." + specName, StringComparison.Ordinal)
-                || lower.Contains(":" + specName + "-")
-                || lower.Contains("." + specName + "-");
+            ParameterSpecResolver.Resolve(parameter, out _, out var specKind);
+            switch (specKind)
+            {
+                case ParameterUnitConverter.SpecLength:
+                    return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.Millimeters);
+                case ParameterUnitConverter.SpecArea:
+                    return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.SquareMeters);
+                case ParameterUnitConverter.SpecVolume:
+                    return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.CubicMeters);
+                case ParameterUnitConverter.SpecAngle:
+                    return UnitUtils.ConvertToInternalUnits(value, UnitTypeId.Degrees);
+                default:
+                    return value;
+            }
         }
 
         private static JArray ReadCsv(string path)

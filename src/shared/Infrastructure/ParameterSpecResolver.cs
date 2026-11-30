@@ -31,16 +31,34 @@ namespace RvtMcp.Plugin
                 return;
             }
 
-            specKind = ParameterUnitConverter.ClassifySpecTypeId(specId);
+            specKind = ResolveDataType(dataType);
+        }
+
+        internal static string ResolveDataType(ForgeTypeId dataType)
+        {
+            string specId;
+            try
+            {
+                specId = dataType?.TypeId;
+            }
+            catch
+            {
+                return ParameterUnitConverter.SpecDimensionless;
+            }
+
+            if (string.IsNullOrWhiteSpace(specId))
+                return ParameterUnitConverter.SpecDimensionless;
+
+            var specKind = ParameterUnitConverter.ClassifySpecTypeId(specId);
             if (specKind != ParameterUnitConverter.SpecUnmappedPhysical)
-                return;
+                return specKind;
 
             // Never coerce slope specs via GetValidUnits even if an API version exposes degree-like units.
             var tokenName = ParameterUnitConverter.ExtractForgeTokenName(specId);
             if (string.Equals(tokenName, "slope", StringComparison.OrdinalIgnoreCase))
-                return;
+                return ParameterUnitConverter.SpecUnmappedPhysical;
 
-            specKind = ClassifyViaRevitUnits(dataType);
+            return ClassifyViaRevitUnits(dataType);
         }
 
         private static string ClassifyViaRevitUnits(ForgeTypeId dataType)
