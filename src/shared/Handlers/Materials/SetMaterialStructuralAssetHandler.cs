@@ -11,7 +11,7 @@ namespace RvtMcp.Plugin.Handlers
     public class SetMaterialStructuralAssetHandler : IRevitCommand
     {
         public string Name => "set_material_structural_asset";
-        public string Description => "Set or create a structural physical property asset for a material";
+        public string Description => "Set or create a structural physical property asset for a material. The asset is isotropic: young_modulus_mpa, poisson_ratio and shear_modulus_mpa are scalars applied through Revit's isotropic asset accessors.";
 
         public string ParametersSchema => @"{
   ""type"": ""object"",
@@ -133,31 +133,37 @@ namespace RvtMcp.Plugin.Handlers
             if (shearModulusMpa.HasValue)
                 fields["shear_modulus_mpa"] = new { status = "set", value = shearModulusMpa.Value };
 
+            // Validate: density and Poisson must be finite numbers, Young/Shear must be finite
+            // non-negative. Reported as parameter errors before any transaction starts.
+            if (densityKgPerM3.HasValue && (double.IsNaN(densityKgPerM3.Value) || double.IsInfinity(densityKgPerM3.Value)))
+                return CommandResult.Fail("density_kg_per_m3 must be a finite number.");
+            if (youngModulusMpa.HasValue && (double.IsNaN(youngModulusMpa.Value) || double.IsInfinity(youngModulusMpa.Value)))
+                return CommandResult.Fail("young_modulus_mpa must be a finite number.");
+            if (poissonRatio.HasValue && (double.IsNaN(poissonRatio.Value) || double.IsInfinity(poissonRatio.Value)))
+                return CommandResult.Fail("poisson_ratio must be a finite number.");
+            if (shearModulusMpa.HasValue && (double.IsNaN(shearModulusMpa.Value) || double.IsInfinity(shearModulusMpa.Value)))
+                return CommandResult.Fail("shear_modulus_mpa must be a finite number.");
+
             using (var tx = new Transaction(doc, "RvtMcp: set material structural asset"))
             {
                 tx.Start();
                 try
                 {
                     var asset = new StructuralAsset(assetName, structuralClass);
+                    // 2027 API: YoungModulus/PoissonRatio/ShearModulus (XYZ members) are the
+                    // orthotropic accessors; with Isotropic behavior they throw
+                    // InapplicableDataException ("the behavior is isotropic"). Isotropic assets
+                    // use the scalar Set* accessors instead.
                     asset.Behavior = StructuralBehavior.Isotropic;
 
                     if (densityKgPerM3.HasValue)
                         asset.Density = ConvertToInternal(densityKgPerM3.Value, UnitTypeId.KilogramsPerCubicMeter);
                     if (youngModulusMpa.HasValue)
-                    {
-                        double youngInternal = ConvertToInternal(youngModulusMpa.Value, UnitTypeId.Megapascals);
-                        asset.YoungModulus = new XYZ(youngInternal, youngInternal, youngInternal);
-                    }
+                        asset.SetYoungModulus(ConvertToInternal(youngModulusMpa.Value, UnitTypeId.Megapascals));
                     if (poissonRatio.HasValue)
-                    {
-                        double poissonVal = poissonRatio.Value;
-                        asset.PoissonRatio = new XYZ(poissonVal, poissonVal, poissonVal);
-                    }
+                        asset.SetPoissonRatio(poissonRatio.Value);
                     if (shearModulusMpa.HasValue)
-                    {
-                        double shearInternal = ConvertToInternal(shearModulusMpa.Value, UnitTypeId.Megapascals);
-                        asset.ShearModulus = new XYZ(shearInternal, shearInternal, shearInternal);
-                    }
+                        asset.SetShearModulus(ConvertToInternal(shearModulusMpa.Value, UnitTypeId.Megapascals));
 
                     var pse = PropertySetElement.Create(doc, asset);
                     mat.StructuralAssetId = pse.Id;
