@@ -29,6 +29,32 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
+## Unreleased
+
+Changes queued since `v2.5.2` (planned for `v2.5.3`).
+
+- Catalog counts: `--toolsets all` **257**, adaptive bake **260**, and bare defaults **63**.
+
+### Parameter units and project unit inspection
+
+- Fix [#80](https://github.com/bimwright/rvt-mcp/issues/80): `revit_set_element_parameter_values`, `revit_set_type_parameter_values`, and `revit_set_parameter_value_by_guid` now classify Revit parameter `ForgeTypeId` specs via a shared resolver (`ParameterSpecResolver` + `UnitUtils.GetValidUnits` fallback) into six canonical kinds (`length`, `area`, `volume`, `angle`, `dimensionless`, `unmapped_physical`). Length-family MEP and structural specs (`PipeSize`, `DuctSize`, `PipeInsulationThickness`, `DuctInsulationThickness`, `CableTraySize`, `ConduitSize`, `BarDiameter`, `WireDiameter`, `SectionDimension`, `Roughness`, `Displacement`, etc.) now default to millimeters on plain double inputs instead of falling back to Revit internal feet.
+- Unify plain double defaults across all parameter writers (`mm` for length-family, `m2` for area, `m3` for volume, `deg` for angle), extend inline unit overrides to both Metric and Imperial tokens (`mm`, `cm`, `m`, `in`/`"`, `ft`/`'`, `mm2`, `cm2`, `m2`, `in2`, `ft2`/`sf`, `mm3`, `m3`, `in3`, `ft3`/`cf`, `deg`/`°`, `rad`, `internal`), and add clear guidance for compound feet-inches strings and decimal commas.
+- Support explicit `valueType="display"` (Revit native `Parameter.SetValueString` using project units/locale) and `valueType="internal"` (raw Revit internal double, no conversion) across all three generic parameter setters; reject plain doubles on unmapped physical specs (`Slope`, `Flow`, `Pressure`, etc.) instead of silently writing raw internal values, and reject conflicting `unit` overrides when `valueType` is `display` or `internal`.
+- Add canonical metric readback (`canonicalValue` / `canonicalUnit` in `mm`/`m2`/`m3`/`deg`) alongside `rawValue` and `displayValue` in `revit_get_element_parameters` and `revit_get_type_parameters`, and return `specId`/`specKind` on parameter-write results.
+- Expose project display units on inspection: `revit_health` now reports `display_unit_system` (`Metric`/`Imperial`), and `revit_get_document_state` adds a `units` block with `display_unit_system` and per-spec `FormatOptions` (`length`, `pipe_size`, `duct_size`, `pipe_insulation_thickness`, `area`, `volume`, `angle`, `slope`, `piping_slope`).
+
+### Query, filtering, and UI
+
+- Fix [#77](https://github.com/bimwright/rvt-mcp/issues/77) ([#79](https://github.com/bimwright/rvt-mcp/pull/79)): `revit_ai_element_filter` resolves category names against top-level categories first (so `"Lines"` no longer resolves to an empty subcategory), fixes empty-value and unknown-parameter bypasses, and adds `viewSpecific`.
+- Improve update-notice layout and trigger a 30-minute cooldown update check when opening History or Reports ([#76](https://github.com/bimwright/rvt-mcp/pull/76)).
+
+### Security, transport, and reliability hardening
+
+- Enforce ToolBaker enablement policy (`enableToolbaker` / `enableAdaptiveBake`) across `run_baked_tool`, `apply_bake`, `revit_batch_execute`, and baked-tool runtime command presets.
+- Reject unknown arguments on write and safety-scoped tool calls before dispatch (`ToolArgumentGuard` / `SchemaValidator`), fix `dryRun`/`dry_run` scope validation, surface `CreateArea`/`CreateSheet`/`CreatePlaceholderSheet`/`CreateRevision` failures cleanly, and resolve `Family` targets in `SurveyEngine`.
+- Cancel queued requests cleanly on client disconnect, harden Named Pipe/TCP peer authentication, and bound NDJSON wire line reads (`BoundedLineReader`).
+- Unload `revit_send_code_to_revit` dynamic assemblies via collectible `AssemblyLoadContext` with bounded return-graph detachment (`SendCodeAssemblyLoader`) and cache metadata references (`ScriptReferences`).
+
 ## v2.5.2 — 2026-11-26
 
 This release begins an ongoing MCP gateway upgrade focused on cleaner server instructions, tool discovery, and client compatibility.
