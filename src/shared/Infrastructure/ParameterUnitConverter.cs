@@ -1,20 +1,237 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace RvtMcp.Plugin
 {
     /// <summary>
-    /// Host-free unit conversion for all parameter writers (mm/m/mm2/m2/mm3/m3/deg/internal -> Revit internal feet/radians).
+    /// Host-free unit conversion, ForgeTypeId spec classification, and unit-label mapping for parameter tools.
     /// Unified plain-number defaults match read tools: length -> mm, area -> m2, volume -> m3, angle -> deg.
+    /// Explicit inline units support Metric, Imperial, and raw Revit internal units.
     /// </summary>
     public static class ParameterUnitConverter
     {
+        public const string SpecLength = "length";
+        public const string SpecArea = "area";
+        public const string SpecVolume = "volume";
+        public const string SpecAngle = "angle";
+        public const string SpecDimensionless = "dimensionless";
+        public const string SpecUnmappedPhysical = "unmapped_physical";
+
         public const double MillimetersPerFoot = 304.8;
+        public const double CentimetersPerFoot = 30.48;
         public const double MetersPerFoot = 0.3048;
+        public const double InchesPerFoot = 12.0;
         public const double SquareMillimetersPerSquareFoot = MillimetersPerFoot * MillimetersPerFoot;
+        public const double SquareCentimetersPerSquareFoot = CentimetersPerFoot * CentimetersPerFoot;
         public const double SquareMetersPerSquareFoot = MetersPerFoot * MetersPerFoot;
+        public const double SquareInchesPerSquareFoot = InchesPerFoot * InchesPerFoot;
         public const double CubicMillimetersPerCubicFoot = MillimetersPerFoot * MillimetersPerFoot * MillimetersPerFoot;
         public const double CubicMetersPerCubicFoot = MetersPerFoot * MetersPerFoot * MetersPerFoot;
+        public const double CubicInchesPerCubicFoot = InchesPerFoot * InchesPerFoot * InchesPerFoot;
+
+        private static readonly HashSet<string> LengthSpecNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "length",
+            "distance",
+            "sheetlength",
+            "pipesize",
+            "ductsize",
+            "pipedimension",
+            "pipeinsulationthickness",
+            "ductinsulationthickness",
+            "ductliningthickness",
+            "cabletraysize",
+            "conduitsize",
+            "bardiameter",
+            "wirediameter",
+            "sectiondimension",
+            "reinforcementlength",
+            "reinforcementcover",
+            "reinforcementspacing",
+            "crackwidth",
+            "displacementdeflection",
+            "roughness",
+            "hvacroughness",
+            "pipingroughness",
+            "benddiameter",
+            "stationing",
+            "stationinginterval",
+            "surfaceheight"
+        };
+
+        private static readonly HashSet<string> AreaSpecNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "area",
+            "sectionarea",
+            "reinforcementarea",
+            "surfacearea",
+            "crosssection"
+        };
+
+        private static readonly HashSet<string> VolumeSpecNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "volume",
+            "reinforcementvolume"
+        };
+
+        private static readonly HashSet<string> AngleSpecNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "angle",
+            "rotationangle",
+            "siteangle"
+        };
+
+        private static readonly HashSet<string> DimensionlessSpecNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "number",
+            "currency",
+            "integer",
+            "numberofpoles",
+            "percentage"
+        };
+
+        /// <summary>
+        /// Classifies a Revit ForgeTypeId string (e.g. "autodesk.spec.aec.piping:pipeSize-2.0.0") into one of six
+        /// canonical kinds: length, area, volume, angle, dimensionless, or unmapped_physical.
+        /// </summary>
+        public static string ClassifySpecTypeId(string typeId)
+        {
+            if (string.IsNullOrWhiteSpace(typeId))
+                return SpecDimensionless;
+
+            var specName = ExtractForgeTokenName(typeId);
+            if (string.IsNullOrEmpty(specName))
+                return SpecDimensionless;
+
+            if (LengthSpecNames.Contains(specName))
+                return SpecLength;
+            if (AreaSpecNames.Contains(specName))
+                return SpecArea;
+            if (VolumeSpecNames.Contains(specName))
+                return SpecVolume;
+            if (AngleSpecNames.Contains(specName))
+                return SpecAngle;
+            if (DimensionlessSpecNames.Contains(specName))
+                return SpecDimensionless;
+
+            return SpecUnmappedPhysical;
+        }
+
+        /// <summary>
+        /// Converts a Revit internal double value (ft, ft², ft³, rad) to canonical wire units (mm, m2, m3, deg)
+        /// for readback on length/area/volume/angle parameters.
+        /// </summary>
+        public static bool TryConvertFromInternalToCanonical(
+            double internalValue,
+            string specKind,
+            out double canonicalValue,
+            out string canonicalUnit)
+        {
+            canonicalValue = 0;
+            canonicalUnit = null;
+
+            if (double.IsNaN(internalValue) || double.IsInfinity(internalValue))
+                return false;
+
+            switch (specKind)
+            {
+                case SpecLength:
+                    canonicalValue = Math.Round(internalValue * MillimetersPerFoot, 6);
+                    canonicalUnit = "mm";
+                    return true;
+                case SpecArea:
+                    canonicalValue = Math.Round(internalValue * SquareMetersPerSquareFoot, 6);
+                    canonicalUnit = "m2";
+                    return true;
+                case SpecVolume:
+                    canonicalValue = Math.Round(internalValue * CubicMetersPerCubicFoot, 6);
+                    canonicalUnit = "m3";
+                    return true;
+                case SpecAngle:
+                    canonicalValue = Math.Round(internalValue * (180.0 / Math.PI), 6);
+                    canonicalUnit = "deg";
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Maps a Revit UnitTypeId string (e.g. "autodesk.unit.unit:feetFractionalInches-1.0.1") to a concise human label.
+        /// </summary>
+        public static string MapUnitTypeIdToLabel(string unitTypeId)
+        {
+            if (string.IsNullOrWhiteSpace(unitTypeId))
+                return null;
+
+            var token = ExtractForgeTokenName(unitTypeId);
+            if (string.IsNullOrEmpty(token))
+                return null;
+
+            switch (token.ToLowerInvariant())
+            {
+                case "millimeters": return "mm";
+                case "centimeters": return "cm";
+                case "decimeters": return "dm";
+                case "meters": return "m";
+                case "metersandcentimeters": return "m-cm";
+                case "feetfractionalinches": return "ft-in";
+                case "fractionalinches":
+                case "inches":
+                case "decimalinches": return "in";
+                case "feet":
+                case "decimalfeet": return "ft";
+                case "ussurveyfeet": return "usft";
+                case "squaremillimeters": return "mm2";
+                case "squarecentimeters": return "cm2";
+                case "squaremeters": return "m2";
+                case "squareinches": return "in2";
+                case "squarefeet": return "ft2";
+                case "cubicmillimeters": return "mm3";
+                case "cubiccentimeters": return "cm3";
+                case "cubicmeters": return "m3";
+                case "cubicinches": return "in3";
+                case "cubicfeet": return "ft3";
+                case "degrees":
+                case "degreesminutes":
+                case "slopedegrees": return "deg";
+                case "radians": return "rad";
+                case "gradians": return "grad";
+                case "percentage": return "%";
+                case "risedividedby12inches": return "in/12in";
+                case "risedividedby1000millimeters": return "mm/1000mm";
+                case "risedividedby10feet": return "ft/10ft";
+                case "risedividedby1foot": return "ft/ft";
+                case "millimeterspermeter": return "mm/m";
+                case "ratioto1": return "1:x";
+                case "ratioto10": return "10:x";
+                case "ratioto12": return "12:x";
+                case "general":
+                case "fixed": return "number";
+                default: return token;
+            }
+        }
+
+        /// <summary>
+        /// Parses a numeric string for explicit valueType="internal" (raw Revit internal units, no conversion).
+        /// </summary>
+        public static bool TryParseInternalDouble(string rawValue, out double parsedNumber, out string error)
+        {
+            parsedNumber = 0;
+            error = null;
+
+            if (!TrySplitNumberAndOptionalUnit(rawValue, out parsedNumber, out var inlineUnit, out error))
+                return false;
+
+            if (!string.IsNullOrEmpty(inlineUnit) && NormalizeUnitToken(inlineUnit) != "internal")
+            {
+                error = $"valueType 'internal' does not accept unit suffix '{inlineUnit}'. Pass a plain number in Revit internal units or use valueType='double'.";
+                return false;
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Converts a finite double value with an explicit or auto-inferred unit into Revit internal units (ft, ft², ft³, rad).
@@ -40,20 +257,23 @@ namespace RvtMcp.Plugin
             {
                 switch (inferredSpec)
                 {
-                    case "length":
+                    case SpecLength:
                         unitUsed = "mm";
                         return value / MillimetersPerFoot;
-                    case "area":
+                    case SpecArea:
                         unitUsed = "m2";
                         return value / SquareMetersPerSquareFoot;
-                    case "volume":
+                    case SpecVolume:
                         unitUsed = "m3";
                         return value / CubicMetersPerCubicFoot;
-                    case "angle":
+                    case SpecAngle:
                         unitUsed = "deg";
                         return value * Math.PI / 180.0;
+                    case SpecDimensionless:
+                        unitUsed = "internal";
+                        return value;
                     default:
-                        error = "Cannot auto-infer units for this parameter type. Please specify 'unit' explicitly (internal, mm, m, mm2, m2, mm3, m3, deg).";
+                        error = "Cannot auto-infer units for this parameter type. Pass valueType='display' with project units, valueType='internal', or specify 'unit' explicitly (internal, mm, cm, m, in, ft, mm2, cm2, m2, in2, ft2, mm3, m3, in3, ft3, deg, rad).";
                         return 0;
                 }
             }
@@ -81,24 +301,51 @@ namespace RvtMcp.Plugin
                 case "mm":
                     unitUsed = "mm";
                     return value / MillimetersPerFoot;
+                case "cm":
+                    unitUsed = "cm";
+                    return value / CentimetersPerFoot;
                 case "m":
                     unitUsed = "m";
                     return value / MetersPerFoot;
+                case "in":
+                    unitUsed = "in";
+                    return value / InchesPerFoot;
+                case "ft":
+                    unitUsed = "ft";
+                    return value;
                 case "mm2":
                     unitUsed = "mm2";
                     return value / SquareMillimetersPerSquareFoot;
+                case "cm2":
+                    unitUsed = "cm2";
+                    return value / SquareCentimetersPerSquareFoot;
                 case "m2":
                     unitUsed = "m2";
                     return value / SquareMetersPerSquareFoot;
+                case "in2":
+                    unitUsed = "in2";
+                    return value / SquareInchesPerSquareFoot;
+                case "ft2":
+                    unitUsed = "ft2";
+                    return value;
                 case "mm3":
                     unitUsed = "mm3";
                     return value / CubicMillimetersPerCubicFoot;
                 case "m3":
                     unitUsed = "m3";
                     return value / CubicMetersPerCubicFoot;
+                case "in3":
+                    unitUsed = "in3";
+                    return value / CubicInchesPerCubicFoot;
+                case "ft3":
+                    unitUsed = "ft3";
+                    return value;
                 case "deg":
                     unitUsed = "deg";
                     return value * Math.PI / 180.0;
+                case "rad":
+                    unitUsed = "rad";
+                    return value;
                 default:
                     error = $"Unsupported unit override: {requestedUnit}";
                     return 0;
@@ -106,7 +353,7 @@ namespace RvtMcp.Plugin
         }
 
         /// <summary>
-        /// Parses a numeric string with an optional explicit unit suffix (e.g. "25", "25 m2", "25 m²", "1.5 m3", "25000000 mm2")
+        /// Parses a numeric string with an optional explicit unit suffix (e.g. "25", "25 m2", "4 in", "1.5 ft", "25000000 mm2")
         /// for set_parameter_value_by_guid. Rejects NaN/Infinity, incompatible units, and conflicting suffix vs requestedUnit.
         /// </summary>
         public static bool TryParseAndConvertByGuidDouble(
@@ -130,7 +377,7 @@ namespace RvtMcp.Plugin
                 var normalizedInline = NormalizeUnitToken(inlineUnit);
                 if (!IsKnownUnit(normalizedInline))
                 {
-                    error = $"Unsupported unit suffix: {inlineUnit}";
+                    error = FormatUnsupportedInlineUnitError(rawValue, inlineUnit);
                     return false;
                 }
 
@@ -161,6 +408,28 @@ namespace RvtMcp.Plugin
             out string interpretedUnit,
             out string error)
         {
+            return TryParseAndConvertElementParameterDouble(
+                rawValue,
+                inferredSpec,
+                specId: null,
+                out parsedNumber,
+                out internalValue,
+                out interpretedUnit,
+                out error);
+        }
+
+        /// <summary>
+        /// Parses a numeric string with an optional explicit unit suffix and includes specId in diagnostics when an unmapped physical spec is rejected.
+        /// </summary>
+        public static bool TryParseAndConvertElementParameterDouble(
+            string rawValue,
+            string inferredSpec,
+            string specId,
+            out double parsedNumber,
+            out double internalValue,
+            out string interpretedUnit,
+            out string error)
+        {
             parsedNumber = 0;
             internalValue = 0;
             interpretedUnit = null;
@@ -173,22 +442,27 @@ namespace RvtMcp.Plugin
             {
                 switch (inferredSpec)
                 {
-                    case "length":
+                    case SpecLength:
                         interpretedUnit = "millimeters";
                         internalValue = parsedNumber / MillimetersPerFoot;
                         return true;
-                    case "area":
+                    case SpecArea:
                         interpretedUnit = "squareMeters";
                         internalValue = parsedNumber / SquareMetersPerSquareFoot;
                         return true;
-                    case "volume":
+                    case SpecVolume:
                         interpretedUnit = "cubicMeters";
                         internalValue = parsedNumber / CubicMetersPerCubicFoot;
                         return true;
-                    case "angle":
+                    case SpecAngle:
                         interpretedUnit = "degrees";
                         internalValue = parsedNumber * Math.PI / 180.0;
                         return true;
+                    case SpecUnmappedPhysical:
+                        error = string.IsNullOrWhiteSpace(specId)
+                            ? "This physical parameter spec has no automatic wire-unit conversion. Pass valueType='display' with project units or valueType='internal' to write raw Revit internal units."
+                            : $"Parameter spec '{specId}' has no automatic wire-unit conversion. Pass valueType='display' with project units or valueType='internal' to write raw Revit internal units.";
+                        return false;
                     default:
                         interpretedUnit = "internal";
                         internalValue = parsedNumber;
@@ -199,7 +473,7 @@ namespace RvtMcp.Plugin
             var normalizedUnit = NormalizeUnitToken(inlineUnit);
             if (!IsKnownUnit(normalizedUnit))
             {
-                error = $"Unsupported unit suffix: {inlineUnit}";
+                error = FormatUnsupportedInlineUnitError(rawValue, inlineUnit);
                 return false;
             }
 
@@ -217,6 +491,58 @@ namespace RvtMcp.Plugin
 
             interpretedUnit = CanonicalLongUnitName(used);
             return true;
+        }
+
+        internal static string ExtractForgeTokenName(string typeId)
+        {
+            if (string.IsNullOrWhiteSpace(typeId))
+                return null;
+
+            var trimmed = typeId.Trim();
+            var sepIndex = trimmed.LastIndexOf(':');
+            if (sepIndex < 0)
+                sepIndex = trimmed.LastIndexOf('.');
+
+            var tail = sepIndex >= 0 ? trimmed.Substring(sepIndex + 1) : trimmed;
+            var dashIndex = tail.IndexOf('-');
+            if (dashIndex >= 0)
+                tail = tail.Substring(0, dashIndex);
+
+            return tail.Trim();
+        }
+
+        private static string FormatUnsupportedInlineUnitError(string rawValue, string inlineUnit)
+        {
+            if (LooksLikeCompoundOrFractionalImperial(inlineUnit))
+            {
+                return $"Compound or fractional value '{rawValue}' is not supported with valueType='double'. Pass valueType='display' to parse with project units, or pass a single unit such as '4 in' or '3.5 ft'.";
+            }
+
+            return $"Unsupported unit suffix: {inlineUnit}";
+        }
+
+        private static bool LooksLikeCompoundOrFractionalImperial(string inlineUnit)
+        {
+            if (string.IsNullOrEmpty(inlineUnit))
+                return false;
+
+            var trimmed = inlineUnit.Trim();
+            if (trimmed.Contains("'") && (trimmed.Contains("\"") || trimmed.Contains("-") || ContainsDigit(trimmed)))
+                return true;
+            if (trimmed.Contains("/") && ContainsDigit(trimmed))
+                return true;
+
+            return false;
+        }
+
+        private static bool ContainsDigit(string text)
+        {
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (char.IsDigit(text[i]))
+                    return true;
+            }
+            return false;
         }
 
         private static bool TrySplitNumberAndOptionalUnit(
@@ -297,20 +623,50 @@ namespace RvtMcp.Plugin
                 case "millimeter":
                 case "millimeters":
                     return "mm";
+                case "cm":
+                case "centimeter":
+                case "centimeters":
+                    return "cm";
                 case "m":
                 case "meter":
                 case "meters":
                     return "m";
+                case "in":
+                case "inch":
+                case "inches":
+                case "\"":
+                    return "in";
+                case "ft":
+                case "foot":
+                case "feet":
+                case "'":
+                    return "ft";
                 case "mm2":
                 case "sqmm":
                 case "squaremillimeter":
                 case "squaremillimeters":
                     return "mm2";
+                case "cm2":
+                case "sqcm":
+                case "squarecentimeter":
+                case "squarecentimeters":
+                    return "cm2";
                 case "m2":
                 case "sqm":
                 case "squaremeter":
                 case "squaremeters":
                     return "m2";
+                case "in2":
+                case "sqin":
+                case "squareinch":
+                case "squareinches":
+                    return "in2";
+                case "ft2":
+                case "sqft":
+                case "sf":
+                case "squarefoot":
+                case "squarefeet":
+                    return "ft2";
                 case "mm3":
                 case "cubicmillimeter":
                 case "cubicmillimeters":
@@ -319,11 +675,26 @@ namespace RvtMcp.Plugin
                 case "cubicmeter":
                 case "cubicmeters":
                     return "m3";
+                case "in3":
+                case "cuin":
+                case "cubicinch":
+                case "cubicinches":
+                    return "in3";
+                case "ft3":
+                case "cuft":
+                case "cf":
+                case "cubicfoot":
+                case "cubicfeet":
+                    return "ft3";
                 case "deg":
                 case "degree":
                 case "degrees":
                 case "°":
                     return "deg";
+                case "rad":
+                case "radian":
+                case "radians":
+                    return "rad";
                 case "internal":
                     return "internal";
                 default:
@@ -337,12 +708,21 @@ namespace RvtMcp.Plugin
             {
                 case "internal":
                 case "mm":
+                case "cm":
                 case "m":
+                case "in":
+                case "ft":
                 case "mm2":
+                case "cm2":
                 case "m2":
+                case "in2":
+                case "ft2":
                 case "mm3":
                 case "m3":
+                case "in3":
+                case "ft3":
                 case "deg":
+                case "rad":
                     return true;
                 default:
                     return false;
@@ -356,11 +736,19 @@ namespace RvtMcp.Plugin
 
             switch (inferredSpec)
             {
-                case "length": return normalizedUnit == "mm" || normalizedUnit == "m";
-                case "area": return normalizedUnit == "mm2" || normalizedUnit == "m2";
-                case "volume": return normalizedUnit == "mm3" || normalizedUnit == "m3";
-                case "angle": return normalizedUnit == "deg";
-                default: return false;
+                case SpecLength:
+                    return normalizedUnit == "mm" || normalizedUnit == "cm" || normalizedUnit == "m"
+                        || normalizedUnit == "in" || normalizedUnit == "ft";
+                case SpecArea:
+                    return normalizedUnit == "mm2" || normalizedUnit == "cm2" || normalizedUnit == "m2"
+                        || normalizedUnit == "in2" || normalizedUnit == "ft2";
+                case SpecVolume:
+                    return normalizedUnit == "mm3" || normalizedUnit == "m3"
+                        || normalizedUnit == "in3" || normalizedUnit == "ft3";
+                case SpecAngle:
+                    return normalizedUnit == "deg" || normalizedUnit == "rad";
+                default:
+                    return false;
             }
         }
 
@@ -369,12 +757,21 @@ namespace RvtMcp.Plugin
             switch (shortUnit)
             {
                 case "mm": return "millimeters";
+                case "cm": return "centimeters";
                 case "m": return "meters";
+                case "in": return "inches";
+                case "ft": return "feet";
                 case "mm2": return "squareMillimeters";
+                case "cm2": return "squareCentimeters";
                 case "m2": return "squareMeters";
+                case "in2": return "squareInches";
+                case "ft2": return "squareFeet";
                 case "mm3": return "cubicMillimeters";
                 case "m3": return "cubicMeters";
+                case "in3": return "cubicInches";
+                case "ft3": return "cubicFeet";
                 case "deg": return "degrees";
+                case "rad": return "radians";
                 default: return "internal";
             }
         }

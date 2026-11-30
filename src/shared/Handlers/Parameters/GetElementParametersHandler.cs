@@ -142,6 +142,20 @@ namespace RvtMcp.Plugin.Handlers
             parameterObject["valueString"] = valueString;
             parameterObject["displayValue"] = TryGetDisplayValue(parameter);
 
+            if (parameter.StorageType == StorageType.Double && rawValue != null && rawValue.Type == JTokenType.Float)
+            {
+                ParameterSpecResolver.Resolve(parameter, out _, out var specKind);
+                if (ParameterUnitConverter.TryConvertFromInternalToCanonical(
+                        rawValue.Value<double>(),
+                        specKind,
+                        out var canonicalValue,
+                        out var canonicalUnit))
+                {
+                    parameterObject["canonicalValue"] = canonicalValue;
+                    parameterObject["canonicalUnit"] = canonicalUnit;
+                }
+            }
+
             if (referencedElement != null)
                 parameterObject["referencedElement"] = referencedElement;
 

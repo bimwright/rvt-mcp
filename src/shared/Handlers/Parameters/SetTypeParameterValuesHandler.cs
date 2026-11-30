@@ -12,7 +12,7 @@ namespace RvtMcp.Plugin.Handlers
     {
         public string Name => "set_type_parameter_values";
         public string Description => "Set a type parameter value for ElementType records resolved from explicit type IDs and/or source element IDs.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""parameterName"":{""type"":""string""},""value"":{""type"":""string""},""typeIds"":{""type"":""array"",""items"":{""type"":""integer""}},""elementIds"":{""type"":""array"",""items"":{""type"":""integer""}},""valueType"":{""type"":""string"",""enum"":[""auto"",""string"",""integer"",""double"",""elementId""],""default"":""auto""}},""required"":[""parameterName"",""value""]}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""parameterName"":{""type"":""string""},""value"":{""type"":""string""},""typeIds"":{""type"":""array"",""items"":{""type"":""integer""}},""elementIds"":{""type"":""array"",""items"":{""type"":""integer""}},""valueType"":{""type"":""string"",""enum"":[""auto"",""string"",""integer"",""double"",""elementId"",""display"",""internal""],""default"":""auto""}},""required"":[""parameterName"",""value""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -42,7 +42,7 @@ namespace RvtMcp.Plugin.Handlers
             var requestedValueType = request.Value<string>("valueType") ?? "auto";
             requestedValueType = CanonicalizeValueType(requestedValueType.Trim());
             if (!IsSupportedValueType(requestedValueType))
-                return CommandResult.Fail("valueType must be one of: auto, string, integer, double, elementId.");
+                return CommandResult.Fail("valueType must be one of: auto, string, integer, double, elementId, display, internal.");
 
             if (!TryReadIdArray(request, "elementIds", out var elementIds, out var elementIdsError))
                 return CommandResult.Fail(elementIdsError);
@@ -247,6 +247,12 @@ namespace RvtMcp.Plugin.Handlers
 
             switch (effectiveValueType)
             {
+                case "display":
+                    return SetDisplay(parameter, value, result, out error);
+
+                case "internal":
+                    return SetInternalDouble(parameter, value, result, out error);
+
                 case "string":
                     return SetString(parameter, value, out error);
 
@@ -263,6 +269,45 @@ namespace RvtMcp.Plugin.Handlers
                     error = "Unsupported parameter storage type: " + parameter.StorageType;
                     return false;
             }
+        }
+
+        private static bool SetDisplay(Parameter parameter, string value, JObject result, out string error)
+        {
+            error = null;
+            ParameterSpecResolver.Resolve(parameter, out var specId, out var specKind);
+            if (specId != null) result["specId"] = specId;
+            result["specKind"] = specKind;
+            result["inputUnit"] = "projectDisplay";
+
+            if (parameter.SetValueString(value))
+                return true;
+
+            error = "Revit rejected the parameter display value (parsed using active project units and Revit UI locale).";
+            return false;
+        }
+
+        private static bool SetInternalDouble(Parameter parameter, string value, JObject result, out string error)
+        {
+            error = null;
+
+            if (parameter.StorageType != StorageType.Double)
+            {
+                error = "valueType internal is incompatible with parameter storage type " + parameter.StorageType + ".";
+                return false;
+            }
+
+            ParameterSpecResolver.Resolve(parameter, out var specId, out var specKind);
+            if (specId != null) result["specId"] = specId;
+            result["specKind"] = specKind;
+
+            if (!ParameterUnitConverter.TryParseInternalDouble(value, out var parsed, out error))
+                return false;
+
+            result["inputDouble"] = parsed;
+            result["inputUnit"] = "internal";
+            result["internalDouble"] = parsed;
+
+            return SetAndCheck(parameter.Set(parsed), out error);
         }
 
         private static bool SetString(Parameter parameter, string value, out string error)
@@ -307,9 +352,14 @@ namespace RvtMcp.Plugin.Handlers
                 return false;
             }
 
+            ParameterSpecResolver.Resolve(parameter, out var specId, out var specKind);
+            if (specId != null) result["specId"] = specId;
+            result["specKind"] = specKind;
+
             if (!ParameterUnitConverter.TryParseAndConvertElementParameterDouble(
                     value,
-                    GetDoubleSpec(parameter),
+                    specKind,
+                    specId,
                     out var parsed,
                     out var internalValue,
                     out var interpretedUnit,
@@ -386,45 +436,6 @@ namespace RvtMcp.Plugin.Handlers
                     error = "Unsupported parameter storage type: " + storageType + ".";
                     return null;
             }
-        }
-
-        private static string GetDoubleSpec(Parameter parameter)
-        {
-            string typeId;
-            try
-            {
-                typeId = parameter.Definition?.GetDataType()?.TypeId;
-            }
-            catch
-            {
-                return null;
-            }
-
-            if (string.IsNullOrWhiteSpace(typeId))
-                return null;
-
-            if (TypeIdMatchesSpec(typeId, "length"))
-                return "length";
-            if (TypeIdMatchesSpec(typeId, "area"))
-                return "area";
-            if (TypeIdMatchesSpec(typeId, "volume"))
-                return "volume";
-            if (TypeIdMatchesSpec(typeId, "angle"))
-                return "angle";
-
-            return null;
-        }
-
-        private static bool TypeIdMatchesSpec(string typeId, string specName)
-        {
-            var lower = typeId.ToLowerInvariant();
-            var colonPattern = ":" + specName;
-            var dotPattern = "." + specName;
-
-            return lower.EndsWith(colonPattern, StringComparison.Ordinal)
-                || lower.EndsWith(dotPattern, StringComparison.Ordinal)
-                || lower.Contains(colonPattern + "-")
-                || lower.Contains(dotPattern + "-");
         }
 
         private static Parameter FindParameter(ElementType typeElement, string parameterName)
@@ -586,7 +597,9 @@ namespace RvtMcp.Plugin.Handlers
                 || string.Equals(valueType, "string", StringComparison.Ordinal)
                 || string.Equals(valueType, "integer", StringComparison.Ordinal)
                 || string.Equals(valueType, "double", StringComparison.Ordinal)
-                || string.Equals(valueType, "elementId", StringComparison.Ordinal);
+                || string.Equals(valueType, "elementId", StringComparison.Ordinal)
+                || string.Equals(valueType, "display", StringComparison.Ordinal)
+                || string.Equals(valueType, "internal", StringComparison.Ordinal);
         }
 
         private static string CanonicalizeValueType(string valueType)

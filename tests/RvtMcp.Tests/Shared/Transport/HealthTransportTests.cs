@@ -104,10 +104,16 @@ public sealed class HealthTransportTests
         Assert.Equal(2027, next.Value<int>("revit_year"));
         Assert.Equal(2027, next["setup_plugin"].Value<int>("host_year"));
         Assert.Equal("Sample", next.Value<string>("document_title"));
+        Assert.Null(next.Value<string>("display_unit_system"));
         Assert.Equal("commands_in_flight", next.Value<string>("host_state"));
         Assert.Null(next.Value<bool?>("ready_for_commands"));
+        HostHealthSnapshot.ObserveDocument(true, "Sample Imperial", false, "Imperial");
+        var withUnits = HostHealthSnapshot.Capture(0, false);
+        Assert.Equal("Imperial", withUnits.Value<string>("display_unit_system"));
         HostHealthSnapshot.ForgetDocument();
-        Assert.Null(HostHealthSnapshot.Capture(0, false).Value<bool?>("has_active_document"));
+        var forgotten = HostHealthSnapshot.Capture(0, false);
+        Assert.Null(forgotten.Value<bool?>("has_active_document"));
+        Assert.Null(forgotten.Value<string>("display_unit_system"));
     }
 
     private static async Task<Stream> Connect(ITransportServer server, bool usePipe, string name)

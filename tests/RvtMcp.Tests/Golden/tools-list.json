@@ -4068,7 +4068,7 @@
     },
     {
       "name": "revit_get_document_state",
-      "description_hash": "sha256:3d91f99c37c20ff6d96db2944623b1074dd50b4d54cf17f26e4ca3ecb2436fe6",
+      "description_hash": "sha256:ba85efa45c36b4a0615d3f32e5f865955e924b8f0954aac74f2cedc69948eec1",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -4200,7 +4200,7 @@
     },
     {
       "name": "revit_get_element_parameters",
-      "description_hash": "sha256:96e898b948dfb9ec0c2471aabb08e15a95a30d7d7d25f917b881208154995b28",
+      "description_hash": "sha256:813298f8b11c34244b0c32388987a38c63e38c016e63a1f4a10ab88e39bea4a1",
       "inputSchema": {
         "properties": {
           "elementIds": {
@@ -5009,7 +5009,7 @@
     },
     {
       "name": "revit_get_type_parameters",
-      "description_hash": "sha256:93e9f704411dcd0be3cee9d9981f9324fefbc69e0ffd92543d8d4444e53961b0",
+      "description_hash": "sha256:153ed9ab20b2996b5d429ff93feabbeebaacaa24488ca8de3bbc949436ad0493",
       "inputSchema": {
         "properties": {
           "elementIds": {
@@ -7275,7 +7275,7 @@
     },
     {
       "name": "revit_set_element_parameter_values",
-      "description_hash": "sha256:bb4c986b31fbdc1dc753700f9861dd736c43c97432f13efac8de59fb08114e5b",
+      "description_hash": "sha256:25aa0748218b3c64a80f8fd98d02967d1dd40968912999426154f35c9f9d2649",
       "inputSchema": {
         "properties": {
           "elementIds": {
@@ -7619,7 +7619,7 @@
     },
     {
       "name": "revit_set_parameter_value_by_guid",
-      "description_hash": "sha256:031c5f6835b3d1f4e018de5a1b783a563637fe28392d1454033ab4630a820bf9",
+      "description_hash": "sha256:554b31cdf72c2edd8063258de7df2025ce2e1962d6ea77a640922027245d9c7b",
       "inputSchema": {
         "properties": {
           "allOrNothing": {
@@ -7860,7 +7860,7 @@
     },
     {
       "name": "revit_set_type_parameter_values",
-      "description_hash": "sha256:74d07c47d9d05b9a8641e8ea91818c96172567f8301e4dc1998bb87ba0aa900a",
+      "description_hash": "sha256:2f74ef2c4201b4d07bd5e194ceb1adb38660116d1c34ee7f169fb0409a963dae",
       "inputSchema": {
         "properties": {
           "elementIds": {
