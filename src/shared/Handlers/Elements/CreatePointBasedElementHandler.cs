@@ -9,13 +9,15 @@ namespace RvtMcp.Plugin.Handlers
 {
     public class CreatePointBasedElementHandler : IRevitCommand
     {
+        private const double MmPerFoot = 304.8;
         private const double PlacementTolerance = 1.0 / 304.8;
         private const double AngleTolerance = 1e-6;
         public string Name => "create_point_based_element";
-        public string Description => "Create a OneLevelBased or OneLevelBasedHosted family at model coordinates in mm, with optional rotation_degrees (incremental counterclockwise degrees about the vertical Z axis at the placed point relative to the instance's initial orientation). " +
+        public string Description => "Create a OneLevelBased, OneLevelBasedHosted or WorkPlaneBased family at model coordinates in mm, with optional rotation_degrees (incremental counterclockwise degrees about the vertical Z axis for level-based families, or about the reference-plane normal for WorkPlaneBased families, relative to the instance's initial orientation). " +
             "Hosted families require host_id; no host is inferred. Non-hosted families ignore host_id with a warning. " +
-            "Work-plane/face and other placement types are unsupported. Host, actual position (within 1 mm), and requested rotation are verified in one transaction before commit; returns requested rotation_degrees and actual_rotation_degrees.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""typeId"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},""level"":{""type"":""string""},""host_id"":{""type"":""integer"",""description"":""Required for OneLevelBasedHosted families; ignored with a warning for OneLevelBased families. Local host ElementId; no automatic host selection.""},""rotation_degrees"":{""type"":""number"",""description"":""Optional incremental counterclockwise rotation in degrees about the vertical Z axis through the placed point, relative to the placed instance's initial orientation, applied in the same transaction before commit.""}},""required"":[""typeId"",""x"",""y""]}";
+            "WorkPlaneBased families require reference_plane_id or reference_plane_name (create one with create_reference_plane) and optionally reference_direction, the family's local X axis in that plane; without it the plane's own X axis is used with a warning. " +
+            "Face-based and other placement types are unsupported. Host, actual position (within 1 mm), orientation and requested rotation are verified in one transaction before commit; returns requested rotation_degrees and actual_rotation_degrees.";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""typeId"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},""level"":{""type"":""string""},""host_id"":{""type"":""integer"",""description"":""Required for OneLevelBasedHosted families; ignored with a warning for OneLevelBased families. Local host ElementId; no automatic host selection.""},""reference_plane_id"":{""type"":""integer"",""description"":""Reference plane ElementId for WorkPlaneBased families. Use reference_plane_name instead of this id when both are unknown.""},""reference_plane_name"":{""type"":""string"",""description"":""Reference plane name for WorkPlaneBased families; ignored when reference_plane_id is given.""},""reference_direction"":{""type"":""object"",""description"":""Plane-local X direction {x,y,z} for WorkPlaneBased families; must be perpendicular to the plane normal. Defaults to the plane's own X axis with a warning."",""properties"":{""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""}},""required"":[""x"",""y"",""z""]},""rotation_degrees"":{""type"":""number"",""description"":""Optional incremental counterclockwise rotation in degrees about the vertical Z axis (level-based) or the reference-plane normal (WorkPlaneBased) through the placed point, relative to the placed instance's initial orientation, applied in the same transaction before commit.""}},""required"":[""typeId"",""x"",""y""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -38,8 +40,11 @@ namespace RvtMcp.Plugin.Handlers
             var levelName = request.Value<string>("level");
             var hostId = request.Value<long?>("host_id");
             var rotationDegrees = OptionalRotation(request);
+            var referencePlaneId = request.Value<long?>("reference_plane_id");
+            var referencePlaneName = request.Value<string>("reference_plane_name")?.Trim();
+            var referenceDirection = OptionalDirection(request["reference_direction"]);
 
-            var point = new XYZ(x / 304.8, y / 304.8, z / 304.8);
+            var point = new XYZ(x / MmPerFoot, y / MmPerFoot, z / MmPerFoot);
 
             var familySymbol = doc.GetElement(RevitCompat.ToElementId(typeId.Value)) as FamilySymbol;
             if (familySymbol == null)
@@ -47,47 +52,93 @@ namespace RvtMcp.Plugin.Handlers
 
             // Metadata failures must not fall through to the unhosted overload.
             var placementType = familySymbol.Family.FamilyPlacementType;
+            var isWorkPlane = placementType == FamilyPlacementType.WorkPlaneBased;
             Element host = null;
+            ReferencePlane referencePlane = null;
+            XYZ planeNormal = null;
+            XYZ referenceDirectionToUse = null;
             string warning = null;
+            if (referencePlaneId.HasValue && !string.IsNullOrEmpty(referencePlaneName))
+                return CommandResult.Fail("Provide reference_plane_id or reference_plane_name, not both.");
             switch (placementType)
             {
                 case FamilyPlacementType.OneLevelBased:
                     if (hostId.HasValue) warning = "host_id ignored: this OneLevelBased family does not require a host.";
+                    if (referencePlaneId.HasValue || !string.IsNullOrEmpty(referencePlaneName))
+                        warning = AppendWarning(warning, "reference plane ignored: this OneLevelBased family is placed on a level.");
                     break;
                 case FamilyPlacementType.OneLevelBasedHosted:
                     if (!hostId.HasValue)
                         return CommandResult.Fail("FamilyPlacementType=OneLevelBasedHosted requires host_id. Select the intended host element; no host was inferred and nothing was created.");
                     host = doc.GetElement(RevitCompat.ToElementId(hostId.Value));
                     if (host == null) return CommandResult.Fail($"Host element {hostId.Value} was not found in the active document.");
+                    if (referencePlaneId.HasValue || !string.IsNullOrEmpty(referencePlaneName))
+                        warning = AppendWarning(warning, "reference plane ignored: this hosted family is placed on host_id.");
                     // Conventional hosted doors/windows require a wall, not an arbitrary element or linked model.
                     var categoryId = familySymbol.Category == null ? (long?)null : RevitCompat.GetId(familySymbol.Category.Id);
                     if ((categoryId == (long)BuiltInCategory.OST_Doors || categoryId == (long)BuiltInCategory.OST_Windows) && !(host is Wall))
                         return CommandResult.Fail("This hosted door/window requires host_id of a wall in the active document.");
                     break;
                 case FamilyPlacementType.WorkPlaneBased:
-                    return CommandResult.Fail("FamilyPlacementType=WorkPlaneBased requires an explicit face/work plane and placement orientation. This tool does not support that placement; host_id alone is insufficient. Nothing was created.");
+                    if (hostId.HasValue) warning = "host_id ignored: WorkPlaneBased families are hosted by reference_plane_id or reference_plane_name.";
+                    referencePlane = ResolveReferencePlane(doc, referencePlaneId, referencePlaneName);
+                    if (referencePlane == null)
+                        return CommandResult.Fail(referencePlaneId.HasValue || !string.IsNullOrEmpty(referencePlaneName)
+                            ? "The requested reference plane was not found in the active document. Nothing was created."
+                            : "FamilyPlacementType=WorkPlaneBased requires reference_plane_id or reference_plane_name (create one with revit_create_reference_plane). Nothing was created.");
+                    var plane = referencePlane.GetPlane();
+                    if (plane == null)
+                        return CommandResult.Fail($"Reference plane {RevitCompat.GetId(referencePlane.Id)} has no geometry. Nothing was created.");
+                    planeNormal = plane.Normal;
+                    if (planeNormal == null || planeNormal.GetLength() < 0.5)
+                        return CommandResult.Fail($"Reference plane {RevitCompat.GetId(referencePlane.Id)} has no usable normal. Nothing was created.");
+                    planeNormal = planeNormal.Normalize();
+                    if (referenceDirection != null)
+                    {
+                        if (Math.Abs(referenceDirection.DotProduct(planeNormal)) > 1e-6)
+                            return CommandResult.Fail("reference_direction must lie in the reference plane (perpendicular to its normal). Nothing was created.");
+                        referenceDirectionToUse = referenceDirection.Normalize();
+                    }
+                    else
+                    {
+                        referenceDirectionToUse = plane.XVec != null && plane.XVec.GetLength() > 0.5
+                            ? plane.XVec.Normalize()
+                            : new XYZ(0, 1, 0);
+                        warning = AppendWarning(warning, "reference_direction omitted: the reference plane's own X axis is used, which may face either way. Pass reference_direction for a deterministic orientation.");
+                    }
+                    if (Math.Abs((point - plane.Origin).DotProduct(planeNormal)) > PlacementTolerance)
+                        return CommandResult.Fail("The placement point is not on the reference plane (more than 1 mm off it). Move x/y/z onto the plane or create the plane through that point. Nothing was created.");
+                    host = referencePlane;
+                    break;
                 default:
                     return CommandResult.Fail($"FamilyPlacementType={placementType} is not supported by this point-placement tool. Nothing was created.");
             }
 
             // Find level
             Level level = null;
-            if (!string.IsNullOrEmpty(levelName))
+            if (!isWorkPlane)
             {
-                level = new FilteredElementCollector(doc).OfClass(typeof(Level))
-                    .Cast<Level>()
-                    .FirstOrDefault(lv => lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase));
-                if (level == null) return CommandResult.Fail($"Level '{levelName}' was not found.");
+                if (!string.IsNullOrEmpty(levelName))
+                {
+                    level = new FilteredElementCollector(doc).OfClass(typeof(Level))
+                        .Cast<Level>()
+                        .FirstOrDefault(lv => lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase));
+                    if (level == null) return CommandResult.Fail($"Level '{levelName}' was not found.");
+                }
+                if (level == null)
+                {
+                    level = new FilteredElementCollector(doc).OfClass(typeof(Level))
+                        .Cast<Level>()
+                        .OrderBy(lv => lv.Elevation)
+                        .FirstOrDefault();
+                }
+                if (level == null)
+                    return CommandResult.Fail("No level found in the project.");
             }
-            if (level == null)
+            else if (!string.IsNullOrEmpty(levelName))
             {
-                level = new FilteredElementCollector(doc).OfClass(typeof(Level))
-                    .Cast<Level>()
-                    .OrderBy(lv => lv.Elevation)
-                    .FirstOrDefault();
+                warning = AppendWarning(warning, "level ignored: WorkPlaneBased instances are hosted by the reference plane.");
             }
-            if (level == null)
-                return CommandResult.Fail("No level found in the project.");
 
             using (var tx = new Transaction(doc, "MCP: Create family instance"))
             {
@@ -100,19 +151,29 @@ namespace RvtMcp.Plugin.Handlers
                         doc.Regenerate();
                     }
 
-                    var instance = host == null
-                        ? doc.Create.NewFamilyInstance(point, familySymbol, level, StructuralType.NonStructural)
-                        : doc.Create.NewFamilyInstance(point, familySymbol, host, level, StructuralType.NonStructural);
+                    FamilyInstance instance;
+                    if (isWorkPlane)
+                    {
+                        instance = doc.Create.NewFamilyInstance(referencePlane.GetReference(), point, referenceDirectionToUse, familySymbol);
+                    }
+                    else
+                    {
+                        instance = host == null
+                            ? doc.Create.NewFamilyInstance(point, familySymbol, level, StructuralType.NonStructural)
+                            : doc.Create.NewFamilyInstance(point, familySymbol, host, level, StructuralType.NonStructural);
+                    }
                     if (instance == null) throw new InvalidOperationException("NewFamilyInstance returned null.");
                     doc.Regenerate();
                     var actualHost = instance.Host;
                     if (host != null && (actualHost == null || actualHost.Id != host.Id))
-                        throw new InvalidOperationException("Revit did not assign the requested host. Placement was rolled back.");
+                        throw new InvalidOperationException(isWorkPlane
+                            ? "Revit did not host the instance on the requested reference plane. Placement was rolled back."
+                            : "Revit did not assign the requested host. Placement was rolled back.");
                     var actualLocation = instance.Location as LocationPoint;
                     var actualPoint = actualLocation?.Point;
                     // Some OneLevelBased families interpret the input Z as an offset from
                     // the level. Correct only that measured pattern, not arbitrary constraints.
-                    if (host == null && actualHost == null && actualPoint != null
+                    if (!isWorkPlane && host == null && actualHost == null && actualPoint != null
                         && actualPoint.DistanceTo(point) > PlacementTolerance
                         && Math.Abs(actualPoint.X - point.X) <= PlacementTolerance
                         && Math.Abs(actualPoint.Y - point.Y) <= PlacementTolerance
@@ -126,18 +187,31 @@ namespace RvtMcp.Plugin.Handlers
                         if (actualHost != null)
                             throw new InvalidOperationException("Revit assigned a host during position correction. Placement was rolled back.");
                     }
-                    if (host == null && instance.LevelId != level.Id)
+                    if (!isWorkPlane && host == null && instance.LevelId != level.Id)
                         throw new InvalidOperationException("Revit did not assign the requested level. Placement was rolled back.");
                     if (actualLocation == null || actualPoint == null || actualPoint.DistanceTo(point) > PlacementTolerance)
                         throw new InvalidOperationException("Revit did not place the instance within 1 mm of the requested model coordinates. Check the host, level and family placement constraints. " + PlacementDiagnostics(point, actualPoint, level) + " Placement was rolled back.");
 
+                    if (isWorkPlane && !BasisMatches(instance, referenceDirectionToUse, planeNormal))
+                        throw new InvalidOperationException("Revit placed the instance with an orientation other than the requested reference_direction and plane normal. Placement was rolled back.");
+
                     var initialRotation = actualLocation.Rotation;
+                    XYZ workPlaneInitialBasisX = null;
+                    XYZ workPlaneNormal = null;
                     if (rotationDegrees.HasValue)
                     {
                         var radians = (rotationDegrees.Value % 360.0) * Math.PI / 180.0;
+                        if (isWorkPlane)
+                        {
+                            var transform = instance.GetTransform();
+                            workPlaneInitialBasisX = transform.BasisX;
+                            workPlaneNormal = transform.BasisZ;
+                        }
                         if (Math.Abs(radians) > 1e-12)
                         {
-                            ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateBound(actualPoint, actualPoint + XYZ.BasisZ), radians);
+                            var axisPoint = actualPoint;
+                            var axisDirection = isWorkPlane ? workPlaneNormal : XYZ.BasisZ;
+                            ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateBound(axisPoint, axisPoint + axisDirection), radians);
                             doc.Regenerate();
                         }
                         actualLocation = instance.Location as LocationPoint;
@@ -145,14 +219,37 @@ namespace RvtMcp.Plugin.Handlers
                         actualHost = instance.Host;
                         if (host != null && (actualHost == null || actualHost.Id != host.Id))
                             throw new InvalidOperationException("Revit changed the host during rotation. Placement was rolled back.");
-                        if (host == null && actualHost != null)
+                        if (!isWorkPlane && host == null && actualHost != null)
                             throw new InvalidOperationException("Revit assigned a host during rotation. Placement was rolled back.");
-                        if (host == null && instance.LevelId != level.Id)
+                        if (!isWorkPlane && host == null && instance.LevelId != level.Id)
                             throw new InvalidOperationException("Revit changed the level during rotation. Placement was rolled back.");
                         if (actualLocation == null || actualPoint == null || actualPoint.DistanceTo(point) > PlacementTolerance)
                             throw new InvalidOperationException("Revit moved the instance outside 1 mm of the requested coordinates during rotation. Placement was rolled back.");
-                        if (Math.Abs(Math.IEEERemainder(actualLocation.Rotation - initialRotation - radians, 2 * Math.PI)) > AngleTolerance)
+                        if (isWorkPlane)
+                        {
+                            var actualBasisX = instance.GetTransform().BasisX;
+                            var expectedBasisX = RotateVector(workPlaneInitialBasisX, workPlaneNormal, radians);
+                            if (Math.Abs(actualBasisX.DotProduct(expectedBasisX) - 1.0) > AngleTolerance)
+                                throw new InvalidOperationException("Revit did not apply the requested rotation_degrees about the reference-plane normal. Placement was rolled back.");
+                        }
+                        else if (Math.Abs(Math.IEEERemainder(actualLocation.Rotation - initialRotation - radians, 2 * Math.PI)) > AngleTolerance)
                             throw new InvalidOperationException("Revit did not apply the requested rotation_degrees (for example a hosted or constrained family). Placement was rolled back.");
+                    }
+
+                    double? actualRotationDegrees;
+                    object basisX = null, basisZ = null;
+                    if (isWorkPlane)
+                    {
+                        var transform = instance.GetTransform();
+                        actualRotationDegrees = rotationDegrees.HasValue && workPlaneInitialBasisX != null
+                            ? SignedAngleDegrees(workPlaneInitialBasisX, transform.BasisX, workPlaneNormal ?? transform.BasisZ)
+                            : 0.0;
+                        basisX = ToDirection(transform.BasisX);
+                        basisZ = ToDirection(transform.BasisZ);
+                    }
+                    else
+                    {
+                        actualRotationDegrees = actualLocation.Rotation * 180.0 / Math.PI;
                     }
 
                     var result = new
@@ -163,9 +260,12 @@ namespace RvtMcp.Plugin.Handlers
                         category = instance.Category?.Name,
                         placement_type = placementType.ToString(),
                         host_id = actualHost == null ? (long?)null : RevitCompat.GetId(actualHost.Id),
-                        location_mm = new { x = actualPoint.X * 304.8, y = actualPoint.Y * 304.8, z = actualPoint.Z * 304.8 },
+                        reference_plane_id = isWorkPlane ? (long?)RevitCompat.GetId(referencePlane.Id) : null,
+                        location_mm = new { x = actualPoint.X * MmPerFoot, y = actualPoint.Y * MmPerFoot, z = actualPoint.Z * MmPerFoot },
                         rotation_degrees = rotationDegrees,
-                        actual_rotation_degrees = actualLocation.Rotation * 180.0 / Math.PI,
+                        actual_rotation_degrees = actualRotationDegrees,
+                        basis_x = basisX,
+                        basis_z = basisZ,
                         warning
                     };
                     if (tx.Commit() != TransactionStatus.Committed)
@@ -179,6 +279,47 @@ namespace RvtMcp.Plugin.Handlers
                 }
             }
         }
+
+        private static ReferencePlane ResolveReferencePlane(Document doc, long? id, string name)
+        {
+            if (id.HasValue)
+                return doc.GetElement(RevitCompat.ToElementId(id.Value)) as ReferencePlane;
+            if (string.IsNullOrEmpty(name))
+                return null;
+            return new FilteredElementCollector(doc).OfClass(typeof(ReferencePlane)).Cast<ReferencePlane>()
+                .FirstOrDefault(plane => plane.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool BasisMatches(FamilyInstance instance, XYZ expectedX, XYZ expectedNormal)
+        {
+            var transform = instance.GetTransform();
+            return Math.Abs(transform.BasisZ.DotProduct(expectedNormal) - 1.0) <= 1e-6
+                && Math.Abs(transform.BasisX.DotProduct(expectedX) - 1.0) <= 1e-6;
+        }
+
+        private static XYZ RotateVector(XYZ vector, XYZ normal, double radians)
+        {
+            var cos = Math.Cos(radians);
+            var sin = Math.Sin(radians);
+            var perpendicular = normal.CrossProduct(vector);
+            return vector * cos + perpendicular * sin;
+        }
+
+        private static double SignedAngleDegrees(XYZ from, XYZ to, XYZ normal)
+        {
+            var cross = from.CrossProduct(to);
+            return Math.Atan2(normal.DotProduct(cross), from.DotProduct(to)) * 180.0 / Math.PI;
+        }
+
+        private static object ToDirection(XYZ vector) => new
+        {
+            x = Math.Round(vector.X, 9),
+            y = Math.Round(vector.Y, 9),
+            z = Math.Round(vector.Z, 9)
+        };
+
+        private static string AppendWarning(string existing, string addition) =>
+            string.IsNullOrEmpty(existing) ? addition : existing + " " + addition;
 
         private static double Coordinate(JObject request, string name)
         {
@@ -200,13 +341,33 @@ namespace RvtMcp.Plugin.Handlers
             return value;
         }
 
+        private static XYZ OptionalDirection(JToken token)
+        {
+            if (token == null || token.Type == JTokenType.Null) return null;
+            if (token.Type != JTokenType.Object)
+                throw new ArgumentException("reference_direction must be an object {x,y,z} of finite numbers.");
+            var obj = (JObject)token;
+            double? Read(string key)
+            {
+                var value = obj.Value<double?>(key);
+                return value.HasValue && !double.IsNaN(value.Value) && !double.IsInfinity(value.Value) ? value : null;
+            }
+            var dx = Read("x"); var dy = Read("y"); var dz = Read("z");
+            if (!dx.HasValue || !dy.HasValue || !dz.HasValue)
+                throw new ArgumentException("reference_direction must be an object {x,y,z} of finite numbers.");
+            var direction = new XYZ(dx.Value, dy.Value, dz.Value);
+            if (direction.GetLength() < 1e-6)
+                throw new ArgumentException("reference_direction must be a non-zero vector.");
+            return direction;
+        }
+
         // Records where Revit put the instance before rollback, so a placement miss can be
         // told apart: Z off by the level elevation, an elevation-base offset, or a family constraint.
         private static string PlacementDiagnostics(XYZ requested, XYZ actual, Level level) =>
             FormattableString.Invariant(
-                $"requested_mm=({Mm(requested)}), actual_mm=({(actual == null ? "none" : Mm(actual))}), level '{level.Name}' elevation_mm={level.Elevation * 304.8:0.###}, project_elevation_mm={level.ProjectElevation * 304.8:0.###}.");
+                $"requested_mm=({Mm(requested)}), actual_mm=({(actual == null ? "none" : Mm(actual))}), level '{(level == null ? "none" : level.Name)}' elevation_mm={(level == null ? 0 : level.Elevation * MmPerFoot):0.###}, project_elevation_mm={(level == null ? 0 : level.ProjectElevation * MmPerFoot):0.###}.");
 
         private static string Mm(XYZ p) =>
-            FormattableString.Invariant($"{p.X * 304.8:0.###}, {p.Y * 304.8:0.###}, {p.Z * 304.8:0.###}");
+            FormattableString.Invariant($"{p.X * MmPerFoot:0.###}, {p.Y * MmPerFoot:0.###}, {p.Z * MmPerFoot:0.###}");
     }
 }

@@ -24,7 +24,7 @@ namespace RvtMcp.Plugin.Handlers
     {
         private static readonly string[] Names = { "OuterDiameter", "Thickness", "RingWidth", "SegmentAngle" };
         public string Name => "create_segment_family";
-        public string Description => "Revit 2027: create a native arc-extrusion tunnel segment driven by four type parameters; never overwrites a file.";
+        public string Description => "Revit 2027: create a native arc-extrusion tunnel segment driven by four type parameters; never overwrites a file. work_plane_based=true makes the family WorkPlaneBased with Always Vertical off so it can be hosted on a reference plane and oriented out of the level plane.";
         public string ParametersSchema
         {
             get
@@ -42,6 +42,7 @@ namespace RvtMcp.Plugin.Handlers
     ""thickness_mm"": {""type"": ""number"", ""exclusiveMinimum"": 0},
     ""ring_width_mm"": {""type"": ""number"", ""exclusiveMinimum"": 0},
     ""segment_angle_deg"": {""type"": ""number"", ""exclusiveMinimum"": 0, ""exclusiveMaximum"": 360},
+    ""work_plane_based"": {""type"": ""boolean"", ""default"": false, ""description"": ""Create a WorkPlaneBased family with Always Vertical off, so the segment can be hosted on a reference plane and oriented out of the level plane. Requires a template that exposes FAMILY_WORK_PLANE_BASED (for example 公制常规模型.rft).""},
     ""timeout_seconds"": {""type"": ""integer"", ""minimum"": 1, ""maximum"": 900, ""default"": 300}
   }
 }";
@@ -67,6 +68,7 @@ namespace RvtMcp.Plugin.Handlers
             var thickness = request.Value<double?>("thickness_mm") ?? double.NaN;
             var ringWidth = request.Value<double?>("ring_width_mm") ?? double.NaN;
             var angle = request.Value<double?>("segment_angle_deg") ?? double.NaN;
+            var workPlaneBased = request.Value<bool?>("work_plane_based") ?? false;
             var error = SegmentFamilyInput.Validate(familyName, typeName, outerDiameter, thickness, ringWidth, angle)
                 ?? SegmentFamilyInput.ValidateFiles(templatePath, outputPath);
             if (error != null) return CommandResult.Fail(error);
@@ -115,6 +117,7 @@ namespace RvtMcp.Plugin.Handlers
                             manager.Set(parameters["Thickness"], SegmentFamilyInput.ToRevitFeet(thickness));
                             manager.Set(parameters["RingWidth"], widthFt);
                             manager.Set(parameters["SegmentAngle"], angle / SegmentFamilyInput.DegreesPerRadian);
+                            if (workPlaneBased) SetWorkPlaneHosting(familyDoc);
                             RequireCommit(tx, "Tx1");
                         }
                         catch { RollBack(tx); throw; }
@@ -284,7 +287,7 @@ namespace RvtMcp.Plugin.Handlers
                             };
                             familyData = ReadBack(familyDoc, manager, parameters, extrusion, familyName, typeName,
                                 new[] { outerDiameter, thickness, ringWidth, angle },
-                                horizontalPlane, negativeRefLine, positiveRefLine, nativeFlex);
+                                horizontalPlane, negativeRefLine, positiveRefLine, nativeFlex, workPlaneBased);
                             RequireCommit(tx, "Tx4");
                         }
                         catch (Exception ex)
@@ -561,7 +564,7 @@ namespace RvtMcp.Plugin.Handlers
 
         private static object ReadBack(Document doc, FamilyManager manager, IReadOnlyDictionary<string, FamilyParameter> parameters,
             Extrusion extrusion, string familyName, string typeName, double[] requested,
-            ReferencePlane horizontalPlane, ModelCurve negativeRefLine, ModelCurve positiveRefLine, object nativeFlex)
+            ReferencePlane horizontalPlane, ModelCurve negativeRefLine, ModelCurve positiveRefLine, object nativeFlex, bool workPlaneBased)
         {
             var dimensions = new FilteredElementCollector(doc).OfClass(typeof(Dimension)).Cast<Dimension>().ToList();
             var halfAngles = dimensions.Where(d => SameParameter(SafeFamilyLabel(d), parameters["HalfSegmentAngle"])).ToArray();
@@ -691,9 +694,20 @@ namespace RvtMcp.Plugin.Handlers
                 "Regenerated arc extrusion bounding box is inconsistent with the annular-sector geometry. "
                 + $"actual_mm=[{actual[0]:F3}, {actual[1]:F3}, {actual[2]:F3}] (Min=({box.Min.X:F4},{box.Min.Y:F4},{box.Min.Z:F4}) Max=({box.Max.X:F4},{box.Max.Y:F4},{box.Max.Z:F4})) "
                 + $"expected_mm=[{expected[0]:F3}, {expected[1]:F3}, {expected[2]:F3}].");
+            var ownerFamily = doc.OwnerFamily;
+            var workPlaneParam = ownerFamily == null ? null : ownerFamily.get_Parameter(BuiltInParameter.FAMILY_WORK_PLANE_BASED);
+            var alwaysVerticalParam = ownerFamily == null ? null : ownerFamily.get_Parameter(BuiltInParameter.FAMILY_ALWAYS_VERTICAL);
+            var actualWorkPlaneBased = workPlaneParam != null && workPlaneParam.AsInteger() == 1;
+            var actualAlwaysVertical = alwaysVerticalParam == null ? (int?)null : alwaysVerticalParam.AsInteger();
+            var actualPlacement = ownerFamily == null ? (FamilyPlacementType?)null : ownerFamily.FamilyPlacementType;
+            var actualPlacementType = actualPlacement?.ToString() ?? "unknown";
+            if (workPlaneBased && (!actualWorkPlaneBased || actualPlacement != FamilyPlacementType.WorkPlaneBased || actualAlwaysVertical != 0))
+                throw new InvalidOperationException(
+                    $"The family did not keep Work Plane Based placement with Always Vertical off (placement={actualPlacementType}, work_plane_based={actualWorkPlaneBased}, always_vertical={actualAlwaysVertical}).");
             return new
             {
                 family_name = familyName, document_title = doc.Title, family_type = typeName, native_editable = true, geometry_kind = "arc_extrusion", parameters = read,
+                placement_type = actualPlacementType, work_plane_based = actualWorkPlaneBased, always_vertical = actualAlwaysVertical,
                 geometry = new { extrusion_id = RevitCompat.GetId(extrusion.Id).ToString(CultureInfo.InvariantCulture), solid_count = solids.Length, reference_arc_count = sketchArcs.Length,
                     radial_reference_count = 2, profile_alignment_count = profileAlignments.Count, orientation_constraint = "opposed_directed_horizontal_half_angle_labels",
                     labelled_dimension_count = associated.Sum(), cylindrical_face_count = cylindricalFaces.Length, bounding_box_mm = new { x = actual[0], y = actual[1], z = actual[2] },
@@ -701,6 +715,23 @@ namespace RvtMcp.Plugin.Handlers
                     volume_mm3 = Math.Round(volumeMm3, 0), expected_volume_mm3 = Math.Round(expectedVolumeMm3, 0), volume_matches = volumeMatches,
                     native_flex = nativeFlex }
             };
+        }
+
+        // Work Plane Based + Always Vertical off is how a level-independent family is made
+        // orientable in 3D. Level-based instances cannot be tilted out of their level plane
+        // in Revit 2027, so tunnel rings must be hosted on vertical reference planes instead.
+        private static void SetWorkPlaneHosting(Document familyDoc)
+        {
+            var owner = familyDoc.OwnerFamily;
+            if (owner == null)
+                throw new InvalidOperationException("The family document has no owner family.");
+            var workPlane = owner.get_Parameter(BuiltInParameter.FAMILY_WORK_PLANE_BASED);
+            if (workPlane == null || workPlane.IsReadOnly)
+                throw new InvalidOperationException("This family template does not allow Work Plane Based placement (FAMILY_WORK_PLANE_BASED is missing or read-only). Use a template that supports it, such as 公制常规模型.rft, or omit work_plane_based.");
+            workPlane.Set(1);
+            var alwaysVertical = owner.get_Parameter(BuiltInParameter.FAMILY_ALWAYS_VERTICAL);
+            if (alwaysVertical != null && !alwaysVertical.IsReadOnly)
+                alwaysVertical.Set(0);
         }
 #endif
     }

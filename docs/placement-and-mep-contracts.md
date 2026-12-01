@@ -4,13 +4,13 @@ These changes address issues #11–#13 and shipped in **v0.6.2**. Update both th
 
 ## Place a door, window, or furniture instance
 
-`revit_create_point_based_element` accepts `typeId`, `x`, `y`, optional `z` (default 0), `level` (name), optional `host_id`, and optional `rotation_degrees` (incremental counterclockwise degrees about the vertical Z axis through the placed point relative to the placed instance's initial orientation, applied in the same transaction before commit). Coordinates are model coordinates in millimeters. Resolve IDs from the active document; linked-model IDs are not local hosts.
+`revit_create_point_based_element` accepts `typeId`, `x`, `y`, optional `z` (default 0), `level` (name), optional `host_id`, optional `reference_plane_id` or `reference_plane_name`, optional `reference_direction_x/y/z`, and optional `rotation_degrees` (incremental counterclockwise degrees about the vertical Z axis for level-based families, or about the reference-plane normal for `WorkPlaneBased` families, through the placed point relative to the placed instance's initial orientation, applied in the same transaction before commit). Coordinates are model coordinates in millimeters. Resolve IDs from the active document; linked-model IDs are not local hosts.
 
 | Family placement type | Behavior |
 |---|---|
 | `OneLevelBased` | Place by point and level. An unnecessary `host_id` is ignored with a warning. |
 | `OneLevelBasedHosted` | Require `host_id`; hosted doors/windows require a local wall. Use the host + level overload. |
-| `WorkPlaneBased` | Reject: a host element alone does not identify a face/work plane and orientation. |
+| `WorkPlaneBased` | Require `reference_plane_id` or `reference_plane_name`; create the plane with `revit_create_reference_plane`. Optional `reference_direction_x/y/z` sets the family's local X axis in the plane; without it the plane's own X axis is used with a warning. The point must lie on the plane (1 mm), the plane normal must match the instance's local Z, and rotation turns about that normal. |
 | Other types | Reject as unsupported by this tool. |
 
 There is no automatic host search. If a hosted family fails because its host is missing, resolve the intended host from the user's context; ask when that choice is unclear. Family-list tools do not currently expose `FamilyPlacementType`. An explicitly named missing level is an error; omitting the name retains the lowest-level default.
@@ -21,7 +21,7 @@ Example arguments after resolving a door type, a wall and a level in the current
 {"typeId":12345,"host_id":67890,"x":2500,"y":2000,"z":0,"level":"Level 1"}
 ```
 
-Before committing, the handler regenerates and checks the actual host, `LocationPoint` (1 mm Euclidean tolerance), and requested `rotation_degrees` (1e-6 rad tolerance) against the request. A mismatch rolls back. Success retains `elementId`, family/type/category and adds `placement_type`, actual `host_id`, `location_mm`, `rotation_degrees` (requested incremental rotation, or `null` when omitted), `actual_rotation_degrees` (resulting absolute `LocationPoint.Rotation` in degrees), and `warning`. Some constrained families cannot honor a requested elevation or rotation; those placements fail rather than reporting the wrong location or orientation as success. Lighting and air-terminal tools retain their own contracts.
+Before committing, the handler regenerates and checks the actual host, `LocationPoint` (1 mm Euclidean tolerance), and requested `rotation_degrees` (1e-6 rad tolerance) against the request. For `WorkPlaneBased` families it also checks that the instance is hosted on the requested plane, its local Z matches the plane normal, and its local X matches `reference_direction` (1e-6). A mismatch rolls back. Success retains `elementId`, family/type/category and adds `placement_type`, actual `host_id`, `location_mm`, `rotation_degrees` (requested incremental rotation, or `null` when omitted), `actual_rotation_degrees` (resulting absolute `LocationPoint.Rotation` in degrees), and `warning`. Some constrained families cannot honor a requested elevation or rotation; those placements fail rather than reporting the wrong location or orientation as success. Lighting and air-terminal tools retain their own contracts.
 
 ## Extend a pipe from an open connector
 

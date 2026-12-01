@@ -1214,7 +1214,7 @@
       "calls": [
         {
           "command": "create_point_based_element",
-          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null,\"rotation_degrees\":null}",
+          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null,\"rotation_degrees\":null,\"reference_plane_id\":null,\"reference_plane_name\":\"\",\"reference_direction\":null}",
           "timeout": null
         }
       ],
@@ -1224,7 +1224,7 @@
       "calls": [
         {
           "command": "create_point_based_element",
-          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null,\"rotation_degrees\":null}",
+          "params": "{\"typeId\":1,\"x\":1.0,\"y\":1.0,\"z\":0.0,\"level\":\"\",\"host_id\":null,\"rotation_degrees\":null,\"reference_plane_id\":null,\"reference_plane_name\":\"\",\"reference_direction\":null}",
           "timeout": null
         }
       ],
@@ -1269,6 +1269,28 @@
         {
           "command": "create_rebar_stirrup",
           "params": "{\"host_id\":1,\"bar_type_id\":null,\"bar_type_name\":null,\"shape_id\":null,\"shape_name\":null,\"origin_x_mm\":1.0,\"origin_y_mm\":1.0,\"origin_z_mm\":1.0,\"x_vec_x\":1.0,\"x_vec_y\":0.0,\"x_vec_z\":0.0,\"y_vec_x\":0.0,\"y_vec_y\":1.0,\"y_vec_z\":0.0}",
+          "timeout": null
+        }
+      ],
+      "result": "Error: golden probe failure"
+    }
+  },
+  "revit_create_reference_plane": {
+    "success": {
+      "calls": [
+        {
+          "command": "create_reference_plane",
+          "params": "{\"name\":\"probe\",\"origin\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"x_direction\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"normal\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"bubble_length_mm\":2000.0}",
+          "timeout": null
+        }
+      ],
+      "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
+    },
+    "failure": {
+      "calls": [
+        {
+          "command": "create_reference_plane",
+          "params": "{\"name\":\"probe\",\"origin\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"x_direction\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"normal\":{\"x\":1.0,\"y\":1.0,\"z\":1.0},\"bubble_length_mm\":2000.0}",
           "timeout": null
         }
       ],
@@ -1368,7 +1390,7 @@
       "calls": [
         {
           "command": "create_segment_family",
-          "params": "{\"family_name\":\"probe\",\"template_path\":\"C:\\\\probe\\\\file.dat\",\"output_path\":\"C:\\\\probe\\\\file.dat\",\"type_name\":\"Standard\",\"outer_diameter_mm\":1.0,\"thickness_mm\":1.0,\"ring_width_mm\":1.0,\"segment_angle_deg\":1.0,\"timeout_seconds\":300}",
+          "params": "{\"family_name\":\"probe\",\"template_path\":\"C:\\\\probe\\\\file.dat\",\"output_path\":\"C:\\\\probe\\\\file.dat\",\"type_name\":\"Standard\",\"outer_diameter_mm\":1.0,\"thickness_mm\":1.0,\"ring_width_mm\":1.0,\"segment_angle_deg\":1.0,\"work_plane_based\":false,\"timeout_seconds\":300}",
           "timeout": 300
         }
       ],
@@ -1378,7 +1400,7 @@
       "calls": [
         {
           "command": "create_segment_family",
-          "params": "{\"family_name\":\"probe\",\"template_path\":\"C:\\\\probe\\\\file.dat\",\"output_path\":\"C:\\\\probe\\\\file.dat\",\"type_name\":\"Standard\",\"outer_diameter_mm\":1.0,\"thickness_mm\":1.0,\"ring_width_mm\":1.0,\"segment_angle_deg\":1.0,\"timeout_seconds\":300}",
+          "params": "{\"family_name\":\"probe\",\"template_path\":\"C:\\\\probe\\\\file.dat\",\"output_path\":\"C:\\\\probe\\\\file.dat\",\"type_name\":\"Standard\",\"outer_diameter_mm\":1.0,\"thickness_mm\":1.0,\"ring_width_mm\":1.0,\"segment_angle_deg\":1.0,\"work_plane_based\":false,\"timeout_seconds\":300}",
           "timeout": 300
         }
       ],

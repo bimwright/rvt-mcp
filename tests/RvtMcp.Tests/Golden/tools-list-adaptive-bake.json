@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 261,
+  "tool_count": 262,
   "tools": [
     {
       "name": "revit_accept_bake_suggestion",
@@ -2159,7 +2159,7 @@
     },
     {
       "name": "revit_create_point_based_element",
-      "description_hash": "sha256:55d96d68f4acdfa7482919f71d515b1a4799da95b4cf37e505f4d39728eb90d5",
+      "description_hash": "sha256:a9f11245f5a6b439be95bdaad4590f7621723ab7bf382e51bac6d9e41224b543",
       "inputSchema": {
         "properties": {
           "host_id": {
@@ -2167,6 +2167,26 @@
             "type": "Nullable`1"
           },
           "level": {
+            "description": "",
+            "type": "String"
+          },
+          "reference_direction_x": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_direction_y": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_direction_z": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_plane_id": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_plane_name": {
             "description": "",
             "type": "String"
           },
@@ -2355,6 +2375,77 @@
       }
     },
     {
+      "name": "revit_create_reference_plane",
+      "description_hash": "sha256:34aa8ad174486def7149ff8bbfd596965ee78c38a1a9703cfeedf36a1b5d76e0",
+      "inputSchema": {
+        "properties": {
+          "bubbleLengthMm": {
+            "description": "",
+            "type": "Double"
+          },
+          "name": {
+            "description": "",
+            "type": "String"
+          },
+          "normalX": {
+            "description": "",
+            "type": "Double"
+          },
+          "normalY": {
+            "description": "",
+            "type": "Double"
+          },
+          "normalZ": {
+            "description": "",
+            "type": "Double"
+          },
+          "originX": {
+            "description": "",
+            "type": "Double"
+          },
+          "originY": {
+            "description": "",
+            "type": "Double"
+          },
+          "originZ": {
+            "description": "",
+            "type": "Double"
+          },
+          "xDirectionX": {
+            "description": "",
+            "type": "Double"
+          },
+          "xDirectionY": {
+            "description": "",
+            "type": "Double"
+          },
+          "xDirectionZ": {
+            "description": "",
+            "type": "Double"
+          }
+        },
+        "required": [
+          "name",
+          "originX",
+          "originY",
+          "originZ",
+          "xDirectionX",
+          "xDirectionY",
+          "xDirectionZ",
+          "normalX",
+          "normalY",
+          "normalZ"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "revit_create_revision",
       "description_hash": "sha256:93e17a788bbd1c1646d5625ca7d0dc7d58f7d6ad6c69de6929b2feee4f251ad7",
       "inputSchema": {
@@ -2515,7 +2606,7 @@
     },
     {
       "name": "revit_create_segment_family",
-      "description_hash": "sha256:8ae631daa7ebd92892e9284e45fd911616c3b8a9a8678be53059bcf13bf080e2",
+      "description_hash": "sha256:71ef544d22713faf1561dc6a19964efa1c921ca70369f57ec77c2e76dfc941e1",
       "inputSchema": {
         "properties": {
           "familyName": {
@@ -2553,6 +2644,10 @@
           "typeName": {
             "description": "",
             "type": "String"
+          },
+          "workPlaneBased": {
+            "description": "",
+            "type": "Boolean"
           }
         },
         "required": [

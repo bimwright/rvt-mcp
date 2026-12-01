@@ -39,7 +39,7 @@
   "revit_list_family_types_in_family": "List a bounded page of types in one family (maxTypes hard max 500). familyId is a Family id, or system:<typeId> to list every type of a system family.",
   "revit_export_family_to_path": "Save a loadable family from the current project back to an .rfa file at outputPath. Writes to disk (not ReadOnly). Rejects in-place and system families. overwr…",
   "revit_create_line_based_element": "Create a wall from two points (mm) on a named level. typeId is optional and must be a wall type; any other type fails. Height defaults to 3000 mm.",
-  "revit_create_point_based_element": "Create a door, window or furniture family. typeId from revit_get_available_family_types; x/y/z in mm; hosted families need host_id.",
+  "revit_create_point_based_element": "建立門窗、家具或基於工作平面的族群。typeId 來自 revit_get_available_family_types；x/y/z 為 mm；帶宿主族群需 host_id，WorkPlaneBased 族群需參考平面。",
   "revit_create_surface_based_element": "Create a surface-based element (floor, ceiling). Params: elementType, points (JSON array of {x,y} in mm, min 3), level (name), typeId (optional). Example point…",
   "revit_create_level": "Create a level at specified elevation. Params: elevation (mm), name (optional).",
   "revit_create_grid": "Create a grid line. Params: startX/Y, endX/Y (mm), name (optional).",
@@ -234,5 +234,6 @@
   "revit_workflow_naming_normalization": "Analyze and optionally rename views, sheets, levels, and grids using deterministic normalization or a token pattern.",
   "revit_workflow_takeoff_report": "Generate category, quantity, material, and optional cost takeoff reports. output=file writes relational SQLite to a local same-machine absolute path with schem…",
   "revit_create_parametric_family": "Revit 2027 only: create a native extrusion .rfa driven by Length, Width and Height type parameters. Never overwrites files; the project is not edited.",
-  "revit_create_segment_family": "僅 Revit 2027：建立由 OuterDiameter、Thickness、RingWidth 與 SegmentAngle 驅動的原生圓環扇形管片 .rfa 族。不覆寫既有檔案，不修改目前專案。"
+  "revit_create_segment_family": "僅 Revit 2027：建立由 OuterDiameter、Thickness、RingWidth、SegmentAngle 驅動的圓環扇形管片 .rfa；不覆寫檔案；workPlaneBased=true 可宿主於參考平面。",
+  "revit_create_reference_plane": "由原點（mm）、面內 X 方向與法線建立具名參考平面，用於宿主工作平面族群。"
 }

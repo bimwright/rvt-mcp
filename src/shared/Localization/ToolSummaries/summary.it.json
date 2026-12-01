@@ -39,7 +39,7 @@
   "revit_list_family_types_in_family": "List a bounded page of types in one family (maxTypes hard max 500). familyId is a Family id, or system:<typeId> to list every type of a system family.",
   "revit_export_family_to_path": "Save a loadable family from the current project back to an .rfa file at outputPath. Writes to disk (not ReadOnly). Rejects in-place and system families. overwr…",
   "revit_create_line_based_element": "Create a wall from two points (mm) on a named level. typeId is optional and must be a wall type; any other type fails. Height defaults to 3000 mm.",
-  "revit_create_point_based_element": "Create a door, window or furniture family. typeId from revit_get_available_family_types; x/y/z in mm; hosted families need host_id.",
+  "revit_create_point_based_element": "Porte, finestre, arredi o famiglie su piano di lavoro. typeId da revit_get_available_family_types; x/y/z in mm; con host: host_id o piano.",
   "revit_create_surface_based_element": "Create a surface-based element (floor, ceiling). Params: elementType, points (JSON array of {x,y} in mm, min 3), level (name), typeId (optional). Example point…",
   "revit_create_level": "Create a level at specified elevation. Params: elevation (mm), name (optional).",
   "revit_create_grid": "Create a grid line. Params: startX/Y, endX/Y (mm), name (optional).",
@@ -234,5 +234,6 @@
   "revit_workflow_naming_normalization": "Analyze and optionally rename views, sheets, levels, and grids using deterministic normalization or a token pattern.",
   "revit_workflow_takeoff_report": "Generate category, quantity, material, and optional cost takeoff reports. output=file writes relational SQLite to a local same-machine absolute path with schem…",
   "revit_create_parametric_family": "Solo Revit 2027: crea una .rfa nativa guidata dai parametri di tipo Length, Width e Height. Non sovrascrive mai file e non modifica il progetto.",
-  "revit_create_segment_family": "Solo Revit 2027: crea una .rfa di concio anulare con OuterDiameter, Thickness, RingWidth e SegmentAngle. Non sovrascrive mai file."
+  "revit_create_segment_family": "Solo Revit 2027: .rfa di concio anulare (OuterDiameter, Thickness, RingWidth, SegmentAngle). Non sovrascrive; workPlaneBased=true consente hosting su piano.",
+  "revit_create_reference_plane": "Crea un piano di riferimento denominato da origine (mm), direzione X e normale. Ospita famiglie basate su piano di lavoro."
 }
