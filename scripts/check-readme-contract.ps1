@@ -298,7 +298,8 @@ if (Test-Path -LiteralPath $enReadmePath) {
     }
 }
 
-# 3. Check required docs under docs/ (DOC-CHAR-01, DOC-LINK-01, DOC-TREE-01)
+# 3. Check required docs and all nested docs/**/*.md (DOC-CHAR-01, DOC-LINK-01, DOC-TREE-01)
+$checkedDocs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 if ($contract.PSObject.Properties.Name -contains 'requiredDocs') {
     foreach ($docRel in $contract.requiredDocs) {
         $docFull = Join-Path $RepoRoot $docRel
@@ -306,8 +307,19 @@ if ($contract.PSObject.Properties.Name -contains 'requiredDocs') {
             Add-Violation 'DOC-LINK-01' $docRel "Required modular doc missing: $docRel"
             continue
         }
+        $null = $checkedDocs.Add($docRel)
         Test-ForbiddenChars $docRel $docFull
         Test-RelativeLinks $docRel $docFull
+    }
+}
+$docsDir = Join-Path $RepoRoot 'docs'
+if (Test-Path -LiteralPath $docsDir) {
+    $rootPrefix = $RepoRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    foreach ($md in Get-ChildItem -LiteralPath $docsDir -Filter '*.md' -File -Recurse) {
+        $docRel = $md.FullName.Substring($rootPrefix.Length).Replace('\', '/')
+        if ($checkedDocs.Contains($docRel)) { continue }
+        Test-ForbiddenChars $docRel $md.FullName
+        Test-RelativeLinks $docRel $md.FullName
     }
 }
 
