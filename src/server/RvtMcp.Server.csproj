@@ -21,12 +21,12 @@
     <PackageId>RvtMcp.Server</PackageId>
     <Version>2.5.2</Version>
     <Authors>Khoa Le</Authors>
-    <Description>MCP gateway for Autodesk Revit 2022-2027 — expose the Revit API as AI-callable tools with progressive disclosure (toolset gating), a Transaction-safe batch_execute, and a ToolBaker self-evolution engine. Pair with the Revit plugin distributed on GitHub Releases.</Description>
+    <Description>Local MCP gateway for Autodesk Revit 2022-2027 - expose the Revit API as AI-callable tools with progressive disclosure (toolset gating), Transaction-safe batch_execute, and a ToolBaker self-evolution engine. Pair with the Revit plugin distributed on GitHub Releases.</Description>
     <PackageProjectUrl>https://github.com/bimwright/rvt-mcp</PackageProjectUrl>
     <RepositoryUrl>https://github.com/bimwright/rvt-mcp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <PackageTags>mcp;revit;bim;ai</PackageTags>
+    <PackageTags>mcp;revit;bim;autodesk;automation;ai</PackageTags>
     <Copyright>Copyright 2026 Khoa Le</Copyright>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
@@ -37,7 +37,7 @@
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
-  <!-- Shared config (A9) — pulled in as source so server binary has zero extra deps -->
+  <!-- Shared config (A9) - pulled in as source so server binary has zero extra deps -->
   <ItemGroup>
     <Compile Include="..\shared\Infrastructure\Scripting\ScriptContracts.cs" Link="Shared\Infrastructure\Scripting\ScriptContracts.cs" />
     <Compile Include="..\shared\Infrastructure\Scripting\ScriptJson.cs" Link="Shared\Infrastructure\Scripting\ScriptJson.cs" />

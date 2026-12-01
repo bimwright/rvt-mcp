@@ -2,9 +2,9 @@
 
 > **Audience:** anyone wiring `rvt-mcp.exe` (or any other stdio MCP server) into OpenCode CLI or Kilo Code CLI.
 > **Last verified:** 2026-09-25 against `opencode.ai/docs` and `kilo.ai/docs`.
-> **Canonical procedure:** [mcp-client-wiring.md](mcp-client-wiring.md) — this file is the deeper per-vendor reference.
+> **Canonical procedure:** [mcp-client-wiring.md](mcp-client-wiring.md) - this file is the deeper per-vendor reference.
 
-These two CLI agents share a **non-standard MCP config format** that differs from both Anthropic (Claude Code / Desktop) and OpenAI (Codex) conventions. Copy-pasting an `mcpServers` block from a Claude config will silently fail in either tool — they look for `mcp` (no `Servers` suffix) and require array-form `command` plus an `environment` key (not `env`).
+These two CLI agents share a **non-standard MCP config format** that differs from both Anthropic (Claude Code / Desktop) and OpenAI (Codex) conventions. Copy-pasting an `mcpServers` block from a Claude config will silently fail in either tool - they look for `mcp` (no `Servers` suffix) and require array-form `command` plus an `environment` key (not `env`).
 
 For Anthropic clients see [`mcp-config-claude-clients.md`](./mcp-config-claude-clients.md).
 For OpenAI Codex see [`mcp-config-codex.md`](./mcp-config-codex.md).
@@ -29,7 +29,7 @@ For OpenAI Codex see [`mcp-config-codex.md`](./mcp-config-codex.md).
 
 1. **Top-level key has no `Servers` suffix.** It is literally `mcp`, not `mcpServers`.
 2. **`command` is an array, not a string.** Write `["npx", "-y", "x"]`, not `"npx -y x"`.
-3. **Env-var key is `environment`, not `env`.** Easy to miss — silent failure if you use `env`.
+3. **Env-var key is `environment`, not `env`.** Easy to miss - silent failure if you use `env`.
 
 ---
 
@@ -42,15 +42,15 @@ OpenCode loads **multiple** config files and merges them in a defined precedence
 Precedence (low → high):
 
 1. Remote config from `.well-known/opencode` HTTP endpoint
-2. Global config — `~/.config/opencode/opencode.json` (macOS/Linux) or `%ProgramData%\opencode\opencode.json` (Windows)
+2. Global config - `~/.config/opencode/opencode.json` (macOS/Linux) or `%ProgramData%\opencode\opencode.json` (Windows)
 3. Path pointed to by `OPENCODE_CONFIG` env var
-4. Project config — `opencode.json` at project root
+4. Project config - `opencode.json` at project root
 5. Files under `.opencode/` directory
 6. Inline JSON from `OPENCODE_CONFIG_CONTENT` env var
 7. Managed system config
 8. macOS MDM managed preferences (highest)
 
-**Windows reality check:** the official docs list `%ProgramData%\opencode`, but in practice many users (and rvt-mcp's `install.ps1`) wire to `%USERPROFILE%\.config\opencode\opencode.json` (XDG-style). OpenCode reads both — the install script uses the user-level XDG path because it does not require admin rights, while `%ProgramData%` does.
+**Windows reality check:** the official docs list `%ProgramData%\opencode`, but in practice many users (and rvt-mcp's `install.ps1`) wire to `%USERPROFILE%\.config\opencode\opencode.json` (XDG-style). OpenCode reads both - the install script uses the user-level XDG path because it does not require admin rights, while `%ProgramData%` does.
 
 For RvtMcp, **prefer user-level XDG path on Windows**: `%USERPROFILE%\.config\opencode\opencode.json`.
 
@@ -76,7 +76,7 @@ For RvtMcp, **prefer user-level XDG path on Windows**: `%USERPROFILE%\.config\op
 }
 ```
 
-Remote (Streamable HTTP) variant — included for completeness, not applicable to RvtMcp:
+Remote (Streamable HTTP) variant - included for completeness, not applicable to RvtMcp:
 
 ```jsonc
 {
@@ -138,13 +138,13 @@ After editing, restart `opencode` or use `/mcp` inside an interactive session to
 
 ### 2.6 Per-agent enabling (advanced)
 
-OpenCode supports defining "agents" (named tool profiles). An agent config can enable/disable individual MCP servers — useful if you want a `read-only` agent that only sees query-mode tools. See `opencode.ai/docs/agents` for the agent block schema.
+OpenCode supports defining "agents" (named tool profiles). An agent config can enable/disable individual MCP servers - useful if you want a `read-only` agent that only sees query-mode tools. See `opencode.ai/docs/agents` for the agent block schema.
 
 ---
 
 ## 3. Kilo Code CLI
 
-Kilo Code is a fork of OpenCode with extended CLI ergonomics and a CLI-side `mcp add` command. The config format is very similar to OpenCode but **not identical** — Kilo dropped OpenCode's array-form for some legacy cases and added a richer permission model.
+Kilo Code is a fork of OpenCode with extended CLI ergonomics and a CLI-side `mcp add` command. The config format is very similar to OpenCode but **not identical** - Kilo dropped OpenCode's array-form for some legacy cases and added a richer permission model.
 
 ### 3.1 Config file paths
 
@@ -270,7 +270,7 @@ If you have a working Claude `mcpServers` block and try to copy it to OpenCode/K
 | `"command": "C:\\path\\to.exe"` | `"command": ["C:\\path\\to.exe"]` |
 | `"env": { "X": "1" }` | `"environment": { "X": "1" }` |
 
-Symptom: the server entry is parsed but the launch fails or no tools appear. There's no schema validation error — both tools just don't show the server in `/mcp`.
+Symptom: the server entry is parsed but the launch fails or no tools appear. There's no schema validation error - both tools just don't show the server in `/mcp`.
 
 A fourth subtle one for **Kilo specifically**: tool permissions use `<server>_<tool>` (single underscore), not `mcp__<server>__<tool>` (Claude's double-underscore prefix). Permission rules written in Claude's pattern won't match anything in Kilo.
 
@@ -278,7 +278,7 @@ A fourth subtle one for **Kilo specifically**: tool permissions use `<server>_<t
 
 ## 5. Wiring these clients for RvtMcp
 
-The installer **no longer edits client configs** — wire both clients by editing their config files directly (see [mcp-client-wiring.md](mcp-client-wiring.md)). Both take the same JSONC shape:
+The installer **no longer edits client configs** - wire both clients by editing their config files directly (see [mcp-client-wiring.md](mcp-client-wiring.md)). Both take the same JSONC shape:
 
 ```jsonc
 "rvt-mcp": {
@@ -294,7 +294,7 @@ Differences:
 |---|---|---|
 | Target file | `%USERPROFILE%\.config\opencode\opencode.json` | `%USERPROFILE%\.config\kilo\kilo.jsonc` |
 | Extra fields | none | `timeout = 30000` recommended (Kilo's default 5000 ms is too short for Revit cold-start) |
-| CLI alternative | `opencode` reads this file; no documented local-server `mcp add` flag | `kilo mcp add` accepts no local-command flag — file edit is the path |
+| CLI alternative | `opencode` reads this file; no documented local-server `mcp add` flag | `kilo mcp add` accepts no local-command flag - file edit is the path |
 
 Optional per-server env knobs (`BIMWRIGHT_TOOLSETS`, `BIMWRIGHT_READ_ONLY`) go in an `"environment"` block on the entry.
 
@@ -304,15 +304,15 @@ Optional per-server env knobs (`BIMWRIGHT_TOOLSETS`, `BIMWRIGHT_READ_ONLY`) go i
 
 ### OpenCode
 
-- [MCP servers — OpenCode docs](https://opencode.ai/docs/mcp-servers/)
-- [Config reference — OpenCode docs](https://opencode.ai/docs/config/)
-- [CLI reference — OpenCode docs](https://opencode.ai/docs/cli/)
+- [MCP servers - OpenCode docs](https://opencode.ai/docs/mcp-servers/)
+- [Config reference - OpenCode docs](https://opencode.ai/docs/config/)
+- [CLI reference - OpenCode docs](https://opencode.ai/docs/cli/)
 - [How to Add MCP to OpenCode (Composio guide)](https://composio.dev/content/mcp-with-opencode)
 
 ### Kilo Code
 
-- [MCP overview — Kilo docs](https://kilo.ai/docs/automate/mcp/overview)
-- [Using MCP in CLI — Kilo docs](https://kilo.ai/docs/automate/mcp/using-in-cli)
+- [MCP overview - Kilo docs](https://kilo.ai/docs/automate/mcp/overview)
+- [Using MCP in CLI - Kilo docs](https://kilo.ai/docs/automate/mcp/using-in-cli)
 - [Kilo Code CLI command reference](https://kilo.ai/docs/code-with-ai/platforms/cli-reference)
 - [Kilo settings reference](https://kilo.ai/docs/getting-started/settings)
 - [Kilo-Org/kilocode on GitHub](https://github.com/Kilo-Org/kilocode)

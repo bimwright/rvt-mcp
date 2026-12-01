@@ -115,7 +115,7 @@ Three `meta` tools use opaque model keys; none accepts a model path:
   JSON objects/arrays. Text is redacted, limited to 32,768 input characters overall
   and 4,096 characters per string; truncation is explicit.
 - `revit_get_change_records(modelKey?, elementId?, uniqueId?, from?, until?, limit=50, listModels=false, afterModelKey?)`
-  returns local calls and their reasons. Dates are interpreted in UTC; limit is 1–100.
+  returns local calls and their reasons. Dates are interpreted in UTC; limit is 1-100.
   Omit `modelKey` to resolve the active saved model without registering its identity
   or adding history records. SQLite queries of existing WAL databases can create
   coordination sidecars; ordinary model reads do not touch history storage.
@@ -129,7 +129,7 @@ Three `meta` tools use opaque model keys; none accepts a model path:
   `hasMore` indicates more matching calls. Missing rows do not prove no change.
 - `revit_resolve_history_identity(sourceModelKey, decision, reason)` records the
   owner's choice for the active saved model. The source must have local history;
-  `decision` is `continue` or `separate`, and `reason` is 1–4,096 characters.
+  `decision` is `continue` or `separate`, and `reason` is 1-4,096 characters.
   Legacy history without file evidence can be listed and linked explicitly.
   This writes only the identity catalog and never edits or saves a Revit model.
   It is hidden in read-only mode and blocked while history recording is disabled.

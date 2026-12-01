@@ -1,4 +1,4 @@
-# Tool descriptor benchmark — 2026-10-18
+# Tool descriptor benchmark - 2026-10-18
 
 This measures discovery payload size, not model tokens, tool execution time or task accuracy. It invokes no Revit tool. The separate [validation record](../testing/2026-10-18-v1.2.0-validation.md) lists retained native checks and pending release coverage.
 

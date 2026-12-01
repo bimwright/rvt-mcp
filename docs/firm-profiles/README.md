@@ -1,4 +1,4 @@
-﻿# Firm Profiles
+# Firm Profiles
 
 Profile JSON files loaded by `detect_firm_profile` and `suggest_view_name_corrections` when called with `profile=<id>`.
 
@@ -8,8 +8,8 @@ Profile JSON files loaded by `detect_firm_profile` and `suggest_view_name_correc
 
 Files are scanned from:
 
-1. `<plugin-dir>/firm-profiles/*.json` — shipped with the plugin (read-only for users).
-2. `%LOCALAPPDATA%\Bimwright\rvt-mcp\firm-profiles\*.json` — user-added.
+1. `<plugin-dir>/firm-profiles/*.json` - shipped with the plugin (read-only for users).
+2. `%LOCALAPPDATA%\Bimwright\rvt-mcp\firm-profiles\*.json` - user-added.
 
 User profiles override shipped profiles on `id` collision.
 
@@ -52,12 +52,12 @@ A profile qualifies when sum of matching-hint weights ≥ 0.50. Best match = hig
 
 ## Token syntax
 
-- `{NN}` — all-digit token (any length)
-- `{Name}` — variable alpha token
-- Literal text — kept as-is
+- `{NN}` - all-digit token (any length)
+- `{Name}` - variable alpha token
+- Literal text - kept as-is
 
 Example: `L{NN}-{Name}` matches `L01-Lobby`, `L12-Office`, but not `Level 1` (would tokenize to `{Name} {NN}`).
 
 ## Contributing a profile
 
-v0.2.1 ships with no profiles shipped. If you'd like to propose one (generic standards like ISO 19650 or a published firm convention — not a private client's), open a PR adding `<id>.json` in this folder.
+v0.2.1 ships with no profiles shipped. If you'd like to propose one (generic standards like ISO 19650 or a published firm convention - not a private client's), open a PR adding `<id>.json` in this folder.

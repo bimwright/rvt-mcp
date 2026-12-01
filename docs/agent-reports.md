@@ -40,9 +40,9 @@ may never read this tool's:
 
 | Parameter | Rule |
 |---|---|
-| `task_id` | 1–80 characters, unique per job |
+| `task_id` | 1-80 characters, unique per job |
 | `outcome` | `completed`, `failed` or `cancelled` |
-| `summary` | 1–120 characters, one line; the report title in the list and the toast |
+| `summary` | 1-120 characters, one line; the report title in the list and the toast |
 | `body` | Optional Markdown subset (below), at most 32 KiB as UTF-8 |
 | `call_ids` | Optional JSON string array of at most 256 capture IDs, selected explicitly for this job on its first report |
 
@@ -180,7 +180,7 @@ the viewport brings that link into view. The status line shows when navigation i
 waiting for Revit; opening a sheet can still take time while Revit generates its graphics.
 
 The window remembers its mode, its size and position per mode, and its text size
-(90–150 %, "Aa" button or Ctrl+Plus / Ctrl+Minus / Ctrl+0).
+(90-150 %, "Aa" button or Ctrl+Plus / Ctrl+Minus / Ctrl+0).
 
 A link is live when its document is the active document in that Revit process, and
 dimmed otherwise. The tooltip of a dimmed link names its model. A click on a live link:
@@ -290,7 +290,7 @@ say Not captured. Only some handlers/surveys supply parameter values.
 
 `revit_get_report_history(report_id, call_offset=0, element_offset=0, call_limit=5,
 element_limit=10)` reads the same local evidence without connecting to Revit.
-`call_limit` is 1–10; `element_limit` is 1–25. `next_call_offset` and each call's
+`call_limit` is 1-10; `element_limit` is 1-25. `next_call_offset` and each call's
 `next_element_offset` paginate independently; element_offset applies to every call
 on the requested page. Calls are call/model references, so a multi-model command
 may occupy several entries. Reason and before/after JSON are bounded to 8,192
@@ -333,7 +333,7 @@ reduced motion scrolls immediately and does not animate layout heights.
   shows in the others.
 - **Window:** shows the newest 500 reports.
 - **Retention:** reports are deleted after 30 days, when the add-in starts. Change this
-  with `reportRetentionDays` (1–3650) in `rvtmcp.config.json`. Age is the only reason
+  with `reportRetentionDays` (1-3650) in `rvtmcp.config.json`. Age is the only reason
   for automatic deletion; the user can also delete a report from the window.
   `BIMWRIGHT_KEEP_ALL_LOGS=1` in the Revit process environment turns automatic deletion off.
 - **Privacy:** `summary` and `body` pass through secret masking before they are

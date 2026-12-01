@@ -1,31 +1,31 @@
 # UI Localization
 
 rvt-mcp's **plugin UI** (ribbon labels, tooltips, toasts, History window, dialogs,
-Bake Inbox) is localized. The MCP-facing surface — tool names, schemas,
-descriptions, wire payloads, logs, and anything an agent writes — stays English.
+Bake Inbox) is localized. The MCP-facing surface - tool names, schemas,
+descriptions, wire payloads, logs, and anything an agent writes - stays English.
 
 ## Which language shows
 
 Resolution order, evaluated once per Revit session:
 
 1. `BIMWRIGHT_UI_LANGUAGE` environment variable (Windows user/machine env var
-   read by the **Revit.exe process** — the `env` block in an MCP client config
+   read by the **Revit.exe process** - the `env` block in an MCP client config
    does *not* reach the plugin).
-2. `uiLanguage` in `%LOCALAPPDATA%\Bimwright\rvt-mcp\rvtmcp.config.json` — written when you
+2. `uiLanguage` in `%LOCALAPPDATA%\Bimwright\rvt-mcp\rvtmcp.config.json` - written when you
    pick a language in Settings → General → Language.
 3. `auto` → follow Revit's UI language (`ControlledApplication.Language`).
 
-Accepted values: `auto`, or one of the 15 shipped codes — `en`, `zh-CN`,
+Accepted values: `auto`, or one of the 15 shipped codes - `en`, `zh-CN`,
 `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ru`, `cs`, `pl`,
 `hu` (case-sensitive). Anything else, e.g. `vi` or `pt-br`, falls back to
 `auto`. A missing key inside a locale falls back to the English string; a
 missing catalog falls back to English entirely.
 
 Pick a language via the **Language** button in the ribbon slide-out (RvtMcp
-panel → expand the slide-out) — it opens **Settings → General → Language**.
+panel → expand the slide-out) - it opens **Settings → General → Language**.
 The language combo always shows the *effective* language, including when the
 env var is overriding. Selection persists across restarts unless
-`BIMWRIGHT_UI_LANGUAGE` is set — the env var wins every launch.
+`BIMWRIGHT_UI_LANGUAGE` is set - the env var wins every launch.
 
 Two Revit instances share one config file and one `locales\` folder: a language
 picked in one session applies to the other after its next restart (same as
@@ -38,9 +38,9 @@ Override files live in `%LOCALAPPDATA%\Bimwright\rvt-mcp\locales\`:
 ```
 locales\
   strings.<locale>.json     your overrides (e.g. strings.de.json)
-  _report.<locale>.json     generated — keys missing from the shipped catalog,
+  _report.<locale>.json     generated - keys missing from the shipped catalog,
                             plus entries of yours that were rejected (with reason)
-  _active.<locale>.json     generated — every key's effective value + locked list
+  _active.<locale>.json     generated - every key's effective value + locked list
 ```
 
 Create or edit `strings.<locale>.json` as a flat `{"key": "text"}` map:
@@ -53,14 +53,14 @@ Create or edit `strings.<locale>.json` as a flat `{"key": "text"}` map:
 }
 ```
 
-Rules enforced on save (validated, then hot-reloaded — no restart needed):
+Rules enforced on save (validated, then hot-reloaded - no restart needed):
 
-- Keys must exist in the shipped catalog — `unknown_key` otherwise.
-- Placeholder tokens must match English exactly (`{count:n}`, `{path}`, …) —
+- Keys must exist in the shipped catalog - `unknown_key` otherwise.
+- Placeholder tokens must match English exactly (`{count:n}`, `{path}`, …)  - 
   `placeholder_mismatch` otherwise. `{name:n}` renders the value with
   locale-aware number formatting; bare `{name}` is invariant (ids, scales,
   hashes).
-- `security.*` keys are **locked** — always rejected (`locked_key`). These are
+- `security.*` keys are **locked** - always rejected (`locked_key`). These are
   the send_code warnings/redaction notices; overriding them would let a file
   soften a security warning.
 - Values must be strings ≤ 1000 chars; file ≤ 1 MiB; `_meta` is optional and
@@ -69,7 +69,7 @@ Rules enforced on save (validated, then hot-reloaded — no restart needed):
   `_report.<locale>.json` for `rejected` entries and reasons.
 
 The watcher only reacts to `strings.<active-locale>.json` and
-`strings.en.json` — editing an inactive locale's file takes effect when you
+`strings.en.json` - editing an inactive locale's file takes effect when you
 switch to it.
 
 `strings.en.json` overrides are allowed (English is just another layer), and
@@ -89,8 +89,8 @@ the key was accepted, and tell the user it applied live.
   unless run with `-Purge`, which deletes the whole folder.
 - MessageBox buttons (OK/Cancel/Yes/No) come from Windows and follow the OS
   language, not this setting.
-- The History window re-renders in the new language on switch — including
-  Summary lines, which are regenerated from stored call data — but the logged
+- The History window re-renders in the new language on switch - including
+  Summary lines, which are regenerated from stored call data - but the logged
   JSONL history on disk stays in the language it was written in.
 - Translations in the shipped catalogs are machine-translated; corrections via
   override files (or a PR to the catalog) are welcome.
@@ -118,7 +118,7 @@ Run once per release on at least the oldest and newest shells (Revit 2022 /
 
 - [ ] With `en` active, create `%LOCALAPPDATA%\Bimwright\rvt-mcp\locales\strings.en.json`
       with one changed key (e.g. `ribbon.history.text`) → ribbon updates within
-      ~1s, no restart. (Under another locale the shipped translation still wins —
+      ~1s, no restart. (Under another locale the shipped translation still wins  - 
       en overrides are the fallback layer.)
 - [ ] Write an entry with a wrong placeholder (`{count}` → `{n}`) → string
       stays unchanged; `_report.en.json` lists it under `rejected` with

@@ -17,18 +17,18 @@ The ID and threshold above are examples. Agree a threshold for the actual reques
 
 | Input | Default / limits |
 | --- | --- |
-| `elementIds` | Required, 1–25 active-document IDs; duplicates deduplicated |
-| `scopeThreshold` | Required, 1–200000 |
+| `elementIds` | Required, 1-25 active-document IDs; duplicates deduplicated |
+| `scopeThreshold` | Required, 1-200000 |
 | `changeKind` | `unknown`; `instance`, `type`, or `unknown` |
 | `depth` | 1; only 1 or 2, with expansion limited to type/group/join/physical connectors |
 | `phaseId` | Optional; otherwise a valid active-view phase. ID 0 is allowed; no last-phase fallback |
-| `maxViews` | **0**, so view/schedule iteration is not requested. Opt in with 1–100 |
+| `maxViews` | **0**, so view/schedule iteration is not requested. Opt in with 1-100 |
 | `viewScope` / `viewIds` | `sheets` or `all`; optional list of up to 100 view IDs within that scope |
-| `proximityPaddingMm` | 100 mm; 0–10000 |
-| `maxIdsPerRelation` | 100; 1–200 returned IDs/evidence items per group |
-| `budgetMs` | 10000; 1–30000, soft limit between native API calls |
-| `maxScannedElements` | 50000; 1–200000 managed scan iterations, not distinct elements or hidden native work |
-| `maxGraphNodes` | 10000; 1–20000 discovered nodes per relation and propagation scope |
+| `proximityPaddingMm` | 100 mm; 0-10000 |
+| `maxIdsPerRelation` | 100; 1-200 returned IDs/evidence items per group |
+| `budgetMs` | 10000; 1-30000, soft limit between native API calls |
+| `maxScannedElements` | 50000; 1-200000 managed scan iterations, not distinct elements or hidden native work |
+| `maxGraphNodes` | 10000; 1-20000 discovered nodes per relation and propagation scope |
 
 Setting `viewIds` alone does not enable view scanning. With `maxViews=0`, presentation still returns owner-view evidence where applicable, and marks the skipped iteration with `view_scan_not_requested_set_maxViews`. A native view call can regenerate graphics and exceed the time target before control returns. The tool reports `nativeCallPreemption=false`; it cannot enforce a hard wall-clock deadline. Do not automatically repeat a timed-out call.
 

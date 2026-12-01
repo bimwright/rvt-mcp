@@ -46,6 +46,8 @@ jobs:
         run: |
           ./scripts/check-public-tree.ps1
           ./tests/check-public-tree.Tests.ps1
+          ./scripts/check-readme-contract.ps1
+          ./tests/ci/readme-contract.Tests.ps1
 
   installer:
     needs: changes
