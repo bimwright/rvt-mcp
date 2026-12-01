@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -19,9 +20,16 @@ namespace RvtMcp.Tests
             {
                 var readme = File.ReadAllText(Path.Combine(root, readmeName));
                 Assert.Contains("MCP-" + standard + "%20tools", readme);
-                Assert.Contains("| `--toolsets all` | **" + standard + "**", readme);
-                Assert.Contains("| `all` + adaptive bake | **" + adaptive + "**", readme);
+                Assert.Contains("**" + standard + "**", readme);
+                Assert.Contains("**" + adaptive + "**", readme);
+                Assert.Contains("docs/tools.md", readme);
             }
+
+            var toolsDoc = File.ReadAllText(Path.Combine(root, "docs", "tools.md"));
+            Assert.Contains("| `--toolsets all` | **" + standard + "**", toolsDoc);
+            Assert.Contains("| `all` + adaptive bake | **" + adaptive + "**", toolsDoc);
+            var documentedToolRows = Regex.Matches(toolsDoc, @"^\| `revit_[a-z0-9_]+` \| (Yes|No) \|", RegexOptions.Multiline).Count;
+            Assert.Equal(adaptive, documentedToolRows);
 
             var changelog = File.ReadAllText(Path.Combine(root, "CHANGELOG.md"));
             Assert.Contains("`--toolsets all` **" + standard + "**, adaptive bake **" + adaptive + "**", changelog);

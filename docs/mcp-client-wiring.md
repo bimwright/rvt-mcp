@@ -3,7 +3,7 @@
 Procedure for connecting `rvt-mcp` to a user's MCP client. Since v0.8.1 the
 installer implements this same procedure: every run wires each detected client
 (`-Client <names>` limits it; `-Client none` skips it; `-WhatIf` previews;
-`-Uninstall -Client <names>` unwires) — this document remains the reference for the
+`-Uninstall -Client <names>` unwires) - this document remains the reference for the
 manual path, for clients the installer does not know, and for understanding
 what `-Client` does under the hood. Last live-machine verification:
 2026-09-25 (documentation changes do not extend that tested scope).
@@ -19,7 +19,7 @@ choosing one route. See [Desktop routes](install.md#claude-desktop-choose-one-re
 
 | Field | Value |
 |---|---|
-| Entry name | `rvt-mcp` — exactly one entry per client |
+| Entry name | `rvt-mcp` - exactly one entry per client |
 | Transport | stdio |
 | Command | `%LOCALAPPDATA%\Bimwright\rvt-mcp\server\current\rvt-mcp.exe` (absolute) |
 | Args | none required (`--toolsets all`, `--read-only` optional) |
@@ -37,7 +37,7 @@ release because its launcher checks the executable hash.
    `bimwright-rvt*` entries, entries with custom launchers/wrappers.
 4. **Back up** the config file (`Copy-Item $f "$f.bak"`) before editing.
 5. **Show** the exact command or diff; get the user's approval.
-6. **Apply** the edit — minimal text change, never a full JSON round-trip
+6. **Apply** the edit - minimal text change, never a full JSON round-trip
    (that loses comments and reorders keys).
 7. **Verify** with the client's own `list`/`get` command when one exists, else
    re-parse the file.
@@ -73,7 +73,7 @@ Edge-case rules, all clients:
 ## If you are the agent running inside the client being wired
 
 Wiring the very client your session runs in works the same mechanically, but
-three things differ — plan around them:
+three things differ - plan around them:
 
 1. **The new server's tools cannot appear in this session.** The client only
    spawns the server at restart, and restarting the client *ends this agent
@@ -81,7 +81,7 @@ three things differ — plan around them:
    plainly that the restart they need will close the current conversation.
 2. **The running client can overwrite your edit.** Both Claude Code
    (`~/.claude.json`) and Claude Desktop (`claude_desktop_config.json`)
-   persist their config from memory on exit — an entry written while the app
+   persist their config from memory on exit - an entry written while the app
    runs may silently vanish when it quits. After the client restarts, check
    the file again and re-apply if the entry is gone.
 3. **Do not claim self-verification before reload.** Confirm the target tool
@@ -95,18 +95,18 @@ pending and provide the exact next action.
 
 ## Per-client procedures
 
-### Claude Code (CLI — preferred path)
+### Claude Code (CLI - preferred path)
 
 ```powershell
 claude mcp add -s user rvt-mcp -- "$env:LOCALAPPDATA\Bimwright\rvt-mcp\server\current\rvt-mcp.exe"
 claude mcp get rvt-mcp     # expect Scope: User config, Status: Connected
 ```
 
-- `-s user` is required — default scope is *local* (one project) and a stale
+- `-s user` is required - default scope is *local* (one project) and a stale
   local entry shadows the user one. Remove it from the project directory:
   `claude mcp remove rvt-mcp -s local`.
 - Config lives in `~/.claude.json`; `CLAUDE_CONFIG_DIR` redirects it.
-- Running `claude` processes can rewrite `.claude.json` from memory — check
+- Running `claude` processes can rewrite `.claude.json` from memory - check
   the file again after they exit if entries reappear.
 
 ### Claude Desktop (file)
@@ -128,12 +128,12 @@ storage to automate the UI.
 version. Install the extension from the selected newer release; do not treat
 that old message as a reason to downgrade a verified newer gateway.
 
-- MSIX (Store/MSIX install): `%LOCALAPPDATA%\Packages\<package-family>\LocalCache\Roaming\Claude\claude_desktop_config.json` — **check this first**. The family name is not always `Claude_*` (enterprise repackaging, channel variants) — probe `Packages\*\LocalCache\Roaming\Claude\` for any package that contains the `Claude` cache dir.
-- Classic/native installer (incl. the `AnthropicClaude` installer — app under `%LOCALAPPDATA%\AnthropicClaude`): `%APPDATA%\Claude\claude_desktop_config.json`.
-- An MSIX install **never reads `%APPDATA%\Claude`** — a stray Roaming dir there must not win over the package cache.
-- Key `mcpServers`, standard entry shape. `mcpServers` lives only in this file — the sibling `config.json` is app state (oauth, allowlists), do not write there.
-- The app **rewrites this file from memory on quit** — an edit made while `claude.exe` is running can be silently reverted. The installer warns when the app is running; fully quit (tray included), verify the entry survived, then relaunch.
-- Cowork sessions bridge local stdio MCP servers through `localMcpBridge` — a normal `command`/`args` entry works in cowork mode and drives the Revit on the same machine. Existing `cowork*` keys and grants in the file are preserved (edits are minimal text surgery, never a JSON round-trip).
+- MSIX (Store/MSIX install): `%LOCALAPPDATA%\Packages\<package-family>\LocalCache\Roaming\Claude\claude_desktop_config.json` - **check this first**. The family name is not always `Claude_*` (enterprise repackaging, channel variants) - probe `Packages\*\LocalCache\Roaming\Claude\` for any package that contains the `Claude` cache dir.
+- Classic/native installer (incl. the `AnthropicClaude` installer - app under `%LOCALAPPDATA%\AnthropicClaude`): `%APPDATA%\Claude\claude_desktop_config.json`.
+- An MSIX install **never reads `%APPDATA%\Claude`** - a stray Roaming dir there must not win over the package cache.
+- Key `mcpServers`, standard entry shape. `mcpServers` lives only in this file - the sibling `config.json` is app state (oauth, allowlists), do not write there.
+- The app **rewrites this file from memory on quit** - an edit made while `claude.exe` is running can be silently reverted. The installer warns when the app is running; fully quit (tray included), verify the entry survived, then relaunch.
+- Cowork sessions bridge local stdio MCP servers through `localMcpBridge` - a normal `command`/`args` entry works in cowork mode and drives the Revit on the same machine. Existing `cowork*` keys and grants in the file are preserved (edits are minimal text surgery, never a JSON round-trip).
 
 ### Codex (CLI)
 
@@ -142,7 +142,7 @@ codex mcp add rvt-mcp -- "$env:LOCALAPPDATA\Bimwright\rvt-mcp\server\current\rvt
 codex mcp get rvt-mcp --json   # verify transport.command
 ```
 
-- `mcp add` **replaces the whole entry** — when repointing, carry existing
+- `mcp add` **replaces the whole entry** - when repointing, carry existing
   args/env forward. Orphan `[mcp_servers.<name>.env]` tables break the config
   (`invalid transport`).
 - User scope = `~/.codex/config.toml` (`CODEX_HOME` redirects). Codex CLI,
@@ -159,13 +159,13 @@ codex mcp get rvt-mcp --json   # verify transport.command
 
 ### Kilo (file)
 
-- `~/.config/kilo/kilo.jsonc` — OpenCode shape (`mcp`, array `command`,
+- `~/.config/kilo/kilo.jsonc` - OpenCode shape (`mcp`, array `command`,
   `environment`). `kilo mcp add` accepts no local-command flag, so file edit
   is the documented path.
 - Tool-permission patterns use single underscores (`rvt-mcp_revit_*`);
-  last matching rule wins — append new rules, don't prepend.
+  last matching rule wins - append new rules, don't prepend.
 
-### Grok (CLI)
+### Grok Build (CLI)
 
 ```powershell
 grok mcp add rvt-mcp "$env:LOCALAPPDATA\Bimwright\rvt-mcp\server\current\rvt-mcp.exe" --transport stdio
@@ -174,13 +174,25 @@ grok mcp list; grok mcp doctor
 
 - Writes user scope (`~/.grok/config.toml`). A **project-scope**
   `./.grok/config.toml` entry with the same name shadows it when run from
-  that directory — check `grok mcp list` for `(project)` markers;
+  that directory - check `grok mcp list` for `(project)` markers;
   `grok mcp remove` without `-s` removes from **all** scopes.
 
-### Cursor (file)
+### Pi, Hermes, OpenClaw, and other stdio MCP clients
 
-- Global `~/.cursor/mcp.json` (preferred), project `.cursor/mcp.json`.
-  Key `mcpServers`, standard shape.
+Use the standard `mcpServers` stdio entry pointing at `%LOCALAPPDATA%\Bimwright\rvt-mcp\server\current\rvt-mcp.exe`:
+
+```json
+{
+  "mcpServers": {
+    "rvt-mcp": {
+      "command": "C:\\Users\\<user>\\AppData\\Local\\Bimwright\\rvt-mcp\\server\\current\\rvt-mcp.exe",
+      "args": []
+    }
+  }
+}
+```
+
+Pass `["--target", "pid:<n>"]` to pin a specific Revit instance, or `["--read-only", "--target", "pid:<n>"]` for a read-only profile.
 
 ### VS Code (file)
 
@@ -196,9 +208,9 @@ grok mcp list; grok mcp doctor
 - `%APPDATA%\Code\User\globalStorage\<publisher>.<ext>\settings\cline_mcp_settings.json`
   (e.g. `saoudrizwan.claude-dev`). Key `mcpServers`, standard shape.
 
-### Zed (file — JSONC)
+### Zed (file - JSONC)
 
-- `%APPDATA%\Zed\settings.json` (comments allowed — edit minimally).
+- `%APPDATA%\Zed\settings.json` (comments allowed - edit minimally).
   Top key is **`context_servers`**, command is an object:
 
 ```jsonc
@@ -216,8 +228,8 @@ grok mcp list; grok mcp doctor
 
 ### Devin (file)
 
-- `%APPDATA%\Devin\mcp_config.json` (user) — key `mcpServers`, standard shape.
-- Repo `.mcp.json` is also read — check for a project-scope duplicate.
+- `%APPDATA%\Devin\mcp_config.json` (user) - key `mcpServers`, standard shape.
+- Repo `.mcp.json` is also read - check for a project-scope duplicate.
 
 ### LM Studio (file)
 
@@ -240,10 +252,10 @@ grok mcp list; grok mcp doctor
 
 ### Windsurf (file)
 
-- `~/.codeium/windsurf/mcp_config.json` (may be empty — write a full
+- `~/.codeium/windsurf/mcp_config.json` (may be empty - write a full
   `{ "mcpServers": { ... } }` object). Standard shape.
 
-### Cherry Studio (no safe file path — UI only)
+### Cherry Studio (no safe file path - UI only)
 
 MCP config lives in leveldb; do not edit files. Either:
 
@@ -262,7 +274,7 @@ MCP config lives in leveldb; do not edit files. Either:
    that file defaults to `query,create,view,meta`. Respect existing toolsets and
    read-only choices instead of requiring a fixed count.
    `revit_get_current_view_info` should be present; Revit need not be running yet.
-3. With Revit 2022–2027 open, a model loaded and MCP started from
+3. With Revit 2022-2027 open, a model loaded and MCP started from
    **Add-Ins → RvtMcp**, call `revit_get_current_view_info` in the target and
    confirm the successful response identifies that model/view.
 
@@ -281,4 +293,4 @@ pending. A missing restart/model is not grounds for a full uninstall.
 | `invalid transport` (Codex) | Orphan `[mcp_servers.<name>.env]` table | Remove the orphan table |
 | Client can't spawn server | Command path wrong or exe missing | Re-check the `current` path; run `rvt-mcp.exe --help` |
 | Two `rvt-mcp` entries | Procedure ran twice with different scope/shape | Remove the extra via the client's remove command or a minimal edit |
-| Long tool call (`revit_open_model`, `revit_link_revit_model`, `revit_export_ifc`, …) still dies near the client's own timeout even with `timeout_seconds` raised | The client enforces its own tool-call limit before the plugin's wait ends (e.g. Claude Code's `MCP_TOOL_TIMEOUT`, milliseconds). IFC defaults to a 600-second plugin wait; the supported maximum is 900 seconds. | Set the client deadline above the plugin budget plus transport grace, e.g. Codex `tool_timeout_sec=960` or Claude Code `MCP_TOOL_TIMEOUT=960000`; if it still fires first, do not retry blindly — the Revit-side operation keeps running, so check state before repeating the call |
+| Long tool call (`revit_open_model`, `revit_link_revit_model`, `revit_export_ifc`, …) still dies near the client's own timeout even with `timeout_seconds` raised | The client enforces its own tool-call limit before the plugin's wait ends (e.g. Claude Code's `MCP_TOOL_TIMEOUT`, milliseconds). IFC defaults to a 600-second plugin wait; the supported maximum is 900 seconds. | Set the client deadline above the plugin budget plus transport grace, e.g. Codex `tool_timeout_sec=960` or Claude Code `MCP_TOOL_TIMEOUT=960000`; if it still fires first, do not retry blindly - the Revit-side operation keeps running, so check state before repeating the call |
