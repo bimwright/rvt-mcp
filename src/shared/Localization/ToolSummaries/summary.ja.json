@@ -28,6 +28,8 @@
   "revit_add_schedule_field": "Add a parameter or combined field. Call revit_get_schedulable_fields for localized names. columnWidth (mm) returns the retained width. No formula fields.",
   "revit_update_schedule_field": "Modify field properties: localized columnHeading, hidden, columnWidth (mm, returns retained), alignment, combinedParameters, totals. No formula changes.",
   "revit_apply_schedule_filter_sort": "Partially update a schedule's filters, sort/group, and settings. filters/sortGroup replace only when supplied; omitted sections are preserved.",
+  "revit_set_schedule_appearance": "Set a schedule's row height (Revit 2024+), body/header/title text sizes (mm) and column widths (field to mm). Values are read back.",
+  "revit_split_schedule": "Split a schedule into sheet segments by rowCounts or rowsPerSegment + segmentCount; merge=true merges them back. Returns segment rows and heights (mm).",
   "revit_list_loaded_families": "List loaded families (loadable, in-place, system) by category with id, kind and type count. A system family's id is system:<typeId>.",
   "revit_load_family_from_path": "Load an .rfa family. Response is compact by default; set includeSymbols=true for a bounded symbol preview (maxSymbolResults hard max 1000). timeout_seconds: pl…",
   "revit_unload_family": "Remove (purge) a loadable family from the document. Identify by familyId or familyName. cascadeDeleteInstances=true to also delete placed instances; otherwise…",

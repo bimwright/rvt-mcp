@@ -64,3 +64,51 @@ Revit API exposes no truncation members in any version, so `truncated`/
 array identifies `header`, `blank`, `text` and `data` rows; use this array when
 counting data rows. `text` covers other native text-only rows, including group
 labels, without claiming that every body row is an element.
+
+## Sheet layout
+
+`revit_set_schedule_appearance` sets how one schedule prints. Every argument is
+optional, but at least one is required:
+
+| Argument | Effect |
+|---|---|
+| `rowHeightMm` | Body row height. Sets `RowHeightOverride = All` then `RowHeight`. **Revit 2024+ only**; older versions reject the call before any edit. |
+| `bodyTextSizeMm` | Text size of body rows. |
+| `headerTextSizeMm` | Text size of the column header. |
+| `titleTextSizeMm` | Text size of the schedule title. |
+| `columnWidths` | JSON object of the schedule's own field name to width in mm, e.g. `{"Mark":74}`. Names are matched case-insensitively against `ScheduleField.GetName()`. |
+
+A requested text size reuses any `TextNoteType` whose `TEXT_SIZE` is within
+0.01 mm; otherwise the default text type is duplicated, the copy's `TEXT_SIZE` is
+set, and the copy is named `Schedule Body {mm}mm` (or the localized form when
+that name is taken). Revit can retain a different size than requested, in which
+case the response carries a warning. An unknown column name fails the whole call
+and lists the available field names, so a typo never leaves a partial edit. The
+response returns the width, size and row height Revit actually retained.
+
+`revit_split_schedule` splits one schedule across sheets by body rows:
+
+```json
+{ "scheduleName": "Door Schedule", "rowCounts": [12, 12, 8] }
+{ "scheduleName": "Door Schedule", "rowsPerSegment": 10, "segmentCount": 3 }
+{ "scheduleName": "Door Schedule", "merge": true }
+```
+
+`rowCounts` must sum to the schedule's current body row count, which the error
+message reports when it does not. With `rowsPerSegment` + `segmentCount` the last
+segment takes the remainder. `merge=true` merges every segment back into one.
+Segment heights come from `GetScheduleHeightsOnSheet()` — title + column header +
+rows × row height — and are returned per segment in mm; when the schedule has no
+uniform row height the value is derived from its rendered rows and the response
+warns that the heights are estimates. A schedule filtered by sheet cannot be
+split. The whole layout change runs in one transaction, so a failure never leaves
+a half-split schedule.
+
+`revit_place_schedule_on_sheet` takes an optional `segmentIndex` (default 0) for
+a split schedule and returns `segmentIndex` and `segmentCount`. An index beyond
+the split fails and names how many segments exist. Placing the same schedule
+segment on the same sheet twice returns the existing `schedule_instance_id`
+instead of creating a duplicate.
+
+Real-model acceptance for all three tools is the project owner's: the handlers
+are covered by seam-driven unit tests, not by a Revit run.

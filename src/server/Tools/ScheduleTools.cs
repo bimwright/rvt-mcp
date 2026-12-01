@@ -76,5 +76,22 @@ namespace RvtMcp.Server
                 var parsedSettings = string.IsNullOrWhiteSpace(settings) ? null : JObject.Parse(settings);
                 return new { scheduleId, scheduleName, filters = parsedFilters, sortGroup = parsedSortGroup, settings = parsedSettings };
             });
+
+        [McpServerTool(Name = "revit_set_schedule_appearance", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Set how a schedule prints: body rowHeightMm (Revit 2024+), bodyTextSizeMm, headerTextSizeMm and titleTextSizeMm (each finds or creates a TextNoteType at that size), and columnWidths as a JSON object keyed by the schedule's actual field names in mm, e.g. {\"Mark\":74}. Every value is read back before the call reports success. Changes are model edits; restore the previous values with Revit Undo.")]
+        public static async Task<string> SetScheduleAppearance(
+            long? scheduleId = null, string scheduleName = "",
+            double? rowHeightMm = null, double? bodyTextSizeMm = null, double? headerTextSizeMm = null, double? titleTextSizeMm = null,
+            [System.ComponentModel.Description("JSON object of schedule field name to width in millimeters, e.g. {\"Mark\":74,\"Volume\":40}. Field names are the schedule's own (localized) column names; an unknown name fails the whole call and lists the available fields.")] string columnWidths = null)
+            => await ToolGateway.CallWithParamsAsync("set_schedule_appearance", () =>
+            {
+                var parsedColumnWidths = string.IsNullOrWhiteSpace(columnWidths) ? null : JObject.Parse(columnWidths);
+                return new { scheduleId, scheduleName, rowHeightMm, bodyTextSizeMm, headerTextSizeMm, titleTextSizeMm, columnWidths = parsedColumnWidths };
+            });
+
+        [McpServerTool(Name = "revit_split_schedule", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Split one schedule across sheets by body rows: pass rowCounts (per-segment row counts that add up to the schedule's current body row count), or rowsPerSegment + segmentCount (the last segment takes the remainder), or merge=true to merge every segment back into one. Returns each segment's row count and on-sheet height in mm; place a segment with revit_place_schedule_on_sheet. Splitting and merging are model edits; Revit Undo restores the previous layout.")]
+        public static async Task<string> SplitSchedule(long? scheduleId = null, string scheduleName = "",
+            [System.ComponentModel.Description("Per-segment body row counts, e.g. [12,12,8]. Must sum to the schedule's current body row count. Cannot be combined with rowsPerSegment/segmentCount.")] int[] rowCounts = null,
+            int? rowsPerSegment = null, int? segmentCount = null, bool merge = false)
+            => await ToolGateway.CallAsync("split_schedule", new { scheduleId, scheduleName, rowCounts, rowsPerSegment, segmentCount, merge });
     }
 }

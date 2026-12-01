@@ -133,14 +133,15 @@ namespace RvtMcp.Server
                 limit
             });
 
-        [McpServerTool(Name = "revit_place_schedule_on_sheet", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Place a schedule on a sheet using sheet paper coordinates in millimeters")]
-        public static async Task<string> PlaceScheduleOnSheet(double xMm, double yMm, long? sheetId = null, string sheetNumber = "", long? scheduleId = null, string scheduleName = "")
+        [McpServerTool(Name = "revit_place_schedule_on_sheet", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Place a schedule on a sheet using sheet paper coordinates in millimeters. segmentIndex picks which segment of a split schedule to place (default 0; split one first with revit_split_schedule). If that schedule's segment is already on the sheet, returns the existing schedule_instance_id instead of creating a duplicate.")]
+        public static async Task<string> PlaceScheduleOnSheet(double xMm, double yMm, long? sheetId = null, string sheetNumber = "", long? scheduleId = null, string scheduleName = "", int segmentIndex = 0)
             => await ToolGateway.CallAsync("place_schedule_on_sheet", new
             {
                 sheet_id = sheetId,
                 sheet_number = sheetNumber,
                 schedule_id = scheduleId,
                 schedule_name = scheduleName,
+                segmentIndex,
                 x_mm = xMm,
                 y_mm = yMm
             });

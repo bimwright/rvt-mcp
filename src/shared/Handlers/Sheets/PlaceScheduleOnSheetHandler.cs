@@ -19,6 +19,7 @@ namespace RvtMcp.Plugin.Handlers
     ""sheet_number"": { ""type"": ""string"" },
     ""schedule_id"": { ""type"": ""integer"" },
     ""schedule_name"": { ""type"": ""string"" },
+    ""segmentIndex"": { ""type"": ""integer"", ""default"": 0, ""description"": ""Which split segment to place. 0 when the schedule is not split."" },
     ""x_mm"": { ""type"": ""number"" },
     ""y_mm"": { ""type"": ""number"" }
   }
@@ -46,6 +47,17 @@ namespace RvtMcp.Plugin.Handlers
             var scheduleName = request.Value<string>("schedule_name") ?? request.Value<string>("scheduleName") ?? "";
             var xMm = request.Value<double?>("x_mm") ?? request.Value<double?>("xMm");
             var yMm = request.Value<double?>("y_mm") ?? request.Value<double?>("yMm");
+
+            var segmentIndexToken = request["segmentIndex"] ?? request["segment_index"];
+            var segmentIndex = 0;
+            if (segmentIndexToken != null && segmentIndexToken.Type != JTokenType.Null)
+            {
+                if (segmentIndexToken.Type != JTokenType.Integer)
+                    return CommandResult.Fail("segmentIndex must be an integer.");
+
+                try { segmentIndex = segmentIndexToken.Value<int>(); }
+                catch { return CommandResult.Fail("segmentIndex must be an integer."); }
+            }
 
             if (!xMm.HasValue || !yMm.HasValue)
                 return CommandResult.Fail("x_mm and y_mm coordinates are required.");
@@ -117,25 +129,63 @@ namespace RvtMcp.Plugin.Handlers
             }
             catch { }
 
+            int segmentCount;
+            try { segmentCount = schedule.GetSegmentCount(); }
+            catch { segmentCount = 1; }
+            if (segmentCount < 1) segmentCount = 1;
+
+            var segmentError = ScheduleLayoutContract.ValidateSegmentIndex(segmentIndex, segmentCount);
+            if (segmentError != null)
+                return CommandResult.Fail(segmentError);
+
             var point = new XYZ(xMm.Value / 304.8, yMm.Value / 304.8, 0);
+
+            // An unsplit schedule is segment 0; Revit also treats -1 as the whole schedule.
+            var effectiveSegmentIndex = segmentCount == 1 ? 0 : segmentIndex;
 
             using (var tx = new Transaction(doc, "RvtMcp: place schedule on sheet"))
             {
                 tx.Start();
                 try
                 {
-                    var instance = ScheduleSheetInstance.Create(doc, sheet.Id, schedule.Id, point);
+                    var existing = FindExistingInstance(doc, sheet, schedule, effectiveSegmentIndex);
+                    if (existing != null)
+                    {
+                        if (tx.HasStarted()) tx.RollBack();
+                        return CommandResult.Ok(new
+                        {
+                            placed = false,
+                            already_present = true,
+                            sheet_id = RevitCompat.GetId(sheet.Id),
+                            sheet_number = sheet.SheetNumber,
+                            schedule_id = RevitCompat.GetId(schedule.Id),
+                            schedule_name = schedule.Name,
+                            schedule_instance_id = RevitCompat.GetId(existing.Id),
+                            segmentIndex = effectiveSegmentIndex,
+                            segmentCount,
+                            point = new { x_mm = xMm.Value, y_mm = yMm.Value },
+                            error = (string)null
+                        });
+                    }
+
+                    var instance = ScheduleSheetInstance.Create(doc, sheet.Id, schedule.Id, point, effectiveSegmentIndex);
+                    if (instance == null)
+                        throw new Exception("ScheduleSheetInstance.Create returned null.");
+
                     if (tx.Commit() != TransactionStatus.Committed)
                         return CommandResult.Fail("Revit did not commit the transaction; model changes were not confirmed.");
 
                     return CommandResult.Ok(new
                     {
                         placed = true,
+                        already_present = false,
                         sheet_id = RevitCompat.GetId(sheet.Id),
                         sheet_number = sheet.SheetNumber,
                         schedule_id = RevitCompat.GetId(schedule.Id),
                         schedule_name = schedule.Name,
                         schedule_instance_id = RevitCompat.GetId(instance.Id),
+                        segmentIndex = effectiveSegmentIndex,
+                        segmentCount,
                         point = new { x_mm = xMm.Value, y_mm = yMm.Value },
                         error = (string)null
                     });
@@ -146,10 +196,40 @@ namespace RvtMcp.Plugin.Handlers
                     return CommandResult.Ok(new
                     {
                         placed = false,
+                        already_present = false,
+                        segmentIndex = effectiveSegmentIndex,
+                        segmentCount,
                         error = ex.Message
                     });
                 }
             }
+        }
+
+        /// <summary>
+        /// The instance already showing this schedule's segment on this sheet, if any. Segment 0 and
+        /// -1 both mean "the whole, unsplit schedule", so they are treated as the same segment.
+        /// </summary>
+        private static ScheduleSheetInstance FindExistingInstance(Document doc, ViewSheet sheet, ViewSchedule schedule, int segmentIndex)
+        {
+            var wanted = segmentIndex <= 0 ? 0 : segmentIndex;
+            return new FilteredElementCollector(doc, sheet.Id)
+                .OfClass(typeof(ScheduleSheetInstance))
+                .Cast<ScheduleSheetInstance>()
+                .FirstOrDefault(instance =>
+                {
+                    try
+                    {
+                        if (instance.IsTitleblockRevisionSchedule) return false;
+                        if (RevitCompat.GetId(instance.ScheduleId) != RevitCompat.GetId(schedule.Id)) return false;
+                        var existingIndex = instance.SegmentIndex;
+                        if (existingIndex < 0) existingIndex = 0;
+                        return existingIndex == wanted;
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+                });
         }
     }
 }

@@ -27,9 +27,9 @@ namespace RvtMcp.Tests
             "run_baked_tool", "save_selection", "set_category_visibility", "set_element_parameter_values",
             "set_element_phase", "set_filter_overrides", "set_material_appearance", "set_material_identity",
             "set_material_structural_asset", "set_material_thermal_asset", "set_parameter_value_by_guid",
-            "set_project_base_point", "set_project_info", "set_structural_load", "set_system_classification",
+            "set_project_base_point", "set_project_info", "set_schedule_appearance", "set_structural_load", "set_system_classification",
             "set_titleblock_parameters", "set_type_parameter_values", "set_view_crop", "set_view_phase",
-            "set_view_scale", "unload_family", "unload_link", "update_schedule_field", "wipe_empty_tags",
+            "set_view_scale", "split_schedule", "unload_family", "unload_link", "update_schedule_field", "wipe_empty_tags",
             "workflow_clash_review", "workflow_data_roundtrip", "workflow_naming_normalization",
             "workflow_sheet_set", "workflow_takeoff_report", "workflow_view_cleanup",
             "resolve_history_identity"

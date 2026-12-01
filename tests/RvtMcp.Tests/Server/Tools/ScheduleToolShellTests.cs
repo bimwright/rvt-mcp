@@ -28,6 +28,8 @@ namespace RvtMcp.Tests
             "revit_get_schedule_definition",
             "revit_get_schedule_formulas",
             "revit_list_schedules",
+            "revit_set_schedule_appearance",
+            "revit_split_schedule",
             "revit_update_schedule_field"
         };
 
@@ -170,6 +172,69 @@ namespace RvtMcp.Tests
             Assert.Empty(json["sortGroup"]);
             Assert.True(json["filters"] == null || json["filters"].Type == Newtonsoft.Json.Linq.JTokenType.Null);
             Assert.True(json["settings"] == null || json["settings"].Type == Newtonsoft.Json.Linq.JTokenType.Null);
+        }
+
+        [Fact]
+        public async Task Set_schedule_appearance_parses_column_widths_and_sends_sizes()
+        {
+            var sent = await Capture.Send(() => ScheduleTools.SetScheduleAppearance(
+                42, "", 5.5, 2.5, 3, 4.5, "{\"Mark\":74,\"Volume\":40}"));
+
+            Assert.Equal("set_schedule_appearance", sent.Command);
+            var json = sent.Json();
+            Assert.Equal(42, json.Value<long>("scheduleId"));
+            Assert.Equal(5.5, json.Value<double>("rowHeightMm"));
+            Assert.Equal(2.5, json.Value<double>("bodyTextSizeMm"));
+            Assert.Equal(3.0, json.Value<double>("headerTextSizeMm"));
+            Assert.Equal(4.5, json.Value<double>("titleTextSizeMm"));
+            Assert.Equal(74.0, (double)json["columnWidths"]!["Mark"]!);
+            Assert.Equal(40.0, (double)json["columnWidths"]!["Volume"]!);
+        }
+
+        [Fact]
+        public async Task Set_schedule_appearance_omits_column_widths_when_not_passed()
+        {
+            var sent = await Capture.Send(() => ScheduleTools.SetScheduleAppearance(null, "S", null, 2.5, null, null, null));
+
+            Assert.Equal("set_schedule_appearance", sent.Command);
+            var json = sent.Json();
+            Assert.Equal("S", json.Value<string>("scheduleName"));
+            Assert.True(json["columnWidths"] == null || json["columnWidths"].Type == Newtonsoft.Json.Linq.JTokenType.Null);
+            Assert.True(json["rowHeightMm"] == null || json["rowHeightMm"].Type == Newtonsoft.Json.Linq.JTokenType.Null);
+        }
+
+        [Fact]
+        public async Task Set_schedule_appearance_reports_bad_json_as_error_text()
+        {
+            // Parsing happens before the wire call, so no SendOverride is needed.
+            var result = await ScheduleTools.SetScheduleAppearance(1, "", null, null, null, null, "not json");
+            Assert.StartsWith("Error:", result);
+        }
+
+        [Fact]
+        public async Task Split_schedule_sends_row_counts()
+        {
+            var sent = await Capture.Send(() => ScheduleTools.SplitSchedule(9, "", new[] { 12, 12, 8 }));
+
+            Assert.Equal("split_schedule", sent.Command);
+            var json = sent.Json();
+            Assert.Equal(9, json.Value<long>("scheduleId"));
+            Assert.Equal(3, json["rowCounts"]!.Count());
+            Assert.Equal(12, (int)json["rowCounts"]![0]!);
+            Assert.False(json.Value<bool>("merge"));
+        }
+
+        [Fact]
+        public async Task Split_schedule_sends_rows_per_segment_and_merge()
+        {
+            var sent = await Capture.Send(() => ScheduleTools.SplitSchedule(null, "S", null, 10, 3, true));
+
+            Assert.Equal("split_schedule", sent.Command);
+            var json = sent.Json();
+            Assert.Equal("S", json.Value<string>("scheduleName"));
+            Assert.Equal(10, json.Value<int>("rowsPerSegment"));
+            Assert.Equal(3, json.Value<int>("segmentCount"));
+            Assert.True(json.Value<bool>("merge"));
         }
     }
 }

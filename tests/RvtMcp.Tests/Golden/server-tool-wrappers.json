@@ -3920,7 +3920,7 @@
       "calls": [
         {
           "command": "place_schedule_on_sheet",
-          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"schedule_id\":null,\"schedule_name\":\"\",\"x_mm\":1.0,\"y_mm\":1.0}",
+          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"schedule_id\":null,\"schedule_name\":\"\",\"segmentIndex\":0,\"x_mm\":1.0,\"y_mm\":1.0}",
           "timeout": null
         }
       ],
@@ -3930,7 +3930,7 @@
       "calls": [
         {
           "command": "place_schedule_on_sheet",
-          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"schedule_id\":null,\"schedule_name\":\"\",\"x_mm\":1.0,\"y_mm\":1.0}",
+          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"schedule_id\":null,\"schedule_name\":\"\",\"segmentIndex\":0,\"x_mm\":1.0,\"y_mm\":1.0}",
           "timeout": null
         }
       ],
@@ -4597,6 +4597,28 @@
       "result": "Error: golden probe failure"
     }
   },
+  "revit_set_schedule_appearance": {
+    "success": {
+      "calls": [
+        {
+          "command": "set_schedule_appearance",
+          "params": "{\"scheduleId\":null,\"scheduleName\":\"\",\"rowHeightMm\":null,\"bodyTextSizeMm\":null,\"headerTextSizeMm\":null,\"titleTextSizeMm\":null,\"columnWidths\":{\"Mark\":74}}",
+          "timeout": null
+        }
+      ],
+      "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
+    },
+    "failure": {
+      "calls": [
+        {
+          "command": "set_schedule_appearance",
+          "params": "{\"scheduleId\":null,\"scheduleName\":\"\",\"rowHeightMm\":null,\"bodyTextSizeMm\":null,\"headerTextSizeMm\":null,\"titleTextSizeMm\":null,\"columnWidths\":{\"Mark\":74}}",
+          "timeout": null
+        }
+      ],
+      "result": "Error: golden probe failure"
+    }
+  },
   "revit_set_structural_load": {
     "success": {
       "calls": [
@@ -4899,6 +4921,28 @@
         {
           "command": "show_report",
           "params": "{\"report_id\":\"0123456789abcdef0123456789abcdef\"}",
+          "timeout": null
+        }
+      ],
+      "result": "Error: golden probe failure"
+    }
+  },
+  "revit_split_schedule": {
+    "success": {
+      "calls": [
+        {
+          "command": "split_schedule",
+          "params": "{\"scheduleId\":null,\"scheduleName\":\"\",\"rowCounts\":null,\"rowsPerSegment\":null,\"segmentCount\":null,\"merge\":false}",
+          "timeout": null
+        }
+      ],
+      "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
+    },
+    "failure": {
+      "calls": [
+        {
+          "command": "split_schedule",
+          "params": "{\"scheduleId\":null,\"scheduleName\":\"\",\"rowCounts\":null,\"rowsPerSegment\":null,\"segmentCount\":null,\"merge\":false}",
           "timeout": null
         }
       ],

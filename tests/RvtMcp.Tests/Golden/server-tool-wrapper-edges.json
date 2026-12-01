@@ -79,6 +79,10 @@
     "calls": [],
     "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
   },
+  "revit_set_schedule_appearance:bad_columnWidths": {
+    "calls": [],
+    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+  },
   "revit_set_titleblock_parameters:bad_parameters": {
     "calls": [
       {

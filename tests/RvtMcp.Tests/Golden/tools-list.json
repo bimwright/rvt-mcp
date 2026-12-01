@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 259,
+  "tool_count": 261,
   "tools": [
     {
       "name": "revit_acquire_coordinates_from_link",
@@ -6525,7 +6525,7 @@
     },
     {
       "name": "revit_place_schedule_on_sheet",
-      "description_hash": "sha256:d4059864b1e5adc8c756ca3c2f506173699d024d30718fd7b3f300b8af4f504d",
+      "description_hash": "sha256:d852018508a789aeec1d8ec644a1adb0332edac6f8f508efcc81f70c0cd42d17",
       "inputSchema": {
         "properties": {
           "scheduleId": {
@@ -6535,6 +6535,10 @@
           "scheduleName": {
             "description": "",
             "type": "String"
+          },
+          "segmentIndex": {
+            "description": "",
+            "type": "Int32"
           },
           "sheetId": {
             "description": "",
@@ -7923,6 +7927,50 @@
       }
     },
     {
+      "name": "revit_set_schedule_appearance",
+      "description_hash": "sha256:b1dd72e2babaf754edec62c5937c99883d0816d9c57bddb7e0226cc4827a59cf",
+      "inputSchema": {
+        "properties": {
+          "bodyTextSizeMm": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "columnWidths": {
+            "description": "JSON object of schedule field name to width in millimeters, e.g. {\"Mark\":74,\"Volume\":40}. Field names are the schedule's own (localized) column names; an unknown name fails the whole call and lists the available fields.",
+            "type": "String"
+          },
+          "headerTextSizeMm": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "rowHeightMm": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "scheduleId": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "scheduleName": {
+            "description": "",
+            "type": "String"
+          },
+          "titleTextSizeMm": {
+            "description": "",
+            "type": "Nullable`1"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "revit_set_structural_load",
       "description_hash": "sha256:c8fe1bdb17ef4a7f60d8c635217270c3abfef545a3573acf612d7997dc75554d",
       "inputSchema": {
@@ -8399,6 +8447,46 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
+      }
+    },
+    {
+      "name": "revit_split_schedule",
+      "description_hash": "sha256:020e2f70034def3d34c711e8387fd98d3a4eebf2a9b394c15420001c3f24b601",
+      "inputSchema": {
+        "properties": {
+          "merge": {
+            "description": "",
+            "type": "Boolean"
+          },
+          "rowCounts": {
+            "description": "Per-segment body row counts, e.g. [12,12,8]. Must sum to the schedule's current body row count. Cannot be combined with rowsPerSegment/segmentCount.",
+            "type": "Int32[]"
+          },
+          "rowsPerSegment": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "scheduleId": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "scheduleName": {
+            "description": "",
+            "type": "String"
+          },
+          "segmentCount": {
+            "description": "",
+            "type": "Nullable`1"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
       }
     },
     {

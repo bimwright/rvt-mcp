@@ -34,6 +34,7 @@
     <Compile Include="../../src/shared/Infrastructure/HostHealthSnapshot.cs" Link="Shared/Infrastructure/HostHealthSnapshot.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleSortInput.cs" Link="Shared/Handlers/Schedules/ScheduleSortInput.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleColumnWidthContract.cs" Link="Shared/Handlers/Schedules/ScheduleColumnWidthContract.cs" />
+    <Compile Include="../../src/shared/Handlers/Schedules/ScheduleLayoutContract.cs" Link="Shared/Handlers/Schedules/ScheduleLayoutContract.cs" />
     <Compile Include="../../src/shared/Handlers/Families/ParametricFamilyInput.cs" Link="Shared/Handlers/Families/ParametricFamilyInput.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastActivityLog.cs" Link="Shared/Views/Toast/ToastActivityLog.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastPlacement.cs" Link="Shared/Views/Toast/ToastPlacement.cs" />

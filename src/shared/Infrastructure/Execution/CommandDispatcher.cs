@@ -95,6 +95,8 @@ namespace RvtMcp.Plugin
             Register(new Handlers.AddScheduleFieldHandler());
             Register(new Handlers.UpdateScheduleFieldHandler());
             Register(new Handlers.ApplyScheduleFilterSortHandler());
+            Register(new Handlers.SetScheduleAppearanceHandler());
+            Register(new Handlers.SplitScheduleHandler());
             // Phase 13: Families
             Register(new Handlers.ListLoadedFamiliesHandler());
             Register(new Handlers.LoadFamilyFromPathHandler());

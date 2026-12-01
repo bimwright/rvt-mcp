@@ -54,6 +54,7 @@ namespace RvtMcp.Tests
             ["revit_update_schedule_field:changes"] = "{\"hidden\":true}",
             ["revit_create_schedule:fields"] = "[\"Mark\"]",
             ["revit_add_schedule_field:field"] = "{\"name\":\"Mark\"}",
+            ["revit_set_schedule_appearance:columnWidths"] = "{\"Mark\":74}",
             ["revit_create_surface_based_element:points"] = "[[0,0,0],[1000,0,0],[1000,1000,0]]",
             ["revit_create_mep_fitting:connectors"] = "[{\"elementId\":1,\"connectorIndex\":0},{\"elementId\":2,\"connectorIndex\":0}]",
             ["revit_batch_execute:commands"] = "[{\"command\":\"get_current_view_info\",\"params\":{}}]",
