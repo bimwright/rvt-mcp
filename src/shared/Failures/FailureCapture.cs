@@ -143,7 +143,7 @@ namespace RvtMcp.Failures
 
         // Written for the agent: it cannot act in Revit UI, but it can read, resurvey and revise its plan.
         public static string NextStep(string errorCode, bool reviewRequired, bool acceptedWarnings, string warningPolicy = WarningPolicyModes.Rollback,
-            bool acceptedDialogs = false)
+            bool acceptedDialogs = false, FailureElementIndexStatus elementIndex = null)
         {
             const string records = "Read the incidents with revit_get_failure_records (includeDetails=true)";
             const string review = "The user can review it in Revit (History > Issues); revit_show_issue opens it on an incident.";
@@ -165,6 +165,15 @@ namespace RvtMcp.Failures
                     return "This native action needs the user in Revit and was not completed by the agent. Check _operation for the actual outcome, "
                         + "tell the user what you intended, and let them perform or approve it in Revit. Do not retry unchanged.";
                 case "FAILURE_CAPTURE_INCOMPLETE":
+                    if (elementIndex != null && !elementIndex.Complete)
+                    {
+                        var reason = elementIndex.LimitExceeded && elementIndex.ElementCount.HasValue
+                            ? "The host document has " + elementIndex.ElementCount.Value + " elements, exceeding the configured failureElementIndexLimit ("
+                              + elementIndex.Limit + "). Raise failureElementIndexLimit (or BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT / --failure-element-index-limit) and rerun to build a fresh baseline without restarting Revit. "
+                            : "The existing-element index for this document is incomplete and needs a fresh baseline before warning evidence can be classified. ";
+                        return reason + "Inspect the model with read tools and report the capture limit to the user. " + admission + review;
+                    }
+                    goto case "FAILURE_STORAGE_FAILED";
                 case "FAILURE_STORAGE_FAILED":
                     return "The failure could not be fully recorded; treat the outcome as uncertain. Inspect the model with read tools "
                         + "and report the recording failure to the user. " + admission + review;

@@ -50,6 +50,7 @@
     <Compile Include="..\shared\Logging\DiagnosticLog.cs" Link="Shared\Logging\DiagnosticLog.cs" />
     <Compile Include="..\shared\Logging\LogRetentionPolicy.cs" Link="Shared\Logging\LogRetentionPolicy.cs" />
     <Compile Include="..\shared\Failures\FailureContracts.cs" Link="Shared\Failures\FailureContracts.cs" />
+    <Compile Include="..\shared\Failures\FailureElementIndex.cs" Link="Shared\Failures\FailureElementIndex.cs" />
     <Compile Include="..\shared\Failures\FailureCompletion.cs" Link="Shared\Failures\FailureCompletion.cs" />
     <Compile Include="..\shared\Failures\FailurePolicy.cs" Link="Shared\Failures\FailurePolicy.cs" />
     <Compile Include="..\shared\Failures\FailureCapture.cs" Link="Shared\Failures\FailureCapture.cs" />
