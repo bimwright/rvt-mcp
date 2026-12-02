@@ -155,7 +155,7 @@ Tool names and parameter keys use `snake_case`. We do not maintain aliases for t
 
 ## Security
 
-Do **not** open a public issue for anything that looks like a privilege-escalation, auth bypass, or RCE via `send_code_to_revit` / ToolBaker. Contact the maintainer privately first — see `SECURITY.md` if present, otherwise email the address on the commit history.
+Do **not** open a public issue for anything that looks like a privilege-escalation, auth bypass, or RCE via `revit_send_code_to_revit` / ToolBaker. Report it privately using [GitHub Private Vulnerability Reporting](https://github.com/bimwright/rvt-mcp/security/advisories/new) as described in [`SECURITY.md`](SECURITY.md).
 
 ## Code of Conduct
 
