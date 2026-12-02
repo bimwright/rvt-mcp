@@ -25,6 +25,7 @@ namespace RvtMcp.Server
 
         [McpServerTool(Name = "revit_capture_view_image", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description(
             "Export the active or specified view as png/jpeg (default 1600 pixels), optionally to an absolute output_path inside %TEMP%, %LOCALAPPDATA%\\Bimwright\\rvt-mcp\\captures\\ or a folder the user allowed (captureRoots). " +
+            "Returns the saved path and, when it fits the response cap, the image itself. " +
             "May overwrite files that Revit Undo cannot restore; back up the destination first.")]
         public static async Task<string> CaptureViewImage(
             string output_path = null,

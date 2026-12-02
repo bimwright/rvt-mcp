@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Text;
 using ModelContextProtocol.Protocol;
@@ -212,7 +213,42 @@ namespace RvtMcp.Server
                     result = McpSafetyResponseCompactor.Fit(final, result.IsError == true, limit);
                 }
             }
+            AttachCaptureImage(command, result, config.MaxResponseBytesOrDefault - envelopeReserve);
             return result;
+        }
+
+        // A capture also goes back as an MCP image block, so an agent that cannot open the gateway's local files
+        // (a remote client, a sandboxed one) still sees the view. It is added last because the guards above rebuild
+        // the result as one text block, and only within the transport cap; otherwise the text says why it is missing.
+        internal static void AttachCaptureImage(string command, CallToolResult result, int limit)
+        {
+            if (command != "capture_view_image" || result.IsError == true) return;
+            var block = result.Content?.OfType<TextContentBlock>().FirstOrDefault();
+            JObject data;
+            try { data = JObject.Parse(block?.Text ?? ""); } catch (JsonException) { return; }
+            var path = data.Value<string>("saved_path");
+            var mimeType = Path.GetExtension(path ?? "").ToLowerInvariant() switch
+            {
+                ".png" => "image/png",
+                ".jpg" or ".jpeg" => "image/jpeg",
+                _ => null
+            };
+            if (mimeType == null) return;
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(path); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                data["image"] = "Not attached: the saved file could not be read. Open saved_path instead.";
+                TrySetText(result, block, data, limit);
+                return;
+            }
+            var withImage = result.Content.Append(ImageContentBlock.FromBytes(bytes, mimeType)).ToList();
+            var textOnly = result.Content;
+            result.Content = withImage;
+            if (Encoding.UTF8.GetByteCount(Serialize(result)) <= limit) return;
+            result.Content = textOnly;
+            data["image"] = $"Not attached: {bytes.Length} bytes exceeds the response cap. Capture again with a smaller pixel_size or image_format='jpeg', or open saved_path.";
+            TrySetText(result, block, data, limit);
         }
 
         // Reported once, so they are added last, to the response the agent receives: dialogs the user handled (the
