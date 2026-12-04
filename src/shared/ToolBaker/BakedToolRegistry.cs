@@ -30,35 +30,35 @@ namespace RvtMcp.Plugin.ToolBaker
     {
         private readonly string _dir;
         private readonly string _dbPath;
-        private readonly string _legacyRegistryPath;
+        private readonly bool _loadLegacyJson;
         private readonly Dictionary<string, BakedToolMeta> _tools = new Dictionary<string, BakedToolMeta>();
         private readonly Dictionary<string, string> _sources = new Dictionary<string, string>();
         private readonly object _lock = new object();
 
-        public BakedToolRegistry()
+        public BakedToolRegistry(bool loadLegacyJson = true)
             : this(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Bimwright", "rvt-mcp", "baked"))
+                "Bimwright", "rvt-mcp", "baked"), loadLegacyJson)
         {
         }
 
-        internal BakedToolRegistry(string bakedDir)
+        internal BakedToolRegistry(string bakedDir, bool loadLegacyJson = true)
         {
             if (string.IsNullOrWhiteSpace(bakedDir))
                 throw new ArgumentException("Baked tool directory is required.", nameof(bakedDir));
 
             _dir = bakedDir;
-            _legacyRegistryPath = Path.Combine(_dir, "registry.json");
+            _loadLegacyJson = loadLegacyJson;
             var root = Directory.GetParent(_dir)?.FullName ?? _dir;
             _dbPath = Path.Combine(root, "bake.db");
-            Load();
+            Load(loadLegacyJson);
         }
 
         public string BakedDir => _dir;
 
         public void Save(BakedToolMeta meta, string sourceCode)
         {
-            if (meta == null || string.IsNullOrWhiteSpace(meta.Name))
+            if (meta == null || !BakedToolStartupPolicy.IsValidToolName(meta.Name))
                 return;
 
             lock (_lock)
@@ -70,14 +70,29 @@ namespace RvtMcp.Plugin.ToolBaker
 
         public string GetSource(string name)
         {
+            if (!BakedToolStartupPolicy.IsValidToolName(name))
+                return null;
+
             lock (_lock)
             {
                 if (_sources.TryGetValue(name, out var source))
                     return source;
             }
 
-            var path = Path.Combine(_dir, name + ".cs");
-            return File.Exists(path) ? File.ReadAllText(path) : null;
+            if (!_loadLegacyJson)
+                return null;
+
+            if (!BakedToolStartupPolicy.TryResolveLegacySourcePath(_dir, name, out var path, out _))
+                return null;
+
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public BakedToolMeta GetMeta(string name)
@@ -154,10 +169,11 @@ namespace RvtMcp.Plugin.ToolBaker
             }
         }
 
-        private void Load()
+        private void Load(bool loadLegacyJson)
         {
             LoadBakeDb();
-            LoadLegacyJson();
+            if (loadLegacyJson)
+                LoadLegacyJson();
         }
 
         private void LoadBakeDb()
@@ -200,6 +216,11 @@ ORDER BY name";
                 while (reader.Read())
                 {
                     var name = reader.GetString(0);
+                    if (!BakedToolStartupPolicy.IsValidToolName(name))
+                    {
+                        DiagnosticLog.Write("ToolBaker", $"Skipped baked tool with invalid name in bake.db: '{name}'.");
+                        continue;
+                    }
                     var compat = ParseCompatMap(reader.GetString(4));
                     _tools[name] = new BakedToolMeta
                     {
@@ -311,18 +332,25 @@ ORDER BY name";
 
         private void LoadLegacyJson()
         {
-            if (!File.Exists(_legacyRegistryPath))
+            if (!BakedToolStartupPolicy.TryResolveLegacyRegistryPath(_dir, out var registryPath, out var reason))
+            {
+                if (!string.Equals(reason, "missing-registry", StringComparison.Ordinal))
+                    DiagnosticLog.Write("ToolBaker", $"Skipped legacy registry.json: {reason}.");
                 return;
+            }
 
             try
             {
-                var json = File.ReadAllText(_legacyRegistryPath);
+                var json = File.ReadAllText(registryPath);
                 var list = JsonConvert.DeserializeObject<List<BakedToolMeta>>(json);
                 if (list == null) return;
                 foreach (var meta in list)
                 {
-                    if (meta == null || string.IsNullOrWhiteSpace(meta.Name))
+                    if (meta == null || !BakedToolStartupPolicy.IsValidToolName(meta.Name))
+                    {
+                        DiagnosticLog.Write("ToolBaker", $"Skipped legacy baked tool with invalid name in registry.json: '{meta?.Name}'.");
                         continue;
+                    }
 
                     if (!_tools.ContainsKey(meta.Name))
                         _tools[meta.Name] = meta;

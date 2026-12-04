@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using RvtMcp.Plugin;
 using RvtMcp.Plugin.ToolBaker;
@@ -18,8 +17,6 @@ namespace RvtMcp.Server.Handlers
         private const string MissingAnthropicMessage =
             "Adaptive bake accept for send_code clusters requires ANTHROPIC_API_KEY. " +
             "Set the env var and restart the MCP server. Cluster B/C accepts work without an API key.";
-
-        private static readonly Regex ToolNamePattern = new Regex("^[a-z][a-z0-9_]{2,63}$", RegexOptions.Compiled);
 
         public static string Handle(
             BakeDb db,
@@ -55,7 +52,7 @@ namespace RvtMcp.Server.Handlers
             var clock = now ?? DateTimeOffset.UtcNow;
             var payload = ParsePayload(suggestion.PayloadJson);
 
-            if (!ToolNamePattern.IsMatch(name ?? string.Empty))
+            if (!BakedToolStartupPolicy.IsValidToolName(name))
                 return RecordFailure(db, suggestion, "invalid_name", "Tool name must use snake_case and start with a letter.", clock);
             if (!IsAllowedOutput(payload, outputChoice))
                 return RecordFailure(db, suggestion, "invalid_output_choice", "Output choice is not available for this suggestion.", clock);

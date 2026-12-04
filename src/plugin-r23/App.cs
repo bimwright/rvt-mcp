@@ -72,9 +72,10 @@ namespace RvtMcp.Plugin
 
             BakedToolRuntimeCache = new ToolBaker.BakedToolRuntimeCache();
             _dispatcher = new CommandDispatcher(BakedToolRuntimeCache);
-            BakedToolRegistry = new ToolBaker.BakedToolRegistry();
-            _dispatcher.LoadBakedTools(BakedToolRegistry);
-            DebugLog("OnStartup: BakedToolRegistry loaded");
+            var loadBakedAtStartup = ToolBaker.BakedToolStartupPolicy.ShouldLoadAtPluginStartup(Config);
+            BakedToolRegistry = new ToolBaker.BakedToolRegistry(loadLegacyJson: loadBakedAtStartup);
+            if (_dispatcher.LoadBakedToolsIfAllowed(BakedToolRegistry, Config, DebugLog))
+                DebugLog("OnStartup: BakedToolRegistry loaded");
             var toastHost = new McpToastHost(() => Config?.ToastIdleSecondsOrDefault ?? RvtMcpConfig.DefaultToastIdleSeconds);
             toastHost.SetShowBranding(Config.ShowBrandingOrDefault);
             toastHost.SetPositionOptions(Config.ToastPositionOrDefault);
