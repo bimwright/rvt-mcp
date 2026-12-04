@@ -260,30 +260,17 @@ namespace RvtMcp.Plugin.Handlers
             return candidate;
         }
 
-        public static string ValidateRootedPath(string path, string parameterName, bool requireParent, bool requireExistingFile = false)
+        public static string ValidateRootedPath(
+            string path,
+            string parameterName,
+            IReadOnlyList<string> allowedExtensions,
+            bool requireParent,
+            bool requireExistingFile = false)
         {
-            if (string.IsNullOrWhiteSpace(path))
-                return parameterName + " is required.";
+            if (requireExistingFile)
+                return ExportPathPolicy.ValidateReadFilePath(path, parameterName, allowedExtensions, requireExists: true);
 
-            if (!Path.IsPathRooted(path))
-                return parameterName + " must be an absolute rooted path: " + path;
-
-            if (path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part == ".."))
-                return parameterName + " cannot contain relative traversal elements: " + path;
-
-            var fullPath = Path.GetFullPath(path);
-
-            if (requireParent)
-            {
-                var parent = Path.GetDirectoryName(fullPath);
-                if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent))
-                    return parameterName + " parent directory does not exist: " + (parent ?? "<null>");
-            }
-
-            if (requireExistingFile && !File.Exists(fullPath))
-                return parameterName + " file does not exist: " + fullPath;
-
-            return null;
+            return ExportPathPolicy.ValidateWriteFilePath(path, parameterName, allowedExtensions, requireParentExists: requireParent);
         }
 
         public static string NormalizeName(string value)
@@ -465,7 +452,7 @@ namespace RvtMcp.Plugin.Handlers
                 return;
             }
 
-            if (ext == ".json" || string.IsNullOrEmpty(ext))
+            if (ext == ".json")
             {
                 File.WriteAllText(path, rows.ToString(Formatting.Indented), new UTF8Encoding(false));
                 return;

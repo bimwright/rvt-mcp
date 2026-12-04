@@ -62,5 +62,16 @@ namespace RvtMcp.Tests.Shared.Documents
             var reason = SaveAsPathPolicy.CheckPath(path);
             Assert.Equal(reason, BakeRedactor.RedactForBake(reason));
         }
+
+        [Fact]
+        public void Protected_directories_are_refused_for_save_as()
+        {
+            var localAppData = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+            var bimwrightRvt = System.IO.Path.Combine(localAppData, "Bimwright", "rvt-mcp", "evil.rvt");
+            var reason = SaveAsPathPolicy.CheckPath(bimwrightRvt);
+            Assert.NotNull(reason);
+            Assert.Contains("protected", reason, System.StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(reason, BakeRedactor.RedactForBake(reason));
+        }
     }
 }

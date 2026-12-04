@@ -59,33 +59,12 @@ namespace RvtMcp.Plugin.Handlers
             if (string.IsNullOrWhiteSpace(outputPath))
                 return BuildErrorDto(null, familyName, outputPath, 0, "Parameter 'output_path' is required.");
 
-            if (!Path.IsPathRooted(outputPath))
-                return BuildErrorDto(null, familyName, outputPath, 0,
-                    "output_path must be an absolute path (e.g. C:\\... or D:\\...). Relative paths are rejected.");
-
             if (string.IsNullOrWhiteSpace(familyIdStr) && string.IsNullOrWhiteSpace(familyName))
                 return BuildErrorDto(null, familyName, outputPath, 0, "Either family_id or family_name is required.");
 
-            // Validate extension
-            if (!string.Equals(Path.GetExtension(outputPath), ".rfa", StringComparison.OrdinalIgnoreCase))
-                return BuildErrorDto(null, familyName, outputPath, 0,
-                    "output_path must have .rfa extension (got '" + (Path.GetExtension(outputPath) ?? "") + "').");
-
-            // Validate parent directory exists
-            string parentDir;
-            try
-            {
-                parentDir = Path.GetDirectoryName(outputPath);
-            }
-            catch (Exception ex)
-            {
-                return BuildErrorDto(null, familyName, outputPath, 0,
-                    "Could not resolve parent directory: " + ex.Message);
-            }
-
-            if (string.IsNullOrWhiteSpace(parentDir) || !Directory.Exists(parentDir))
-                return BuildErrorDto(null, familyName, outputPath, 0,
-                    "Parent directory does not exist: " + (parentDir ?? "<null>"));
+            var pathError = ExportPathPolicy.ValidateWriteFilePath(outputPath, "output_path", new[] { ".rfa" }, requireParentExists: true);
+            if (pathError != null)
+                return BuildErrorDto(null, familyName, outputPath, 0, pathError);
 
             // Validate overwrite policy
             if (File.Exists(outputPath) && !overwriteExisting)

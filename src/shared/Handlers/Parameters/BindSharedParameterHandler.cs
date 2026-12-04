@@ -74,10 +74,15 @@ namespace RvtMcp.Plugin.Handlers
             if (!ParameterUtils.IsBuiltInGroup(groupTypeId))
                 return CommandResult.Fail($"parameterGroupId '{parameterGroupInput}' is not a built-in parameter group. Omit it for Data ({GroupTypeId.Data.TypeId}).");
 
-            if (!string.IsNullOrEmpty(customPath) && !Path.IsPathRooted(customPath))
-                return CommandResult.Fail("sharedParameterFilePath must be an absolute path.");
+            var hasCustomPath = !string.IsNullOrWhiteSpace(customPath);
+            if (hasCustomPath)
+            {
+                var pathError = ExportPathPolicy.ValidateReadFilePath(customPath, "sharedParameterFilePath", new[] { ".txt" }, requireExists: false);
+                if (pathError != null)
+                    return CommandResult.Fail(pathError);
+            }
 
-            string resolvedPath = customPath;
+            string resolvedPath = hasCustomPath ? customPath : null;
             if (string.IsNullOrEmpty(resolvedPath))
             {
                 resolvedPath = app.Application.SharedParametersFilename;
@@ -92,7 +97,7 @@ namespace RvtMcp.Plugin.Handlers
             DefinitionFile defFile = null;
             try
             {
-                if (!string.IsNullOrEmpty(customPath))
+                if (hasCustomPath)
                 {
                     app.Application.SharedParametersFilename = customPath;
                 }
@@ -100,7 +105,7 @@ namespace RvtMcp.Plugin.Handlers
             }
             finally
             {
-                if (!string.IsNullOrEmpty(customPath))
+                if (hasCustomPath)
                 {
                     app.Application.SharedParametersFilename = originalFilename;
                 }

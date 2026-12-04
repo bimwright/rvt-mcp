@@ -64,6 +64,7 @@
     <Compile Include="..\..\src\shared\Handlers\Sheets\SheetPointInput.cs" Link="Shared\Handlers\Sheets\SheetPointInput.cs" />
     <Compile Include="..\..\src\shared\Handlers\Views\ViewOrientationMath.cs" Link="Shared\Handlers\Views\ViewOrientationMath.cs" />
     <Compile Include="..\..\src\shared\Security\PathAllowlist.cs" Link="Shared\Security\PathAllowlist.cs" />
+    <Compile Include="..\..\src\shared\Security\ExportPathPolicy.cs" Link="Shared\Security\ExportPathPolicy.cs" />
     <Compile Include="..\..\src\shared\Security\DiscoveryPublisher.cs" Link="Shared\Security\DiscoveryPublisher.cs" />
     <Compile Include="..\..\src\shared\Security\AuthToken.cs" Link="Shared\Security\AuthToken.cs" />
     <Compile Include="..\..\src\shared\Transport\ITransportServer.cs" Link="Shared\Transport\ITransportServer.cs" />

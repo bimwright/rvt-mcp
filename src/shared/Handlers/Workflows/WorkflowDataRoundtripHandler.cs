@@ -71,19 +71,17 @@ namespace RvtMcp.Plugin.Handlers
 
             var requiresExport = mode == "export_only" || mode == "export_then_import";
             var requiresImport = mode == "import_only" || mode == "export_then_import";
+            var allowedExts = new[] { ".json", ".csv" };
             if (requiresExport)
             {
-                var error = WorkflowSupport.ValidateRootedPath(exportPath, "export_path", true);
+                var error = WorkflowSupport.ValidateRootedPath(exportPath, "export_path", allowedExts, requireParent: true);
                 if (error != null)
                     return CommandResult.Fail(error);
-                var ext = (Path.GetExtension(exportPath) ?? string.Empty).ToLowerInvariant();
-                if (ext != ".json" && ext != ".csv")
-                    return CommandResult.Fail("export_path must end with .json or .csv.");
             }
 
             if (requiresImport)
             {
-                var error = WorkflowSupport.ValidateRootedPath(importPath, "import_path", false, true);
+                var error = WorkflowSupport.ValidateRootedPath(importPath, "import_path", allowedExts, requireParent: false, requireExistingFile: true);
                 if (error != null)
                     return CommandResult.Fail(error);
             }

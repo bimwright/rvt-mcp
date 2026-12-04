@@ -67,12 +67,9 @@ namespace RvtMcp.Plugin.Handlers
 
             if (!string.IsNullOrWhiteSpace(outputPath))
             {
-                var error = WorkflowSupport.ValidateRootedPath(outputPath, "output_path", true);
+                var error = WorkflowSupport.ValidateRootedPath(outputPath, "output_path", new[] { ".json", ".csv" }, requireParent: true);
                 if (error != null)
                     return CommandResult.Fail(error);
-                var ext = (Path.GetExtension(outputPath) ?? string.Empty).ToLowerInvariant();
-                if (ext != ".json" && ext != ".csv")
-                    return CommandResult.Fail("output_path must end with .json or .csv.");
             }
 
             if (categoryNames == null || categoryNames.Length == 0)

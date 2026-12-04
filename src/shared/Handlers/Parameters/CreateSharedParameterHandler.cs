@@ -74,10 +74,23 @@ namespace RvtMcp.Plugin.Handlers
                 targetGuid = Guid.NewGuid();
             }
 
-            if (!string.IsNullOrEmpty(customPath) && !Path.IsPathRooted(customPath))
-                return CommandResult.Fail("sharedParameterFilePath must be an absolute path.");
+            string defaultSharedParamPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Bimwright", "rvt-mcp", "shared-parameters.txt");
 
-            string resolvedPath = customPath;
+            if (!string.IsNullOrWhiteSpace(customPath))
+            {
+                var pathError = ExportPathPolicy.ValidateWriteFilePath(
+                    customPath,
+                    "sharedParameterFilePath",
+                    new[] { ".txt" },
+                    requireParentExists: false,
+                    allowedExactPaths: new[] { defaultSharedParamPath });
+                if (pathError != null)
+                    return CommandResult.Fail(pathError);
+            }
+
+            string resolvedPath = string.IsNullOrWhiteSpace(customPath) ? null : customPath;
             if (string.IsNullOrEmpty(resolvedPath))
             {
                 resolvedPath = app.Application.SharedParametersFilename;
@@ -88,9 +101,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 if (createFileIfMissing)
                 {
-                    string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                    string dir = Path.Combine(localApp, "Bimwright", "rvt-mcp");
-                    resolvedPath = Path.Combine(dir, "shared-parameters.txt");
+                    resolvedPath = defaultSharedParamPath;
                 }
                 else
                 {

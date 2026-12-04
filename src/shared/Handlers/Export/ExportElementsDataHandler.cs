@@ -59,31 +59,22 @@ namespace RvtMcp.Plugin.Handlers
             if (string.IsNullOrWhiteSpace(outputPath))
                 return CommandResult.Fail("output_path is required.");
 
-            if (!Path.IsPathRooted(outputPath))
-                return CommandResult.Fail("output_path must be an absolute rooted path: " + outputPath);
-
-            string parentDir;
-            try
-            {
-                parentDir = Path.GetDirectoryName(outputPath);
-            }
-            catch (Exception ex)
-            {
-                return CommandResult.Fail("output_path is not a valid file path: " + ex.Message);
-            }
-
-            if (string.IsNullOrEmpty(parentDir) || !Directory.Exists(parentDir))
-                return CommandResult.Fail("output_path parent directory does not exist: " + (parentDir ?? "<null>"));
-
-            // Resolve format: explicit parameter wins, otherwise infer from extension, default json.
+            // Resolve format: explicit parameter wins, otherwise infer from .csv/.json extension.
             var format = (request.Value<string>("format") ?? string.Empty).Trim().ToLowerInvariant();
             if (format.Length == 0)
             {
-                var ext = (Path.GetExtension(outputPath) ?? string.Empty).Trim().ToLowerInvariant();
-                format = ext == ".csv" ? "csv" : "json";
+                string ext;
+                try { ext = (Path.GetExtension(outputPath) ?? string.Empty).Trim().ToLowerInvariant(); }
+                catch { ext = string.Empty; }
+                format = ext == ".csv" ? "csv" : ext == ".json" ? "json" : string.Empty;
             }
             if (format != "json" && format != "csv")
-                return CommandResult.Fail("format must be 'json' or 'csv' (got '" + format + "').");
+                return CommandResult.Fail("format must be 'json' or 'csv' and output_path must end with .json or .csv.");
+
+            var allowedExts = format == "csv" ? new[] { ".csv" } : new[] { ".json" };
+            var pathError = ExportPathPolicy.ValidateWriteFilePath(outputPath, "output_path", allowedExts, requireParentExists: true);
+            if (pathError != null)
+                return CommandResult.Fail(pathError);
 
             var matchedCategory = CategoryLookup.FindByName(doc, categoryName);
             BuiltInCategory? matchedBic = matchedCategory == null ? (BuiltInCategory?)null : CategoryLookup.ToBuiltIn(matchedCategory);

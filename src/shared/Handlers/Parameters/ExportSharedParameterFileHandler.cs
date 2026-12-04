@@ -35,10 +35,15 @@ namespace RvtMcp.Plugin.Handlers
             var includeRawLines = request.Value<bool?>("includeRawLines") ?? false;
             var includeBindings = request.Value<bool?>("includeBindings") ?? true;
 
-            if (!string.IsNullOrEmpty(customPath) && !Path.IsPathRooted(customPath))
-                return CommandResult.Fail("sharedParameterFilePath must be an absolute path.");
+            var hasCustomPath = !string.IsNullOrWhiteSpace(customPath);
+            if (hasCustomPath)
+            {
+                var pathError = ExportPathPolicy.ValidateReadFilePath(customPath, "sharedParameterFilePath", new[] { ".txt" }, requireExists: false);
+                if (pathError != null)
+                    return CommandResult.Fail(pathError);
+            }
 
-            string resolvedPath = customPath;
+            string resolvedPath = hasCustomPath ? customPath : null;
             if (string.IsNullOrEmpty(resolvedPath))
             {
                 resolvedPath = app.Application.SharedParametersFilename;
@@ -104,7 +109,7 @@ namespace RvtMcp.Plugin.Handlers
 
             try
             {
-                if (!string.IsNullOrEmpty(customPath))
+                if (hasCustomPath)
                 {
                     app.Application.SharedParametersFilename = customPath;
                 }
@@ -116,7 +121,7 @@ namespace RvtMcp.Plugin.Handlers
             }
             finally
             {
-                if (!string.IsNullOrEmpty(customPath))
+                if (hasCustomPath)
                 {
                     app.Application.SharedParametersFilename = originalFilename;
                 }

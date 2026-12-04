@@ -59,15 +59,9 @@ namespace RvtMcp.Plugin.Handlers
             var sheetNumberFilter = request.Value<string>("sheet_number_filter");
 
             // Validate output folder.
-            if (string.IsNullOrWhiteSpace(outputFolder))
-                return BuildErrorDto(null, outputFolder, "Parameter 'output_folder' is required.");
-
-            if (!Path.IsPathRooted(outputFolder))
-                return BuildErrorDto(null, outputFolder,
-                    "output_folder must be an absolute path (e.g. C:\\... or D:\\...). Relative paths are rejected.");
-
-            if (!Directory.Exists(outputFolder))
-                return BuildErrorDto(null, outputFolder, "output_folder does not exist: " + outputFolder);
+            var folderError = ExportPathPolicy.ValidateWriteFolderPath(outputFolder, "output_folder", requireExists: true);
+            if (folderError != null)
+                return BuildErrorDto(null, outputFolder, folderError);
 
             // Validate format.
             if (string.IsNullOrWhiteSpace(formatRaw))
