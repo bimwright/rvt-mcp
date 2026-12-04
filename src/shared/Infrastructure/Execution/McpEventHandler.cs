@@ -198,7 +198,8 @@ namespace RvtMcp.Plugin
                     }
 
                     CommandResult result;
-                    failureScope = Failures.FailureControl.Begin(app, request, runtimeConfig.WarningPolicyOrDefault);
+                    failureScope = Failures.FailureControl.Begin(app, request, runtimeConfig.WarningPolicyOrDefault,
+                        runtimeConfig.FailureElementIndexLimitOrDefault);
                     Failures.FailureControl.ThrowIfStopped();
                     var surveySnapshot = Survey.SurveyHistoryBridge.Before(app, request, runtimeConfig.EnableChangeHistoryOrDefault);
                     using (ReportExecutionContext.Enter(request.ReportContext))

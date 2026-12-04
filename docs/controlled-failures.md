@@ -27,6 +27,12 @@ The row uses **Apply / Discard**, persists when Settings reopens, and affects th
 
 For explicit client overrides, CLI wins over client environment. Otherwise the host rereads its shared JSON/Revit environment for each call; a gateway's startup JSON value is not forwarded as a frozen override. A Revit-process environment override is displayed in Settings and disables editing that row. The resolved policy is snapshotted for the operation and recorded as `warningPolicy` in the operation, incidents and `_failure`/`_operation` receipts (response-size limits may omit optional metadata).
 
+### Large models and the existing-element index
+
+Before an MCP write runs, the host add-in maintains a live index of existing host-document element IDs (instances and types) so Revit warning messages can separate pre-existing elements from elements created during the current operation. One configured limit controls both initial indexing and incremental `DocumentChanged` updates: default **`200000`** elements, opt-in **`1`-`5000000`** via `"failureElementIndexLimit"` in `rvtmcp.config.json`, `BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT`, or `--failure-element-index-limit <n>` (for example `1000000` for large production models). Changes apply to the next MCP call without restarting Revit, and a document whose element count drops below the limit or whose limit is raised automatically builds a fresh baseline on the next write without reopening the model.
+
+When a document exceeds the configured limit, the index is not considered complete and warnings still roll back with `FAILURE_CAPTURE_INCOMPLETE`. In that case, `_failure.elementIndex` and `_operation.elementIndex` report `complete`, `elementCount`, `limit`, `limitExceeded`, and `needsFreshBaseline`, and `nextStep` names the limit and configuration keys.
+
 ## Review records and command admission
 
 **Old Issues do not lock later MCP commands or repeated requests.** Open incidents, uncertain/partial outcomes, old incomplete captures, historical pending files and identity-review findings remain available for inspection without rejecting a new command. The current operation still uses the existing transaction policy: an unapproved warning or Revit error requests rollback, a stopped batch does not continue its remaining edits, and a current persistence/capture failure is reported. A previous initialization/storage error is rechecked when a new write starts rather than retained as a permanent lock.

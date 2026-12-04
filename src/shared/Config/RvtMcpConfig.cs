@@ -44,6 +44,7 @@ namespace RvtMcp.Plugin
         public const string EnvMaxResponseBytes = "BIMWRIGHT_MAX_RESPONSE_BYTES";
         public const string EnvSpillRetentionHours = "BIMWRIGHT_SPILL_RETENTION_HOURS";
         public const string EnvWarningPolicy = "BIMWRIGHT_WARNING_POLICY";
+        public const string EnvFailureElementIndexLimit = "BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT";
 
         public const bool DefaultReadOnly                  = false;
         public const bool DefaultAllowLanBind              = false;
@@ -60,6 +61,9 @@ namespace RvtMcp.Plugin
         public const int MaxReportRetentionDays            = 3650;
         public const int DefaultSpillRetentionHours        = 36;
         public const int MaxSpillRetentionHours            = 24 * 365;
+        public const int DefaultFailureElementIndexLimit   = FailureElementIndex.DefaultLimit;
+        public const int MinFailureElementIndexLimit       = FailureElementIndex.MinLimit;
+        public const int MaxFailureElementIndexLimit       = FailureElementIndex.MaxLimit;
 
         [JsonProperty("target")]
         public string Target { get; set; }
@@ -92,6 +96,19 @@ namespace RvtMcp.Plugin
         // choices travel; the host rereads the shared JSON at the start of each MCP call.
         [JsonIgnore]
         internal string WarningPolicyRuntimeOverride { get; set; }
+
+        /// <summary>
+        /// Maximum host-document element count indexed before MCP writes to classify existing
+        /// elements in Revit failure messages (1-5000000, default 200000). Read leniently so
+        /// malformed values fall back to the default without discarding other settings.
+        /// </summary>
+        [JsonProperty("failureElementIndexLimit")]
+        public JToken FailureElementIndexLimit { get; set; }
+        [JsonIgnore]
+        public int FailureElementIndexLimitOrDefault => NormalizeFailureElementIndexLimit(FailureElementIndexLimit);
+        // Same host-ownership contract as WarningPolicy: only explicit gateway env/CLI overrides travel.
+        [JsonIgnore]
+        internal int? FailureElementIndexLimitRuntimeOverride { get; set; }
 
         [JsonProperty("responseWarnBytes")]
         public int? ResponseWarnBytes { get; set; }
@@ -274,6 +291,23 @@ namespace RvtMcp.Plugin
             return hours >= 1 && hours <= MaxSpillRetentionHours ? hours : (int?)null;
         }
 
+        public static int NormalizeFailureElementIndexLimit(JToken value)
+        {
+            if (value == null || (value.Type != JTokenType.Integer && value.Type != JTokenType.String))
+                return DefaultFailureElementIndexLimit;
+            var limit = ParseFailureElementIndexLimit(value.Type == JTokenType.String
+                ? value.Value<string>() : value.ToString(Formatting.None));
+            return limit ?? DefaultFailureElementIndexLimit;
+        }
+
+        internal static int? ParseFailureElementIndexLimit(string text)
+        {
+            if (!int.TryParse(text?.Trim(), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var limit))
+                return null;
+            return limit >= MinFailureElementIndexLimit && limit <= MaxFailureElementIndexLimit ? limit : (int?)null;
+        }
+
         private static int PositiveBytes(int? value, int fallback, string name)
         {
             if (value.HasValue && value.Value < 1024)
@@ -307,7 +341,9 @@ namespace RvtMcp.Plugin
                 ResponseBudgetBytes = ResponseBudgetBytesOrDefault,
                 MaxResponseBytes = MaxResponseBytesOrDefault,
                 SpillRetentionHours = new JValue(SpillRetentionHoursOrDefault),
-                WarningPolicy = WarningPolicyRuntimeOverride == null ? null : new JValue(WarningPolicyRuntimeOverride)
+                WarningPolicy = WarningPolicyRuntimeOverride == null ? null : new JValue(WarningPolicyRuntimeOverride),
+                FailureElementIndexLimit = FailureElementIndexLimitRuntimeOverride.HasValue
+                    ? new JValue(FailureElementIndexLimitRuntimeOverride.Value) : null
             };
         }
 
@@ -332,6 +368,8 @@ namespace RvtMcp.Plugin
             result.SpillRetentionHours = runtime.SpillRetentionHours ?? SpillRetentionHours;
             if (runtime.WarningPolicy != null && runtime.WarningPolicy.Type != JTokenType.Null)
                 result.WarningPolicy = new JValue(runtime.WarningPolicyOrDefault);
+            if (runtime.FailureElementIndexLimit != null && runtime.FailureElementIndexLimit.Type != JTokenType.Null)
+                result.FailureElementIndexLimit = new JValue(runtime.FailureElementIndexLimitOrDefault);
             result.ValidateResponseLimits();
             return result;
         }
@@ -483,6 +521,9 @@ namespace RvtMcp.Plugin
             ApplySpillRetention(config, lookup(EnvSpillRetentionHours), EnvSpillRetentionHours);
             var warningPolicy = lookup(EnvWarningPolicy);
             if (warningPolicy != null) ApplyWarningPolicyOverride(config, warningPolicy);
+            var failureElementIndexLimit = lookup(EnvFailureElementIndexLimit);
+            if (failureElementIndexLimit != null)
+                ApplyFailureElementIndexLimitOverride(config, failureElementIndexLimit, EnvFailureElementIndexLimit);
 
             var allowLan = ParseBool(lookup(EnvAllowLanBind));
             if (allowLan.HasValue) config.AllowLanBind = allowLan;
@@ -596,6 +637,10 @@ namespace RvtMcp.Plugin
                         ApplyWarningPolicyOverride(config, i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
                             ? args[++i] : null);
                         break;
+                    case "--failure-element-index-limit":
+                        ApplyFailureElementIndexLimitOverride(config, i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                            ? args[++i] : null, arg);
+                        break;
                     case "--allow-lan-bind":
                         config.AllowLanBind = true;
                         break;
@@ -685,6 +730,16 @@ namespace RvtMcp.Plugin
             config.WarningPolicyRuntimeOverride = mode;
         }
 
+        private static void ApplyFailureElementIndexLimitOverride(RvtMcpConfig config, string text, string source)
+        {
+            var parsed = ParseFailureElementIndexLimit(text);
+            var effective = parsed ?? DefaultFailureElementIndexLimit;
+            config.FailureElementIndexLimit = new JValue(effective);
+            config.FailureElementIndexLimitRuntimeOverride = effective;
+            if (!parsed.HasValue)
+                Console.Error.WriteLine($"[rvt-mcp] {source}: '{text}' is not {MinFailureElementIndexLimit}-{MaxFailureElementIndexLimit} elements; using {DefaultFailureElementIndexLimit}.");
+        }
+
         private static int ReadBytes(string[] args, ref int index)
         {
             var flag = args[index];
@@ -739,6 +794,7 @@ namespace RvtMcp.Plugin
             public bool? PersistSendCodeBodies { get; set; }
             public bool? CacheSendCodeBodies { get; set; }
             public string WarningPolicy { get; set; }
+            public int? FailureElementIndexLimit { get; set; }
         }
 
         public sealed class ApplyFailure
@@ -792,6 +848,16 @@ namespace RvtMcp.Plugin
                 return false;
             }
             return TryUpdateConfig(configFilePath, root => root["warningPolicy"] = WarningPolicyModes.Normalize(policy), out error);
+        }
+
+        public static bool TrySaveFailureElementIndexLimit(int limit, out string error, string configFilePath = null)
+        {
+            if (limit < MinFailureElementIndexLimit || limit > MaxFailureElementIndexLimit)
+            {
+                error = $"Failure element index limit must be between {MinFailureElementIndexLimit} and {MaxFailureElementIndexLimit}.";
+                return false;
+            }
+            return TryUpdateConfig(configFilePath, root => root["failureElementIndexLimit"] = limit, out error);
         }
 
         public static bool TrySaveShowBranding(bool show, out string error, string configFilePath = null)
@@ -1132,6 +1198,15 @@ namespace RvtMcp.Plugin
                 string error;
                 if (TrySaveWarningPolicy(patch.WarningPolicy, out error, configFilePath)) result.Applied.Add("warningPolicy");
                 else result.Failed.Add(new ApplyFailure("warningPolicy", error));
+            }
+
+            if (patch.FailureElementIndexLimit.HasValue)
+            {
+                string error;
+                if (TrySaveFailureElementIndexLimit(patch.FailureElementIndexLimit.Value, out error, configFilePath))
+                    result.Applied.Add("failureElementIndexLimit");
+                else
+                    result.Failed.Add(new ApplyFailure("failureElementIndexLimit", error));
             }
             return result;
         }

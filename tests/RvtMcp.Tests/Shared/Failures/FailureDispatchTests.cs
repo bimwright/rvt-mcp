@@ -127,6 +127,7 @@ private readonly Dictionary<FakeDocument,DocumentState> Documents = new Dictiona
 private readonly HashSet<string> UncertainModels = new HashSet<string>();
 private readonly FailureOperation Operation = new FailureOperation { Tool="send_code_to_revit", RequestHash="same_request" };
 private readonly List<FailureIncident> Incidents = new List<FailureIncident>();
+private readonly Dictionary<string, FailureElementIndexStatus> _elementIndexStatuses = new Dictionary<string, FailureElementIndexStatus>(StringComparer.Ordinal);
 private const string HostInstanceId="host";
 private sealed class DialogBuffer { public JObject Take(string key) => null; }
 private readonly DialogBuffer UserDialogs = new DialogBuffer();
@@ -139,6 +140,7 @@ private readonly List<JObject> WindowsWithoutModel = new List<JObject>();
 private DocumentState State(FakeDocument document, bool refresh=false) => _state;
 private static string Revision(DocumentState state) => "revision";
 private void IndexAndBaseline(DocumentState state) { Indexed=true; }
+private void AttachExistingOpenIndexes(string activeScopeKey) { }
 public static object[] Run(FailureLedgerStore store, FailureModel model, bool oldStorageError) {
     var scope=new DispatchProbe { Store=store, _state=new DocumentState { Model=model },
         _storageError=oldStorageError ? "FAILURE_STORAGE_FAILED" : null };

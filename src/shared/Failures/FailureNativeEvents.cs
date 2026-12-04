@@ -209,11 +209,13 @@ namespace RvtMcp.Plugin.Failures
                 var added = args.GetAddedElementIds();
                 var deleted = args.GetDeletedElementIds();
                 var modified = args.GetModifiedElementIds();
-                if (state.ElementIndexComplete)
+                if (state.ElementIndex.IsComplete)
                 {
-                    foreach (var id in deleted) state.Elements.Remove(RevitCompat.GetId(id));
-                    foreach (var id in added) state.Elements.Add(RevitCompat.GetId(id));
-                    if (state.Elements.Count > 200000) { state.Elements.Clear(); state.ElementIndexComplete = false; }
+                    var activeBefore = Scoped() ? Active.TryGetBeforeIndex(state.Model?.ModelScopeKey) : null;
+                    if (!state.ElementIndex.ApplyDocumentChanges(added.Select(RevitCompat.GetId), deleted.Select(RevitCompat.GetId), activeBefore)
+                        && Scoped() && state.Model != null)
+                        Active.RecordElementIndexStatus(state.Model.ModelScopeKey, activeBefore != null
+                            ? activeBefore.Status : state.ElementIndex.CaptureStatus(Active.ElementIndexLimit));
                 }
                 Invalidate(state);
                 if (!Scoped()) return;

@@ -106,7 +106,7 @@ public class LocationPoint {public XYZ Point;}
 public class Named {public string Name;}
 public class Element {public object Location; public Named Category; public ElementId LevelId; public ElementId GetTypeId()=>null; public string Name;}
 public class Document {public Element GetElement(ElementId id)=>null;}
-public class DocumentState {public FailureModel Model;public Document Document=new Document();}
+public class DocumentState {public FailureModel Model;public Document Document=new Document();public FailureElementIndex ElementIndex=new FailureElementIndex();}
 public class FailureDefinitionId {public Guid Guid=Guid.Parse("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9");}
 public class NativeFailure {
  public FailureSeverity Severity;
@@ -134,8 +134,10 @@ FailureLedgerStore Store;
 FailureOperation Operation=new FailureOperation {Tool="create_wall",RequestHash="request",DocumentRevision="revision"};
 DocumentState _state;
 readonly List<FailureIncident> Incidents=new List<FailureIncident>();
-readonly Dictionary<string,HashSet<long>> _before=new Dictionary<string,HashSet<long>>();
-readonly HashSet<string> _completeBefore=new HashSet<string>(),_snapshotKeys=new HashSet<string>(),UncertainModels=new HashSet<string>();
+readonly int ElementIndexLimit=FailureElementIndex.DefaultLimit;
+readonly Dictionary<string,BeforeEditElementIndex> _beforeIndexes=new Dictionary<string,BeforeEditElementIndex>(StringComparer.Ordinal);
+readonly Dictionary<string,FailureElementIndexStatus> _elementIndexStatuses=new Dictionary<string,FailureElementIndexStatus>(StringComparer.Ordinal);
+readonly HashSet<string> _snapshotKeys=new HashSet<string>(),UncertainModels=new HashSet<string>();
 readonly RequestInfo Request=new RequestInfo();
 readonly DialogBuffer UserDialogs=new DialogBuffer();
 int _capturedMessages,_capturedReferences,_capturedBytes,_cycle;
@@ -158,8 +160,10 @@ public static object[] Run(FailureLedgerStore store,FailureModel model,string po
  var probe=new Probe {Store=store,_state=new DocumentState {Model=model}};
  probe.Operation.WarningPolicy=policy;
  probe.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
- probe._before[model.ModelScopeKey]=new HashSet<long> {11};
- if(!incomplete)probe._completeBefore.Add(model.ModelScopeKey);
+ if(!incomplete) {
+  probe._state.ElementIndex.EnsureIndexed(probe.ElementIndexLimit,()=>1,()=>new long[]{11});
+  probe._beforeIndexes[model.ModelScopeKey]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
+ }
  var accessor=new FailuresAccessor {Failure=new NativeFailure {Severity=(FailureSeverity)Enum.Parse(typeof(FailureSeverity),severity)}};
  var result=probe.Process(accessor,"preprocessor");
  probe.Operation.Execution="completed";probe.Operation.Outcome=result==FailureProcessingResult.Continue?"committed":"rolled_back";

@@ -48,6 +48,7 @@
     <Compile Include="../../src/shared/Views/FailureIssuesContext.cs" Link="FailureIssuesContext.cs" />
     <Compile Include="../../src/shared/Views/FailureDecisionReviewWindow.cs" Link="FailureDecisionReviewWindow.cs" />
     <Compile Include="../../src/shared/Failures/FailureContracts.cs" Link="FailureContracts.cs" />
+    <Compile Include="../../src/shared/Failures/FailureElementIndex.cs" Link="FailureElementIndex.cs" />
     <Compile Include="../../src/shared/Failures/FailurePolicy.cs" Link="FailurePolicy.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToolActivityClassifier.cs" Link="ToolActivityClassifier.cs" />
     <Compile Include="../../src/shared/Infrastructure/ToolReadPolicy.cs" Link="ToolReadPolicy.cs" />
