@@ -166,14 +166,251 @@ namespace RvtMcp.Tests
             Assert.Null(result);
         }
 
-        [Fact]
-        public void LoadFromJsonFile_MalformedJson_ReturnsNull()
+        [Theory]
+        [InlineData("{not-valid-json")]
+        [InlineData("[]")]
+        [InlineData("[{\"id\":1}]")]
+        [InlineData("\"just a string\"")]
+        [InlineData("42")]
+        [InlineData("true")]
+        [InlineData("null")]
+        [InlineData("")]
+        [InlineData("   \r\n  ")]
+        [InlineData("element_id,Mark\n101,W1\n")]
+        [InlineData("{} trailing")]
+        [InlineData("{}{}")]
+        [InlineData("{\"readOnly\":true,\"readOnly\":false}")]
+        [InlineData("{\"enableSendCode\":false,\"EnableSendCode\":true}")]
+        [InlineData("{\"readOnly\":\"not-a-bool\"}")]
+        [InlineData("{\"readOnly\":\"false\"}")]
+        [InlineData("{\"readOnly\":0}")]
+        [InlineData("{\"enableSendCode\":\"true\"}")]
+        [InlineData("{\"enableToolbaker\":1}")]
+        [InlineData("{\"enableAdaptiveBake\":\"1\"}")]
+        [InlineData("{\"allowLanBind\":1}")]
+        [InlineData("{\"toolsets\":\"all\"}")]
+        [InlineData("{\"responseWarnBytes\":500}")]
+        [InlineData("{\"responseWarnBytes\":900000,\"responseBudgetBytes\":700000}")]
+        [InlineData("{\"responseWarnBytes\":99999999999999999999999}")]
+        public void LoadFromJsonFile_CorruptOrNonObjectJson_FailsClosed(string content)
         {
             var path = Path.GetTempFileName();
             try
             {
-                File.WriteAllText(path, "{not-valid-json");
-                Assert.Null(RvtMcpConfig.LoadFromJsonFile(path));
+                File.WriteAllText(path, content);
+                var config = RvtMcpConfig.LoadFromJsonFile(path);
+                Assert.NotNull(config);
+                Assert.True(config.IsConfigCorrupt);
+                Assert.Contains("CONFIG_CORRUPT", config.ConfigLoadError);
+                Assert.Equal(config.ConfigLoadError, BakeRedactor.RedactForBake(config.ConfigLoadError));
+                Assert.True(config.ReadOnlyOrDefault);
+                Assert.False(config.EnableSendCodeOrDefault);
+                Assert.False(config.EnableToolbakerOrDefault);
+                Assert.False(config.EnableAdaptiveBakeOrDefault);
+                Assert.False(config.AllowLanBindOrDefault);
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void LoadFromJsonFile_EmptyJsonObject_SucceedsWithDefaults()
+        {
+            var path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, "{}");
+                var config = RvtMcpConfig.LoadFromJsonFile(path);
+                Assert.NotNull(config);
+                Assert.False(config.IsConfigCorrupt);
+                Assert.Null(config.ConfigLoadError);
+                Assert.False(config.ReadOnlyOrDefault);
+                Assert.True(config.EnableSendCodeOrDefault);
+                Assert.True(config.EnableToolbakerOrDefault);
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void LoadFromJsonFile_LockedOrUnreadableFile_FailsClosed()
+        {
+            var path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, "{\"readOnly\":true}");
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    var config = RvtMcpConfig.LoadFromJsonFile(path);
+                    Assert.NotNull(config);
+                    Assert.True(config.IsConfigCorrupt);
+                    Assert.Contains("CONFIG_CORRUPT", config.ConfigLoadError);
+                    Assert.Equal(config.ConfigLoadError, BakeRedactor.RedactForBake(config.ConfigLoadError));
+                    Assert.True(config.ReadOnlyOrDefault);
+                    Assert.False(config.EnableSendCodeOrDefault);
+                    Assert.False(config.EnableToolbakerOrDefault);
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void TypeCorruptConfig_IsNotMutatedOrUnlockedByCliOrTrySave()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "rvtmcp-type-corrupt-" + Path.GetRandomFileName() + ".json");
+            const string original = "{\"readOnly\":\"not-a-bool\",\"enableToast\":\"bad\"}";
+            try
+            {
+                File.WriteAllText(path, original);
+
+                var loaded = RvtMcpConfig.Load(
+                    new[] { "--persist-send-code-bodies", "--enable-send-code" },
+                    path,
+                    EnvLookup(new Dictionary<string, string>
+                    {
+                        [RvtMcpConfig.EnvPersistSendCodeBodies] = "true",
+                    }));
+
+                Assert.True(loaded.IsConfigCorrupt);
+                Assert.False(loaded.IsPersistSendCodeBodiesActive());
+                Assert.Equal(original, File.ReadAllText(path));
+
+                Assert.False(RvtMcpConfig.TrySaveEnableToast(true, out var saveError, path));
+                Assert.False(string.IsNullOrWhiteSpace(saveError));
+                Assert.Equal(original, File.ReadAllText(path));
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Health_reports_config_corrupt_when_server_config_is_corrupt()
+        {
+            var prevConfig = RvtMcp.Server.ServerState.Config;
+            var prevSend = RvtMcp.Server.ToolGateway.SendOverride;
+            try
+            {
+                RvtMcp.Server.ServerState.Config = RvtMcpConfig.CreateFailClosed("CONFIG_CORRUPT: configuration file is not valid JSON.");
+                RvtMcp.Server.ToolGateway.SendOverride = (cmd, _, _) =>
+                    System.Threading.Tasks.Task.FromResult(Newtonsoft.Json.Linq.JObject.Parse("{\"ok\":true}"));
+
+                var result = await RvtMcp.Server.HealthTools.Probe(
+                    checkUpdates: false,
+                    System.Threading.CancellationToken.None,
+                    new RvtMcp.Server.ReleaseUpdateCheck(),
+                    new Newtonsoft.Json.Linq.JObject());
+
+                var textBlock = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(result.Content[0]);
+                var payload = Newtonsoft.Json.Linq.JObject.Parse(textBlock.Text);
+                Assert.Equal(true, payload["config"]?.Value<bool>("corrupt"));
+                Assert.Equal("CONFIG_CORRUPT", payload["config"]?.Value<string>("code"));
+            }
+            finally
+            {
+                RvtMcp.Server.ServerState.Config = prevConfig;
+                RvtMcp.Server.ToolGateway.SendOverride = prevSend;
+            }
+        }
+
+        [Fact]
+        public void LoadFromJsonFile_ValidUtf8Bom_Succeeds()
+        {
+            var path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, "{\"readOnly\":true}", new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                var config = RvtMcpConfig.LoadFromJsonFile(path);
+                Assert.NotNull(config);
+                Assert.False(config.IsConfigCorrupt);
+                Assert.True(config.ReadOnlyOrDefault);
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void LoadFromJsonFile_DirectoryAtConfigPath_FailsClosed()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "rvtmcp-corrupt-dir-" + Path.GetRandomFileName());
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var config = RvtMcpConfig.LoadFromJsonFile(dir);
+                Assert.NotNull(config);
+                Assert.True(config.IsConfigCorrupt);
+                Assert.True(config.ReadOnlyOrDefault);
+                Assert.False(config.EnableSendCodeOrDefault);
+            }
+            finally { Directory.Delete(dir, recursive: true); }
+        }
+
+        [Fact]
+        public void Load_And_LoadReadOnly_CorruptConfig_CannotBeRelaxedByEnvCliOrRuntimeOptions()
+        {
+            var path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, "element_id,Mark\n1,D1\n");
+                var relaxEnv = EnvLookup(new Dictionary<string, string>
+                {
+                    [RvtMcpConfig.EnvReadOnly] = "false",
+                    [RvtMcpConfig.EnvEnableSendCode] = "true",
+                    [RvtMcpConfig.EnvEnableToolbaker] = "true",
+                    [RvtMcpConfig.EnvEnableAdaptiveBake] = "true",
+                    [RvtMcpConfig.EnvAllowLanBind] = "true",
+                });
+                var relaxCli = new[]
+                {
+                    "--enable-send-code",
+                    "--enable-toolbaker",
+                    "--enable-adaptive-bake",
+                    "--allow-lan-bind",
+                };
+
+                var loaded = RvtMcpConfig.Load(relaxCli, path, relaxEnv);
+                Assert.True(loaded.IsConfigCorrupt);
+                Assert.True(loaded.ReadOnlyOrDefault);
+                Assert.False(loaded.EnableSendCodeOrDefault);
+                Assert.False(loaded.EnableToolbakerOrDefault);
+                Assert.False(loaded.EnableAdaptiveBakeOrDefault);
+                Assert.False(loaded.AllowLanBindOrDefault);
+
+                var readOnlyLoaded = RvtMcpConfig.LoadReadOnly(path, relaxEnv);
+                var openRuntime = new RvtMcpConfig
+                {
+                    ReadOnly = false,
+                    EnableSendCode = true,
+                    EnableToolbaker = true,
+                    EnableAdaptiveBake = true,
+                };
+                var merged = readOnlyLoaded.WithRuntimeOptions(openRuntime);
+                Assert.True(merged.IsConfigCorrupt);
+                Assert.True(merged.ReadOnlyOrDefault);
+                Assert.False(merged.EnableSendCodeOrDefault);
+                Assert.False(merged.EnableToolbakerOrDefault);
+                Assert.False(merged.EnableAdaptiveBakeOrDefault);
+
+                Assert.Contains("CONFIG_CORRUPT", ToolReadPolicy.Rejection("create_level", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+                Assert.Contains("CONFIG_CORRUPT", ToolReadPolicy.Rejection("send_code_to_revit", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+                Assert.Contains("CONFIG_CORRUPT", ToolReadPolicy.Rejection("run_baked_tool", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+                Assert.Contains("CONFIG_CORRUPT", ToolReadPolicy.Rejection("apply_bake", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+                Assert.Contains("CONFIG_CORRUPT", ToolReadPolicy.Rejection("batch_execute", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+                Assert.Contains("CONFIG_CORRUPT", ToolReadPolicy.Rejection("open_model", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+                Assert.Contains("CONFIG_CORRUPT", ToolReadPolicy.Rejection("list_baked_tools", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+                Assert.Null(ToolReadPolicy.Rejection("get_document_state", merged.ReadOnlyOrDefault,
+                    merged.EnableSendCodeOrDefault, merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault, merged.IsConfigCorrupt));
+
+                // Server toolset/catalog resolution drops toolbaker and write tools under corrupt config.
+                var toolsets = RvtMcp.Server.ToolsetFilter.Resolve(loaded);
+                Assert.DoesNotContain("toolbaker", toolsets);
+                var catalog = RvtMcp.Server.ServerToolCatalogBuilder.Build(toolsets, loaded);
+                Assert.DoesNotContain(catalog.Tools, t => t.McpName == "revit_send_code_to_revit" || t.McpName == "revit_batch_execute" || t.McpName == "revit_run_baked_tool");
             }
             finally { File.Delete(path); }
         }

@@ -50,7 +50,8 @@ namespace RvtMcp.Server
                 config?.ReadOnlyOrDefault ?? false,
                 config?.EnableSendCodeOrDefault ?? true,
                 config?.EnableToolbakerOrDefault ?? true,
-                config == null ? true : config.EnableAdaptiveBakeOrDefault);
+                config == null ? true : config.EnableAdaptiveBakeOrDefault,
+                config?.IsConfigCorrupt ?? false);
             if (rejection != null) throw new InvalidOperationException(rejection);
             var sendOverride = SendOverride;
             if (sendOverride != null)

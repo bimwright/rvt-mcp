@@ -104,7 +104,8 @@ namespace RvtMcp.Plugin
                     }
                     runtimeConfig = RvtMcpConfig.LoadReadOnly().WithRuntimeOptions(request.RuntimeOptions);
                     var rejection = ToolReadPolicy.Rejection(request.CommandName, runtimeConfig.ReadOnlyOrDefault,
-                        runtimeConfig.EnableSendCodeOrDefault, runtimeConfig.EnableToolbakerOrDefault, runtimeConfig.EnableAdaptiveBakeOrDefault);
+                        runtimeConfig.EnableSendCodeOrDefault, runtimeConfig.EnableToolbakerOrDefault,
+                        runtimeConfig.EnableAdaptiveBakeOrDefault, runtimeConfig.IsConfigCorrupt);
                     if (rejection != null) throw new InvalidOperationException(rejection);
                     var command = _dispatcher.GetCommand(request.CommandName);
                     if (command == null)

@@ -61,6 +61,8 @@ namespace RvtMcp.Plugin
             DiagnosticLog.MaintainLegacyLogs();
             SessionLog = new McpSessionLog();
             Config = RvtMcpConfig.Load(args: null);
+            if (Config.IsConfigCorrupt)
+                DebugLog("OnStartup: " + Config.ConfigLoadError);
             Localization.LocalizationHost.InitializePlugin(
                 application.ControlledApplication.Language.ToString(), Config.UiLanguage, DebugLog);
             ToastEnabled = Config.EnableToastOrDefault;

@@ -145,8 +145,11 @@ namespace RvtMcp.Plugin
         }
 
         public static string Rejection(string command, bool readOnly, bool enableSendCode,
-            bool enableToolbaker = true, bool enableAdaptiveBake = true)
+            bool enableToolbaker = true, bool enableAdaptiveBake = true, bool configCorrupt = false)
         {
+            if (configCorrupt && (!IsReadOnly(command)
+                || string.Equals(command, "list_baked_tools", StringComparison.OrdinalIgnoreCase)))
+                return "CONFIG_CORRUPT: rvtmcp.config.json is unreadable or invalid JSON. Writes, send_code, and ToolBaker are disabled until the configuration file is repaired or removed.";
             if (string.Equals(command, "send_code_to_revit", StringComparison.OrdinalIgnoreCase)
                 && !enableSendCode)
                 return "SEND_CODE_DISABLED: send_code is disabled for this session.";
