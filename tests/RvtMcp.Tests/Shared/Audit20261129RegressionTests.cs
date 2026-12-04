@@ -28,6 +28,8 @@ namespace RvtMcp.Tests
         [Theory]
         [InlineData("apply_bake", false)]
         [InlineData("APPLY_BAKE", true)]
+        [InlineData("  apply_bake  ", false)]
+        [InlineData("  SEND_CODE_TO_REVIT  ", true)]
         [InlineData("BATCH_EXECUTE", false)]
         [InlineData("RUN_BAKED_TOOL", true)]
         public void BatchExecutor_blocks_apply_bake_and_case_variants_before_invoke(string command, bool continueOnError)
@@ -45,6 +47,164 @@ namespace RvtMcp.Tests
             Assert.True(outcome.AnyFailed);
             var step = JObject.FromObject(Assert.Single(outcome.Results));
             Assert.False(step.Value<bool>("ok"));
+        }
+
+        [Fact]
+        public void BatchExecutor_trims_command_name_and_rejects_whitespace_or_non_string_command()
+        {
+            var invokedNames = new System.Collections.Generic.List<string>();
+            var invokedParams = new System.Collections.Generic.List<string>();
+            var commands = new JArray(
+                new JObject { ["command"] = "  create_level  ", ["params"] = JValue.CreateNull() },
+                new JObject { ["command"] = "   ", ["params"] = new JObject() },
+                new JObject { ["command"] = new JArray("create_level"), ["params"] = new JObject() });
+
+            var outcome = BatchExecutor.Run(commands, continueOnError: true, (cmd, subParams) =>
+            {
+                invokedNames.Add(cmd);
+                invokedParams.Add(subParams);
+                return BatchExecutor.InvokeResult.Ok(new { });
+            });
+
+            Assert.Equal(new[] { "create_level" }, invokedNames);
+            Assert.Equal(new[] { "{}" }, invokedParams);
+            Assert.True(outcome.AnyFailed);
+            Assert.Equal(3, outcome.Results.Count);
+            Assert.True(JObject.FromObject(outcome.Results[0]).Value<bool>("ok"));
+            Assert.False(JObject.FromObject(outcome.Results[1]).Value<bool>("ok"));
+            Assert.False(JObject.FromObject(outcome.Results[2]).Value<bool>("ok"));
+        }
+
+        [Fact]
+        public void BakedToolRuntimeSource_TryValidateSpec_rejects_preset_and_macro_targeting_send_code_and_baked_tools()
+        {
+            var presetSendCode = BakedToolRuntimeSource.BuildPreset("send_code_to_revit", new JObject { ["code"] = "return 1;" });
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(presetSendCode, null, out var spec1, out var err1));
+            Assert.Null(spec1);
+            Assert.Contains("send_code_to_revit", err1);
+
+            var presetPadded = "// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"preset\",\"tool\":\"  SEND_CODE_TO_REVIT  \",\"fixed_args\":{}}";
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(presetPadded, null, out _, out var err2));
+            Assert.Contains("SEND_CODE_TO_REVIT", err2);
+
+            var macroSendCode = BakedToolRuntimeSource.BuildMacro(new[] { "create_level", "send_code_to_revit" });
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(macroSendCode, null, out var spec3, out var err3));
+            Assert.Null(spec3);
+            Assert.Contains("send_code_to_revit", err3);
+
+            var macroPadded = "// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"macro\",\"sequence\":[\"create_level\",\"  SEND_CODE_TO_REVIT  \"]}";
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(macroPadded, null, out _, out var err3b));
+            Assert.Contains("SEND_CODE_TO_REVIT", err3b);
+
+            var presetBakedChain = BakedToolRuntimeSource.BuildPreset("my_existing_baked_tool", new JObject());
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(
+                presetBakedChain,
+                name => name == "my_existing_baked_tool",
+                out _,
+                out var err4));
+            Assert.Contains("my_existing_baked_tool", err4);
+
+            var macroBakedChain = BakedToolRuntimeSource.BuildMacro(new[] { "create_level", "my_existing_baked_tool" });
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(
+                macroBakedChain,
+                name => name == "my_existing_baked_tool",
+                out _,
+                out var err4b));
+            Assert.Contains("my_existing_baked_tool", err4b);
+
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(BakedToolRuntimeSource.BuildPreset("", new JObject()), null, out _, out _));
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec(BakedToolRuntimeSource.BuildMacro(new[] { "   " }), null, out _, out _));
+
+            var validPreset = BakedToolRuntimeSource.BuildPreset("  create_level  ", new JObject { ["elevation"] = 3000 });
+            Assert.True(BakedToolRuntimeSource.TryValidateSpec(validPreset, _ => false, out var okSpec, out var okErr), okErr);
+            Assert.Equal("create_level", okSpec.Tool);
+
+            // Backward compatibility: null entries inside macro sequence are skipped rather than rejecting the spec.
+            var macroWithNullSlot = "// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"macro\",\"sequence\":[\"create_level\",null,\"  get_current_view_info  \"]}";
+            Assert.True(BakedToolRuntimeSource.TryValidateSpec(macroWithNullSlot, _ => false, out var nullSlotSpec, out var nullSlotErr), nullSlotErr);
+            Assert.Equal(new[] { "create_level", "get_current_view_info" }, nullSlotSpec.Sequence);
+
+            // Malformed non-string tool / sequence elements, wrong-typed fixed_args/sequence, and duplicate keys must return false without throwing.
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec("// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"preset\",\"tool\":[\"send_code_to_revit\"]}", null, out _, out _));
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec("// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"macro\",\"sequence\":[\"create_level\",123]}", null, out _, out _));
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec("// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"preset\",\"tool\":\"create_level\",\"fixed_args\":[1,2]}", null, out _, out _));
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec("// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"preset\",\"tool\":\"create_level\",\"sequence\":\"bad\"}", null, out _, out _));
+            Assert.False(BakedToolRuntimeSource.TryValidateSpec("// BIMWRIGHT_BAKED_RUNTIME_SPEC {\"kind\":\"preset\",\"tool\":\"create_level\",\"tool\":\"send_code_to_revit\"}", null, out _, out _));
+        }
+
+        [Fact]
+        public void BatchExecutor_and_BakedToolRuntimeSource_share_blocked_target_parity()
+        {
+            foreach (var blocked in BakedToolRuntimeSource.BlockedTargets)
+            {
+                Assert.NotNull(BatchExecutor.GetDisallowedSubcommandError(blocked));
+                Assert.NotNull(BatchExecutor.GetDisallowedSubcommandError("  " + blocked.ToUpperInvariant() + "  "));
+            }
+
+            Assert.True(BakedToolRuntimeSource.IsBlockedRuntimeTarget("get_change_records"));
+            Assert.NotNull(BatchExecutor.GetDisallowedSubcommandError("get_change_records"));
+        }
+
+        [Fact]
+        public void BatchExecutor_enforces_runtimeConfig_policy_per_subcommand_before_invoke()
+        {
+            // --disable-toolbaker blocks list_baked_tools while allowing ordinary read/write commands.
+            var toolbakerOff = new RvtMcpConfig { EnableToolbaker = false };
+            var invoked = new System.Collections.Generic.List<string>();
+            var outcome1 = BatchExecutor.Run(
+                new JArray(
+                    new JObject { ["command"] = "get_current_view_info", ["params"] = new JObject() },
+                    new JObject { ["command"] = "list_baked_tools", ["params"] = new JObject() }),
+                continueOnError: true,
+                (cmd, _) =>
+                {
+                    invoked.Add(cmd);
+                    return BatchExecutor.InvokeResult.Ok(new { });
+                },
+                runtimeConfig: toolbakerOff);
+
+            Assert.Equal(new[] { "get_current_view_info" }, invoked);
+            Assert.True(outcome1.AnyFailed);
+            var step1 = JObject.FromObject(outcome1.Results[1]);
+            Assert.False(step1.Value<bool>("ok"));
+            Assert.StartsWith("TOOLBAKER_DISABLED:", step1.Value<string>("error"));
+
+            // ReadOnly blocks write subcommands before invoke.
+            var readOnly = new RvtMcpConfig { ReadOnly = true };
+            var writeInvoked = false;
+            var outcome2 = BatchExecutor.Run(
+                new JArray(new JObject { ["command"] = "create_level", ["params"] = new JObject() }),
+                continueOnError: false,
+                (_, __) =>
+                {
+                    writeInvoked = true;
+                    return BatchExecutor.InvokeResult.Ok(new { });
+                },
+                runtimeConfig: readOnly);
+
+            Assert.False(writeInvoked);
+            Assert.True(outcome2.AnyFailed);
+            Assert.StartsWith("READ_ONLY:", JObject.FromObject(Assert.Single(outcome2.Results)).Value<string>("error"));
+
+            // Corrupt config blocks both writes and list_baked_tools before invoke.
+            var corrupt = RvtMcpConfig.CreateFailClosed("CONFIG_CORRUPT: bad");
+            var corruptInvoked = false;
+            var outcome3 = BatchExecutor.Run(
+                new JArray(
+                    new JObject { ["command"] = "list_baked_tools", ["params"] = new JObject() },
+                    new JObject { ["command"] = "create_level", ["params"] = new JObject() }),
+                continueOnError: true,
+                (_, __) =>
+                {
+                    corruptInvoked = true;
+                    return BatchExecutor.InvokeResult.Ok(new { });
+                },
+                runtimeConfig: corrupt);
+
+            Assert.False(corruptInvoked);
+            Assert.True(outcome3.AnyFailed);
+            Assert.StartsWith("CONFIG_CORRUPT:", JObject.FromObject(outcome3.Results[0]).Value<string>("error"));
+            Assert.StartsWith("CONFIG_CORRUPT:", JObject.FromObject(outcome3.Results[1]).Value<string>("error"));
         }
 
         [Fact]
@@ -95,6 +255,12 @@ namespace RvtMcp.Tests
             Assert.False(merged.EnableAdaptiveBakeOrDefault);
             Assert.Contains("TOOLBAKER_DISABLED",
                 ToolReadPolicy.Rejection("run_baked_tool", merged.ReadOnlyOrDefault, merged.EnableSendCodeOrDefault,
+                    merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault));
+            Assert.Contains("TOOLBAKER_DISABLED",
+                ToolReadPolicy.Rejection("list_baked_tools", merged.ReadOnlyOrDefault, merged.EnableSendCodeOrDefault,
+                    merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault));
+            Assert.Contains("TOOLBAKER_DISABLED",
+                ToolReadPolicy.Rejection("  list_baked_tools  ", merged.ReadOnlyOrDefault, merged.EnableSendCodeOrDefault,
                     merged.EnableToolbakerOrDefault, merged.EnableAdaptiveBakeOrDefault));
             Assert.Contains("ADAPTIVE_BAKE_DISABLED",
                 ToolReadPolicy.Rejection("apply_bake", merged.ReadOnlyOrDefault, merged.EnableSendCodeOrDefault,

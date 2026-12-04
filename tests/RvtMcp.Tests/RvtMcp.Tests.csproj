@@ -15,7 +15,7 @@
          BimwrightConfig (all compiled into the Server assembly).
       2. Compile-Include below — glob-includes Revit-API-free shared files that
          are NOT in the Server assembly (plugin-only: ErrorSanitizer, SchemaValidator,
-         BatchExecutor) so we can unit-test them without loading Autodesk assemblies.
+         shared helpers) so we can unit-test them without loading Autodesk assemblies.
     See `Checklist-Bimwright-v0.1.0.md` P2-001 scope — "Option 2 refined".
   -->
   <ItemGroup>
@@ -91,7 +91,6 @@
     <Compile Include="..\..\src\shared\Infrastructure\Execution\PendingRequestLifecycle.cs" Link="Shared\Infrastructure\Execution\PendingRequestLifecycle.cs" />
     <Compile Include="..\..\src\shared\Transport\TransportResponseWriter.cs" Link="Shared\Transport\TransportResponseWriter.cs" />
     <Compile Include="..\..\src\shared\Config\StatusPrivacySection.cs" Link="Shared\Config\StatusPrivacySection.cs" />
-    <Compile Include="..\..\src\shared\Handlers\Runtime\BatchExecutor.cs" Link="Shared\Handlers\Runtime\BatchExecutor.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\CommandOutcome.cs" Link="Shared\Infrastructure\Execution\CommandOutcome.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\McpTaskResult.cs" Link="Shared\Infrastructure\Execution\McpTaskResult.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\ScriptTaskOutcome.cs" Link="Shared\Infrastructure\Execution\ScriptTaskOutcome.cs" />

@@ -147,16 +147,20 @@ namespace RvtMcp.Plugin
         public static string Rejection(string command, bool readOnly, bool enableSendCode,
             bool enableToolbaker = true, bool enableAdaptiveBake = true, bool configCorrupt = false)
         {
+            // Feature-flag denylist checks normalize whitespace (fail-closed against padded bypasses),
+            // while IsReadOnly(command) stays exact-match (fail-closed so padded names are never treated as read-only).
+            var normalized = command?.Trim();
             if (configCorrupt && (!IsReadOnly(command)
-                || string.Equals(command, "list_baked_tools", StringComparison.OrdinalIgnoreCase)))
+                || string.Equals(normalized, "list_baked_tools", StringComparison.OrdinalIgnoreCase)))
                 return "CONFIG_CORRUPT: rvtmcp.config.json is unreadable or invalid JSON. Writes, send_code, and ToolBaker are disabled until the configuration file is repaired or removed.";
-            if (string.Equals(command, "send_code_to_revit", StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(normalized, "send_code_to_revit", StringComparison.OrdinalIgnoreCase)
                 && !enableSendCode)
                 return "SEND_CODE_DISABLED: send_code is disabled for this session.";
-            if (string.Equals(command, "run_baked_tool", StringComparison.OrdinalIgnoreCase)
+            if ((string.Equals(normalized, "run_baked_tool", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "list_baked_tools", StringComparison.OrdinalIgnoreCase))
                 && !enableToolbaker)
                 return "TOOLBAKER_DISABLED: ToolBaker is disabled for this session.";
-            if (string.Equals(command, "apply_bake", StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(normalized, "apply_bake", StringComparison.OrdinalIgnoreCase)
                 && (!enableToolbaker || !enableAdaptiveBake))
                 return "ADAPTIVE_BAKE_DISABLED: adaptive bake is disabled for this session.";
             if (readOnly && !IsReadOnly(command))

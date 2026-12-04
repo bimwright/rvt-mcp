@@ -212,7 +212,9 @@ namespace RvtMcp.Plugin
                             failureScope.ExecutionStarted = true;
                             result = command is Handlers.SendCodeToRevitHandler scriptHandler && request.ScriptMetadata != null
                                 ? scriptHandler.ExecuteProtocol(app, request.ParamsJson, request.ScriptMetadata, request.ScriptState)
-                                : command.Execute(app, request.ParamsJson);
+                                : command is Handlers.BatchExecuteHandler batchHandler
+                                    ? batchHandler.Execute(app, request.ParamsJson, runtimeConfig)
+                                    : command.Execute(app, request.ParamsJson);
                             rolledBack = request.CommandName == "batch_execute"
                                 && result.Data != null && JObject.FromObject(result.Data).Value<bool>("rolledBack");
                         }
