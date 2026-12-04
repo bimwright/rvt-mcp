@@ -30,15 +30,15 @@ namespace RvtMcp.Plugin.Failures
                 int.TryParse(application.VersionNumber, out var year);
                 var build = application.VersionBuild;
                 var language = application.Language.ToString();
-                var path = RevitMessageLookup.CachePath(year);
+                var path = RevitMessageLookup.CachePath(year, build, language);
                 var cached = RevitMessageLookup.Read(path);
-                if (cached != null && cached.Build == build && cached.Language == language
+                if (cached != null && cached.RevitYear == year && cached.Build == build && cached.Language == language
                     && cached.TaskDialogError == null && cached.FailureError == null)
                 {
                     Current = cached;
                     return;
                 }
-                var data = new RevitMessageCatalogData { RevitYear = year, Build = build, Language = language };
+                var data = new RevitMessageCatalogData { RevitYear = year, Build = build, Language = language, FailureDescriptionsLoaded = false };
                 try { data.TaskDialogs = ReadTaskDialogs(); }
                 catch (Exception ex) { data.TaskDialogError = ex.GetType().Name; App.DebugLog("TaskDialog catalogue unavailable: " + ex.GetType().Name + ": " + ex.Message); }
                 try { data.Failures = ReadFailures(); }
@@ -91,6 +91,11 @@ namespace RvtMcp.Plugin.Failures
                     }
                     catch { }
                 }
+            // Do not call GetDescriptionText() or GetResolutionCaption() during bulk startup enumeration:
+            // Revit formats localized failure strings through native C++ vformat routines that can terminate
+            // the host process (unrecoverable CRT invalid-parameter abort) when an Autodesk localization
+            // string contains a malformed format specifier (e.g. Korean Revit 2026.5 CircuitOverload).
+            // Live warning/failure receipts carry the actual formatted text from FailureMessageAccessor.
             var result = new List<FailureEntry>();
             foreach (var definition in Autodesk.Revit.ApplicationServices.Application.GetFailureDefinitionRegistry().ListAllFailureDefinitions())
             {
@@ -98,17 +103,13 @@ namespace RvtMcp.Plugin.Failures
                 var entry = new FailureEntry
                 {
                     Guid = guid.ToString(), Name = names.TryGetValue(guid, out var name) ? name : null,
-                    Severity = definition.GetSeverity().ToString(), Description = definition.GetDescriptionText()
+                    Severity = definition.GetSeverity().ToString()
                 };
                 if (definition.HasResolutions())
                 {
                     try { entry.DefaultResolution = definition.GetDefaultResolutionType().ToString(); } catch { }
                     foreach (var type in definition.GetApplicableResolutionTypes())
-                    {
-                        string caption = null;
-                        try { caption = definition.GetResolutionCaption(type); } catch { }
-                        entry.Resolutions.Add(new FailureResolutionEntry { Type = type.ToString(), Caption = caption });
-                    }
+                        entry.Resolutions.Add(new FailureResolutionEntry { Type = type.ToString() });
                 }
                 result.Add(entry);
             }

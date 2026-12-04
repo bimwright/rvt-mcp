@@ -12,12 +12,13 @@ namespace RvtMcp.Failures
     // Its text belongs to that Revit: the file is generated locally and is never packaged or shipped.
     public sealed class RevitMessageCatalogData
     {
-        public const int CurrentSchema = 1;
+        public const int CurrentSchema = 2;
         public int SchemaVersion { get; set; } = CurrentSchema;
         public int RevitYear { get; set; }
         public string Build { get; set; }
         public string Language { get; set; }
         public DateTimeOffset GeneratedUtc { get; set; } = DateTimeOffset.UtcNow;
+        public bool FailureDescriptionsLoaded { get; set; }
         public string TaskDialogError { get; set; }
         public string FailureError { get; set; }
         public List<TaskDialogEntry> TaskDialogs { get; set; } = new List<TaskDialogEntry>();
@@ -69,6 +70,43 @@ namespace RvtMcp.Failures
         {
             var root = RootOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bimwright", "rvt-mcp");
             return Path.Combine(root, "catalog", "revit-" + revitYear + ".json");
+        }
+
+        public static string CachePath(int revitYear, string build, string language)
+        {
+            if (string.IsNullOrWhiteSpace(build) && string.IsNullOrWhiteSpace(language))
+                return CachePath(revitYear);
+            var root = RootOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bimwright", "rvt-mcp");
+            var fileName = "revit-" + revitYear + "-" + SanitizeSegment(build) + "-" + SanitizeSegment(language) + ".json";
+            return Path.Combine(root, "catalog", fileName);
+        }
+
+        private static string SanitizeSegment(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "unknown";
+            var sb = new StringBuilder(Math.Min(value.Length, 64));
+            var lastDot = false;
+            foreach (var ch in value.Trim())
+            {
+                if (sb.Length >= 64) break;
+                if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')
+                {
+                    sb.Append(ch);
+                    lastDot = false;
+                }
+                else if (ch == '.')
+                {
+                    sb.Append(lastDot ? '_' : '.');
+                    lastDot = true;
+                }
+                else
+                {
+                    sb.Append('_');
+                    lastDot = false;
+                }
+            }
+            var cleaned = sb.ToString().Trim('.', '_');
+            return cleaned.Length == 0 ? "unknown" : cleaned;
         }
 
         public static RevitMessageCatalogData Read(string path)
@@ -145,7 +183,7 @@ namespace RvtMcp.Failures
                 return new JObject
                 {
                     ["available"] = false, ["revitYear"] = revitYear, ["code"] = code,
-                    ["note"] = "No local message catalogue for this Revit year yet. The add-in creates it from the running Revit shortly after start-up."
+                    ["note"] = "No local message catalogue for this Revit instance yet. The add-in creates it from the running Revit shortly after start-up."
                 };
             var result = new JObject
             {
@@ -163,9 +201,13 @@ namespace RvtMcp.Failures
             var failure = FindFailure(data, code);
             if (failure != null)
             {
+                var descriptionAvailable = !string.IsNullOrEmpty(failure.Description);
                 result["found"] = true;
                 result["kind"] = "Failure";
+                result["descriptionAvailable"] = descriptionAvailable;
                 result["entry"] = JObject.Parse(FailureJson.Serialize(failure));
+                if (!descriptionAvailable)
+                    result["note"] = "Failure metadata from this Revit. Localized failure description templates are not loaded at startup; live warning and failure receipts carry the actual message text.";
                 return result;
             }
             result["found"] = false;

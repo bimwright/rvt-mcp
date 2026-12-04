@@ -259,7 +259,7 @@ namespace RvtMcp.Tests
             public void Dispose() { _listener.Stop(); CloseClient(); }
         }
 
-        private void Descriptor(int port, bool protocol = true, int pid = Pid, string token = "test-token", string pipe = null, bool prepareBinding = true, string missingCapability = null, bool dialogProtocol = false)
+        private void Descriptor(int port, bool protocol = true, int pid = Pid, string token = "test-token", string pipe = null, bool prepareBinding = true, string missingCapability = null, bool dialogProtocol = false, string revitBuild = null, string revitLanguage = null)
         {
             var descriptor = new JObject
             {
@@ -271,6 +271,8 @@ namespace RvtMcp.Tests
                     ? new JArray(new[] { "tool_catalog", "controlled_failures_v1", "document_target_v1" }.Where(value => value != missingCapability))
                     : new JArray("tool_catalog")
             };
+            if (!string.IsNullOrWhiteSpace(revitBuild)) descriptor["revit_build"] = revitBuild;
+            if (!string.IsNullOrWhiteSpace(revitLanguage)) descriptor["revit_language"] = revitLanguage;
             if (dialogProtocol)
             {
                 ((JArray)descriptor["capabilities"]).Add("dialog_answers_v2");
@@ -540,6 +542,53 @@ namespace RvtMcp.Tests
             Assert.Equal("INVALID_ARGUMENT", JObject.Parse(FailureTools.SetDialogAnswers("{}", clear: true)).Value<string>("error"));
             _config.ReadOnly = true;
             Assert.Equal("READ_ONLY", Declare().Value<string>("error"));
+        }
+
+        [Fact]
+        public async Task Dialog_answers_and_lookup_use_exact_build_and_language_catalog_per_bound_instance()
+        {
+            using var enuWire = new WireHost();
+            using var korWire = new WireHost();
+            using var korContext = new DialogDocumentContext("revit-2024-" + (Pid + 1));
+            Descriptor(enuWire.Port, pid: Pid, dialogProtocol: true, revitBuild: "24.2.0.1", revitLanguage: "English_USA");
+            Descriptor(korWire.Port, pid: Pid + 1, dialogProtocol: true, prepareBinding: false, revitBuild: "24.2.0.1", revitLanguage: "Korean");
+            await Send();
+
+            var legacyCatalog = DialogAnswerTests.Catalog();
+            legacyCatalog.TaskDialogs[0].Title = "Legacy Title";
+            RevitMessageLookup.Write(RevitMessageLookup.CachePath(2024), legacyCatalog);
+
+            var enuCatalog = DialogAnswerTests.Catalog();
+            enuCatalog.Build = "24.2.0.1";
+            enuCatalog.Language = "English_USA";
+            enuCatalog.TaskDialogs[0].Title = "English Dialog Title";
+            RevitMessageLookup.Write(RevitMessageLookup.CachePath(2024, enuCatalog.Build, enuCatalog.Language), enuCatalog);
+
+            var korCatalog = DialogAnswerTests.Catalog();
+            korCatalog.Build = "24.2.0.1";
+            korCatalog.Language = "Korean";
+            korCatalog.TaskDialogs[0].Title = "Korean Dialog Title";
+            RevitMessageLookup.Write(RevitMessageLookup.CachePath(2024, korCatalog.Build, korCatalog.Language), korCatalog);
+
+            var enuLookup = JObject.Parse(FailureTools.LookupMessage("TaskDialog_Test_Answer"));
+            Assert.True(enuLookup.Value<bool>("found"));
+            Assert.Equal("English_USA", enuLookup.Value<string>("language"));
+            Assert.Equal("English Dialog Title", enuLookup["entry"].Value<string>("title"));
+            Assert.True(Declare().Value<bool>("success"));
+
+            Assert.True(ToolGateway.SwitchBinding(TargetSelector.ForPid(Pid + 1), RevitTargetBinding.Scan().Live, out _, rebind: true).Ok);
+            RevitTargetBinding.Binding.ConfirmDocument(RevitTargetBinding.CaptureGeneration(), "doc-kor");
+
+            var korLookup = JObject.Parse(FailureTools.LookupMessage("TaskDialog_Test_Answer"));
+            Assert.True(korLookup.Value<bool>("found"));
+            Assert.Equal("Korean", korLookup.Value<string>("language"));
+            Assert.Equal("Korean Dialog Title", korLookup["entry"].Value<string>("title"));
+            Assert.True(Declare().Value<bool>("success"));
+
+            // Removing the Korean scoped cache must not fall back to ENU or legacy revit-2024.json.
+            File.Delete(RevitMessageLookup.CachePath(2024, korCatalog.Build, korCatalog.Language));
+            Assert.Equal("CATALOG_UNAVAILABLE", Declare().Value<string>("error"));
+            Assert.False(JObject.Parse(FailureTools.LookupMessage("TaskDialog_Test_Answer")).Value<bool>("available"));
         }
 
         [Fact]

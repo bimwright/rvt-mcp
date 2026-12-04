@@ -46,6 +46,31 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void Publish_emits_optional_revit_build_and_language_parsed_by_normalizer()
+        {
+            var pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+            using var publisher = new DiscoveryPublisher(_dir, "2026", pid, _start,
+                revitBuild: "26.5.0.21", revitLanguage: "Korean");
+            Assert.True(publisher.Publish("pipe", null, "test-pipe", "token"));
+
+            var json = JObject.Parse(File.ReadAllText(Path.Combine(_dir, publisher.FileName)));
+            Assert.Equal("26.5.0.21", json.Value<string>("revit_build"));
+            Assert.Equal("Korean", json.Value<string>("revit_language"));
+
+            Assert.True(Bimwright.Targeting.DescriptorNormalizer.TryNormalize(
+                Bimwright.Targeting.HostProduct.Revit, publisher.FileName, json, out var normalized, out var reason), reason);
+            Assert.Equal("26.5.0.21", normalized.RevitBuild);
+            Assert.Equal("Korean", normalized.RevitLanguage);
+
+            json.Remove("revit_build");
+            json.Remove("revit_language");
+            Assert.True(Bimwright.Targeting.DescriptorNormalizer.TryNormalize(
+                Bimwright.Targeting.HostProduct.Revit, publisher.FileName, json, out var legacyNormalized, out reason), reason);
+            Assert.Null(legacyNormalized.RevitBuild);
+            Assert.Null(legacyNormalized.RevitLanguage);
+        }
+
+        [Fact]
         public void Stop_owner_hands_legacy_to_newest_live_peer_and_never_republishes()
         {
             using var older = new DiscoveryPublisher(_dir, "2027", 11, _start, (_, __) => true);

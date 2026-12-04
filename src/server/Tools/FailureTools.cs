@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
+using Bimwright.Targeting;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -161,9 +163,9 @@ namespace RvtMcp.Server
             return status;
         }
         [McpServerTool(Name = "revit_lookup_message", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description(
-            "Explain a Revit dialog or failure code from the catalogue of the bound Revit version. Reads a local file and never dispatches Revit, so it works while Revit shows a dialog. " +
+            "Explain a Revit dialog or failure code from the catalogue of the bound Revit instance. Reads a local file and never dispatches Revit, so it works while Revit shows a dialog. " +
             "Pass a dialog code (_operation.dialog.code, blockedBy.dialog.code) or a failure GUID (failureDefinitionId). Returns the dialog's title, template text and buttons, " +
-            "or the failure's severity, description and resolutions. The add-in builds the catalogue from the Revit installed on this machine; " +
+            "or the failure's name, severity and resolutions (live warning/failure receipts carry the actual failure text). The add-in builds the catalogue from the Revit installed on this machine; " +
             "add-in dialogs, Windows dialogs and dialogs without a code are not in it. Example: {code: \"<code from a receipt>\"}.")]
         public static string LookupMessage(string code)
         {
@@ -171,35 +173,86 @@ namespace RvtMcp.Server
             {
                 if (string.IsNullOrWhiteSpace(code) || code.Length > 256)
                     throw new ArgumentException("code is required: a dialog code or failure GUID taken from a receipt.");
-                var year = YearProvider();
-                if (year == null)
+                var target = ResolveCatalogTarget();
+                if (target == null)
                     return Error("TARGET_NOT_BOUND", "No Revit target is bound yet. Call revit_get_current_target or another Revit tool first; this lookup never dispatches Revit.");
-                return RevitMessageLookup.Lookup(Catalog(year.Value), code.Trim(), year.Value).ToString(Formatting.None);
+                var resolved = target.Value;
+                return RevitMessageLookup.Lookup(Catalog(resolved.Year, resolved.Build, resolved.Language), code.Trim(), resolved.Year).ToString(Formatting.None);
             }
             catch (ArgumentException ex) { return Error("INVALID_ARGUMENT", ex.Message); }
             catch { return Error("CATALOG_UNAVAILABLE", "The local message catalogue could not be read. No Revit operation was dispatched."); }
         }
 
-        internal static Func<int?> YearProvider = () => int.TryParse(ToolGateway.CurrentRevitVersion, out var year) ? year : (int?)null;
-        private static readonly object CatalogGate = new object();
-        private static string _catalogPath;
-        private static DateTime _catalogStamp;
-        private static RevitMessageCatalogData _catalog;
-
-        // The add-in rewrites the file when Revit's build or language changes.
-        internal static RevitMessageCatalogData Catalog(int year)
+        internal readonly struct CatalogTarget
         {
-            var path = RevitMessageLookup.CachePath(year);
-            var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+            public CatalogTarget(int year, string build = null, string language = null)
+            {
+                Year = year;
+                Build = string.IsNullOrWhiteSpace(build) ? null : build;
+                Language = string.IsNullOrWhiteSpace(language) ? null : language;
+            }
+
+            public int Year { get; }
+            public string Build { get; }
+            public string Language { get; }
+        }
+
+        private static readonly Func<int?> DefaultYearProvider = () => int.TryParse(ToolGateway.CurrentRevitVersion, out var year) ? year : (int?)null;
+        internal static Func<int?> YearProvider = DefaultYearProvider;
+        private static readonly object CatalogGate = new object();
+        private static readonly Dictionary<string, (DateTime Stamp, long Length, RevitMessageCatalogData Data)> CatalogCache =
+            new Dictionary<string, (DateTime, long, RevitMessageCatalogData)>(StringComparer.OrdinalIgnoreCase);
+
+        private static CatalogTarget? ResolveCatalogTarget()
+        {
+            if (!ReferenceEquals(YearProvider, DefaultYearProvider))
+            {
+                var overriddenYear = YearProvider();
+                return overriddenYear.HasValue ? new CatalogTarget(overriddenYear.Value) : (CatalogTarget?)null;
+            }
+            var snap = RevitTargetBinding.Snapshot();
+            if (snap.State == BindingState.Bound && snap.Record != null)
+            {
+                var descriptor = RvtMcp.Server.AuthToken.ReadDescriptorFor(snap.Record.Pid, snap.Record.HostYear);
+                if (descriptor != null && descriptor.TargetId == snap.Record.TargetId)
+                    return new CatalogTarget(snap.Record.HostYear, descriptor.RevitBuild, descriptor.RevitLanguage);
+                return new CatalogTarget(snap.Record.HostYear);
+            }
+            var year = DefaultYearProvider();
+            return year.HasValue ? new CatalogTarget(year.Value) : (CatalogTarget?)null;
+        }
+
+        internal static void ClearCatalogCache()
+        {
+            lock (CatalogGate) CatalogCache.Clear();
+        }
+
+        // Reads the exact (year, build, language) cache when known; falls back to legacy revit-<year>.json only for older add-ins without build/language in their descriptor.
+        internal static RevitMessageCatalogData Catalog(int year, string build = null, string language = null)
+        {
+            var scoped = !string.IsNullOrWhiteSpace(build) || !string.IsNullOrWhiteSpace(language);
+            var path = scoped ? RevitMessageLookup.CachePath(year, build, language) : RevitMessageLookup.CachePath(year);
+            var data = ReadCachedCatalog(path);
+            if (data == null || data.RevitYear != year) return null;
+            if (!string.IsNullOrWhiteSpace(build) && !string.Equals(data.Build, build, StringComparison.Ordinal)) return null;
+            if (!string.IsNullOrWhiteSpace(language) && !string.Equals(data.Language, language, StringComparison.Ordinal)) return null;
+            return data;
+        }
+
+        private static RevitMessageCatalogData ReadCachedCatalog(string path)
+        {
+            var info = new FileInfo(path);
+            var exists = info.Exists;
+            var stamp = exists ? info.LastWriteTimeUtc : DateTime.MinValue;
+            var length = exists ? info.Length : -1L;
             lock (CatalogGate)
             {
-                if (path != _catalogPath || stamp != _catalogStamp)
-                {
-                    _catalog = stamp == DateTime.MinValue ? null : RevitMessageLookup.Read(path);
-                    _catalogPath = path;
-                    _catalogStamp = stamp;
-                }
-                return _catalog;
+                if (CatalogCache.TryGetValue(path, out var entry) && entry.Stamp == stamp && entry.Length == length)
+                    return entry.Data;
+                if (CatalogCache.Count >= 32) CatalogCache.Clear();
+                var data = exists ? RevitMessageLookup.Read(path) : null;
+                CatalogCache[path] = (stamp, length, data);
+                return data;
             }
         }
 

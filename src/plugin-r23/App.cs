@@ -49,6 +49,8 @@ namespace RvtMcp.Plugin
         public Result OnStartup(UIControlledApplication application)
         {
             AuthToken.RevitVersion = "2023";
+            AuthToken.RevitBuild = application.ControlledApplication.VersionBuild;
+            AuthToken.RevitLanguage = application.ControlledApplication.Language.ToString();
             Instance = this;
 
             DebugLog("OnStartup: BEGIN");

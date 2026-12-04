@@ -22,6 +22,8 @@ namespace RvtMcp.Plugin
         private readonly Action<string> _log;
         private readonly Func<string, string[]> _enumerateFiles;
         private readonly string _mutexName;
+        private readonly string _revitBuild;
+        private readonly string _revitLanguage;
         private bool _disposed;
         private string _token;
 
@@ -30,7 +32,7 @@ namespace RvtMcp.Plugin
 
         public DiscoveryPublisher(string directory, string year, int pid, DateTime startUtc,
             Func<int, DateTime?, bool> isAlive = null, Action<string> restrictAcl = null, Action<string> log = null,
-            Func<string, string[]> enumerateFiles = null)
+            Func<string, string[]> enumerateFiles = null, string revitBuild = null, string revitLanguage = null)
         {
             _directory = directory;
             _year = year;
@@ -41,6 +43,8 @@ namespace RvtMcp.Plugin
             _log = log;
             _enumerateFiles = enumerateFiles ?? (pattern => Directory.GetFiles(_directory, pattern));
             _mutexName = DiscoveryCoordination.Name(directory, year);
+            _revitBuild = string.IsNullOrWhiteSpace(revitBuild) ? null : revitBuild;
+            _revitLanguage = string.IsNullOrWhiteSpace(revitLanguage) ? null : revitLanguage;
         }
 
         public bool Publish(string transport, int? port, string pipeName, string token)
@@ -50,7 +54,7 @@ namespace RvtMcp.Plugin
             {
                 if (_disposed) return;
                 _token = token;
-                var json = new JObject
+                var payload = new JObject
                 {
                     ["schema_version"] = 3,
                     ["host_app"] = "revit",
@@ -64,7 +68,10 @@ namespace RvtMcp.Plugin
                     ["pipe_name"] = pipeName == null ? JValue.CreateNull() : new JValue(pipeName),
                     ["auth_token"] = token,
                     ["capabilities"] = ScriptCapabilities()
-                }.ToString(Formatting.Indented);
+                };
+                if (_revitBuild != null) payload["revit_build"] = _revitBuild;
+                if (_revitLanguage != null) payload["revit_language"] = _revitLanguage;
+                var json = payload.ToString(Formatting.Indented);
                 published = Write(FileName, json);
                 if (published) Write("revit-" + _year + ".json", json);
             }, 5000); // Allow both atomic-write retry windows before skipping publication.
