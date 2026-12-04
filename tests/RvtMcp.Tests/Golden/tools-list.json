@@ -6092,7 +6092,7 @@
     },
     {
       "name": "revit_lookup_message",
-      "description_hash": "sha256:77eb14aa090898a6c55c10c6353a3b65a9939a43ee8860ed0e0d3b045155281d",
+      "description_hash": "sha256:6ae66146d860256a8fdd21f6e975001281ab8e26d01acd2d14e07d1495536845",
       "inputSchema": {
         "properties": {
           "code": {

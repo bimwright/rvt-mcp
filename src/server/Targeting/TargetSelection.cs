@@ -77,6 +77,8 @@ namespace Bimwright.Targeting
         internal DateTime? LastHeartbeatUtc { get; set; }
         internal DescriptorSource Source { get; set; }
         internal string FileName { get; set; } = "";
+        internal string? RevitBuild { get; set; }
+        internal string? RevitLanguage { get; set; }
     }
 
     internal static class DescriptorNormalizer
@@ -277,6 +279,11 @@ namespace Bimwright.Targeting
                 return false;
             }
 
+            TryGetString(json["revit_build"], out string? revitBuild);
+            if (string.IsNullOrWhiteSpace(revitBuild)) revitBuild = null;
+            TryGetString(json["revit_language"], out string? revitLanguage);
+            if (string.IsNullOrWhiteSpace(revitLanguage)) revitLanguage = null;
+
             descriptor = new TargetDescriptor
             {
                 Product = product,
@@ -293,6 +300,8 @@ namespace Bimwright.Targeting
                 LastHeartbeatUtc = ReadTimestamp(json["last_heartbeat_utc"]),
                 Source = source,
                 FileName = fileName,
+                RevitBuild = revitBuild,
+                RevitLanguage = revitLanguage,
             };
             return true;
         }

@@ -94,9 +94,9 @@ namespace RvtMcp.Server
                 if (descriptor?.TargetId != record.TargetId || descriptor.Capabilities?.Contains("dialog_answers_v2", StringComparer.OrdinalIgnoreCase) != true
                     || (_conn is { Alive: true } c && c.Generation == snap.Generation && !c.DialogAnswersProtocol))
                     return new JObject { ["success"] = false, ["error"] = "PAIRING_REQUIRED", ["message"] = "The bound add-in must support dialog_answers_v2; update gateway and add-in together." };
-                var catalog = FailureTools.Catalog(record.HostYear);
+                var catalog = FailureTools.Catalog(record.HostYear, descriptor.RevitBuild, descriptor.RevitLanguage);
                 if (catalog == null || catalog.RevitYear != record.HostYear || catalog.TaskDialogError != null)
-                    return new JObject { ["success"] = false, ["error"] = "CATALOG_UNAVAILABLE", ["message"] = "No complete TaskDialog catalogue for the bound Revit year is available." };
+                    return new JObject { ["success"] = false, ["error"] = "CATALOG_UNAVAILABLE", ["message"] = "No complete TaskDialog catalogue for the bound Revit instance is available." };
                 var accepted = DialogAnswerPolicy.Validate(answers, catalog);
                 var stamp = DialogDocumentContext.Read(record.TargetId);
                 if (!stamp.HasValue)
@@ -880,6 +880,7 @@ namespace RvtMcp.Server
         internal static void ResetForTests()
         {
             BeforeWriteForTests = null;
+            FailureTools.ClearCatalogCache();
             PreviousOperations.Clear();
             lock (_connectLock) { _busyIdentity = null; _busyUntil = 0; }
             lock (_connectLock)
