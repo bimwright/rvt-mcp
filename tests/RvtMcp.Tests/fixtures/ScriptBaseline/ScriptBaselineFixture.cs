@@ -85,9 +85,15 @@ namespace RvtMcp.Plugin {
         {
             Directory.CreateDirectory(directory);
             foreach (var source in Directory.GetFiles(Path.Combine(Root(), "history")))
-                File.Copy(source, Path.Combine(directory, Path.GetFileName(source)));
-            // File.Copy keeps the checkout's write time; the current log stands for today's live file,
-            // otherwise daily rotation (keyed on the last write) archives it before the test appends.
+            {
+                var target = Path.Combine(directory, Path.GetFileName(source));
+                File.Copy(source, target);
+                // File.Copy keeps the checkout's write time; once the checkout is older than the
+                // 30-day retention, startup pruning would delete the archive the test expects to keep.
+                File.SetLastWriteTimeUtc(target, DateTime.UtcNow.AddDays(-1));
+            }
+            // The current log stands for today's live file, otherwise daily rotation
+            // (keyed on the last write) archives it before the test appends.
             File.SetLastWriteTimeUtc(Path.Combine(directory, "mcp-calls.jsonl"), DateTime.UtcNow);
         }
     }
