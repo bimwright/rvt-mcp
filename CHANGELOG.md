@@ -4,6 +4,7 @@
 
 | Version | Date | Available as |
 |---|---|---|
+| v2.5.3 | 2026-12-06 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.3): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.2 | 2026-11-26 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.2): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.1 | 2026-11-23 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.1): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v1.2.2 | 2026-11-02 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v1.2.2): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
@@ -29,9 +30,9 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
-## Unreleased
+## v2.5.3 — 2026-12-06
 
-Changes on `master` since `v2.5.2` (not yet released).
+Security hardening, parameter unit conversion fixes, inline view-image capture, startup crash fixes, and public docs standardization.
 
 - Catalog counts: `--toolsets all` **257**, adaptive bake **260**, and bare defaults **63**.
 
@@ -66,6 +67,9 @@ Changes on `master` since `v2.5.2` (not yet released).
 - Discovery and log locks use per-session `Local\` mutex names instead of machine-wide `Global\` names, so another Windows session cannot hold or block them.
 - Remove the `--http` transport mode so `rvt-mcp` runs over `stdio` only, matching the other bimwright gateways (`dwg-mcp`, `nwd-mcp`, `ipt-mcp`). Drops `Microsoft.NET.Sdk.Web` and `ModelContextProtocol.AspNetCore` from `RvtMcp.Server`; passing `--http` now exits with a message pointing to `stdio` (or an external stdio-to-HTTP proxy such as `mcpo`).
 - Unload `revit_send_code_to_revit` dynamic assemblies via collectible `AssemblyLoadContext` with bounded return-graph detachment (`SendCodeAssemblyLoader`) and cache metadata references (`ScriptReferences`).
+- Fix [#90](https://github.com/bimwright/rvt-mcp/issues/90) ([#91](https://github.com/bimwright/rvt-mcp/pull/91)): skip bulk failure text formatting at startup and scope the Revit failure message catalog cache by build and language to prevent add-in startup crashes.
+- Add configurable `failureElementIndexLimit` (`--failure-element-index-limit` / `BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT`) with receipt truncation diagnostics for large failure element sets ([#89](https://github.com/bimwright/rvt-mcp/pull/89)).
+- Standardize multilingual READMEs and public docs to `BW-DOC-001` ([#82](https://github.com/bimwright/rvt-mcp/pull/82)), update `SECURITY.md` for Private Vulnerability Reporting ([#87](https://github.com/bimwright/rvt-mcp/pull/87)), and publish the live security hardening verification record in `docs/testing/2026-12-05-security-hardening-live.md` ([#94](https://github.com/bimwright/rvt-mcp/pull/94)).
 
 ## v2.5.2 — 2026-11-26
 
