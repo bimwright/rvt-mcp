@@ -10,10 +10,17 @@ using RvtMcp.Plugin.Views;
 // compile unchanged. Unexpected dispatch/file-history access must fail, not reach Revit or disk.
 namespace Autodesk.Revit.UI
 {
+    public enum ExternalEventRequest { Accepted, Pending, Denied, TimedOut }
+
     public sealed class ExternalEvent
     {
         public Action OnRaise;
-        public void Raise() { if (OnRaise != null) OnRaise(); else throw new NotSupportedException("No Revit dispatch in UI tests."); }
+        public ExternalEventRequest RaiseResult = ExternalEventRequest.Accepted;
+        public ExternalEventRequest Raise()
+        {
+            if (OnRaise != null) { OnRaise(); return RaiseResult; }
+            throw new NotSupportedException("No Revit dispatch in UI tests.");
+        }
     }
 }
 
