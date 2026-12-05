@@ -55,6 +55,8 @@ Changes on `master` since `v2.5.2` (not yet released).
 - Enforce ToolBaker enablement policy (`enableToolbaker` / `enableAdaptiveBake`) across `run_baked_tool`, `apply_bake`, `revit_batch_execute`, and baked-tool runtime command presets.
 - Reject unknown arguments on write and safety-scoped tool calls before dispatch (`ToolArgumentGuard` / `SchemaValidator`), fix `dryRun`/`dry_run` scope validation, surface `CreateArea`/`CreateSheet`/`CreatePlaceholderSheet`/`CreateRevision` failures cleanly, and resolve `Family` targets in `SurveyEngine`.
 - Cancel queued requests cleanly on client disconnect, harden Named Pipe/TCP peer authentication, and bound NDJSON wire line reads (`BoundedLineReader`).
+- Revit 2025–2027: the gateway connects only to a Named Pipe owned by its own Windows user and elevation level (`CurrentUserOnly`, identification-only impersonation). An MCP client started with "Run as administrator" no longer connects to a Revit started normally (or the reverse): run both at the same elevation. The refusal returns `TARGET_UNAVAILABLE` with that next step, and nothing is sent.
+- Discovery and log locks use per-session `Local\` mutex names instead of machine-wide `Global\` names, so another Windows session cannot hold or block them.
 - Unload `revit_send_code_to_revit` dynamic assemblies via collectible `AssemblyLoadContext` with bounded return-graph detachment (`SendCodeAssemblyLoader`) and cache metadata references (`ScriptReferences`).
 
 ## v2.5.2 — 2026-11-26

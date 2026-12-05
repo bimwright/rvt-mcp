@@ -21,6 +21,9 @@ using Xunit;
 
 namespace RvtMcp.Tests
 {
+    // ToolArgumentGuard_rejects_misspelled_dry_run_on_destructive_tools_before_dispatch swaps
+    // ServerState.Config through ToolArgumentGuardTests.Harness.
+    [Collection("ServerStateConfig")]
     public class Audit20261129RegressionTests
     {
         // --- VF-03 / N-01 / N-07: Batch & ToolBaker policy ---
@@ -669,9 +672,12 @@ namespace RvtMcp.Tests
         [Fact]
         public async Task Pipe_security_verifies_local_client_and_server_pid()
         {
+            Assert.True(ToolGateway.ClientPipeOptions.HasFlag(PipeOptions.CurrentUserOnly));
+            Assert.True(ToolGateway.ClientPipeOptions.HasFlag(PipeOptions.Asynchronous));
+
             var pipeName = "rvtmcp-pidcheck-" + Guid.NewGuid().ToString("N");
             using var serverPipe = PipeTransportServer.CreatePipe(pipeName);
-            using var clientPipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            using var clientPipe = ToolGateway.CreatePipeClient(pipeName);
 
             var acceptTask = serverPipe.WaitForConnectionAsync();
             await clientPipe.ConnectAsync(3000);
@@ -681,6 +687,70 @@ namespace RvtMcp.Tests
             Assert.True(ToolGateway.VerifyPipeServerPid(clientPipe, Environment.ProcessId, out var actualPid));
             Assert.Equal((uint)Environment.ProcessId, actualPid);
             Assert.False(ToolGateway.VerifyPipeServerPid(clientPipe, Environment.ProcessId + 1, out _));
+        }
+
+        [Fact]
+        public void Ipc_mutex_names_use_local_session_namespace_and_lock_cleanly()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "rvt-mutex-test-" + Guid.NewGuid().ToString("N"));
+            var discoveryName = DiscoveryCoordination.Name(tempDir, "2027");
+            var logPath = Path.Combine(tempDir, "mcp-calls.jsonl");
+            var logMutexName = BoundedLogFile.MutexName(logPath);
+
+            Assert.DoesNotContain(@"Global\", discoveryName, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"Global\", logMutexName, StringComparison.OrdinalIgnoreCase);
+
+            if (Path.DirectorySeparatorChar == '\\')
+            {
+                Assert.StartsWith(@"Local\RvtMcp.Discovery.", discoveryName, StringComparison.Ordinal);
+                Assert.StartsWith(@"Local\RvtMcp.Log.", logMutexName, StringComparison.Ordinal);
+                Assert.Equal(discoveryName, DiscoveryCoordination.Name(tempDir.ToUpperInvariant(), "2027"));
+                Assert.Equal(logMutexName, BoundedLogFile.MutexName(logPath.ToUpperInvariant()));
+            }
+            else
+            {
+                Assert.StartsWith("RvtMcp.Discovery.", discoveryName, StringComparison.Ordinal);
+                Assert.StartsWith("RvtMcp.Log.", logMutexName, StringComparison.Ordinal);
+            }
+
+            var discoveryRan = false;
+            DiscoveryCoordination.Run(discoveryName, () => discoveryRan = true);
+            Assert.True(discoveryRan);
+
+            var logLockResult = BoundedLogFile.WithLock(logPath, () => 42);
+            Assert.Equal(42, logLockResult);
+
+            // Prove real mutual exclusion on the Local\ kernel mutex across threads.
+            using var held = new ManualResetEventSlim(false);
+            using var release = new ManualResetEventSlim(false);
+            var holder = new Thread(() =>
+            {
+                using var external = new Mutex(false, logMutexName);
+                var owned = external.WaitOne(2000);
+                try
+                {
+                    if (owned)
+                    {
+                        held.Set();
+                        release.Wait(5000);
+                    }
+                }
+                finally
+                {
+                    if (owned) external.ReleaseMutex();
+                }
+            }) { IsBackground = true };
+            holder.Start();
+            try
+            {
+                Assert.True(held.Wait(2000));
+                Assert.Throws<TimeoutException>(() => BoundedLogFile.WithLock(logPath, () => 1, timeoutMilliseconds: 50));
+            }
+            finally
+            {
+                release.Set();
+                Assert.True(holder.Join(5000));
+            }
         }
 
         [Fact]

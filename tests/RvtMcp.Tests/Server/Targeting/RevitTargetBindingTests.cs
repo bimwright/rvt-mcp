@@ -69,6 +69,36 @@ namespace RvtMcp.Tests
         });
 
         [Fact]
+        public void Pipe_access_denied_reports_target_unavailable_with_same_user_and_elevation_next_step()
+        {
+            var binding = new TargetBinding(HostProduct.Revit, TargetSelector.Auto, _probe, () => DateTime.UtcNow);
+
+            var denied = binding.ReportConnectFailure(0, ConnectFailure.AccessDenied, Live());
+
+            Assert.Equal(TargetCode.TargetUnavailable, denied.Code);
+            Assert.False(denied.Sent);
+            Assert.Equal("not_started", denied.Outcome);
+            Assert.Equal(TargetBinding.AccessDeniedNextStep(HostProduct.Revit), denied.NextStep);
+            Assert.Contains("same elevation", denied.NextStep);
+            Assert.StartsWith("TARGET_UNAVAILABLE: ", denied.Message);
+            Assert.EndsWith(denied.NextStep, denied.Message);
+        }
+
+        [Fact]
+        public void Unavailable_and_busy_connect_failures_keep_their_default_next_step()
+        {
+            var binding = new TargetBinding(HostProduct.Revit, TargetSelector.Auto, _probe, () => DateTime.UtcNow);
+
+            var unavailable = binding.ReportConnectFailure(0, ConnectFailure.Unavailable, Live());
+            Assert.Equal(TargetCode.TargetUnavailable, unavailable.Code);
+            Assert.DoesNotContain("elevation", unavailable.NextStep);
+
+            var busy = binding.ReportConnectFailure(0, ConnectFailure.Busy, Live());
+            Assert.Equal(TargetCode.TargetBusy, busy.Code);
+            Assert.DoesNotContain("elevation", busy.NextStep);
+        }
+
+        [Fact]
         public void Fresh_auto_binding_with_multiple_instances_requires_selection()
         {
             var plan = RevitTargetBinding.Binding.PlanCall(0, Live());

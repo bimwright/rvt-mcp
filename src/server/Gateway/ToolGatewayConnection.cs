@@ -464,7 +464,7 @@ namespace RvtMcp.Server
                         DiagnosticLog.Write("Gateway", $"Pipe {name} not present — no listener", desc.HostYear.ToString());
                         return null;
                     }
-                    var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+                    var pipe = CreatePipeClient(name);
                     openedPipe = pipe;
                     try
                     {
@@ -474,6 +474,16 @@ namespace RvtMcp.Server
                     {
                         try { pipe.Dispose(); } catch { }
                         failure = ConnectFailure.Busy;
+                        return null;
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        // CurrentUserOnly: the pipe owner is not this process's owner SID. An elevated
+                        // process owns objects as BUILTIN\Administrators, so a user/elevation mismatch lands here.
+                        try { pipe.Dispose(); } catch { }
+                        openedPipe = null;
+                        failure = ConnectFailure.AccessDenied;
+                        DiagnosticLog.Write("Gateway", $"Refused pipe {name}: owner or UAC elevation mismatch (run Revit and the MCP client under the same user and elevation level): {ex.Message}", desc.HostYear.ToString());
                         return null;
                     }
                     if (RevitTargetBinding.Probe is SystemProcessProbe
@@ -529,6 +539,11 @@ namespace RvtMcp.Server
                 return null;
             }
         }
+
+        internal const PipeOptions ClientPipeOptions = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+
+        internal static NamedPipeClientStream CreatePipeClient(string pipeName) =>
+            new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, ClientPipeOptions, System.Security.Principal.TokenImpersonationLevel.Identification);
 
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint serverProcessId);
