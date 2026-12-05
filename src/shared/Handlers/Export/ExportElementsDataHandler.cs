@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -169,7 +168,7 @@ namespace RvtMcp.Plugin.Handlers
             try
             {
                 content = format == "csv"
-                    ? BuildCsv(columns, rows)
+                    ? CsvCodec.Write(columns, rows)
                     : BuildJson(columns, rows);
             }
             catch (Exception ex)
@@ -441,75 +440,6 @@ namespace RvtMcp.Plugin.Handlers
                 array.Add(obj);
             }
             return array.ToString(Formatting.Indented);
-        }
-
-        private static string BuildCsv(List<string> columns, List<Dictionary<string, object>> rows)
-        {
-            var sb = new StringBuilder();
-
-            // Header row.
-            sb.Append(string.Join(",", columns.Select(CsvEscape)));
-            sb.Append("\r\n");
-
-            // Data rows.
-            foreach (var row in rows)
-            {
-                var cells = new List<string>(columns.Count);
-                foreach (var col in columns)
-                {
-                    row.TryGetValue(col, out var value);
-                    cells.Add(CsvEscape(FormatCsvValue(value)));
-                }
-                sb.Append(string.Join(",", cells));
-                sb.Append("\r\n");
-            }
-
-            return sb.ToString();
-        }
-
-        private static string FormatCsvValue(object value)
-        {
-            if (value == null)
-                return string.Empty;
-
-            switch (value)
-            {
-                case string s:
-                    return s;
-                case bool b:
-                    return b ? "true" : "false";
-                case double d:
-                    return d.ToString("R", CultureInfo.InvariantCulture);
-                case float f:
-                    return f.ToString("R", CultureInfo.InvariantCulture);
-                case int i:
-                    return i.ToString(CultureInfo.InvariantCulture);
-                case long l:
-                    return l.ToString(CultureInfo.InvariantCulture);
-                default:
-                    return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
-            }
-        }
-
-        /// <summary>
-        /// Quotes a CSV field when it contains the delimiter, a quote, or a line
-        /// break. Embedded double-quotes are escaped by doubling them.
-        /// </summary>
-        private static string CsvEscape(string field)
-        {
-            if (field == null)
-                return string.Empty;
-
-            var needsQuoting =
-                field.IndexOf(',') >= 0 ||
-                field.IndexOf('"') >= 0 ||
-                field.IndexOf('\n') >= 0 ||
-                field.IndexOf('\r') >= 0;
-
-            if (!needsQuoting)
-                return field;
-
-            return "\"" + field.Replace("\"", "\"\"") + "\"";
         }
     }
 }
