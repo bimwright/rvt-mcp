@@ -1,0 +1,32 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci(deps)"
+
+  - package-ecosystem: "nuget"
+    directories:
+      - "/src/*"
+      - "/tests/*"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      nuget-dependencies:
+        patterns:
+          - "*"
+    ignore:
+      # Revit API packages are pinned per host year (2022..2027).
+      - dependency-name: "Nice3point.Revit.Api.*"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
