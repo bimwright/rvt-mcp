@@ -14,7 +14,7 @@ namespace RvtMcp.Plugin
             var windows = Path.DirectorySeparatorChar == '\\';
             if (windows) path = path.ToUpperInvariant();
             using (var sha = SHA256.Create())
-                return (windows ? @"Global\" : "") + "RvtMcp.Discovery." +
+                return (windows ? @"Local\" : "") + "RvtMcp.Discovery." +
                     BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(path))).Replace("-", "");
         }
 

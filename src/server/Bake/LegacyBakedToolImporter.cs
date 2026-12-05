@@ -23,10 +23,17 @@ namespace RvtMcp.Server.Bake
         public LegacyBakedToolImportResult ImportIfNeeded()
         {
             var result = new LegacyBakedToolImportResult();
-            if (!File.Exists(_paths.LegacyRegistryJson))
+            if (!BakedToolStartupPolicy.TryResolveLegacyRegistryPath(_paths.LegacyBakedDir, out var registryPath, out var regReason))
+            {
+                if (string.Equals(regReason, "unsafe-registry-path", StringComparison.Ordinal))
+                {
+                    result.SkippedInvalid++;
+                    _auditLog.Append("skipped-invalid", "registry.json", regReason);
+                }
                 return result;
+            }
 
-            foreach (var legacy in ReadLegacyRegistry(_paths.LegacyRegistryJson))
+            foreach (var legacy in ReadLegacyRegistry(registryPath))
             {
                 if (!TryBuildRecord(legacy, out var record, out var invalidReason))
                 {
@@ -61,10 +68,17 @@ namespace RvtMcp.Server.Bake
                 return false;
             }
 
-            var sourcePath = Path.Combine(_paths.LegacyBakedDir, legacy.Name + ".cs");
-            if (!File.Exists(sourcePath))
+            if (!BakedToolStartupPolicy.TryResolveLegacySourcePath(_paths.LegacyBakedDir, legacy.Name, out var sourcePath, out invalidReason))
+                return false;
+
+            string sourceCode;
+            try
             {
-                invalidReason = "missing-source";
+                sourceCode = File.ReadAllText(sourcePath);
+            }
+            catch
+            {
+                invalidReason = "unreadable-source";
                 return false;
             }
 
@@ -80,7 +94,7 @@ namespace RvtMcp.Server.Bake
                 ParamsSchema = string.IsNullOrWhiteSpace(legacy.ParametersSchema) ? "{}" : legacy.ParametersSchema,
                 CompatMap = "{}",
                 DllBytes = null,
-                SourceCode = File.ReadAllText(sourcePath),
+                SourceCode = sourceCode,
                 CreatedFromSuggestionId = null,
                 ReviewedByUser = true,
                 CreatedAt = createdAt,

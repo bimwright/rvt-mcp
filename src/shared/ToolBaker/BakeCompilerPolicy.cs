@@ -51,6 +51,16 @@ namespace RvtMcp.Plugin.ToolBaker
             "Microsoft.Win32.Registry",
             "System.Reflection.Emit",
             "System.Runtime.InteropServices.DllImportAttribute",
+            "System.Linq.Expressions",
+            "System.Linq.Queryable",
+            "System.Linq.IQueryProvider",
+            "System.Linq.IQueryable",
+            "System.Linq.IOrderedQueryable",
+            "System.Linq.EnumerableQuery",
+            "System.Linq.EnumerableExecutor",
+            "System.Linq.ParallelEnumerable",
+            "System.Linq.ParallelQuery",
+            "System.Linq.OrderedParallelQuery",
         };
 
         private static readonly string[] BannedStringPatterns =
@@ -69,6 +79,9 @@ namespace RvtMcp.Plugin.ToolBaker
             "System.AppDomain",
             "System.Runtime.InteropServices.DllImportAttribute",
             "System.Runtime.InteropServices.DllImport",
+            "System.Linq.Expressions",
+            "System.Linq.Queryable",
+            "System.Linq.IQueryProvider",
         };
 
         private static readonly string[] AllowedUsingNames =
@@ -87,7 +100,6 @@ namespace RvtMcp.Plugin.ToolBaker
             "Autodesk.Revit.DB",
             "Autodesk.Revit.UI",
             "Newtonsoft.Json.Linq",
-            "System.Linq",
             "System.Collections.Generic",
             "System.Math",
             "System.String",
@@ -117,6 +129,14 @@ namespace RvtMcp.Plugin.ToolBaker
         {
             "RvtMcp.Plugin.IRevitCommand",
             "RvtMcp.Plugin.CommandResult",
+            "System.CharEnumerator",
+            "System.Collections.IEnumerable",
+            "System.Collections.IEnumerator",
+            "System.Linq.Enumerable",
+            "System.Linq.IGrouping",
+            "System.Linq.ILookup",
+            "System.Linq.IOrderedEnumerable",
+            "System.Linq.Lookup",
         };
 
         private static readonly SymbolDisplayFormat FullNameFormat = new SymbolDisplayFormat(
@@ -153,14 +173,15 @@ namespace RvtMcp.Plugin.ToolBaker
 
             // Match the compiler's binding: Revit has internal global names that shadow its public API.
             var model = compilation.GetSemanticModel(syntaxTree, ignoreAccessibility: false);
+            var state = new ValidationState();
 
-            var usingResult = ValidateUsingDirectives(root, model, compilation);
+            var usingResult = ValidateUsingDirectives(root, model, compilation, state);
             if (!usingResult.Allowed)
                 return usingResult;
 
             foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                var result = ValidateSymbols(model, compilation, invocation);
+                var result = ValidateSymbols(model, compilation, invocation, state);
                 if (!result.Allowed)
                     return result;
             }
@@ -171,7 +192,7 @@ namespace RvtMcp.Plugin.ToolBaker
                 if (!result.Allowed)
                     return result;
 
-                result = ValidateSymbols(model, compilation, memberAccess);
+                result = ValidateSymbols(model, compilation, memberAccess, state);
                 if (!result.Allowed)
                     return result;
             }
@@ -182,13 +203,53 @@ namespace RvtMcp.Plugin.ToolBaker
                 if (!result.Allowed)
                     return result;
 
-                result = ValidateSymbols(model, compilation, objectCreation);
+                result = ValidateSymbols(model, compilation, objectCreation, state);
                 if (!result.Allowed)
                     return result;
 
-                var typeResult = ValidateType(model.GetTypeInfo(objectCreation).Type, compilation);
+                var typeResult = ValidateType(model.GetTypeInfo(objectCreation).Type, compilation, state, 0);
                 if (!typeResult.Allowed)
                     return typeResult;
+            }
+
+            foreach (var implicitCreation in root.DescendantNodes().OfType<ImplicitObjectCreationExpressionSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, implicitCreation, state);
+                if (!result.Allowed)
+                    return result;
+
+                var typeResult = ValidateType(model.GetTypeInfo(implicitCreation).Type, compilation, state, 0);
+                if (!typeResult.Allowed)
+                    return typeResult;
+            }
+
+            foreach (var ctorInit in root.DescendantNodes().OfType<ConstructorInitializerSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, ctorInit, state);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var baseType in root.DescendantNodes().OfType<BaseTypeSyntax>())
+            {
+                var result = ValidateSyntaxName(baseType.Type.ToString());
+                if (!result.Allowed)
+                    return result;
+
+                result = ValidateType(model.GetTypeInfo(baseType.Type).Type, compilation, state, 0);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var typeConstraint in root.DescendantNodes().OfType<TypeConstraintSyntax>())
+            {
+                var result = ValidateSyntaxName(typeConstraint.Type.ToString());
+                if (!result.Allowed)
+                    return result;
+
+                result = ValidateType(model.GetTypeInfo(typeConstraint.Type).Type, compilation, state, 0);
+                if (!result.Allowed)
+                    return result;
             }
 
             foreach (var typeOf in root.DescendantNodes().OfType<TypeOfExpressionSyntax>())
@@ -197,14 +258,92 @@ namespace RvtMcp.Plugin.ToolBaker
                 if (!result.Allowed)
                     return result;
 
-                result = ValidateType(model.GetTypeInfo(typeOf.Type).Type, compilation);
+                result = ValidateType(model.GetTypeInfo(typeOf.Type).Type, compilation, state, 0);
                 if (!result.Allowed)
                     return result;
             }
 
-            foreach (var identifier in root.DescendantNodes().OfType<IdentifierNameSyntax>())
+            foreach (var cast in root.DescendantNodes().OfType<CastExpressionSyntax>())
             {
-                var result = ValidateSymbols(model, compilation, identifier);
+                var result = ValidateSyntaxName(cast.Type.ToString());
+                if (!result.Allowed)
+                    return result;
+
+                result = ValidateType(model.GetTypeInfo(cast.Type).Type, compilation, state, 0);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var binary in root.DescendantNodes().OfType<BinaryExpressionSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, binary, state);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var elemAccess in root.DescendantNodes().OfType<ElementAccessExpressionSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, elemAccess, state);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var elemBinding in root.DescendantNodes().OfType<ElementBindingExpressionSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, elemBinding, state);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var attr in root.DescendantNodes().OfType<AttributeSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, attr, state);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var queryClause in root.DescendantNodes().OfType<QueryClauseSyntax>())
+            {
+                var info = model.GetQueryClauseInfo(queryClause);
+                var castResult = ValidateSymbolInfo(info.CastInfo, compilation, state);
+                if (!castResult.Allowed)
+                    return castResult;
+
+                var opResult = ValidateSymbolInfo(info.OperationInfo, compilation, state);
+                if (!opResult.Allowed)
+                    return opResult;
+            }
+
+            foreach (var selectOrGroup in root.DescendantNodes().OfType<SelectOrGroupClauseSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, selectOrGroup, state);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var forEach in root.DescendantNodes().OfType<ForEachStatementSyntax>())
+            {
+                var info = model.GetForEachStatementInfo(forEach);
+                if (info.GetEnumeratorMethod != null)
+                {
+                    var enumResult = ValidateSymbol(info.GetEnumeratorMethod, compilation, state, 0);
+                    if (!enumResult.Allowed)
+                        return enumResult;
+                }
+
+                var elemResult = ValidateType(info.ElementType, compilation, state, 0);
+                if (!elemResult.Allowed)
+                    return elemResult;
+
+                var exprResult = ValidateType(model.GetTypeInfo(forEach.Expression).Type, compilation, state, 0);
+                if (!exprResult.Allowed)
+                    return exprResult;
+            }
+
+            // SimpleNameSyntax covers both IdentifierNameSyntax and GenericNameSyntax (e.g. IQueryable<int>).
+            foreach (var simpleName in root.DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                var result = ValidateSymbols(model, compilation, simpleName, state);
                 if (!result.Allowed)
                     return result;
             }
@@ -215,7 +354,18 @@ namespace RvtMcp.Plugin.ToolBaker
                 if (!result.Allowed)
                     return result;
 
-                result = ValidateSymbols(model, compilation, qualifiedName);
+                result = ValidateSymbols(model, compilation, qualifiedName, state);
+                if (!result.Allowed)
+                    return result;
+            }
+
+            foreach (var aliasQualified in root.DescendantNodes().OfType<AliasQualifiedNameSyntax>())
+            {
+                var result = ValidateSyntaxName(aliasQualified.ToString());
+                if (!result.Allowed)
+                    return result;
+
+                result = ValidateSymbols(model, compilation, aliasQualified, state);
                 if (!result.Allowed)
                     return result;
             }
@@ -256,34 +406,90 @@ namespace RvtMcp.Plugin.ToolBaker
             return BakeCompilerPolicyResult.Pass();
         }
 
+        private const int MaxSymbolDepth = 24;
+        private const int MaxSymbolChecks = 8192;
+
+        private sealed class ValidationState
+        {
+            public HashSet<ISymbol> Visited { get; } = new HashSet<ISymbol>(SymbolReferenceComparer.Instance);
+            public int Checks;
+        }
+
         private static BakeCompilerPolicyResult ValidateUsingDirectives(
             SyntaxNode root,
             SemanticModel model,
-            CSharpCompilation compilation)
+            CSharpCompilation compilation,
+            ValidationState state)
         {
             foreach (var usingDirective in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
             {
-                if (usingDirective.Name == null)
+                var targetSyntax = usingDirective.NamespaceOrType ?? (TypeSyntax)usingDirective.Name;
+                if (targetSyntax == null)
                     continue;
 
-                var name = NormalizeName(usingDirective.Name.ToString());
+                var name = NormalizeName(targetSyntax.ToString());
                 var syntaxResult = ValidateSyntaxName(name);
                 if (!syntaxResult.Allowed)
                     return syntaxResult;
 
-                if (!IsAllowedUsingName(name))
+                if (usingDirective.Alias != null)
+                {
+                    var declaredAlias = model.GetDeclaredSymbol(usingDirective) as IAliasSymbol;
+                    if (declaredAlias != null)
+                    {
+                        var aliasResult = ValidateSymbol(declaredAlias.Target, compilation, state, 0);
+                        if (!aliasResult.Allowed)
+                            return aliasResult;
+                    }
+
+                    var targetType = model.GetTypeInfo(targetSyntax).Type;
+                    if (targetType != null)
+                    {
+                        var targetTypeResult = ValidateType(targetType, compilation, state, 0);
+                        if (!targetTypeResult.Allowed)
+                            return targetTypeResult;
+                    }
+                    else
+                    {
+                        var targetSymbol = model.GetSymbolInfo(targetSyntax);
+                        var targetSymResult = ValidateSymbolInfo(targetSymbol, compilation, state);
+                        if (!targetSymResult.Allowed)
+                            return targetSymResult;
+                    }
+                }
+                else if (usingDirective.StaticKeyword.IsKind(SyntaxKind.StaticKeyword))
+                {
+                    var staticSymbol = model.GetSymbolInfo(targetSyntax);
+                    var staticResult = ValidateSymbolInfo(staticSymbol, compilation, state);
+                    if (!staticResult.Allowed)
+                        return staticResult;
+                }
+                else if (!IsAllowedUsingName(name))
+                {
                     return BakeCompilerPolicyResult.Fail("using directive is outside the ToolBaker allow list: " + name);
+                }
+            }
 
-                if (usingDirective.Alias == null)
-                    continue;
+            return BakeCompilerPolicyResult.Pass();
+        }
 
-                var alias = model.GetAliasInfo(usingDirective.Name);
-                if (alias == null)
-                    continue;
+        private static BakeCompilerPolicyResult ValidateSymbolInfo(
+            SymbolInfo symbolInfo,
+            CSharpCompilation compilation,
+            ValidationState state)
+        {
+            if (symbolInfo.Symbol != null)
+            {
+                var result = ValidateSymbol(symbolInfo.Symbol, compilation, state, 0);
+                if (!result.Allowed)
+                    return result;
+            }
 
-                var aliasResult = ValidateSymbol(alias.Target, compilation);
-                if (!aliasResult.Allowed)
-                    return aliasResult;
+            foreach (var candidate in symbolInfo.CandidateSymbols)
+            {
+                var result = ValidateSymbol(candidate, compilation, state, 0);
+                if (!result.Allowed)
+                    return result;
             }
 
             return BakeCompilerPolicyResult.Pass();
@@ -292,7 +498,8 @@ namespace RvtMcp.Plugin.ToolBaker
         private static BakeCompilerPolicyResult ValidateSymbols(
             SemanticModel model,
             CSharpCompilation compilation,
-            SyntaxNode node)
+            SyntaxNode node,
+            ValidationState state)
         {
             var symbolInfo = model.GetSymbolInfo(node);
             var symbols = new List<ISymbol>();
@@ -306,9 +513,9 @@ namespace RvtMcp.Plugin.ToolBaker
             if (typeInfo.ConvertedType != null)
                 symbols.Add(typeInfo.ConvertedType);
 
-            foreach (var symbol in symbols.Distinct(SymbolEqualityComparer.Default))
+            foreach (var symbol in symbols.Distinct(SymbolReferenceComparer.Instance))
             {
-                var result = ValidateSymbol(symbol, compilation);
+                var result = ValidateSymbol(symbol, compilation, state, 0);
                 if (!result.Allowed)
                     return result;
             }
@@ -316,20 +523,96 @@ namespace RvtMcp.Plugin.ToolBaker
             return BakeCompilerPolicyResult.Pass();
         }
 
-        private static BakeCompilerPolicyResult ValidateSymbol(ISymbol symbol, CSharpCompilation compilation)
+        private static BakeCompilerPolicyResult ValidateSymbol(
+            ISymbol symbol,
+            CSharpCompilation compilation,
+            ValidationState state,
+            int depth)
         {
             if (symbol == null || IsLocalSymbol(symbol))
                 return BakeCompilerPolicyResult.Pass();
 
+            if (depth > MaxSymbolDepth)
+                return BakeCompilerPolicyResult.Fail("type nesting depth exceeds the ToolBaker policy limit.");
+
             if (symbol is IAliasSymbol alias)
                 symbol = alias.Target;
+
+            if (symbol is IArrayTypeSymbol arrayType)
+                return ValidateType(arrayType.ElementType, compilation, state, depth + 1);
+
+            if (symbol is ITypeParameterSymbol)
+                return BakeCompilerPolicyResult.Pass();
+
+            if (!state.Visited.Add(symbol))
+                return BakeCompilerPolicyResult.Pass();
+
+            if (++state.Checks > MaxSymbolChecks)
+                return BakeCompilerPolicyResult.Fail("type graph complexity exceeds the ToolBaker policy limit.");
 
             var banned = MatchBannedSymbol(symbol);
             if (banned != null)
                 return BakeCompilerPolicyResult.Fail("banned API is not allowed: " + banned);
 
+            if (symbol is INamedTypeSymbol constructed)
+            {
+                if (constructed.ContainingType != null)
+                {
+                    var parentResult = ValidateType(constructed.ContainingType, compilation, state, depth + 1);
+                    if (!parentResult.Allowed)
+                        return parentResult;
+                }
+
+                if (constructed.IsGenericType && !constructed.IsDefinition)
+                {
+                    foreach (var typeArg in constructed.TypeArguments)
+                    {
+                        var argResult = ValidateType(typeArg, compilation, state, depth + 1);
+                        if (!argResult.Allowed)
+                            return argResult;
+                    }
+                }
+            }
+
+            if (symbol is IMethodSymbol methodSymbol)
+            {
+                foreach (var typeArg in methodSymbol.TypeArguments)
+                {
+                    var argResult = ValidateType(typeArg, compilation, state, depth + 1);
+                    if (!argResult.Allowed)
+                        return argResult;
+                }
+
+                if (methodSymbol.ReturnType != null)
+                {
+                    var retResult = ValidateType(methodSymbol.ReturnType, compilation, state, depth + 1);
+                    if (!retResult.Allowed)
+                        return retResult;
+                }
+            }
+
             if (IsSourceDefined(symbol, compilation))
+            {
+                var sourceType = symbol as INamedTypeSymbol;
+                if (sourceType != null)
+                {
+                    if (sourceType.BaseType != null)
+                    {
+                        var baseResult = ValidateType(sourceType.BaseType, compilation, state, depth + 1);
+                        if (!baseResult.Allowed)
+                            return baseResult;
+                    }
+
+                    foreach (var iface in sourceType.AllInterfaces)
+                    {
+                        var ifaceResult = ValidateType(iface, compilation, state, depth + 1);
+                        if (!ifaceResult.Allowed)
+                            return ifaceResult;
+                    }
+                }
+
                 return BakeCompilerPolicyResult.Pass();
+            }
 
             var policyName = GetPolicyName(symbol);
             if (string.IsNullOrWhiteSpace(policyName))
@@ -344,15 +627,22 @@ namespace RvtMcp.Plugin.ToolBaker
             return BakeCompilerPolicyResult.Fail("API is outside the ToolBaker allow list: " + policyName);
         }
 
-        private static BakeCompilerPolicyResult ValidateType(ITypeSymbol type, CSharpCompilation compilation)
+        private static BakeCompilerPolicyResult ValidateType(
+            ITypeSymbol type,
+            CSharpCompilation compilation,
+            ValidationState state,
+            int depth)
         {
             if (type == null)
                 return BakeCompilerPolicyResult.Pass();
 
-            if (type is IArrayTypeSymbol arrayType)
-                return ValidateType(arrayType.ElementType, compilation);
+            if (depth > MaxSymbolDepth)
+                return BakeCompilerPolicyResult.Fail("type nesting depth exceeds the ToolBaker policy limit.");
 
-            return ValidateSymbol(type, compilation);
+            if (type is IArrayTypeSymbol arrayType)
+                return ValidateType(arrayType.ElementType, compilation, state, depth + 1);
+
+            return ValidateSymbol(type, compilation, state, depth);
         }
 
         private static string MatchBannedSymbol(ISymbol symbol)
@@ -443,16 +733,15 @@ namespace RvtMcp.Plugin.ToolBaker
         private static bool IsAllowedNamespaceName(string name)
         {
             var normalized = NormalizeName(name);
-            if (string.Equals(normalized, "System", StringComparison.Ordinal))
+            if (IsAllowedUsingName(normalized))
                 return true;
 
-            foreach (var allowed in AllowedUsingNames.Concat(AllowedSymbolPrefixes))
+            foreach (var allowed in AllowedSymbolPrefixes.Concat(AllowedExactSymbolNames))
             {
                 if (string.Equals(allowed, "System", StringComparison.Ordinal))
                     continue;
 
-                if (NameEqualsOrIsBelow(normalized, allowed) ||
-                    allowed.StartsWith(normalized + ".", StringComparison.Ordinal))
+                if (allowed.StartsWith(normalized + ".", StringComparison.Ordinal))
                     return true;
             }
 
@@ -580,6 +869,15 @@ namespace RvtMcp.Plugin.ToolBaker
 
             var compact = new string(name.Where(c => !char.IsWhiteSpace(c)).ToArray());
             return compact.Replace("global::", string.Empty);
+        }
+
+        private sealed class SymbolReferenceComparer : IEqualityComparer<ISymbol>
+        {
+            public static readonly SymbolReferenceComparer Instance = new SymbolReferenceComparer();
+
+            public bool Equals(ISymbol x, ISymbol y) => ReferenceEquals(x, y);
+
+            public int GetHashCode(ISymbol obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
         }
     }
 }

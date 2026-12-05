@@ -57,15 +57,9 @@ namespace RvtMcp.Plugin.Handlers
             var fileNamePrefix = request.Value<string>("file_name_prefix");
 
             // Validate output folder.
-            if (string.IsNullOrWhiteSpace(outputFolder))
-                return BuildErrorDto(outputFolder, "Parameter 'output_folder' is required.");
-
-            if (!Path.IsPathRooted(outputFolder))
-                return BuildErrorDto(outputFolder,
-                    "output_folder must be an absolute path (e.g. C:\\... or D:\\...). Relative paths are rejected.");
-
-            if (!Directory.Exists(outputFolder))
-                return BuildErrorDto(outputFolder, "output_folder does not exist: " + outputFolder);
+            var folderError = ExportPathPolicy.ValidateWriteFolderPath(outputFolder, "output_folder", requireExists: true);
+            if (folderError != null)
+                return BuildErrorDto(outputFolder, folderError);
 
             if (!string.IsNullOrWhiteSpace(fileNamePrefix) && !IsSafeFileName(fileNamePrefix))
                 return BuildErrorDto(outputFolder, "file_name must be a bare file name with no path separators or '..' segments.");

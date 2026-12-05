@@ -26,6 +26,8 @@ namespace RvtMcp.Server
             DiagnosticLog.MaintainLegacyLogs();
             AuthToken.CleanupLegacyDiscoveryFiles();
             var config = RvtMcpConfig.Load(args);
+            if (config.IsConfigCorrupt)
+                Console.Error.WriteLine("[RvtMcp] " + config.ConfigLoadError + " Starting in fail-closed read-only mode.");
             config.ValidateResponseLimits();
             ServerState.Config = config;
             ServerState.ToolCatalog = ServerToolCatalogBuilder.Build(

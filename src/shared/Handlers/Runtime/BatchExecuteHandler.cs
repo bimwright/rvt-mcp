@@ -31,6 +31,21 @@ namespace RvtMcp.Plugin.Handlers
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
+            return Execute(app, paramsJson, RvtMcpConfig.LoadReadOnly());
+        }
+
+        public CommandResult Execute(UIApplication app, string paramsJson, RvtMcpConfig runtimeConfig)
+        {
+            var effectiveConfig = runtimeConfig ?? RvtMcpConfig.LoadReadOnly();
+            var batchPolicyError = ToolReadPolicy.Rejection(
+                Name,
+                effectiveConfig.ReadOnlyOrDefault,
+                effectiveConfig.EnableSendCodeOrDefault,
+                effectiveConfig.EnableToolbakerOrDefault,
+                effectiveConfig.EnableAdaptiveBakeOrDefault,
+                effectiveConfig.IsConfigCorrupt);
+            if (batchPolicyError != null) return CommandResult.Fail(batchPolicyError);
+
             var doc = app.ActiveUIDocument?.Document;
             if (doc == null) return CommandResult.Fail("No document is open.");
 
@@ -67,7 +82,7 @@ namespace RvtMcp.Plugin.Handlers
                     return r.Success
                         ? BatchExecutor.InvokeResult.Ok(r.Data)
                         : BatchExecutor.InvokeResult.Fail(r.Error, r.Data);
-                }, _dispatcher.IsBakedCommand, () => FailureControl.IsStopped);
+                }, _dispatcher.IsBakedCommand, () => FailureControl.IsStopped, runtimeConfig: effectiveConfig);
 
                 bool rolledBack;
                 if (outcome.ShouldRollBack(continueOnError) || FailureControl.IsStopped)

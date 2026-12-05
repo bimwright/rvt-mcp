@@ -85,6 +85,9 @@ namespace RvtMcp.Plugin.Handlers
                 return "file must end in .json.";
             if (OpenModelLocalPolicy.NormalizePath(path).StartsWith(@"\\", StringComparison.Ordinal))
                 return "file is on a mapped network drive; network paths are not read.";
+            var adsOrReparseError = ExportPathPolicy.ValidateNoAdsOrReparsePoint(path, "file");
+            if (adsOrReparseError != null)
+                return adsOrReparseError;
             return null;
         }
 

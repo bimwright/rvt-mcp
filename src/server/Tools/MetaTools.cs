@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Bimwright.Targeting;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RvtMcp.Plugin;
+using RvtMcp.Plugin.Handlers;
 
 namespace RvtMcp.Server
 {
@@ -360,21 +362,122 @@ namespace RvtMcp.Server
             "Check revit_get_operation_status before retrying after a timeout. Call revit_survey_change_impact before modifying existing elements and read back the result.")]
         public static async Task<string> BatchExecute(string commands, bool continueOnError = false, string output = "inline")
         {
+            if (ServerState.Config?.IsConfigCorrupt == true)
+            {
+                return JsonConvert.SerializeObject(new
+                {
+                    success = false,
+                    error = ToolReadPolicy.Rejection("batch_execute",
+                        readOnly: true,
+                        enableSendCode: false,
+                        enableToolbaker: false,
+                        enableAdaptiveBake: false,
+                        configCorrupt: true)
+                }, Formatting.Indented);
+            }
+
+            var blocked = ServerState.BlockIfReadOnly("batch_execute");
+            if (blocked != null) return blocked;
+
             try
             {
-                var parsed = JArray.Parse(commands);
-                if (parsed.Count > 20) // keep in sync with BatchExecutor.MaxCommands
+                var parsed = JArray.Parse(commands, new JsonLoadSettings
+                {
+                    DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error
+                });
+                if (parsed.Count == 0)
                 {
                     return JsonConvert.SerializeObject(new
                     {
                         success = false,
-                        error = "batch_execute supports at most 20 commands (got " + parsed.Count + "). Split the batch."
+                        error = "'commands' must be a non-empty array."
                     }, Formatting.Indented);
                 }
+
+                if (parsed.Count > BatchExecutor.MaxCommands)
+                {
+                    return JsonConvert.SerializeObject(new
+                    {
+                        success = false,
+                        error = BatchExecutor.TooManyCommandsMessage(parsed.Count)
+                    }, Formatting.Indented);
+                }
+
+                var validationError = ValidateBatchSubcommands(parsed);
+                if (validationError != null)
+                {
+                    return JsonConvert.SerializeObject(new
+                    {
+                        success = false,
+                        error = validationError
+                    }, Formatting.Indented);
+                }
+
                 var result = await ToolGateway.SendToRevit("batch_execute", new { commands = parsed, continueOnError, output });
                 return JsonConvert.SerializeObject(result, Formatting.Indented);
             }
             catch (Exception ex) { return $"Error: {ex.Message}"; }
+        }
+
+        private static string ValidateBatchSubcommands(JArray parsed)
+        {
+            var effectiveConfig = ServerState.Config ?? new RvtMcpConfig();
+            var activeTools = ResolveActiveBatchToolNames(effectiveConfig);
+
+            for (var i = 0; i < parsed.Count; i++)
+            {
+                if (parsed[i] is not JObject cmdObj)
+                    return $"Batch command at index {i} must be a JSON object.";
+
+                var cmdToken = cmdObj["command"];
+                if (cmdToken is not JValue cmdVal || cmdVal.Type != JTokenType.String)
+                    return $"Batch command at index {i} is missing a string 'command' field.";
+
+                var cmdName = cmdVal.Value<string>()?.Trim();
+                if (string.IsNullOrEmpty(cmdName))
+                    return $"Batch command at index {i} is missing a non-empty 'command' field.";
+
+                var paramsToken = cmdObj["params"];
+                if (paramsToken != null && paramsToken.Type != JTokenType.Null && paramsToken is not JObject)
+                    return $"Batch command at index {i} ('{cmdName}') has invalid 'params'; expected a JSON object.";
+
+                var disallowedError = BatchExecutor.GetDisallowedSubcommandError(cmdName);
+                if (disallowedError != null)
+                    return $"Batch command at index {i}: {disallowedError}";
+
+                var policyError = ToolReadPolicy.Rejection(
+                    cmdName,
+                    effectiveConfig.ReadOnlyOrDefault,
+                    effectiveConfig.EnableSendCodeOrDefault,
+                    effectiveConfig.EnableToolbakerOrDefault,
+                    effectiveConfig.EnableAdaptiveBakeOrDefault,
+                    effectiveConfig.IsConfigCorrupt);
+                if (policyError != null)
+                    return $"{policyError} (batch_execute subcommand '{cmdName}' at index {i})";
+
+                var mcpName = "revit_" + cmdName;
+                if (!activeTools.Contains(mcpName))
+                {
+                    var prefixHint = cmdName.StartsWith("revit_", StringComparison.OrdinalIgnoreCase)
+                        ? " Omit the 'revit_' prefix inside batch_execute."
+                        : string.Empty;
+                    return $"TOOL_DISABLED: batch_execute subcommand '{cmdName}' (index {i}) is not enabled in the active toolsets or session policy.{prefixHint}";
+                }
+
+                cmdObj["command"] = cmdName;
+            }
+
+            return null;
+        }
+
+        private static HashSet<string> ResolveActiveBatchToolNames(RvtMcpConfig config)
+        {
+            var enabled = ToolsetFilter.Resolve(config);
+            return new HashSet<string>(
+                Program.ResolveRegisteredToolMethods(enabled, config)
+                    .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+                    .Where(name => !string.IsNullOrWhiteSpace(name)),
+                StringComparer.Ordinal);
         }
 
         [McpServerTool(Name = "revit_set_project_info", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace project information fields; restore them with Revit Undo. Set typed fields on doc.ProjectInformation. Params: name, number, client_name, address, status, issue_date (all optional, at least one required). Before editing, survey the Project Information element with revit_survey_change_impact when its ID is known; read back parameters using the returned project_info_id. Also returns changed_fields and skipped reasons for read-only/missing parameters.")]

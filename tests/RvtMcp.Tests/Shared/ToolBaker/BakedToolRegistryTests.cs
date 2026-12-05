@@ -67,6 +67,113 @@ namespace RvtMcp.Tests
             Assert.Equal(1, tool.UsageCount);
         }
 
+        [Fact]
+        public void Registry_blocks_path_traversal_and_invalid_names_in_GetSource_Save_and_legacy_json()
+        {
+            using var sandbox = new TempDir();
+            var bakedDir = Path.Combine(sandbox.Path, "baked");
+            Directory.CreateDirectory(bakedDir);
+
+            // Real file outside baked/ that a traversal or absolute name could target.
+            var outsideFile = Path.Combine(sandbox.Path, "secret.cs");
+            File.WriteAllText(outsideFile, "// secret");
+            File.WriteAllText(Path.Combine(bakedDir, "good_tool.cs"), "// good");
+            File.WriteAllText(Path.Combine(bakedDir, "registry.json"), @"[
+                {""Name"":""../secret"",""Description"":""bad""},
+                {""Name"":""UpperTool"",""Description"":""bad""},
+                {""Name"":""good_tool"",""Description"":""good""}
+            ]");
+
+            var registry = new BakedToolRegistry(bakedDir);
+            Assert.Null(registry.GetSource("../secret"));
+            Assert.Null(registry.GetSource(@"..\secret"));
+            Assert.Null(registry.GetSource(Path.Combine(sandbox.Path, "secret")));
+            Assert.Null(registry.GetSource("con"));
+            Assert.Equal("// good", registry.GetSource("good_tool"));
+
+            var names = registry.GetAll().Select(t => t.Name).ToArray();
+            Assert.Equal(new[] { "good_tool" }, names);
+
+            // Save ignores invalid names.
+            registry.Save(new BakedToolMeta { Name = "../escape" }, "// bad");
+            Assert.Null(registry.GetMeta("../escape"));
+
+            // loadLegacyJson: false skips legacy registry.json and disk .cs fallback completely.
+            var disabledLegacy = new BakedToolRegistry(bakedDir, loadLegacyJson: false);
+            Assert.Empty(disabledLegacy.GetAll());
+            Assert.Null(disabledLegacy.GetSource("good_tool"));
+
+            // Invalid names inserted directly into bake.db are ignored.
+            using var db = new BakeDb(Path.Combine(sandbox.Path, "bake.db"));
+            db.Migrate();
+            Assert.True(db.TryInsertRegistryRecord(Record("../evil_db", usageCount: 0, history: "[]")));
+            Assert.True(db.TryInsertRegistryRecord(Record("good_db_tool", usageCount: 0, history: "[]")));
+            var dbRegistry = new BakedToolRegistry(bakedDir, loadLegacyJson: false);
+            Assert.Equal(new[] { "good_db_tool" }, dbRegistry.GetAll().Select(t => t.Name).ToArray());
+        }
+
+        [Fact]
+        public void BakedToolStartupPolicy_enforces_config_name_and_junction_rules()
+        {
+            Assert.True(BakedToolStartupPolicy.ShouldLoadAtPluginStartup(new RvtMcp.Plugin.RvtMcpConfig()));
+            Assert.False(BakedToolStartupPolicy.ShouldLoadAtPluginStartup(null));
+            Assert.False(BakedToolStartupPolicy.ShouldLoadAtPluginStartup(new RvtMcp.Plugin.RvtMcpConfig { EnableToolbaker = false }));
+            Assert.False(BakedToolStartupPolicy.ShouldLoadAtPluginStartup(new RvtMcp.Plugin.RvtMcpConfig { ReadOnly = true }));
+            Assert.False(BakedToolStartupPolicy.ShouldLoadAtPluginStartup(RvtMcp.Plugin.RvtMcpConfig.CreateFailClosed("CONFIG_CORRUPT: bad")));
+            Assert.False(BakedToolStartupPolicy.ShouldImportLegacyAtServerStartup(null));
+
+            Assert.True(BakedToolStartupPolicy.IsValidToolName("count_walls_2026"));
+            Assert.True(BakedToolStartupPolicy.IsValidToolName("abc"));
+            Assert.True(BakedToolStartupPolicy.IsValidToolName("a" + new string('b', 63)));  // length 64
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("a" + new string('b', 64))); // length 65
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("a"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("ab"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("_lead"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("1digit"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("a-b"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("BadName"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("good_tool\n"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("con\n"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("../escape"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName(@"C:\temp\evil"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("con"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("nul"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("com1"));
+            Assert.False(BakedToolStartupPolicy.IsValidToolName("lpt1"));
+
+            // Junction-backed baked directory is rejected.
+            using var sandbox = new TempDir();
+            var realBaked = Path.Combine(sandbox.Path, "real_baked");
+            var junctionBaked = Path.Combine(sandbox.Path, "junction_baked");
+            Directory.CreateDirectory(realBaked);
+            File.WriteAllText(Path.Combine(realBaked, "registry.json"), "[]");
+            File.WriteAllText(Path.Combine(realBaked, "good_tool.cs"), "// src");
+
+            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junctionBaked}\" \"{realBaked}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using (var proc = System.Diagnostics.Process.Start(psi))
+            {
+                proc.WaitForExit(5000);
+                Assert.Equal(0, proc.ExitCode);
+            }
+
+            try
+            {
+                Assert.False(BakedToolStartupPolicy.TryResolveLegacyRegistryPath(junctionBaked, out _, out var regReason));
+                Assert.Equal("unsafe-registry-path", regReason);
+                Assert.False(BakedToolStartupPolicy.TryResolveLegacySourcePath(junctionBaked, "good_tool", out _, out var srcReason));
+                Assert.Equal("unsafe-source-path", srcReason);
+            }
+            finally
+            {
+                if (Directory.Exists(junctionBaked))
+                    Directory.Delete(junctionBaked, recursive: false);
+            }
+        }
+
         private static BakedToolRecord Record(string name, int usageCount, string history)
         {
             return new BakedToolRecord

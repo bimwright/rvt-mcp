@@ -47,6 +47,8 @@ namespace RvtMcp.Plugin.Handlers
                 return CommandResult.Ok(Failure("invalid_payload", "suggestion_id is required.", new JObject()));
             if (string.IsNullOrWhiteSpace(toolName))
                 return CommandResult.Ok(Failure("invalid_payload", "tool_name is required.", new JObject()));
+            if (!BakedToolStartupPolicy.IsValidToolName(toolName))
+                return CommandResult.Ok(Failure("invalid_payload", "tool_name must be lowercase snake_case (3-64 chars, starting with a letter).", new JObject()));
             if (string.IsNullOrWhiteSpace(sourceCodeInput))
                 return CommandResult.Ok(Failure("invalid_payload", "source_code is required.", new JObject()));
 

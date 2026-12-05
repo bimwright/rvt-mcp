@@ -20,11 +20,17 @@ namespace RvtMcp.Plugin
             public UnsafeLogPathException(string message) : base(message) { }
         }
 
-        public static T WithLock<T>(string path, Func<T> action, int timeoutMilliseconds = 2000)
+        internal static string MutexName(string path)
         {
             var full = Path.GetFullPath(path);
-            if (Path.DirectorySeparatorChar == '\\') full = full.ToUpperInvariant();
-            using (var mutex = new Mutex(false, (Path.DirectorySeparatorChar == '\\' ? @"Global\" : "") + "RvtMcp.Log." + BakeRedactor.HashBody(full)))
+            var windows = Path.DirectorySeparatorChar == '\\';
+            if (windows) full = full.ToUpperInvariant();
+            return (windows ? @"Local\" : "") + "RvtMcp.Log." + BakeRedactor.HashBody(full);
+        }
+
+        public static T WithLock<T>(string path, Func<T> action, int timeoutMilliseconds = 2000)
+        {
+            using (var mutex = new Mutex(false, MutexName(path)))
             {
                 var acquired = false;
                 try

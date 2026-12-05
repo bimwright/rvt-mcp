@@ -10,6 +10,7 @@ using Xunit;
 
 namespace RvtMcp.Tests
 {
+    [Collection("ServerStateConfig")]
     public class MetaToolShellTests
     {
         // revit_send_code_to_revit lives in SendCodeTools (same "meta" toolset) and is

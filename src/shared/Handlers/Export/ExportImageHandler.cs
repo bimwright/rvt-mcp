@@ -49,25 +49,6 @@ namespace RvtMcp.Plugin.Handlers
             if (string.IsNullOrWhiteSpace(outputPath))
                 return CommandResult.Fail("output_path is required.");
 
-            if (!Path.IsPathRooted(outputPath))
-                return CommandResult.Fail("output_path must be an absolute rooted path: " + outputPath);
-
-            string parentDir;
-            try
-            {
-                parentDir = Path.GetDirectoryName(outputPath);
-            }
-            catch (Exception ex)
-            {
-                return CommandResult.Fail("output_path is not a valid path: " + ex.Message);
-            }
-
-            if (string.IsNullOrEmpty(parentDir))
-                return CommandResult.Fail("output_path must include a parent directory: " + outputPath);
-
-            if (!Directory.Exists(parentDir))
-                return CommandResult.Fail("output_path parent directory does not exist: " + parentDir);
-
             // Pixel size of the longer image dimension.
             var pixelSize = request.Value<int?>("pixel_size") ?? 2048;
             if (pixelSize <= 0)
@@ -76,12 +57,25 @@ namespace RvtMcp.Plugin.Handlers
             // Image format: png (default) or jpeg.
             var imageFormat = (request.Value<string>("image_format") ?? "png").Trim().ToLowerInvariant();
             ImageFileType fileType;
+            string[] allowedImageExts;
             if (imageFormat == "png")
+            {
                 fileType = ImageFileType.PNG;
+                allowedImageExts = new[] { ".png" };
+            }
             else if (imageFormat == "jpeg" || imageFormat == "jpg")
+            {
                 fileType = ImageFileType.JPEGLossless;
+                allowedImageExts = new[] { ".jpg", ".jpeg" };
+            }
             else
                 return CommandResult.Fail("image_format must be 'png' or 'jpeg'. Got: " + imageFormat);
+
+            var pathError = ExportPathPolicy.ValidateWriteFilePath(outputPath, "output_path", allowedImageExts, requireParentExists: true);
+            if (pathError != null)
+                return CommandResult.Fail(pathError);
+
+            var parentDir = Path.GetDirectoryName(Path.GetFullPath(outputPath));
 
             // Resolve the view; fall back to the active view when no view_id given.
             View view;

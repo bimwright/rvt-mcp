@@ -60,6 +60,13 @@ namespace RvtMcp.Server
             // FC-TGT-07: report the client sandbox whenever it is detected, connected or not.
             if (ClientSandbox.Current is { Detected: true } sandbox)
                 health["sandbox"] = ClientSandboxGuidance.SandboxJson(sandbox);
+            if (ServerState.Config is { IsConfigCorrupt: true } corruptConfig)
+                health["config"] = new JObject
+                {
+                    ["corrupt"] = true,
+                    ["code"] = "CONFIG_CORRUPT",
+                    ["message"] = corruptConfig.ConfigLoadError,
+                };
             var plugin = connected ? health["setup_plugin"] as JObject : null;
             health["update"] = checkUpdates ? await updates.CheckAsync(gateway, plugin, ct)
                 : ReleaseUpdateCheck.NotChecked(gateway, plugin);

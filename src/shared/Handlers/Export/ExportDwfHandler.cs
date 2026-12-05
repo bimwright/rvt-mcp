@@ -46,14 +46,9 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             var outputFolder = request.Value<string>("output_folder");
-            if (string.IsNullOrWhiteSpace(outputFolder))
-                return CommandResult.Fail("output_folder is required.");
-
-            if (!Path.IsPathRooted(outputFolder))
-                return CommandResult.Fail("output_folder must be an absolute rooted path: " + outputFolder);
-
-            if (!Directory.Exists(outputFolder))
-                return CommandResult.Fail("output_folder directory does not exist: " + outputFolder);
+            var folderError = ExportPathPolicy.ValidateWriteFolderPath(outputFolder, "output_folder", requireExists: true);
+            if (folderError != null)
+                return CommandResult.Fail(folderError);
 
             var useDwfx = request.Value<bool?>("use_dwfx") ?? false;
             var fileName = request.Value<string>("file_name");

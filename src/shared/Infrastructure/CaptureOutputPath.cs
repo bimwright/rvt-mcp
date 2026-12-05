@@ -98,6 +98,9 @@ namespace RvtMcp.Plugin
             if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)) return "UNC paths are not allowed.";
             if (path.Contains("..")) return "output_path cannot contain '..'.";
 
+            var adsOrReparseError = ExportPathPolicy.ValidateNoAdsOrReparsePoint(path, "output_path");
+            if (adsOrReparseError != null) return adsOrReparseError;
+
             try
             {
                 var full = Path.GetFullPath(path);

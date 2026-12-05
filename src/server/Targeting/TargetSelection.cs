@@ -881,7 +881,9 @@ namespace Bimwright.Targeting
 
     internal enum BindingState { None, Bound, Lost }
     internal enum BindingKind { Implicit, Explicit }
-    internal enum ConnectFailure { Busy, Unavailable }
+    // AccessDenied: the endpoint exists but belongs to another Windows user or elevation level,
+    // so the gateway refused it before sending anything. Reported as TARGET_UNAVAILABLE with its own next step.
+    internal enum ConnectFailure { Busy, Unavailable, AccessDenied }
 
     internal sealed record BindingRecord(
         long Generation,
@@ -1118,6 +1120,21 @@ namespace Bimwright.Targeting
         }
 
         internal TargetPayload ReportConnectFailure(
+            long effectiveGeneration,
+            ConnectFailure kind,
+            IReadOnlyList<TargetCandidate> liveOrdered)
+        {
+            var payload = ReportConnectFailureCore(effectiveGeneration, kind, liveOrdered);
+            if (kind == ConnectFailure.AccessDenied && payload.Code == TargetCode.TargetUnavailable)
+                payload.WithNextStep(AccessDeniedNextStep(_product));
+            return payload;
+        }
+
+        internal static string AccessDeniedNextStep(HostProduct product) =>
+            $"The {HostProducts.DisplayName(product)} instance is running, but its connection belongs to another Windows user or elevation level, so nothing was sent. " +
+            "Run it and the MCP client as the same Windows user at the same elevation (both normal, or both 'Run as administrator'), then retry.";
+
+        private TargetPayload ReportConnectFailureCore(
             long effectiveGeneration,
             ConnectFailure kind,
             IReadOnlyList<TargetCandidate> liveOrdered)
