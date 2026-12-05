@@ -63,6 +63,7 @@ Changes on `master` since `v2.5.2` (not yet released).
 - CSV written by `revit_export_elements_data`, `revit_workflow_data_roundtrip` and `revit_workflow_takeoff_report` prefixes `'` to cells that a spreadsheet would read as a formula; signed numbers such as `-3500` stay unchanged, and numbers use the invariant culture. An unedited roundtrip proposes no changes. `revit_export_schedule_csv` is unchanged.
 - Revit 2025–2027: the gateway connects only to a Named Pipe owned by its own Windows user and elevation level (`CurrentUserOnly`, identification-only impersonation). An MCP client started with "Run as administrator" no longer connects to a Revit started normally (or the reverse): run both at the same elevation. The refusal returns `TARGET_UNAVAILABLE` with that next step, and nothing is sent.
 - Discovery and log locks use per-session `Local\` mutex names instead of machine-wide `Global\` names, so another Windows session cannot hold or block them.
+- Remove the `--http` transport mode so `rvt-mcp` runs over `stdio` only, matching the other bimwright gateways (`dwg-mcp`, `nwd-mcp`, `ipt-mcp`). Drops `Microsoft.NET.Sdk.Web` and `ModelContextProtocol.AspNetCore` from `RvtMcp.Server`; passing `--http` now exits with a message pointing to `stdio` (or an external stdio-to-HTTP proxy such as `mcpo`).
 - Unload `revit_send_code_to_revit` dynamic assemblies via collectible `AssemblyLoadContext` with bounded return-graph detachment (`SendCodeAssemblyLoader`) and cache metadata references (`ScriptReferences`).
 
 ## v2.5.2 — 2026-11-26

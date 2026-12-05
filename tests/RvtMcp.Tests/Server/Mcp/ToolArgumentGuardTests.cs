@@ -6,15 +6,9 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 using Newtonsoft.Json.Linq;
 using RvtMcp.Plugin;
 using RvtMcp.Server;
@@ -372,75 +366,6 @@ namespace RvtMcp.Tests
             var invalid = r.Data["invalid_arguments"];
             Assert.Equal(ToolArgumentGuard.MaxKeys, invalid["received"].Count());
             Assert.All(invalid["received"].Values<string>(), k => Assert.Equal(ToolArgumentGuard.MaxNameLength, k.Length));
-        }
-
-        [Fact]
-        public async Task Http_transport_applies_the_same_guard_and_journal_payload()
-        {
-            // RunHttpSse wires the same RuntimeToolFilter.Register; this mirrors that setup on a loopback port.
-            var root = Path.Combine(Path.GetTempPath(), "rvt-bw-args-http-" + Guid.NewGuid().ToString("N"));
-            var original = ServerState.Config; var originalSend = ToolGateway.SendOverride;
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var dispatched = new List<Dispatch>();
-            try
-            {
-                var config = new RvtMcpConfig
-                {
-                    Toolsets = new List<string> { "create", "meta" }, EnableCallLog = true, EnableChangeHistory = false
-                };
-                ServerState.Config = config;
-                ToolGateway.SendOverride = (command, args, timeout) =>
-                {
-                    lock (dispatched) dispatched.Add(new Dispatch(command, JObject.FromObject(args)));
-                    return Task.FromResult(new JObject { ["success"] = true, ["data"] = new JObject { ["ok"] = true } });
-                };
-                var builder = WebApplication.CreateBuilder();
-                builder.Logging.ClearProviders();
-                var mcp = builder.Services.AddMcpServer().WithHttpTransport();
-                mcp = RuntimeToolFilter.Register(mcp, config, new SessionContext(true, root));
-                Program.RegisterToolsets(mcp, ToolsetFilter.Resolve(config), config);
-                builder.WebHost.UseUrls("http://127.0.0.1:0");
-                await using var app = builder.Build();
-                app.MapMcp();
-                await app.StartAsync(deadline.Token);
-                var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>().Addresses.First();
-                await using var client = await McpClient.CreateAsync(
-                    new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(address) }),
-                    cancellationToken: deadline.Token);
-
-                var missing = await client.CallToolAsync("revit_create_level",
-                    new Dictionary<string, object>(), cancellationToken: deadline.Token);
-                var pascal = await client.CallToolAsync("revit_create_level",
-                    new Dictionary<string, object> { ["Elevation"] = 987654.25 }, cancellationToken: deadline.Token);
-                var extraWrite = await client.CallToolAsync("revit_create_level",
-                    new Dictionary<string, object> { ["elevation"] = 900, ["extra"] = 1 }, cancellationToken: deadline.Token);
-                var extraRead = await client.CallToolAsync("revit_get_document_state",
-                    new Dictionary<string, object> { ["extra"] = 1 }, cancellationToken: deadline.Token);
-
-                Assert.True(missing.IsError);
-                Assert.StartsWith("INVALID_ARGUMENT:", JObject.Parse(((TextContentBlock)missing.Content[0]).Text).Value<string>("error"));
-                Assert.True(pascal.IsError);
-                Assert.Equal("elevation", JObject.Parse(((TextContentBlock)pascal.Content[0]).Text)
-                    ["invalid_arguments"]["unknown"][0].Value<string>("did_you_mean"));
-                Assert.True(extraWrite.IsError);
-                Assert.StartsWith("INVALID_ARGUMENT:", JObject.Parse(((TextContentBlock)extraWrite.Content[0]).Text).Value<string>("error"));
-                Assert.NotEqual(true, extraRead.IsError);
-                Assert.Equal("extra", JObject.Parse(((TextContentBlock)extraRead.Content[0]).Text)
-                    ["_ignored_arguments"]["unknown"][0].Value<string>("key"));
-                Assert.Single(dispatched);
-
-                var journal = Directory.GetFiles(root, "*.jsonl").SelectMany(File.ReadAllLines).Select(JObject.Parse).ToList();
-                Assert.Equal(4, journal.Count);
-                Assert.All(journal.Take(3), line => Assert.True(JObject.Parse(line.Value<string>("Params")).Value<bool>("rejected")));
-                Assert.DoesNotContain(journal, line => line.ToString().Contains("987654"));
-                await client.DisposeAsync();
-                await app.StopAsync(deadline.Token);
-            }
-            finally
-            {
-                ServerState.Config = original; ToolGateway.SendOverride = originalSend;
-                if (Directory.Exists(root)) Directory.Delete(root, true);
-            }
         }
 
         internal sealed record Dispatch(string Command, JObject Args);
