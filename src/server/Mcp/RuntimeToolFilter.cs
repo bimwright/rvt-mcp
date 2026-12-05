@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using ModelContextProtocol.Protocol;
 using Microsoft.Extensions.DependencyInjection;
@@ -213,16 +215,29 @@ namespace RvtMcp.Server
                     result = McpSafetyResponseCompactor.Fit(final, result.IsError == true, limit);
                 }
             }
-            AttachCaptureImage(command, result, config.MaxResponseBytesOrDefault - envelopeReserve);
+            AttachCaptureImage(command, result, config.MaxResponseBytesOrDefault - envelopeReserve,
+                includeImage: WantsCaptureImage(request), captureRoots: config.CaptureRootsOrEmpty);
             return result;
+        }
+
+        private static bool WantsCaptureImage(CallToolRequestParams request)
+        {
+            if (request?.Arguments == null) return true;
+            if (!request.Arguments.TryGetValue("include_image", out var value)) return true;
+            if (value.ValueKind == System.Text.Json.JsonValueKind.False) return false;
+            if (value.ValueKind == System.Text.Json.JsonValueKind.String
+                && bool.TryParse(value.GetString(), out var parsed))
+                return parsed;
+            return true;
         }
 
         // A capture also goes back as an MCP image block, so an agent that cannot open the gateway's local files
         // (a remote client, a sandboxed one) still sees the view. It is added last because the guards above rebuild
         // the result as one text block, and only within the transport cap; otherwise the text says why it is missing.
-        internal static void AttachCaptureImage(string command, CallToolResult result, int limit)
+        internal static void AttachCaptureImage(string command, CallToolResult result, int limit,
+            bool includeImage = true, IReadOnlyList<string> captureRoots = null)
         {
-            if (command != "capture_view_image" || result.IsError == true) return;
+            if (command != "capture_view_image" || result.IsError == true || !includeImage) return;
             var block = result.Content?.OfType<TextContentBlock>().FirstOrDefault();
             JObject data;
             try { data = JObject.Parse(block?.Text ?? ""); } catch (JsonException) { return; }
@@ -234,14 +249,77 @@ namespace RvtMcp.Server
                 _ => null
             };
             if (mimeType == null) return;
+
+            var roots = captureRoots ?? CaptureOutputPath.ConfiguredRoots();
+            if (CaptureOutputPath.Validate(path, roots) != null)
+            {
+                data["image"] = "Not attached: saved_path is outside allowed capture folders or uses a link. Open saved_path instead.";
+                TrySetText(result, block, data, limit);
+                return;
+            }
+
+            var textOnlyBytes = Encoding.UTF8.GetByteCount(Serialize(result));
+            var maxRawBytes = Math.Max(0, ((limit - textOnlyBytes) / 4) * 3);
             byte[] bytes;
-            try { bytes = File.ReadAllBytes(path); }
+            long overCapBytes = -1;
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (stream.CanSeek)
+                {
+                    if (stream.Length <= 0)
+                    {
+                        data["image"] = "Not attached: the saved file is empty. Open saved_path instead.";
+                        TrySetText(result, block, data, limit);
+                        return;
+                    }
+                    if (stream.Length > maxRawBytes)
+                    {
+                        overCapBytes = stream.Length;
+                        bytes = null;
+                    }
+                    else
+                    {
+                        bytes = ReadBounded(stream, maxRawBytes, out overCapBytes);
+                    }
+                }
+                else
+                {
+                    bytes = ReadBounded(stream, maxRawBytes, out overCapBytes);
+                }
+            }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 data["image"] = "Not attached: the saved file could not be read. Open saved_path instead.";
                 TrySetText(result, block, data, limit);
                 return;
             }
+
+            if (bytes == null)
+            {
+                data["image"] = $"Not attached: {overCapBytes} bytes exceeds the response cap. Capture again with a smaller pixel_size or image_format='jpeg', or open saved_path.";
+                TrySetText(result, block, data, limit);
+                return;
+            }
+            if (bytes.Length == 0)
+            {
+                data["image"] = "Not attached: the saved file is empty. Open saved_path instead.";
+                TrySetText(result, block, data, limit);
+                return;
+            }
+
+            var expectedSha = data.Value<string>("sha256");
+            if (!string.IsNullOrWhiteSpace(expectedSha))
+            {
+                var actualSha = Convert.ToHexString(SHA256.HashData(bytes));
+                if (!string.Equals(actualSha, expectedSha.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    data["image"] = "Not attached: the saved file changed after capture (checksum mismatch). Capture again or open saved_path.";
+                    TrySetText(result, block, data, limit);
+                    return;
+                }
+            }
+
             var withImage = result.Content.Append(ImageContentBlock.FromBytes(bytes, mimeType)).ToList();
             var textOnly = result.Content;
             result.Content = withImage;
@@ -249,6 +327,24 @@ namespace RvtMcp.Server
             result.Content = textOnly;
             data["image"] = $"Not attached: {bytes.Length} bytes exceeds the response cap. Capture again with a smaller pixel_size or image_format='jpeg', or open saved_path.";
             TrySetText(result, block, data, limit);
+        }
+
+        private static byte[] ReadBounded(Stream stream, int maxBytes, out long exceededBytes)
+        {
+            exceededBytes = -1;
+            using var ms = new MemoryStream(Math.Min(maxBytes, 65536));
+            var buffer = new byte[Math.Min(Math.Max(maxBytes, 1), 81920)];
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (ms.Length + read > maxBytes)
+                {
+                    exceededBytes = ms.Length + read;
+                    return null;
+                }
+                ms.Write(buffer, 0, read);
+            }
+            return ms.ToArray();
         }
 
         // Reported once, so they are added last, to the response the agent receives: dialogs the user handled (the

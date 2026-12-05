@@ -62,6 +62,9 @@
     <Compile Include="..\shared\Security\BakeRedactor.cs" Link="Shared\Security\BakeRedactor.cs" />
     <Compile Include="..\shared\Security\SecretMasker.cs" Link="Shared\Security\SecretMasker.cs" />
     <Compile Include="..\shared\Security\DiscoveryCoordination.cs" Link="Shared\Security\DiscoveryCoordination.cs" />
+    <Compile Include="..\shared\Security\PathAllowlist.cs" Link="Shared\Security\PathAllowlist.cs" />
+    <Compile Include="..\shared\Security\ExportPathPolicy.cs" Link="Shared\Security\ExportPathPolicy.cs" />
+    <Compile Include="..\shared\Infrastructure\CaptureOutputPath.cs" Link="Shared\Infrastructure\CaptureOutputPath.cs" />
     <Compile Include="..\shared\ToolBaker\BakedToolRecord.cs" Link="Shared\ToolBaker\BakedToolRecord.cs" />
     <Compile Include="..\shared\ToolBaker\BakedToolRuntimeSource.cs" Link="Shared\ToolBaker\BakedToolRuntimeSource.cs" />
     <Compile Include="..\shared\ToolBaker\BakedToolStartupPolicy.cs" Link="Shared\ToolBaker\BakedToolStartupPolicy.cs" />

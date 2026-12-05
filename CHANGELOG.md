@@ -47,6 +47,7 @@ Changes on `master` since `v2.5.2` (not yet released).
 
 ### Query, filtering, and UI
 
+- Return `revit_capture_view_image` inline as an MCP `ImageContentBlock` alongside the JSON metadata when `include_image=true` (default) and the encoded payload fits the transport cap, with `CaptureOutputPath` allowlist/symlink validation, bounded streaming reads, SHA-256 verification, and `ImageFileType.JPEGMedium` for JPEG captures ([#85](https://github.com/bimwright/rvt-mcp/pull/85)).
 - Fix [#77](https://github.com/bimwright/rvt-mcp/issues/77) ([#79](https://github.com/bimwright/rvt-mcp/pull/79)): `revit_ai_element_filter` resolves category names against top-level categories first (so `"Lines"` no longer resolves to an empty subcategory), fixes empty-value and unknown-parameter bypasses, and adds `viewSpecific`.
 - Improve update-notice layout and trigger a 30-minute cooldown update check when opening History or Reports ([#76](https://github.com/bimwright/rvt-mcp/pull/76)).
 

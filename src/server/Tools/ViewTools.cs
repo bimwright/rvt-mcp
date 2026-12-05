@@ -25,15 +25,17 @@ namespace RvtMcp.Server
 
         [McpServerTool(Name = "revit_capture_view_image", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description(
             "Export the active or specified view as png/jpeg (default 1600 pixels), optionally to an absolute output_path inside %TEMP%, %LOCALAPPDATA%\\Bimwright\\rvt-mcp\\captures\\ or a folder the user allowed (captureRoots). " +
-            "Returns the saved path and, when it fits the response cap, the image itself. " +
+            "Returns the saved path and, when include_image=true (default) and it fits the response cap, the image inline. " +
+            "Use pixel_size=768 or 1024 (or image_format='jpeg') for smaller context, or include_image=false for disk-only saves. " +
             "May overwrite files that Revit Undo cannot restore; back up the destination first.")]
         public static async Task<string> CaptureViewImage(
             string output_path = null,
-            long? view_id = null, int pixel_size = 1600, string image_format = "png")
+            long? view_id = null, int pixel_size = 1600, string image_format = "png", bool include_image = true)
         {
             var blocked = ServerState.BlockIfReadOnly("capture_view_image");
             if (blocked != null) return blocked;
 
+            _ = include_image; // Applied server-side by RuntimeToolFilter.AttachCaptureImage; not forwarded to the plugin.
             return await ToolGateway.CallAsync("capture_view_image", new
             {
                 view_id,

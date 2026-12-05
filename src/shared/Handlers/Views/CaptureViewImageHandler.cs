@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -50,8 +51,8 @@ namespace RvtMcp.Plugin.Handlers
                 PixelSize = pixelSize,
                 FitDirection = FitDirectionType.Horizontal,
                 ImageResolution = ImageResolution.DPI_150,
-                HLRandWFViewsFileType = imageFormat == "jpeg" ? ImageFileType.JPEGLossless : ImageFileType.PNG,
-                ShadowViewsFileType = imageFormat == "jpeg" ? ImageFileType.JPEGLossless : ImageFileType.PNG,
+                HLRandWFViewsFileType = imageFormat == "jpeg" ? ImageFileType.JPEGMedium : ImageFileType.PNG,
+                ShadowViewsFileType = imageFormat == "jpeg" ? ImageFileType.JPEGMedium : ImageFileType.PNG,
                 ExportRange = ExportRange.SetOfViews
             };
             options.SetViewsAndSheets(new List<ElementId> { view.Id });
@@ -77,12 +78,29 @@ namespace RvtMcp.Plugin.Handlers
             if (PathAllowlist.IsUnderRoot(actualPath, PathAllowlist.CapturesDirectory))
                 CaptureOutputPath.PruneGenerated(PathAllowlist.CapturesDirectory, actualPath, DateTime.UtcNow);
 
+            long? sizeBytes = null;
+            string sha256 = null;
+            try
+            {
+                using (var stream = new FileStream(actualPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    sizeBytes = stream.Length;
+                    using (var hasher = SHA256.Create())
+                    {
+                        sha256 = BitConverter.ToString(hasher.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                    }
+                }
+            }
+            catch { }
+
             return CommandResult.Ok(new
             {
                 view_id = RevitCompat.GetId(view.Id),
                 saved_path = actualPath,
                 pixel_size = pixelSize,
-                image_format = imageFormat
+                image_format = imageFormat,
+                size_bytes = sizeBytes,
+                sha256
             });
         }
     }
