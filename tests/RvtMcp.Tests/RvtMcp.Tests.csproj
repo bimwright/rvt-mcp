@@ -63,8 +63,6 @@
     <Compile Include="..\..\src\shared\Handlers\Annotations\TagViewPolicy.cs" Link="Shared\Handlers\Annotations\TagViewPolicy.cs" />
     <Compile Include="..\..\src\shared\Handlers\Sheets\SheetPointInput.cs" Link="Shared\Handlers\Sheets\SheetPointInput.cs" />
     <Compile Include="..\..\src\shared\Handlers\Views\ViewOrientationMath.cs" Link="Shared\Handlers\Views\ViewOrientationMath.cs" />
-    <Compile Include="..\..\src\shared\Security\PathAllowlist.cs" Link="Shared\Security\PathAllowlist.cs" />
-    <Compile Include="..\..\src\shared\Security\ExportPathPolicy.cs" Link="Shared\Security\ExportPathPolicy.cs" />
     <Compile Include="..\..\src\shared\Security\DiscoveryPublisher.cs" Link="Shared\Security\DiscoveryPublisher.cs" />
     <Compile Include="..\..\src\shared\Security\AuthToken.cs" Link="Shared\Security\AuthToken.cs" />
     <Compile Include="..\..\src\shared\Transport\ITransportServer.cs" Link="Shared\Transport\ITransportServer.cs" />
@@ -83,7 +81,6 @@
     <Compile Include="..\..\src\shared\Views\Toast\McpToastViewModel.cs" Link="Shared\Views\Toast\McpToastViewModel.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastThumbnailLoader.cs" Link="Shared\Views\Toast\ToastThumbnailLoader.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\CaptureOutputResolver.cs" Link="Shared\Infrastructure\CaptureOutputResolver.cs" />
-    <Compile Include="..\..\src\shared\Infrastructure\CaptureOutputPath.cs" Link="Shared\Infrastructure\CaptureOutputPath.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\CsvCodec.cs" Link="Shared\Infrastructure\CsvCodec.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\WorkflowRoundtripValidator.cs" Link="Shared\Infrastructure\WorkflowRoundtripValidator.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\SchemaValidator.cs" Link="Shared\Infrastructure\SchemaValidator.cs" />

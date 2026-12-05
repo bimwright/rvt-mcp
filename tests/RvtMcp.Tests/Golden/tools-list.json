@@ -811,12 +811,16 @@
     },
     {
       "name": "revit_capture_view_image",
-      "description_hash": "sha256:31e09cdddf8c61fde4e5e50fab5a47024268419606fd1c8d089bee140e46b438",
+      "description_hash": "sha256:b0528aa3c8124550566d3c72afad4c6d84e2036de3524ad9df8829040502ace1",
       "inputSchema": {
         "properties": {
           "image_format": {
             "description": "",
             "type": "String"
+          },
+          "include_image": {
+            "description": "",
+            "type": "Boolean"
           },
           "output_path": {
             "description": "",

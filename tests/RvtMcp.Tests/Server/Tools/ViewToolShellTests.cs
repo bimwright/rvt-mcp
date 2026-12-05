@@ -99,6 +99,18 @@ namespace RvtMcp.Tests
             Assert.Equal(10449048, json.Value<long>("view_id"));
             Assert.Equal(800, json.Value<int>("pixel_size"));
             Assert.Equal("jpeg", json.Value<string>("image_format"));
+            Assert.Null(json["include_image"]);
+        }
+
+        [Fact]
+        public async Task Capture_view_image_does_not_forward_include_image_to_plugin()
+        {
+            var sent = await Capture.Send(() => ViewTools.CaptureViewImage(null, 10449048, 800, "jpeg", include_image: false));
+
+            Assert.Equal("capture_view_image", sent.Command);
+            var json = sent.Json();
+            Assert.Equal(10449048, json.Value<long>("view_id"));
+            Assert.Null(json["include_image"]);
         }
 
         [Fact]
