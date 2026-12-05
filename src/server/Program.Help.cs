@@ -10,10 +10,7 @@ namespace RvtMcp.Server
             {
                 "rvt-mcp — Revit MCP server (bimwright.dev)",
                 "",
-                "Usage: rvt-mcp [options]",
-                "",
-                "Transport:",
-                "  --http <port>           Run HTTP SSE on 127.0.0.1:<port> (1-65535). Default = stdio.",
+                "Usage: rvt-mcp [options]  (stdio MCP transport)",
                 "",
                 "Routing:",
                 "  --target <selector>     Pin the initial target: auto | a 4-digit calendar",

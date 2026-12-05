@@ -5,18 +5,12 @@ using System.IO.Pipes;
 using System.Linq;
 using System.Reflection;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -417,98 +411,6 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
         finally
         {
             ServerAuthToken.DiscoveryDirOverride = originalDir;
-            ServerState.Config = originalConfig;
-            try { Directory.Delete(root, true); } catch (IOException) { }
-        }
-    }
-
-    // TOOL-ALWAYSLOAD + INSTR-MAX-2KB + wire caps over HTTP transport parity (writable and --read-only)
-    [Theory]
-    [InlineData(false, 4)]
-    [InlineData(true, 3)]
-    public async Task Wire_http_transport_matches_instructions_and_alwaysLoad_surface(
-        bool readOnly, int expectedAlwaysLoadCount)
-    {
-        var root = Path.Combine(Path.GetTempPath(), "rvt-phase1-http-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        var originalConfig = ServerState.Config;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try
-        {
-            var config = new RvtMcpConfig { Toolsets = new List<string> { "meta" }, ReadOnly = readOnly };
-            ServerState.Config = config;
-            var builder = WebApplication.CreateBuilder();
-            builder.Logging.ClearProviders();
-            var mcp = builder.Services.AddMcpServer(Program.ConfigureMcpServerOptions).WithHttpTransport();
-            mcp = RuntimeToolFilter.Register(mcp, config, new SessionContext(false, root));
-            Program.RegisterToolsets(mcp, ToolsetFilter.Resolve(config), config);
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
-            await using var app = builder.Build();
-            app.MapMcp();
-            await app.StartAsync(deadline.Token);
-
-            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-            await using var client = await McpClient.CreateAsync(
-                new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(address) }),
-                cancellationToken: deadline.Token);
-
-            Assert.Equal(InstructionsText(), client.ServerInstructions);
-            Assert.True(Encoding.UTF8.GetByteCount(client.ServerInstructions!) <= 2048);
-
-            var tools = await client.ListToolsAsync(cancellationToken: deadline.Token);
-            foreach (var tool in tools)
-            {
-                var desc = tool.ProtocolTool.Description ?? "";
-                Assert.True(desc.Length <= 4096 && Encoding.UTF8.GetByteCount(desc) <= 4096,
-                    $"HTTP wire description of '{tool.Name}' exceeds 4096 chars/UTF-8 bytes.");
-                if (tool.ProtocolTool.InputSchema.TryGetProperty("properties", out var props)
-                    && props.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var prop in props.EnumerateObject())
-                    {
-                        if (prop.Value.TryGetProperty("description", out var pd) && pd.ValueKind == JsonValueKind.String)
-                            Assert.True(Encoding.UTF8.GetByteCount(pd.GetString() ?? "") <= 2048,
-                                $"HTTP wire param '{tool.Name}.{prop.Name}' exceeds 2048 UTF-8 bytes.");
-                    }
-                }
-            }
-
-            var registered = tools.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
-            var expected = ExpectedAlwaysLoadTools
-                .Where(registered.Contains)
-                .OrderBy(n => n, StringComparer.Ordinal)
-                .ToArray();
-            Assert.Equal(expectedAlwaysLoadCount, expected.Length);
-            foreach (var key in AlwaysLoadKeys)
-            {
-                var alwaysLoaded = tools
-                    .Where(t => t.ProtocolTool.Meta?[key]?.GetValue<bool>() == true)
-                    .Select(t => t.Name)
-                    .OrderBy(n => n, StringComparer.Ordinal)
-                    .ToArray();
-                Assert.Equal(expected, alwaysLoaded);
-            }
-
-            var health = Assert.Single(tools, t => t.Name == "revit_health").ProtocolTool;
-            Assert.NotNull(health.Meta?[HealthRuntimeInfo.ClientRuntimeMetadataKey]);
-
-            if (!readOnly)
-            {
-                var sendCode = Assert.Single(tools, t => t.Name == "revit_send_code_to_revit").ProtocolTool;
-                Assert.Null(sendCode.Annotations);
-                Assert.Null(sendCode.Meta);
-            }
-            else
-            {
-                Assert.DoesNotContain("revit_switch_target", registered);
-                Assert.DoesNotContain("revit_send_code_to_revit", registered);
-            }
-
-            await client.DisposeAsync();
-            await app.StopAsync(deadline.Token);
-        }
-        finally
-        {
             ServerState.Config = originalConfig;
             try { Directory.Delete(root, true); } catch (IOException) { }
         }

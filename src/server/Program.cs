@@ -1,6 +1,5 @@
 // Usage:
-//   stdio (default):  RvtMcp.Server.exe              — spawned by Claude/GPT/Cursor
-//   HTTP SSE:          RvtMcp.Server.exe --http 8200  — for Ollama/LM Studio/custom
+//   stdio:  RvtMcp.Server.exe  — spawned by an MCP client (Claude Code, Cursor, Codex, LM Studio, …)
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -18,9 +17,14 @@ namespace RvtMcp.Server
                 return;
             }
 
-            // A9 3-layer config precedence (JSON < env < CLI). The --target selector and
-            // transport mode (--http) stay as separate CLI parses for now; A3 toolsets
-            // gating uses RvtMcpConfig.
+            if (TryGetRemovedHttpTransportError(args, out var httpError))
+            {
+                Console.Error.WriteLine(httpError);
+                Environment.Exit(1);
+                return;
+            }
+
+            // A9 3-layer config precedence (JSON < env < CLI). A3 toolsets gating uses RvtMcpConfig.
             if (!LegacyDataMigration.TryMigrateOnce(Console.Error.WriteLine))
             { Environment.ExitCode = 1; return; }
             DiagnosticLog.MaintainLegacyLogs();
@@ -46,22 +50,21 @@ namespace RvtMcp.Server
 
             InitializeRuntime(config);
 
-            int httpIndex = Array.IndexOf(args, "--http");
-            if (httpIndex >= 0)
+            await RunStdio(config);
+        }
+
+        internal static bool TryGetRemovedHttpTransportError(string[] args, out string error)
+        {
+            if (args != null && args.Any(a =>
+                string.Equals(a, "--http", StringComparison.OrdinalIgnoreCase)
+                || (a != null && a.StartsWith("--http=", StringComparison.OrdinalIgnoreCase))))
             {
-                if (httpIndex + 1 >= args.Length || !int.TryParse(args[httpIndex + 1], out var port)
-                    || port < 1 || port > 65535)
-                {
-                    Console.Error.WriteLine("[RvtMcp] Invalid --http argument. Expected: --http <port> (1-65535)");
-                    Environment.Exit(1);
-                    return;
-                }
-                await RunHttpSse(config, port);
+                error = "[RvtMcp] The --http transport has been removed. rvt-mcp runs over stdio only; configure your MCP client for stdio (or wrap it with an external stdio-to-HTTP proxy such as mcpo if you need an HTTP endpoint).";
+                return true;
             }
-            else
-            {
-                await RunStdio(config);
-            }
+
+            error = null;
+            return false;
         }
     }
 }

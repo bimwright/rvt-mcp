@@ -27,7 +27,6 @@ Security updates are provided for the latest stable release series only. Develop
 - Falls back to token-only defense if ACL fails (logged via Debug output).
 
 ### Input validation and transport limits
-- `--http` port validated: 1–65535, numeric only.
 - `--target` validated: `auto`, a 4-digit calendar year (`2022`–`2027`), `pid:<n>`, or `id:revit-<year>-<pid>`. Legacy R-codes are rejected.
 - Handler parameters validated via `SchemaValidator` before dispatch.
 - Both TCP and Named Pipe enforce a 1 MiB line size limit per message, a rate limit of 20 requests per 10 seconds per connection, and idle connection timeouts (15s pre-auth, 120s idle when no request is in flight).
@@ -62,7 +61,7 @@ Security updates are provided for the latest stable release series only. Develop
 - Named Pipe: local machine scope, restricted to the current Windows user (`PipeOptions.CurrentUserOnly` + `FirstPipeInstance`), rejecting remote SMB clients and verifying the target server PID before sending the session token.
 - The MCP server also opens the pipe with `PipeOptions.CurrentUserOnly` and identification-only impersonation, so it connects only to a pipe owned by its own user and elevation level, and the pipe server cannot impersonate it. An elevated process owns objects as `BUILTIN\Administrators`: run Revit and the MCP client at the same elevation (both normal, or both "Run as administrator"). A mismatch returns `TARGET_UNAVAILABLE` and nothing is sent.
 - TCP (Revit 2022–2024): the server does not check which process owns the loopback port before sending the session token. The port is assigned by the OS and published only in the user's ACL-protected discovery file. On shared multi-user machines, prefer Revit 2025–2027 (Named Pipe).
-- HTTP SSE path: `127.0.0.1` only, middleware rejects non-localhost `Host` headers.
+- MCP client transport: **stdio only** (no HTTP server listener; `--http` has been removed and exits with an error).
 - Any non-localhost plugin bind requires explicit `BIMWRIGHT_ALLOW_LAN_BIND=1` opt-in.
 
 ### Dynamic code paths (`revit_send_code_to_revit`, ToolBaker)
