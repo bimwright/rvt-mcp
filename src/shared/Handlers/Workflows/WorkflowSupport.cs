@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 using Autodesk.Revit.DB;
 using Newtonsoft.Json;
@@ -260,30 +259,17 @@ namespace RvtMcp.Plugin.Handlers
             return candidate;
         }
 
-        public static string ValidateRootedPath(string path, string parameterName, bool requireParent, bool requireExistingFile = false)
+        public static string ValidateRootedPath(
+            string path,
+            string parameterName,
+            IReadOnlyList<string> allowedExtensions,
+            bool requireParent,
+            bool requireExistingFile = false)
         {
-            if (string.IsNullOrWhiteSpace(path))
-                return parameterName + " is required.";
+            if (requireExistingFile)
+                return ExportPathPolicy.ValidateReadFilePath(path, parameterName, allowedExtensions, requireExists: true);
 
-            if (!Path.IsPathRooted(path))
-                return parameterName + " must be an absolute rooted path: " + path;
-
-            if (path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part == ".."))
-                return parameterName + " cannot contain relative traversal elements: " + path;
-
-            var fullPath = Path.GetFullPath(path);
-
-            if (requireParent)
-            {
-                var parent = Path.GetDirectoryName(fullPath);
-                if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent))
-                    return parameterName + " parent directory does not exist: " + (parent ?? "<null>");
-            }
-
-            if (requireExistingFile && !File.Exists(fullPath))
-                return parameterName + " file does not exist: " + fullPath;
-
-            return null;
+            return ExportPathPolicy.ValidateWriteFilePath(path, parameterName, allowedExtensions, requireParentExists: requireParent);
         }
 
         public static string NormalizeName(string value)
@@ -434,6 +420,14 @@ namespace RvtMcp.Plugin.Handlers
             {
                 if (ext == ".json")
                 {
+                    var info = new FileInfo(path);
+                    if (info.Exists && info.Length > CsvCodec.MaxFileBytes)
+                    {
+                        error = "Import file exceeds the maximum supported size (" +
+                            CsvCodec.MaxFileBytes.ToString(CultureInfo.InvariantCulture) + " bytes).";
+                        return new JArray();
+                    }
+
                     var token = JToken.Parse(File.ReadAllText(path, Encoding.UTF8));
                     if (token.Type != JTokenType.Array)
                     {
@@ -444,7 +438,7 @@ namespace RvtMcp.Plugin.Handlers
                 }
 
                 if (ext == ".csv")
-                    return ReadCsv(path);
+                    return CsvCodec.ReadRowsFromFile(path);
 
                 error = "Unsupported import extension '" + ext + "'. Use .json or .csv.";
                 return new JArray();
@@ -461,11 +455,11 @@ namespace RvtMcp.Plugin.Handlers
             var ext = (Path.GetExtension(path) ?? string.Empty).ToLowerInvariant();
             if (ext == ".csv")
             {
-                File.WriteAllText(path, BuildCsv(rows, columns), new UTF8Encoding(false));
+                File.WriteAllText(path, CsvCodec.Write(rows, columns), new UTF8Encoding(false));
                 return;
             }
 
-            if (ext == ".json" || string.IsNullOrEmpty(ext))
+            if (ext == ".json")
             {
                 File.WriteAllText(path, rows.ToString(Formatting.Indented), new UTF8Encoding(false));
                 return;
@@ -515,88 +509,6 @@ namespace RvtMcp.Plugin.Handlers
                 default:
                     return value;
             }
-        }
-
-        private static JArray ReadCsv(string path)
-        {
-            var rows = new JArray();
-            var lines = File.ReadAllLines(path, Encoding.UTF8);
-            if (lines.Length == 0)
-                return rows;
-
-            var headers = ParseCsvLine(lines[0]).ToArray();
-            for (var i = 1; i < lines.Length; i++)
-            {
-                if (string.IsNullOrWhiteSpace(lines[i]))
-                    continue;
-
-                var values = ParseCsvLine(lines[i]).ToArray();
-                var obj = new JObject();
-                for (var c = 0; c < headers.Length; c++)
-                    obj[headers[c]] = c < values.Length ? values[c] : string.Empty;
-                rows.Add(obj);
-            }
-
-            return rows;
-        }
-
-        private static IEnumerable<string> ParseCsvLine(string line)
-        {
-            var cells = new List<string>();
-            var sb = new StringBuilder();
-            var inQuotes = false;
-            for (var i = 0; i < line.Length; i++)
-            {
-                var ch = line[i];
-                if (ch == '"')
-                {
-                    if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
-                    {
-                        sb.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        inQuotes = !inQuotes;
-                    }
-                }
-                else if (ch == ',' && !inQuotes)
-                {
-                    cells.Add(sb.ToString());
-                    sb.Clear();
-                }
-                else
-                {
-                    sb.Append(ch);
-                }
-            }
-            cells.Add(sb.ToString());
-            return cells;
-        }
-
-        private static string BuildCsv(JArray rows, IEnumerable<string> columns)
-        {
-            var cols = columns.ToArray();
-            var sb = new StringBuilder();
-            sb.AppendLine(string.Join(",", cols.Select(CsvEscape)));
-            foreach (var rowToken in rows)
-            {
-                var obj = rowToken as JObject;
-                if (obj == null)
-                    continue;
-
-                var cells = cols.Select(col => CsvEscape(obj[col]?.ToString() ?? string.Empty));
-                sb.AppendLine(string.Join(",", cells));
-            }
-            return sb.ToString();
-        }
-
-        private static string CsvEscape(string value)
-        {
-            value = value ?? string.Empty;
-            if (value.IndexOfAny(new[] { ',', '"', '\r', '\n' }) < 0)
-                return value;
-            return "\"" + value.Replace("\"", "\"\"") + "\"";
         }
     }
 }

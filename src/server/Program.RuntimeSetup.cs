@@ -20,7 +20,7 @@ namespace RvtMcp.Server
             new Thread(WarmUpTargetBinding) { IsBackground = true, Name = "RvtMcp.TargetWarmup" }.Start();
 
             var bakePaths = new BakePaths();
-            TryInitializeBakeStorage(bakePaths, out _);
+            TryInitializeBakeStorage(bakePaths, config, out _);
 
             // Initialize memory system (shared across tool classes + resources)
             var session = new Memory.SessionContext(config.EnableCallLogOrDefault);
@@ -57,21 +57,32 @@ namespace RvtMcp.Server
         }
 
         internal static LegacyBakedToolImportResult InitializeBakeStorage(BakePaths paths)
+            => InitializeBakeStorage(paths, new RvtMcpConfig());
+
+        internal static LegacyBakedToolImportResult InitializeBakeStorage(BakePaths paths, RvtMcpConfig config)
         {
             if (paths == null)
                 throw new ArgumentNullException(nameof(paths));
 
+            // Always migrate bake.db so send_code code modules work even when ToolBaker is disabled.
             using var db = new BakeDb(paths);
             db.Migrate();
+
+            if (!RvtMcp.Plugin.ToolBaker.BakedToolStartupPolicy.ShouldImportLegacyAtServerStartup(config))
+                return new LegacyBakedToolImportResult();
+
             var importer = new LegacyBakedToolImporter(paths, db, new ToolBakerAuditLog(paths.AuditJsonl));
             return importer.ImportIfNeeded();
         }
 
         internal static bool TryInitializeBakeStorage(BakePaths paths, out LegacyBakedToolImportResult result)
+            => TryInitializeBakeStorage(paths, new RvtMcpConfig(), out result);
+
+        internal static bool TryInitializeBakeStorage(BakePaths paths, RvtMcpConfig config, out LegacyBakedToolImportResult result)
         {
             try
             {
-                result = InitializeBakeStorage(paths);
+                result = InitializeBakeStorage(paths, config);
                 return true;
             }
             catch (Exception ex)

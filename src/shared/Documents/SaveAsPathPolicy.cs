@@ -35,6 +35,9 @@ namespace RvtMcp.Plugin.Documents
                 return "save_as_path must name a Revit project file (rvt extension).";
             if (OpenModelLocalPolicy.NormalizePath(target).StartsWith(@"\\", StringComparison.Ordinal))
                 return "save_as_path is on a mapped network drive; network paths are not written.";
+            var writeTargetError = ExportPathPolicy.ValidateNotBlockedWriteTarget(target, "save_as_path");
+            if (writeTargetError != null)
+                return writeTargetError;
             return null;
         }
     }

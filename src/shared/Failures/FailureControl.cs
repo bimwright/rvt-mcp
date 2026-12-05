@@ -26,9 +26,8 @@ namespace RvtMcp.Plugin.Failures
             internal FailureModel Model;
             internal long Revision;
             internal string Path;
-            internal bool BaselineMeasured;
-            internal bool ElementIndexComplete;
-            internal HashSet<long> Elements = new HashSet<long>();
+            internal bool BaselineWarningsMeasured;
+            internal readonly FailureElementIndex ElementIndex = new FailureElementIndex();
         }
 
         private static readonly Dictionary<Document, DocumentState> Documents = new Dictionary<Document, DocumentState>();
@@ -318,7 +317,9 @@ namespace RvtMcp.Plugin.Failures
             }
         }
 
-        internal static Scope Begin(UIApplication app, PendingRequest request, string warningPolicy = WarningPolicyModes.Rollback)
+        internal static Scope Begin(UIApplication app, PendingRequest request,
+            string warningPolicy = WarningPolicyModes.Rollback,
+            int elementIndexLimit = FailureElementIndex.DefaultLimit)
         {
             if (IsResetting) throw new InvalidOperationException("FAILURE_RESET_BUSY");
             if (Active != null) throw new InvalidOperationException("A failure scope is already active.");
@@ -335,7 +336,7 @@ namespace RvtMcp.Plugin.Failures
             try
             {
                 RefreshContext(app, !ToolReadPolicy.IsReadOnly(request.CommandName));
-                var scope = new Scope(app, request, warningPolicy) { Activity = activity, ActivityFailed = activityFailed };
+                var scope = new Scope(app, request, warningPolicy, elementIndexLimit) { Activity = activity, ActivityFailed = activityFailed };
                 Active = scope;
                 scope.Window = BeginWindowTarget(scope);
                 scope.Start();
@@ -356,8 +357,9 @@ namespace RvtMcp.Plugin.Failures
             internal readonly PendingRequestLifecycle Lifecycle;
             internal readonly FailureOperation Operation;
             internal readonly List<FailureIncident> Incidents = new List<FailureIncident>();
-            private readonly Dictionary<string, HashSet<long>> _before = new Dictionary<string, HashSet<long>>();
-            private readonly HashSet<string> _completeBefore = new HashSet<string>();
+            internal readonly int ElementIndexLimit;
+            private readonly Dictionary<string, BeforeEditElementIndex> _beforeIndexes = new Dictionary<string, BeforeEditElementIndex>(StringComparer.Ordinal);
+            private readonly Dictionary<string, FailureElementIndexStatus> _elementIndexStatuses = new Dictionary<string, FailureElementIndexStatus>(StringComparer.Ordinal);
             internal readonly bool IsRead;
             private readonly bool _opensModel;
             internal bool Stopped, Cancelled, BatchRolledBack, AnyCommitted, NativeCommitted, StorageFailed, Persisted, ExecutionStarted;
@@ -377,11 +379,13 @@ namespace RvtMcp.Plugin.Failures
             private bool _activeDocumentBeforeObserved;
             private int _cycle;
 
-            internal Scope(UIApplication app, PendingRequest request, string warningPolicy = WarningPolicyModes.Rollback)
+            internal Scope(UIApplication app, PendingRequest request, string warningPolicy = WarningPolicyModes.Rollback,
+                int elementIndexLimit = FailureElementIndex.DefaultLimit)
             {
                 Application = app; Request = request; Lifecycle = PendingRequestLifecycle.For(request.Tcs);
                 IsRead = ToolReadPolicy.IsReadOnly(request.CommandName);
                 _opensModel = request.CommandName == "open_model";
+                ElementIndexLimit = FailureElementIndex.NormalizeLimit(elementIndexLimit);
                 Operation = new FailureOperation
                 {
                     OperationId = Lifecycle.OperationId, SessionId = SessionId, HostInstanceId = HostInstanceId,
@@ -431,7 +435,11 @@ namespace RvtMcp.Plugin.Failures
                         if (!IsRead && !_opensModel)
                         {
                             Reserve();
-                            if (!Stopped) IndexAndBaseline(state);
+                            if (!Stopped)
+                            {
+                                IndexAndBaseline(state);
+                                AttachExistingOpenIndexes(state.Model.ModelScopeKey);
+                            }
                         }
                     }
                     if (!IsRead && !Persisted && !Stopped) Reserve();
@@ -440,6 +448,29 @@ namespace RvtMcp.Plugin.Failures
                 {
                     App.DebugLog("Failure scope start failed for " + Request.CommandName + ": " + ex.GetType().Name + ": " + ex.Message);
                     StorageFailure();
+                }
+            }
+
+            internal BeforeEditElementIndex TryGetBeforeIndex(string modelScopeKey)
+            {
+                if (string.IsNullOrEmpty(modelScopeKey)) return null;
+                return _beforeIndexes.TryGetValue(modelScopeKey, out var before) ? before : null;
+            }
+
+            internal void RecordElementIndexStatus(string modelScopeKey, FailureElementIndexStatus status)
+            {
+                if (string.IsNullOrEmpty(modelScopeKey) || status == null) return;
+                _elementIndexStatuses[modelScopeKey] = status;
+            }
+
+            private void AttachExistingOpenIndexes(string activeScopeKey)
+            {
+                foreach (var other in Documents.Values)
+                {
+                    var key = other?.Model?.ModelScopeKey;
+                    if (string.IsNullOrEmpty(key) || key == activeScopeKey || _beforeIndexes.ContainsKey(key)) continue;
+                    if (other.ElementIndex.IsComplete && other.ElementIndex.Count <= ElementIndexLimit)
+                        _beforeIndexes[key] = other.ElementIndex.CreateBeforeView(ElementIndexLimit);
                 }
             }
 
@@ -458,17 +489,29 @@ namespace RvtMcp.Plugin.Failures
 
             private void IndexAndBaseline(DocumentState state)
             {
-                if (!state.BaselineMeasured)
-                {
-                    state.BaselineMeasured = true;
-                    // Revit rejects an unfiltered collector; element instances OR types still covers every element.
-                    var everything = new LogicalOrFilter(new ElementIsElementTypeFilter(false), new ElementIsElementTypeFilter(true));
-                    using (var collector = new FilteredElementCollector(state.Document).WherePasses(everything))
+                // Revit rejects an unfiltered collector; element instances OR types still covers every element.
+                var indexed = state.ElementIndex.EnsureIndexed(
+                    ElementIndexLimit,
+                    () =>
                     {
-                        state.ElementIndexComplete = collector.GetElementCount() <= 200000;
-                        if (state.ElementIndexComplete)
-                            state.Elements = new HashSet<long>(collector.ToElementIds().Select(RevitCompat.GetId));
-                    }
+                        var everything = new LogicalOrFilter(new ElementIsElementTypeFilter(false), new ElementIsElementTypeFilter(true));
+                        using (var collector = new FilteredElementCollector(state.Document).WherePasses(everything))
+                            return collector.GetElementCount();
+                    },
+                    () =>
+                    {
+                        var everything = new LogicalOrFilter(new ElementIsElementTypeFilter(false), new ElementIsElementTypeFilter(true));
+                        using (var collector = new FilteredElementCollector(state.Document).WherePasses(everything))
+                            return collector.ToElementIds().Select(RevitCompat.GetId);
+                    });
+
+                var key = state.Model.ModelScopeKey;
+                _beforeIndexes[key] = state.ElementIndex.CreateBeforeView(ElementIndexLimit);
+                _elementIndexStatuses[key] = state.ElementIndex.CaptureStatus(ElementIndexLimit);
+
+                if (!state.BaselineWarningsMeasured)
+                {
+                    state.BaselineWarningsMeasured = true;
                     var warnings = state.Document.GetWarnings();
                     if (warnings.Count > 0)
                     {
@@ -490,8 +533,7 @@ namespace RvtMcp.Plugin.Failures
                         Record(baseline);
                     }
                 }
-                _before[state.Model.ModelScopeKey] = new HashSet<long>(state.Elements);
-                if (state.ElementIndexComplete) _completeBefore.Add(state.Model.ModelScopeKey);
+                _ = indexed;
             }
 
             internal FailureIncident NewIncident(DocumentState state, string source, string transaction, string status = "open", string action = "rolled_back")
@@ -585,10 +627,15 @@ namespace RvtMcp.Plugin.Failures
                         try { CaptureIds(failure.GetAdditionalElementIds(), message.AdditionalElementIds, refs, incident); } catch { message.Complete = false; }
                         if (OpenPath != null)
                             message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct().ToList();
-                        else if (_before.TryGetValue(state.Model.ModelScopeKey, out var existing) && _completeBefore.Contains(state.Model.ModelScopeKey))
-                            message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Where(existing.Contains).Distinct().ToList();
+                        else if (_beforeIndexes.TryGetValue(state.Model.ModelScopeKey, out var before) && before.IsComplete)
+                            message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Where(before.ExistedBeforeOperation).Distinct().ToList();
                         else
-                        { message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct().ToList(); message.Complete = false; }
+                        {
+                            message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct().ToList();
+                            message.Complete = false;
+                            var indexStatus = before != null ? before.Status : state.ElementIndex.CaptureStatus(ElementIndexLimit);
+                            _elementIndexStatuses[state.Model.ModelScopeKey] = indexStatus;
+                        }
                         foreach (var id in message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct())
                         {
                             if (_snapshotKeys.Count >= 200 || !_snapshotKeys.Add(state.Model.ModelScopeKey + ":" + id)) continue;
@@ -745,12 +792,18 @@ namespace RvtMcp.Plugin.Failures
                         return group;
                     }));
                     foreach (var group in groups.OfType<JObject>()) DescribeDialog(group);
-                    envelope["_failure"] = new JObject
+                    var receiptModelKey = FailureCapture.ReceiptModelScopeKey(FailureModelKey, Operation.Tool,
+                        Operation.ActiveModelBefore, Operation.ModelScopeKeys, own.Select(i => i.ModelScopeKey));
+                    FailureElementIndexStatus failureElementIndex = null;
+                    if (!string.IsNullOrEmpty(receiptModelKey) && _elementIndexStatuses.TryGetValue(receiptModelKey, out var modelIndexStatus) && !modelIndexStatus.Complete)
+                        failureElementIndex = modelIndexStatus;
+                    else
+                        failureElementIndex = _elementIndexStatuses.Values.FirstOrDefault(s => s != null && !s.Complete);
+                    var failureReceipt = new JObject
                     {
                         ["schemaVersion"] = 1, ["operationId"] = Operation.OperationId,
                         ["incidentIds"] = new JArray(Operation.IncidentIds.Where(id => !baselineIds.Contains(id)).Distinct().Take(100)),
-                        ["modelScopeKey"] = FailureCapture.ReceiptModelScopeKey(FailureModelKey, Operation.Tool,
-                            Operation.ActiveModelBefore, Operation.ModelScopeKeys, own.Select(i => i.ModelScopeKey)),
+                        ["modelScopeKey"] = receiptModelKey,
                         ["action"] = Operation.Outcome, ["mutationApplied"] = Operation.MutationApplied,
                         ["gate"] = "open", ["requiresReview"] = needsReview, ["warningPolicy"] = Operation.WarningPolicy,
                         ["persistence"] = StorageFailed ? "failed" : "recorded",
@@ -762,18 +815,30 @@ namespace RvtMcp.Plugin.Failures
                         ["nextStep"] = FailureCapture.NextStep(Stopped ? ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK" : null, needsReview,
                             own.Any(i => i.Source != "dialog" && (i.State == "accepted_by_rule" || i.State == "accepted_once" || i.State == "accepted_by_policy")),
                             own.Any(i => i.State == "accepted_by_policy") ? WarningPolicyModes.AcceptAndLog : WarningPolicyModes.Rollback,
-                            own.Any(i => i.Source == "dialog" && (i.State == "accepted_by_rule" || i.State == "accepted_once")))
+                            own.Any(i => i.Source == "dialog" && (i.State == "accepted_by_rule" || i.State == "accepted_once")),
+                            failureElementIndex)
                     };
+                    if (failureElementIndex != null) failureReceipt["elementIndex"] = failureElementIndex.ToReceipt();
+                    envelope["_failure"] = failureReceipt;
                 }
                 bool windowExtras = WindowsWithoutModel.Count > 0 || OmittedWindows > 0;
                 if (!IsRead || Persisted || Stopped || windowExtras)
-                    envelope["_operation"] = new JObject { ["operationId"] = Operation.OperationId,
+                {
+                    var operationReceipt = new JObject { ["operationId"] = Operation.OperationId,
                         ["hostInstanceId"] = HostInstanceId,
                         ["execution"] = Operation.Execution, ["outcome"] = Operation.Outcome, ["mutationApplied"] = Operation.MutationApplied,
                         ["activeModelBefore"] = Operation.ActiveModelBefore, ["activeModelAfter"] = Operation.ActiveModelAfter,
                         ["activeDocumentChanged"] = Operation.ActiveDocumentChanged.HasValue ? new JValue(Operation.ActiveDocumentChanged.Value) : JValue.CreateNull(),
                         ["complete"] = Operation.Complete, ["requiresReview"] = Operation.RequiresReview, ["warningPolicy"] = Operation.WarningPolicy,
                         ["observationCoverage"] = Operation.ObservationCoverage };
+                    FailureElementIndexStatus opElementIndex = null;
+                    if (!string.IsNullOrEmpty(Operation.ActiveModelBefore) && _elementIndexStatuses.TryGetValue(Operation.ActiveModelBefore, out var activeIndexStatus) && !activeIndexStatus.Complete)
+                        opElementIndex = activeIndexStatus;
+                    else
+                        opElementIndex = _elementIndexStatuses.Values.FirstOrDefault(s => s != null && !s.Complete);
+                    if (opElementIndex != null) operationReceipt["elementIndex"] = opElementIndex.ToReceipt();
+                    envelope["_operation"] = operationReceipt;
+                }
                 if (baselineIds.Count > 0 && envelope["_operation"] is JObject operation)
                     operation["baselineIncidentId"] = baselineIds.First();
                 // Windows without a Revit event that have no incident: model not certain, or past the per-operation cap.

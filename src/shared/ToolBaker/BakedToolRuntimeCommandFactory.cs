@@ -20,26 +20,15 @@ namespace RvtMcp.Plugin.ToolBaker
             command = null;
             error = null;
 
-            if (!BakedToolRuntimeSource.TryParse(sourceCode, out var spec))
-            {
-                error = "Invalid baked runtime source.";
+            Func<string, bool> isBaked = dispatcher != null
+                ? (Func<string, bool>)dispatcher.IsBakedCommand
+                : null;
+
+            if (!BakedToolRuntimeSource.TryValidateSpec(sourceCode, isBaked, out var spec, out error))
                 return false;
-            }
 
             if (spec.Kind == "preset")
             {
-                if (string.IsNullOrWhiteSpace(spec.Tool))
-                {
-                    error = "Preset baked tool is missing handler tool.";
-                    return false;
-                }
-
-                if (IsDisallowedTarget(spec.Tool, dispatcher))
-                {
-                    error = "Preset baked tool cannot target restricted command: " + spec.Tool;
-                    return false;
-                }
-
                 command = new PresetBakedCommand(
                     name,
                     description,
@@ -52,21 +41,6 @@ namespace RvtMcp.Plugin.ToolBaker
 
             if (spec.Kind == "macro")
             {
-                if (spec.Sequence == null || spec.Sequence.Length == 0)
-                {
-                    error = "Macro baked tool is missing sequence.";
-                    return false;
-                }
-
-                foreach (var step in spec.Sequence)
-                {
-                    if (IsDisallowedTarget(step, dispatcher))
-                    {
-                        error = "Macro baked tool cannot target restricted command: " + step;
-                        return false;
-                    }
-                }
-
                 command = new MacroBakedCommand(
                     name,
                     description,

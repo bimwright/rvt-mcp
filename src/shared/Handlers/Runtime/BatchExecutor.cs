@@ -47,7 +47,8 @@ namespace RvtMcp.Plugin.Handlers
             bool continueOnError,
             Func<string, string, InvokeResult> invoke,
             Func<string, bool> isBakedCommand = null,
-            Func<bool> isPolicyStopped = null)
+            Func<bool> isPolicyStopped = null,
+            RvtMcpConfig runtimeConfig = null)
         {
             if (commandsArr == null) throw new ArgumentNullException(nameof(commandsArr));
             if (invoke == null) throw new ArgumentNullException(nameof(invoke));
@@ -70,7 +71,10 @@ namespace RvtMcp.Plugin.Handlers
                 }
 
                 var cmd = commandsArr[i] as JObject;
-                var cmdName = cmd?.Value<string>("command");
+                var cmdToken = cmd?["command"];
+                var cmdName = cmdToken is JValue cmdVal && cmdVal.Type == JTokenType.String
+                    ? cmdVal.Value<string>()?.Trim()
+                    : null;
 
                 if (string.IsNullOrEmpty(cmdName))
                 {
@@ -80,65 +84,10 @@ namespace RvtMcp.Plugin.Handlers
                     continue;
                 }
 
-                // Nested batch_execute would double-wrap the TransactionGroup — block explicitly.
-                if (string.Equals(cmdName, "batch_execute", StringComparison.OrdinalIgnoreCase))
+                var disallowedError = GetDisallowedSubcommandError(cmdName);
+                if (disallowedError != null)
                 {
-                    outcome.Results.Add(new { index = i, ok = false, error = "Nested batch_execute is not supported." });
-                    outcome.AnyFailed = true;
-                    if (!continueOnError) return outcome;
-                    continue;
-                }
-
-                if (string.Equals(cmdName, "run_baked_tool", StringComparison.OrdinalIgnoreCase))
-                {
-                    outcome.Results.Add(new { index = i, ok = false, error = RunBakedToolNotSupportedMessage() });
-                    outcome.AnyFailed = true;
-                    if (!continueOnError) return outcome;
-                    continue;
-                }
-
-                // Baking compiles and smoke-runs dynamic code; it must use revit_accept_bake_suggestion
-                // directly so ToolBaker/adaptive-bake policy gates cannot be bypassed through a batch.
-                if (string.Equals(cmdName, "apply_bake", StringComparison.OrdinalIgnoreCase))
-                {
-                    outcome.Results.Add(new { index = i, ok = false, error = "apply_bake cannot be invoked through batch_execute; use revit_accept_bake_suggestion directly." });
-                    outcome.AnyFailed = true;
-                    if (!continueOnError) return outcome;
-                    continue;
-                }
-
-                // Arbitrary code must use its own MCP tool and session switch, not an
-                // annotated batch tool that could bypass send_code exposure controls.
-                if (string.Equals(cmdName, "send_code_to_revit", StringComparison.OrdinalIgnoreCase))
-                {
-                    outcome.Results.Add(new { index = i, ok = false, error = "send_code_to_revit cannot be invoked through batch_execute; call send_code_to_revit directly." });
-                    outcome.AnyFailed = true;
-                    if (!continueOnError) return outcome;
-                    continue;
-                }
-
-                // Batch changes enter the report buffer only after the batch finishes.
-                if (string.Equals(cmdName, "report_task_result", StringComparison.OrdinalIgnoreCase))
-                {
-                    outcome.Results.Add(new { index = i, ok = false, error = "report_task_result cannot be invoked through batch_execute; call report_task_result directly." });
-                    outcome.AnyFailed = true;
-                    if (!continueOnError) return outcome;
-                    continue;
-                }
-
-                if (string.Equals(cmdName, "open_model", StringComparison.OrdinalIgnoreCase))
-                {
-                    outcome.Results.Add(new { index = i, ok = false, error = "open_model cannot be invoked through batch_execute; open and confirm the document before starting a batch." });
-                    outcome.AnyFailed = true;
-                    if (!continueOnError) return outcome;
-                    continue;
-                }
-
-                if (string.Equals(cmdName, "save_document", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(cmdName, "save_checkpoint", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(cmdName, "manage_checkpoints", StringComparison.OrdinalIgnoreCase))
-                {
-                    outcome.Results.Add(new { index = i, ok = false, error = cmdName + " cannot be invoked through batch_execute; call it directly." });
+                    outcome.Results.Add(new { index = i, ok = false, error = disallowedError });
                     outcome.AnyFailed = true;
                     if (!continueOnError) return outcome;
                     continue;
@@ -152,7 +101,28 @@ namespace RvtMcp.Plugin.Handlers
                     continue;
                 }
 
-                var subParams = cmd["params"]?.ToString() ?? "{}";
+                if (runtimeConfig != null)
+                {
+                    var policyError = ToolReadPolicy.Rejection(
+                        cmdName,
+                        runtimeConfig.ReadOnlyOrDefault,
+                        runtimeConfig.EnableSendCodeOrDefault,
+                        runtimeConfig.EnableToolbakerOrDefault,
+                        runtimeConfig.EnableAdaptiveBakeOrDefault,
+                        runtimeConfig.IsConfigCorrupt);
+                    if (policyError != null)
+                    {
+                        outcome.Results.Add(new { index = i, ok = false, error = policyError });
+                        outcome.AnyFailed = true;
+                        if (!continueOnError) return outcome;
+                        continue;
+                    }
+                }
+
+                var paramsToken = cmd["params"];
+                var subParams = paramsToken == null || paramsToken.Type == JTokenType.Null
+                    ? "{}"
+                    : paramsToken.ToString();
                 InvokeResult r;
                 try
                 {
@@ -241,6 +211,51 @@ namespace RvtMcp.Plugin.Handlers
 
         public static string RunBakedToolNotSupportedMessage() =>
             "run_baked_tool cannot be invoked through batch_execute; call run_baked_tool directly.";
+
+        /// <summary>
+        /// Single source of truth for wire commands that must never run inside <c>batch_execute</c>.
+        /// Enforced by both the MCP server (<c>MetaTools.BatchExecute</c>) and the Revit plugin (<see cref="Run"/>).
+        /// </summary>
+        public static string GetDisallowedSubcommandError(string commandName)
+        {
+            var trimmed = commandName?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+                return null;
+
+            // Nested batch_execute would double-wrap the TransactionGroup — block explicitly.
+            if (string.Equals(trimmed, "batch_execute", StringComparison.OrdinalIgnoreCase))
+                return "Nested batch_execute is not supported.";
+
+            if (string.Equals(trimmed, "run_baked_tool", StringComparison.OrdinalIgnoreCase))
+                return RunBakedToolNotSupportedMessage();
+
+            // Baking compiles and smoke-runs dynamic code; it must use revit_accept_bake_suggestion
+            // directly so ToolBaker/adaptive-bake policy gates cannot be bypassed through a batch.
+            if (string.Equals(trimmed, "apply_bake", StringComparison.OrdinalIgnoreCase))
+                return "apply_bake cannot be invoked through batch_execute; use revit_accept_bake_suggestion directly.";
+
+            // Arbitrary code must use its own MCP tool and session switch, not an
+            // annotated batch tool that could bypass send_code exposure controls.
+            if (string.Equals(trimmed, "send_code_to_revit", StringComparison.OrdinalIgnoreCase))
+                return "send_code_to_revit cannot be invoked through batch_execute; call send_code_to_revit directly.";
+
+            // Batch changes enter the report buffer only after the batch finishes.
+            if (string.Equals(trimmed, "report_task_result", StringComparison.OrdinalIgnoreCase))
+                return "report_task_result cannot be invoked through batch_execute; call report_task_result directly.";
+
+            if (string.Equals(trimmed, "open_model", StringComparison.OrdinalIgnoreCase))
+                return "open_model cannot be invoked through batch_execute; open and confirm the document before starting a batch.";
+
+            if (string.Equals(trimmed, "save_document", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "save_checkpoint", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "manage_checkpoints", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "save_code_module", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "delete_code_module", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "get_change_records", StringComparison.OrdinalIgnoreCase))
+                return trimmed + " cannot be invoked through batch_execute; call it directly.";
+
+            return null;
+        }
 
         private static bool TryGetPayloadFailure(object data, out string error)
         {

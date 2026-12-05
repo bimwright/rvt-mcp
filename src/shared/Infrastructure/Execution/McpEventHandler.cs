@@ -104,7 +104,8 @@ namespace RvtMcp.Plugin
                     }
                     runtimeConfig = RvtMcpConfig.LoadReadOnly().WithRuntimeOptions(request.RuntimeOptions);
                     var rejection = ToolReadPolicy.Rejection(request.CommandName, runtimeConfig.ReadOnlyOrDefault,
-                        runtimeConfig.EnableSendCodeOrDefault, runtimeConfig.EnableToolbakerOrDefault, runtimeConfig.EnableAdaptiveBakeOrDefault);
+                        runtimeConfig.EnableSendCodeOrDefault, runtimeConfig.EnableToolbakerOrDefault,
+                        runtimeConfig.EnableAdaptiveBakeOrDefault, runtimeConfig.IsConfigCorrupt);
                     if (rejection != null) throw new InvalidOperationException(rejection);
                     var command = _dispatcher.GetCommand(request.CommandName);
                     if (command == null)
@@ -198,7 +199,8 @@ namespace RvtMcp.Plugin
                     }
 
                     CommandResult result;
-                    failureScope = Failures.FailureControl.Begin(app, request, runtimeConfig.WarningPolicyOrDefault);
+                    failureScope = Failures.FailureControl.Begin(app, request, runtimeConfig.WarningPolicyOrDefault,
+                        runtimeConfig.FailureElementIndexLimitOrDefault);
                     Failures.FailureControl.ThrowIfStopped();
                     var surveySnapshot = Survey.SurveyHistoryBridge.Before(app, request, runtimeConfig.EnableChangeHistoryOrDefault);
                     using (ReportExecutionContext.Enter(request.ReportContext))
@@ -210,7 +212,9 @@ namespace RvtMcp.Plugin
                             failureScope.ExecutionStarted = true;
                             result = command is Handlers.SendCodeToRevitHandler scriptHandler && request.ScriptMetadata != null
                                 ? scriptHandler.ExecuteProtocol(app, request.ParamsJson, request.ScriptMetadata, request.ScriptState)
-                                : command.Execute(app, request.ParamsJson);
+                                : command is Handlers.BatchExecuteHandler batchHandler
+                                    ? batchHandler.Execute(app, request.ParamsJson, runtimeConfig)
+                                    : command.Execute(app, request.ParamsJson);
                             rolledBack = request.CommandName == "batch_execute"
                                 && result.Data != null && JObject.FromObject(result.Data).Value<bool>("rolledBack");
                         }

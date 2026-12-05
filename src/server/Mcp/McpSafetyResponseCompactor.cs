@@ -50,7 +50,7 @@ namespace RvtMcp.Server
             {
                 data.Remove("_report_capture"); data["_report_captures_truncated"] = true;
             }
-            foreach (var key in new[] { "hostInstanceId", "schemaVersion", "messageCount", "observationCoverage", "modelScopeKey", "requiresReview", "warningPolicy", "summaryTruncated" })
+            foreach (var key in new[] { "hostInstanceId", "schemaVersion", "messageCount", "observationCoverage", "modelScopeKey", "requiresReview", "warningPolicy", "elementIndex", "summaryTruncated" })
             {
                 if (Fits()) return Result();
                 failure?.Remove(key);

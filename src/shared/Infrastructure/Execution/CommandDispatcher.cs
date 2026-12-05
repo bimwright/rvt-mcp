@@ -335,11 +335,32 @@ namespace RvtMcp.Plugin
             return !string.IsNullOrEmpty(name) && _bakedCommands.ContainsKey(name);
         }
 
+        /// <summary>
+        /// Loads baked tools at plugin startup only when policy allows ToolBaker execution
+        /// (not read-only, ToolBaker enabled, and config not corrupt).
+        /// </summary>
+        public bool LoadBakedToolsIfAllowed(BakedToolRegistry registry, RvtMcpConfig config, System.Action<string> log = null)
+        {
+            if (!BakedToolStartupPolicy.ShouldLoadAtPluginStartup(config))
+            {
+                log?.Invoke("OnStartup: BakedToolRegistry load skipped by policy (readOnly/enableToolbaker/configCorrupt)");
+                return false;
+            }
+
+            LoadBakedTools(registry);
+            return true;
+        }
+
         /// <summary>Load all baked tools from registry and register them.</summary>
         public void LoadBakedTools(BakedToolRegistry registry)
         {
             foreach (var meta in registry.GetAll())
             {
+                if (!BakedToolStartupPolicy.IsValidToolName(meta.Name))
+                {
+                    DiagnosticLog.Write("ToolBaker", $"Skipped baked tool with invalid name during startup load: '{meta.Name}'.", AuthToken.RevitVersion);
+                    continue;
+                }
                 if (string.Equals(meta.LifecycleState, "archived", System.StringComparison.Ordinal))
                     continue;
 

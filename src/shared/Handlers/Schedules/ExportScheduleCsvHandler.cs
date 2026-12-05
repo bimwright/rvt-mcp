@@ -44,34 +44,15 @@ namespace RvtMcp.Plugin.Handlers
                 return CommandResult.Fail("Parameters must be a JSON object: " + ex.Message);
             }
 
-            // Validate output_path: absolute, has a file name, parent directory exists.
+            // Validate output_path: local drive-rooted, allowed extension (.csv/.txt), safe directory, parent exists.
             var outputPath = request.Value<string>("output_path");
-            if (string.IsNullOrWhiteSpace(outputPath))
-                return CommandResult.Fail("output_path is required.");
+            var pathError = ExportPathPolicy.ValidateWriteFilePath(outputPath, "output_path", new[] { ".csv", ".txt" }, requireParentExists: true);
+            if (pathError != null)
+                return CommandResult.Fail(pathError);
 
-            if (!Path.IsPathRooted(outputPath))
-                return CommandResult.Fail("output_path must be an absolute rooted path: " + outputPath);
-
-            string folder;
-            string fileName;
-            try
-            {
-                folder = Path.GetDirectoryName(outputPath);
-                fileName = Path.GetFileName(outputPath);
-            }
-            catch (Exception ex)
-            {
-                return CommandResult.Fail("output_path is not a valid file path: " + ex.Message);
-            }
-
-            if (string.IsNullOrWhiteSpace(folder))
-                return CommandResult.Fail("output_path must include a parent directory: " + outputPath);
-
-            if (string.IsNullOrWhiteSpace(fileName))
-                return CommandResult.Fail("output_path must include a file name: " + outputPath);
-
-            if (!Directory.Exists(folder))
-                return CommandResult.Fail("output_path parent directory does not exist: " + folder);
+            var canonicalPath = Path.GetFullPath(outputPath);
+            var folder = Path.GetDirectoryName(canonicalPath);
+            var fileName = Path.GetFileName(canonicalPath);
 
             // Resolve the schedule by id or by name.
             var schedules = new FilteredElementCollector(doc)

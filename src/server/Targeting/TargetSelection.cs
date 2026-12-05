@@ -77,6 +77,8 @@ namespace Bimwright.Targeting
         internal DateTime? LastHeartbeatUtc { get; set; }
         internal DescriptorSource Source { get; set; }
         internal string FileName { get; set; } = "";
+        internal string? RevitBuild { get; set; }
+        internal string? RevitLanguage { get; set; }
     }
 
     internal static class DescriptorNormalizer
@@ -277,6 +279,11 @@ namespace Bimwright.Targeting
                 return false;
             }
 
+            TryGetString(json["revit_build"], out string? revitBuild);
+            if (string.IsNullOrWhiteSpace(revitBuild)) revitBuild = null;
+            TryGetString(json["revit_language"], out string? revitLanguage);
+            if (string.IsNullOrWhiteSpace(revitLanguage)) revitLanguage = null;
+
             descriptor = new TargetDescriptor
             {
                 Product = product,
@@ -293,6 +300,8 @@ namespace Bimwright.Targeting
                 LastHeartbeatUtc = ReadTimestamp(json["last_heartbeat_utc"]),
                 Source = source,
                 FileName = fileName,
+                RevitBuild = revitBuild,
+                RevitLanguage = revitLanguage,
             };
             return true;
         }
@@ -872,7 +881,9 @@ namespace Bimwright.Targeting
 
     internal enum BindingState { None, Bound, Lost }
     internal enum BindingKind { Implicit, Explicit }
-    internal enum ConnectFailure { Busy, Unavailable }
+    // AccessDenied: the endpoint exists but belongs to another Windows user or elevation level,
+    // so the gateway refused it before sending anything. Reported as TARGET_UNAVAILABLE with its own next step.
+    internal enum ConnectFailure { Busy, Unavailable, AccessDenied }
 
     internal sealed record BindingRecord(
         long Generation,
@@ -1109,6 +1120,21 @@ namespace Bimwright.Targeting
         }
 
         internal TargetPayload ReportConnectFailure(
+            long effectiveGeneration,
+            ConnectFailure kind,
+            IReadOnlyList<TargetCandidate> liveOrdered)
+        {
+            var payload = ReportConnectFailureCore(effectiveGeneration, kind, liveOrdered);
+            if (kind == ConnectFailure.AccessDenied && payload.Code == TargetCode.TargetUnavailable)
+                payload.WithNextStep(AccessDeniedNextStep(_product));
+            return payload;
+        }
+
+        internal static string AccessDeniedNextStep(HostProduct product) =>
+            $"The {HostProducts.DisplayName(product)} instance is running, but its connection belongs to another Windows user or elevation level, so nothing was sent. " +
+            "Run it and the MCP client as the same Windows user at the same elevation (both normal, or both 'Run as administrator'), then retry.";
+
+        private TargetPayload ReportConnectFailureCore(
             long effectiveGeneration,
             ConnectFailure kind,
             IReadOnlyList<TargetCandidate> liveOrdered)

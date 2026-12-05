@@ -11,6 +11,8 @@ namespace RvtMcp.Plugin
         private static readonly int CachedPid = CurrentPid();
         public static string Current => _token;
         public static string RevitVersion { get; set; }
+        public static string RevitBuild { get; set; }
+        public static string RevitLanguage { get; set; }
         public static string TargetId => "revit-" + (RevitVersion ?? "2022") + "-" + CachedPid;
 
         private static int CurrentPid()
@@ -31,7 +33,8 @@ namespace RvtMcp.Plugin
             {
                 var publisher = new DiscoveryPublisher(directory ?? DiscoveryDir(), RevitVersion ?? "2022",
                     process.Id, process.StartTime.ToUniversalTime(), restrictAcl: RestrictAcl,
-                    log: message => Debug.WriteLine("[RvtMcp] " + message));
+                    log: message => Debug.WriteLine("[RvtMcp] " + message),
+                    revitBuild: RevitBuild, revitLanguage: RevitLanguage);
                 if (!publisher.Publish(transport, port, pipeName, _token))
                 {
                     publisher.Dispose();

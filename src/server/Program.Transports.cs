@@ -1,10 +1,5 @@
-using System;
-using System.Linq;
 using System.Threading.Tasks;
 using RvtMcp.Plugin;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -29,40 +24,6 @@ namespace RvtMcp.Server
                 .WithStdioServerTransport();
             mcp = RegisterMcpSurface(mcp, enabled, config);
             var app = builder.Build();
-            await app.RunAsync();
-        }
-
-        private static async Task RunHttpSse(RvtMcpConfig config, int port)
-        {
-            var enabled = ToolsetFilter.Resolve(config);
-            var builder = WebApplication.CreateBuilder();
-            RegisterRuntimeMaintenance(builder.Services, config);
-            var mcp = builder.Services
-                .AddMcpServer(ConfigureMcpServerOptions)
-                .WithHttpTransport();
-            mcp = RegisterMcpSurface(mcp, enabled, config);
-
-            builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
-
-            var app = builder.Build();
-
-            app.Use(async (context, next) =>
-            {
-                var host = context.Request.Host.Host;
-                if (host != "127.0.0.1" && host != "localhost")
-                {
-                    context.Response.StatusCode = 403;
-                    context.Response.ContentType = "text/plain";
-                    await context.Response.WriteAsync("Forbidden: non-localhost host");
-                    return;
-                }
-                await next();
-            });
-
-            app.MapMcp();
-
-            Console.Error.WriteLine($"[RvtMcp] SSE server listening on http://127.0.0.1:{port}");
-            Console.Error.WriteLine($"[RvtMcp] Toolsets enabled: {string.Join(",", enabled.OrderBy(n => n))}");
             await app.RunAsync();
         }
     }

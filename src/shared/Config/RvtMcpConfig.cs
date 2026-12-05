@@ -44,6 +44,7 @@ namespace RvtMcp.Plugin
         public const string EnvMaxResponseBytes = "BIMWRIGHT_MAX_RESPONSE_BYTES";
         public const string EnvSpillRetentionHours = "BIMWRIGHT_SPILL_RETENTION_HOURS";
         public const string EnvWarningPolicy = "BIMWRIGHT_WARNING_POLICY";
+        public const string EnvFailureElementIndexLimit = "BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT";
 
         public const bool DefaultReadOnly                  = false;
         public const bool DefaultAllowLanBind              = false;
@@ -60,6 +61,9 @@ namespace RvtMcp.Plugin
         public const int MaxReportRetentionDays            = 3650;
         public const int DefaultSpillRetentionHours        = 36;
         public const int MaxSpillRetentionHours            = 24 * 365;
+        public const int DefaultFailureElementIndexLimit   = FailureElementIndex.DefaultLimit;
+        public const int MinFailureElementIndexLimit       = FailureElementIndex.MinLimit;
+        public const int MaxFailureElementIndexLimit       = FailureElementIndex.MaxLimit;
 
         [JsonProperty("target")]
         public string Target { get; set; }
@@ -92,6 +96,19 @@ namespace RvtMcp.Plugin
         // choices travel; the host rereads the shared JSON at the start of each MCP call.
         [JsonIgnore]
         internal string WarningPolicyRuntimeOverride { get; set; }
+
+        /// <summary>
+        /// Maximum host-document element count indexed before MCP writes to classify existing
+        /// elements in Revit failure messages (1-5000000, default 200000). Read leniently so
+        /// malformed values fall back to the default without discarding other settings.
+        /// </summary>
+        [JsonProperty("failureElementIndexLimit")]
+        public JToken FailureElementIndexLimit { get; set; }
+        [JsonIgnore]
+        public int FailureElementIndexLimitOrDefault => NormalizeFailureElementIndexLimit(FailureElementIndexLimit);
+        // Same host-ownership contract as WarningPolicy: only explicit gateway env/CLI overrides travel.
+        [JsonIgnore]
+        internal int? FailureElementIndexLimitRuntimeOverride { get; set; }
 
         [JsonProperty("responseWarnBytes")]
         public int? ResponseWarnBytes { get; set; }
@@ -233,6 +250,18 @@ namespace RvtMcp.Plugin
         [JsonProperty("uiLanguage")]
         public string UiLanguage { get; set; }
 
+        /// <summary>
+        /// True when the config file existed on disk but could not be read or parsed as a valid
+        /// JSON object. In this state the loader fails closed (read-only, send_code/ToolBaker/
+        /// adaptive bake/LAN bind disabled) until the file is repaired or removed.
+        /// </summary>
+        [JsonIgnore]
+        public bool IsConfigCorrupt { get; internal set; }
+
+        /// <summary>Safe, path-free diagnostic message when <see cref="IsConfigCorrupt"/> is true.</summary>
+        [JsonIgnore]
+        public string ConfigLoadError { get; internal set; }
+
         public bool ReadOnlyOrDefault              => ReadOnly           ?? DefaultReadOnly;
         public bool EnableSendCodeOrDefault => !ReadOnlyOrDefault && (EnableSendCode ?? true);
         public bool EnableCallLogOrDefault => EnableCallLog ?? false;
@@ -274,6 +303,23 @@ namespace RvtMcp.Plugin
             return hours >= 1 && hours <= MaxSpillRetentionHours ? hours : (int?)null;
         }
 
+        public static int NormalizeFailureElementIndexLimit(JToken value)
+        {
+            if (value == null || (value.Type != JTokenType.Integer && value.Type != JTokenType.String))
+                return DefaultFailureElementIndexLimit;
+            var limit = ParseFailureElementIndexLimit(value.Type == JTokenType.String
+                ? value.Value<string>() : value.ToString(Formatting.None));
+            return limit ?? DefaultFailureElementIndexLimit;
+        }
+
+        internal static int? ParseFailureElementIndexLimit(string text)
+        {
+            if (!int.TryParse(text?.Trim(), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var limit))
+                return null;
+            return limit >= MinFailureElementIndexLimit && limit <= MaxFailureElementIndexLimit ? limit : (int?)null;
+        }
+
         private static int PositiveBytes(int? value, int fallback, string name)
         {
             if (value.HasValue && value.Value < 1024)
@@ -307,7 +353,9 @@ namespace RvtMcp.Plugin
                 ResponseBudgetBytes = ResponseBudgetBytesOrDefault,
                 MaxResponseBytes = MaxResponseBytesOrDefault,
                 SpillRetentionHours = new JValue(SpillRetentionHoursOrDefault),
-                WarningPolicy = WarningPolicyRuntimeOverride == null ? null : new JValue(WarningPolicyRuntimeOverride)
+                WarningPolicy = WarningPolicyRuntimeOverride == null ? null : new JValue(WarningPolicyRuntimeOverride),
+                FailureElementIndexLimit = FailureElementIndexLimitRuntimeOverride.HasValue
+                    ? new JValue(FailureElementIndexLimitRuntimeOverride.Value) : null
             };
         }
 
@@ -316,12 +364,16 @@ namespace RvtMcp.Plugin
             if (runtime == null) return this;
             var result = (RvtMcpConfig)MemberwiseClone();
             // A client may tighten read-only/send-code/toolbaker restrictions, never relax them.
+            result.IsConfigCorrupt = IsConfigCorrupt || runtime.IsConfigCorrupt;
+            result.ConfigLoadError = ConfigLoadError ?? runtime.ConfigLoadError;
             result.ReadOnly = ReadOnlyOrDefault || runtime.ReadOnlyOrDefault;
             result.EnableSendCode = EnableSendCodeOrDefault && runtime.EnableSendCodeOrDefault;
             result.EnableToolbaker = EnableToolbakerOrDefault && runtime.EnableToolbakerOrDefault;
             result.EnableAdaptiveBake = EnableAdaptiveBake == false
                 ? false
                 : (runtime.EnableAdaptiveBake ?? EnableAdaptiveBake);
+            if (result.IsConfigCorrupt)
+                EnforceFailClosedLock(result);
             result.EnableCallLog = runtime.EnableCallLog ?? EnableCallLog;
             result.EnableChangeHistory = runtime.EnableChangeHistory ?? EnableChangeHistory;
             result.EnableResponseGuard = runtime.EnableResponseGuard ?? EnableResponseGuard;
@@ -332,6 +384,8 @@ namespace RvtMcp.Plugin
             result.SpillRetentionHours = runtime.SpillRetentionHours ?? SpillRetentionHours;
             if (runtime.WarningPolicy != null && runtime.WarningPolicy.Type != JTokenType.Null)
                 result.WarningPolicy = new JValue(runtime.WarningPolicyOrDefault);
+            if (runtime.FailureElementIndexLimit != null && runtime.FailureElementIndexLimit.Type != JTokenType.Null)
+                result.FailureElementIndexLimit = new JValue(runtime.FailureElementIndexLimitOrDefault);
             result.ValidateResponseLimits();
             return result;
         }
@@ -397,6 +451,8 @@ namespace RvtMcp.Plugin
             var path = configFilePath ?? ConfigFilePathOverride ?? DefaultConfigFilePath;
             var config = LoadFromJsonFile(path) ?? new RvtMcpConfig();
             ApplyEnvVars(config, envLookup, configFilePath: null, allowPersistenceWriteBack: false);
+            if (config.IsConfigCorrupt)
+                EnforceFailClosedLock(config);
             return config;
         }
 
@@ -407,7 +463,7 @@ namespace RvtMcp.Plugin
                          ?? new RvtMcpConfig();
 
             // Check expiry on Load — clear and suppress sticky env re-enable.
-            if (config.PersistSendCodeBodies == true)
+            if (!config.IsConfigCorrupt && config.PersistSendCodeBodies == true)
             {
                 var utcNow = DateTimeOffset.UtcNow;
                 if (string.IsNullOrEmpty(config.PersistSendCodeBodiesUntil)
@@ -422,26 +478,201 @@ namespace RvtMcp.Plugin
                 }
             }
 
-            ApplyEnvVars(config, envLookup, path);
-            if (args != null) ApplyCliArgs(config, args, path);
+            ApplyEnvVars(config, envLookup, path, allowPersistenceWriteBack: !config.IsConfigCorrupt);
+            if (args != null) ApplyCliArgs(config, args, path, allowPersistenceWriteBack: !config.IsConfigCorrupt);
+            if (config.IsConfigCorrupt)
+                EnforceFailClosedLock(config);
             return config;
         }
 
+        /// <summary>
+        /// Loads <paramref name="path"/> when present. Returns <c>null</c> only when the file does
+        /// not exist (normal first-run). When the file exists but cannot be read or is not a valid
+        /// JSON object (empty, malformed JSON, duplicate keys, JSON array/scalar, CSV text, type
+        /// mismatch, out-of-range byte limits, trailing garbage, access denied, or directory at path),
+        /// returns a fail-closed config with <see cref="IsConfigCorrupt"/> set to <c>true</c>.
+        /// </summary>
         internal static RvtMcpConfig LoadFromJsonFile(string path)
         {
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            if (string.IsNullOrWhiteSpace(path))
                 return null;
+            if (Directory.Exists(path))
+                return CreateFailClosed("CONFIG_CORRUPT: configuration path is a directory instead of a JSON file.");
+
+            string text;
             try
             {
-                var text = File.ReadAllText(path);
-                if (string.IsNullOrWhiteSpace(text)) return null;
-                return JsonConvert.DeserializeObject<RvtMcpConfig>(text);
+                text = File.ReadAllText(path);
             }
-            catch
+            catch (FileNotFoundException)
             {
-                // Malformed config = ignore silently, fall back to env/CLI + code defaults.
-                // Don't punish the user for a typo in a file that's optional.
                 return null;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return null;
+            }
+            catch (Exception)
+            {
+                return CreateFailClosed("CONFIG_CORRUPT: configuration file could not be read.");
+            }
+
+            if (!TryParseAndDeserializeStrictConfig(text, out _, out var config, out var parseError))
+                return CreateFailClosed("CONFIG_CORRUPT: " + parseError);
+
+            return config;
+        }
+
+        internal static RvtMcpConfig CreateFailClosed(string error)
+        {
+            var config = new RvtMcpConfig
+            {
+                IsConfigCorrupt = true,
+                ConfigLoadError = string.IsNullOrWhiteSpace(error)
+                    ? "CONFIG_CORRUPT: rvtmcp.config.json is unreadable or invalid JSON."
+                    : error,
+            };
+            EnforceFailClosedLock(config);
+            return config;
+        }
+
+        private static void EnforceFailClosedLock(RvtMcpConfig config)
+        {
+            config.ReadOnly = true;
+            config.EnableSendCode = false;
+            config.EnableToolbaker = false;
+            config.EnableAdaptiveBake = false;
+            config.AllowLanBind = false;
+            config.CacheSendCodeBodies = false;
+            config.PersistSendCodeBodies = false;
+            config.PersistSendCodeBodiesUntil = null;
+        }
+
+        private static readonly string[] StrictSecurityBooleanKeys =
+        {
+            "readOnly",
+            "enableSendCode",
+            "enableToolbaker",
+            "enableAdaptiveBake",
+            "allowLanBind",
+        };
+
+        private static bool TryParseAndDeserializeStrictConfig(
+            string text,
+            out JObject root,
+            out RvtMcpConfig config,
+            out string error)
+        {
+            root = null;
+            config = null;
+            error = null;
+            if (!TryParseStrictConfigObject(text, out var obj, out error))
+                return false;
+
+            var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in obj.Properties())
+            {
+                if (!seenKeys.Add(prop.Name))
+                {
+                    error = "configuration file contains duplicate keys.";
+                    return false;
+                }
+
+                for (int i = 0; i < StrictSecurityBooleanKeys.Length; i++)
+                {
+                    if (string.Equals(prop.Name, StrictSecurityBooleanKeys[i], StringComparison.OrdinalIgnoreCase)
+                        && prop.Value.Type != JTokenType.Boolean
+                        && prop.Value.Type != JTokenType.Null)
+                    {
+                        error = $"configuration field '{StrictSecurityBooleanKeys[i]}' must be a JSON boolean.";
+                        return false;
+                    }
+                }
+            }
+
+            try
+            {
+                var parsed = obj.ToObject<RvtMcpConfig>();
+                if (parsed == null)
+                {
+                    error = "configuration file deserialized to null.";
+                    return false;
+                }
+                parsed.ValidateResponseLimits();
+                root = obj;
+                config = parsed;
+                return true;
+            }
+            catch (JsonException)
+            {
+                error = "configuration file contains incompatible field types.";
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                error = "configuration file contains out-of-range numeric limits.";
+                return false;
+            }
+            catch (OverflowException)
+            {
+                error = "configuration file contains an out-of-range numeric value.";
+                return false;
+            }
+            catch (Exception)
+            {
+                error = "configuration file could not be deserialized.";
+                return false;
+            }
+        }
+
+        private static bool TryParseStrictConfigObject(string text, out JObject root, out string error)
+        {
+            root = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                error = "configuration file is empty.";
+                return false;
+            }
+
+            try
+            {
+                using (var textReader = new StringReader(text))
+                using (var jsonReader = new JsonTextReader(textReader)
+                {
+                    // Until is a persisted string. Do not let Newtonsoft turn it into
+                    // a local DateTime and then rewrite it with a different offset.
+                    DateParseHandling = DateParseHandling.None,
+                })
+                {
+                    var loadSettings = new JsonLoadSettings
+                    {
+                        DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error,
+                    };
+                    var token = JToken.ReadFrom(jsonReader, loadSettings);
+                    if (!(token is JObject obj))
+                    {
+                        error = "configuration root must be a JSON object.";
+                        return false;
+                    }
+
+                    while (jsonReader.Read())
+                    {
+                        if (jsonReader.TokenType != JsonToken.Comment)
+                        {
+                            error = "configuration file contains unexpected trailing content.";
+                            return false;
+                        }
+                    }
+
+                    root = obj;
+                    return true;
+                }
+            }
+            catch (JsonException)
+            {
+                error = "configuration file is not valid JSON.";
+                return false;
             }
         }
 
@@ -483,6 +714,9 @@ namespace RvtMcp.Plugin
             ApplySpillRetention(config, lookup(EnvSpillRetentionHours), EnvSpillRetentionHours);
             var warningPolicy = lookup(EnvWarningPolicy);
             if (warningPolicy != null) ApplyWarningPolicyOverride(config, warningPolicy);
+            var failureElementIndexLimit = lookup(EnvFailureElementIndexLimit);
+            if (failureElementIndexLimit != null)
+                ApplyFailureElementIndexLimitOverride(config, failureElementIndexLimit, EnvFailureElementIndexLimit);
 
             var allowLan = ParseBool(lookup(EnvAllowLanBind));
             if (allowLan.HasValue) config.AllowLanBind = allowLan;
@@ -557,10 +791,10 @@ namespace RvtMcp.Plugin
 
         internal static void ApplyCliArgs(RvtMcpConfig config, string[] args)
         {
-            ApplyCliArgs(config, args, null);
+            ApplyCliArgs(config, args, null, allowPersistenceWriteBack: true);
         }
 
-        internal static void ApplyCliArgs(RvtMcpConfig config, string[] args, string configFilePath)
+        internal static void ApplyCliArgs(RvtMcpConfig config, string[] args, string configFilePath, bool allowPersistenceWriteBack = true)
         {
             if (args == null) return;
             for (var i = 0; i < args.Length; i++)
@@ -596,6 +830,10 @@ namespace RvtMcp.Plugin
                         ApplyWarningPolicyOverride(config, i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
                             ? args[++i] : null);
                         break;
+                    case "--failure-element-index-limit":
+                        ApplyFailureElementIndexLimitOverride(config, i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                            ? args[++i] : null, arg);
+                        break;
                     case "--allow-lan-bind":
                         config.AllowLanBind = true;
                         break;
@@ -624,8 +862,11 @@ namespace RvtMcp.Plugin
                             config.PersistSendCodeBodies = true;
                             config.PersistSendCodeBodiesUntil = PersistSendCodeTtl.FormatIsoUntil(until);
                             config.PersistSendCodeBodiesRequiresExplicitEnable = false;
-                            string saveError;
-                            TrySavePersistSendCodeBodies(true, until, out saveError, configFilePath);
+                            if (allowPersistenceWriteBack)
+                            {
+                                string saveError;
+                                TrySavePersistSendCodeBodies(true, until, out saveError, configFilePath);
+                            }
                         }
                         break;
                     case "--persist-send-code-bodies-for":
@@ -648,16 +889,22 @@ namespace RvtMcp.Plugin
                             config.PersistSendCodeBodies = true;
                             config.PersistSendCodeBodiesUntil = PersistSendCodeTtl.FormatIsoUntil(until);
                             config.PersistSendCodeBodiesRequiresExplicitEnable = false;
-                            string saveError;
-                            TrySavePersistSendCodeBodies(true, until, out saveError, configFilePath);
+                            if (allowPersistenceWriteBack)
+                            {
+                                string saveError;
+                                TrySavePersistSendCodeBodies(true, until, out saveError, configFilePath);
+                            }
                         }
                         break;
                     case "--no-persist-send-code-bodies":
                         config.PersistSendCodeBodies = false;
                         config.PersistSendCodeBodiesUntil = null;
                         config.PersistSendCodeBodiesRequiresExplicitEnable = null;
-                        string clearError;
-                        TryClearPersistSendCodeBodies(out clearError, configFilePath, requireExplicitEnable: false);
+                        if (allowPersistenceWriteBack)
+                        {
+                            string clearError;
+                            TryClearPersistSendCodeBodies(out clearError, configFilePath, requireExplicitEnable: false);
+                        }
                         break;
                 }
             }
@@ -683,6 +930,16 @@ namespace RvtMcp.Plugin
             var mode = WarningPolicyModes.Normalize(value);
             config.WarningPolicy = new JValue(mode);
             config.WarningPolicyRuntimeOverride = mode;
+        }
+
+        private static void ApplyFailureElementIndexLimitOverride(RvtMcpConfig config, string text, string source)
+        {
+            var parsed = ParseFailureElementIndexLimit(text);
+            var effective = parsed ?? DefaultFailureElementIndexLimit;
+            config.FailureElementIndexLimit = new JValue(effective);
+            config.FailureElementIndexLimitRuntimeOverride = effective;
+            if (!parsed.HasValue)
+                Console.Error.WriteLine($"[rvt-mcp] {source}: '{text}' is not {MinFailureElementIndexLimit}-{MaxFailureElementIndexLimit} elements; using {DefaultFailureElementIndexLimit}.");
         }
 
         private static int ReadBytes(string[] args, ref int index)
@@ -739,6 +996,7 @@ namespace RvtMcp.Plugin
             public bool? PersistSendCodeBodies { get; set; }
             public bool? CacheSendCodeBodies { get; set; }
             public string WarningPolicy { get; set; }
+            public int? FailureElementIndexLimit { get; set; }
         }
 
         public sealed class ApplyFailure
@@ -792,6 +1050,16 @@ namespace RvtMcp.Plugin
                 return false;
             }
             return TryUpdateConfig(configFilePath, root => root["warningPolicy"] = WarningPolicyModes.Normalize(policy), out error);
+        }
+
+        public static bool TrySaveFailureElementIndexLimit(int limit, out string error, string configFilePath = null)
+        {
+            if (limit < MinFailureElementIndexLimit || limit > MaxFailureElementIndexLimit)
+            {
+                error = $"Failure element index limit must be between {MinFailureElementIndexLimit} and {MaxFailureElementIndexLimit}.";
+                return false;
+            }
+            return TryUpdateConfig(configFilePath, root => root["failureElementIndexLimit"] = limit, out error);
         }
 
         public static bool TrySaveShowBranding(bool show, out string error, string configFilePath = null)
@@ -1133,6 +1401,15 @@ namespace RvtMcp.Plugin
                 if (TrySaveWarningPolicy(patch.WarningPolicy, out error, configFilePath)) result.Applied.Add("warningPolicy");
                 else result.Failed.Add(new ApplyFailure("warningPolicy", error));
             }
+
+            if (patch.FailureElementIndexLimit.HasValue)
+            {
+                string error;
+                if (TrySaveFailureElementIndexLimit(patch.FailureElementIndexLimit.Value, out error, configFilePath))
+                    result.Applied.Add("failureElementIndexLimit");
+                else
+                    result.Failed.Add(new ApplyFailure("failureElementIndexLimit", error));
+            }
             return result;
         }
 
@@ -1142,35 +1419,45 @@ namespace RvtMcp.Plugin
         /// instance mid-write) must never be treated as an empty config, or the write
         /// would silently drop readOnly and every other setting.
         /// </summary>
-        private static bool TryReadConfigRoot(string path, out JObject root)
+        private static bool TryReadConfigRoot(string path, out JObject root, out string readError)
         {
             root = new JObject();
-            if (!File.Exists(path)) return true;
+            readError = null;
+            if (Directory.Exists(path))
+            {
+                root = null;
+                readError = "The configuration path is a directory.";
+                return false;
+            }
+            string text;
             try
             {
-                using (var textReader = new StringReader(File.ReadAllText(path)))
-                using (var jsonReader = new JsonTextReader(textReader)
-                {
-                    // Until is a persisted string. Do not let Newtonsoft turn it into
-                    // a local DateTime and then rewrite it with a different offset.
-                    DateParseHandling = DateParseHandling.None,
-                })
-                {
-                    var token = JToken.ReadFrom(jsonReader);
-                    root = token as JObject;
-                    if (root == null)
-                    {
-                        root = null;
-                        return false;
-                    }
-                }
+                text = File.ReadAllText(path);
+            }
+            catch (FileNotFoundException)
+            {
+                return true;
+            }
+            catch (DirectoryNotFoundException)
+            {
                 return true;
             }
             catch
             {
                 root = null;
+                readError = "The configuration file could not be read.";
                 return false;
             }
+
+            if (!TryParseAndDeserializeStrictConfig(text, out root, out _, out var parseError))
+            {
+                root = null;
+                readError = string.IsNullOrWhiteSpace(parseError)
+                    ? "The configuration file is not valid JSON."
+                    : "The configuration file is invalid: " + parseError;
+                return false;
+            }
+            return true;
         }
 
         private static readonly object ConfigWriteGate = new object();
@@ -1198,9 +1485,10 @@ namespace RvtMcp.Plugin
                 }
 
                 JObject root;
-                if (!TryReadConfigRoot(path, out root))
+                string readError;
+                if (!TryReadConfigRoot(path, out root, out readError))
                 {
-                    error = "The configuration file is not valid JSON.";
+                    error = readError ?? "The configuration file is not valid JSON.";
                     return false;
                 }
 

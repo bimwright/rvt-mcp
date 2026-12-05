@@ -71,19 +71,17 @@ namespace RvtMcp.Plugin.Handlers
 
             var requiresExport = mode == "export_only" || mode == "export_then_import";
             var requiresImport = mode == "import_only" || mode == "export_then_import";
+            var allowedExts = new[] { ".json", ".csv" };
             if (requiresExport)
             {
-                var error = WorkflowSupport.ValidateRootedPath(exportPath, "export_path", true);
+                var error = WorkflowSupport.ValidateRootedPath(exportPath, "export_path", allowedExts, requireParent: true);
                 if (error != null)
                     return CommandResult.Fail(error);
-                var ext = (Path.GetExtension(exportPath) ?? string.Empty).ToLowerInvariant();
-                if (ext != ".json" && ext != ".csv")
-                    return CommandResult.Fail("export_path must end with .json or .csv.");
             }
 
             if (requiresImport)
             {
-                var error = WorkflowSupport.ValidateRootedPath(importPath, "import_path", false, true);
+                var error = WorkflowSupport.ValidateRootedPath(importPath, "import_path", allowedExts, requireParent: false, requireExistingFile: true);
                 if (error != null)
                     return CommandResult.Fail(error);
             }
@@ -139,12 +137,13 @@ namespace RvtMcp.Plugin.Handlers
                     "Read import rows from " + importPath,
                     new { rows = importRows.Count }));
 
-                var changes = ValidateImportRows(doc, importRows, parameterNames, keyField, changedElements, skippedRows, validationErrors);
+                var isCsvImport = string.Equals(Path.GetExtension(importPath), ".csv", StringComparison.OrdinalIgnoreCase);
+                var changes = ValidateImportRows(doc, category, importRows, parameterNames, keyField, isCsvImport, changedElements, skippedRows, validationErrors);
                 steps.Add(WorkflowSupport.Step(
                     "Validate Import Changes",
                     "set_element_parameter_values",
                     validationErrors.Count == 0 ? "succeeded" : "failed",
-                    "Validate key fields, duplicate rows, writable parameters, and value conversion.",
+                    "Validate key fields, element category, duplicate rows, writable parameters, and value conversion.",
                     new { proposed_changes = changes.Count, skipped_rows = skippedRows.Count, validation_errors = validationErrors.Count }));
 
                 if (validationErrors.Count > 0)
@@ -272,16 +271,20 @@ namespace RvtMcp.Plugin.Handlers
 
         private static List<ImportChange> ValidateImportRows(
             Document doc,
+            Category expectedCategory,
             JArray rows,
             string[] requestedParameters,
             string keyField,
+            bool isCsvImport,
             JArray changedElements,
             JArray skippedRows,
             JArray validationErrors)
         {
             var changes = new List<ImportChange>();
             var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenElementIds = new HashSet<long>();
             var metadata = new HashSet<string>(new[] { "element_id", "id", "unique_id", "category", "name", "type_name", "level_name" }, StringComparer.OrdinalIgnoreCase);
+            var hasRequestedParameters = requestedParameters != null && requestedParameters.Length > 0;
 
             for (var i = 0; i < rows.Count; i++)
             {
@@ -295,13 +298,13 @@ namespace RvtMcp.Plugin.Handlers
                 var keyToken = obj[keyField];
                 if (keyToken == null && string.Equals(keyField, "element_id", StringComparison.OrdinalIgnoreCase))
                     keyToken = obj["id"];
-                if (keyToken == null || string.IsNullOrWhiteSpace(keyToken.ToString()))
+                var keyError = WorkflowRoundtripValidator.ValidateImportKeyToken(i, keyField, keyToken, out var key);
+                if (keyError != null)
                 {
-                    validationErrors.Add("Row " + i.ToString(CultureInfo.InvariantCulture) + ": missing key_field '" + keyField + "'.");
+                    validationErrors.Add(keyError);
                     continue;
                 }
 
-                var key = keyToken.ToString();
                 if (!seenKeys.Add(key))
                 {
                     validationErrors.Add("Duplicate import key: " + key);
@@ -315,36 +318,70 @@ namespace RvtMcp.Plugin.Handlers
                     continue;
                 }
 
-                var parameters = requestedParameters != null && requestedParameters.Length > 0
+                var resolvedId = RevitCompat.GetId(element.Id);
+                var duplicateIdError = WorkflowRoundtripValidator.ValidateUniqueTargetElementId(i, resolvedId, key, seenElementIds);
+                if (duplicateIdError != null)
+                {
+                    validationErrors.Add(duplicateIdError);
+                    continue;
+                }
+
+                var targetError = WorkflowRoundtripValidator.ValidateTargetElement(
+                    i,
+                    resolvedId,
+                    element is ElementType,
+                    SafeCategoryId(element),
+                    WorkflowSupport.SafeCategoryName(element),
+                    RevitCompat.GetId(expectedCategory.Id),
+                    expectedCategory.Name);
+                if (targetError != null)
+                {
+                    validationErrors.Add(targetError);
+                    continue;
+                }
+
+                var parameters = hasRequestedParameters
                     ? requestedParameters
                     : obj.Properties().Select(p => p.Name).Where(n => !metadata.Contains(n)).ToArray();
 
-                foreach (var parameterName in parameters)
+                foreach (var rawParameterName in parameters)
                 {
-                    if (!obj.TryGetValue(parameterName, StringComparison.OrdinalIgnoreCase, out var valueToken))
+                    if (!WorkflowRoundtripValidator.TryGetImportCellValue(obj, rawParameterName, isCsvImport, out var valueToken))
                         continue;
+
+                    var parameterName = hasRequestedParameters
+                        ? rawParameterName
+                        : WorkflowRoundtripValidator.ResolveImportParameterName(
+                            rawParameterName,
+                            isCsvImport,
+                            candidate => element.LookupParameter(candidate) != null);
 
                     var parameter = element.LookupParameter(parameterName);
                     if (parameter == null)
                     {
-                        validationErrors.Add("Row " + i.ToString(CultureInfo.InvariantCulture) + " element " + RevitCompat.GetId(element.Id).ToString(CultureInfo.InvariantCulture) + ": parameter '" + parameterName + "' not found.");
+                        validationErrors.Add("Row " + i.ToString(CultureInfo.InvariantCulture) + " element " + resolvedId.ToString(CultureInfo.InvariantCulture) + ": parameter '" + parameterName + "' not found.");
                         continue;
                     }
                     if (parameter.IsReadOnly)
                     {
-                        validationErrors.Add("Row " + i.ToString(CultureInfo.InvariantCulture) + " element " + RevitCompat.GetId(element.Id).ToString(CultureInfo.InvariantCulture) + ": parameter '" + parameterName + "' is read-only.");
+                        validationErrors.Add("Row " + i.ToString(CultureInfo.InvariantCulture) + " element " + resolvedId.ToString(CultureInfo.InvariantCulture) + ": parameter '" + parameterName + "' is read-only.");
                         continue;
                     }
 
                     var oldValue = WorkflowSupport.ReadParameterValue(doc, element, parameterName);
-                    var newValue = valueToken.Type == JTokenType.Null ? string.Empty : valueToken.ToString();
-                    if (string.Equals(Convert.ToString(oldValue, CultureInfo.InvariantCulture), newValue, StringComparison.Ordinal))
+                    var oldText = Convert.ToString(oldValue, CultureInfo.InvariantCulture);
+                    var newValue = valueToken.Type == JTokenType.Null
+                        ? string.Empty
+                        : valueToken is JValue jv && jv.Value is IFormattable formattable
+                            ? formattable.ToString(null, CultureInfo.InvariantCulture)
+                            : valueToken.ToString();
+                    if (WorkflowRoundtripValidator.IsUnchangedValue(oldText, newValue, isCsvImport))
                         continue;
 
                     changes.Add(new ImportChange
                     {
                         Element = element,
-                        ElementId = RevitCompat.GetId(element.Id),
+                        ElementId = resolvedId,
                         Parameter = parameter,
                         ParameterName = parameterName,
                         Value = newValue
@@ -352,7 +389,7 @@ namespace RvtMcp.Plugin.Handlers
                     changedElements.Add(new JObject
                     {
                         ["row"] = i,
-                        ["element_id"] = RevitCompat.GetId(element.Id),
+                        ["element_id"] = resolvedId,
                         ["parameter"] = parameterName,
                         ["old_value"] = oldValue == null ? JValue.CreateNull() : JToken.FromObject(oldValue),
                         ["new_value"] = newValue
@@ -361,6 +398,19 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             return changes;
+        }
+
+        private static long? SafeCategoryId(Element element)
+        {
+            try
+            {
+                var cat = element?.Category;
+                return cat != null ? (long?)RevitCompat.GetId(cat.Id) : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static Element ResolveElement(Document doc, string keyField, string key)

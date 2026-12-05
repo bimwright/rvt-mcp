@@ -72,7 +72,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the conceptual model. Quick reference
 
 | Path | What lives here |
 |------|-----------------|
-| `src/server/` | MCP server, tool registration, stdio/HttpSse entry points |
+| `src/server/` | MCP server, tool registration, stdio entry point |
 | `src/shared/Handlers/` | Command handlers grouped by domain (Schedules, Mep, Views, Sheets, Parameters, etc.); one file per handler; 63 tools on bare CLI, 257 with all toolsets, 260 with all + adaptive bake |
 | `src/shared/Handlers/Runtime/` | Batch execution, including `BatchExecutor` |
 | `src/shared/Infrastructure/` | Shared helpers, with `Execution/`, `Responses/` and `ChangeTracking/` subfolders |
@@ -155,7 +155,7 @@ Tool names and parameter keys use `snake_case`. We do not maintain aliases for t
 
 ## Security
 
-Do **not** open a public issue for anything that looks like a privilege-escalation, auth bypass, or RCE via `send_code_to_revit` / ToolBaker. Contact the maintainer privately first — see `SECURITY.md` if present, otherwise email the address on the commit history.
+Do **not** open a public issue for anything that looks like a privilege-escalation, auth bypass, or RCE via `revit_send_code_to_revit` / ToolBaker. Report it privately using [GitHub Private Vulnerability Reporting](https://github.com/bimwright/rvt-mcp/security/advisories/new) as described in [`SECURITY.md`](SECURITY.md).
 
 ## Code of Conduct
 

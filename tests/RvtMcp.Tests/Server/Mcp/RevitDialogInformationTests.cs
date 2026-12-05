@@ -111,10 +111,88 @@ namespace RvtMcp.Tests
             Assert.Equal("Sample title", RevitMessageLookup.FindDialog(read, "TaskDialog_Test_Sample").Title);
             Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)));
 
+            File.WriteAllText(path, "{\"schemaVersion\":1}");
+            Assert.Null(RevitMessageLookup.Read(path));
             File.WriteAllText(path, "{\"schemaVersion\":99}");
             Assert.Null(RevitMessageLookup.Read(path));
             File.WriteAllText(path, "not json");
             Assert.Null(RevitMessageLookup.Read(path));
+        }
+
+        [Fact]
+        public void Cache_path_separates_builds_and_languages_and_sanitizes_segments()
+        {
+            var legacy = RevitMessageLookup.CachePath(2026);
+            var enu = RevitMessageLookup.CachePath(2026, "20260918_1515(x64)", "English_USA");
+            var kor = RevitMessageLookup.CachePath(2026, "20260918_1515(x64)", "Korean");
+            Assert.NotEqual(legacy, enu);
+            Assert.NotEqual(enu, kor);
+            Assert.Equal("revit-2026-20260918_1515_x64-Korean.json", Path.GetFileName(kor));
+
+            var traversal = RevitMessageLookup.CachePath(2026, "../../evil", "..\\Korean");
+            Assert.Equal(Path.Combine(_root, "catalog"), Path.GetDirectoryName(traversal));
+            Assert.DoesNotContain("..", Path.GetFileName(traversal));
+            Assert.Equal(legacy, RevitMessageLookup.CachePath(2026, null, " "));
+        }
+
+        [Fact]
+        public void Lookup_reports_failure_metadata_when_localized_descriptions_are_not_loaded()
+        {
+            var data = new RevitMessageCatalogData
+            {
+                RevitYear = 2026, Build = "26.5.0.21", Language = "Korean", FailureDescriptionsLoaded = false,
+                Failures =
+                {
+                    new FailureEntry
+                    {
+                        Guid = FailureGuid, Name = "TestFailures.CircuitSample", Severity = "Warning",
+                        DefaultResolution = "DeleteElements",
+                        Resolutions = { new FailureResolutionEntry { Type = "DeleteElements" } }
+                    }
+                }
+            };
+
+            var found = RevitMessageLookup.Lookup(data, FailureGuid, 2026);
+            Assert.True(found.Value<bool>("found"));
+            Assert.Equal("Failure", found["kind"]);
+            Assert.False(found.Value<bool>("descriptionAvailable"));
+            Assert.Equal("TestFailures.CircuitSample", found["entry"]["name"]);
+            Assert.Equal("Warning", found["entry"]["severity"]);
+            Assert.Equal("DeleteElements", found["entry"]["resolutions"][0]["type"]);
+            Assert.Contains("not loaded at startup", found.Value<string>("note"));
+        }
+
+        [Fact]
+        public void Catalog_requires_exact_build_and_language_match_without_legacy_fallback()
+        {
+            FailureTools.ClearCatalogCache();
+            var legacy = Sample();
+            legacy.Build = "legacy-build";
+            legacy.Language = "Legacy";
+            RevitMessageLookup.Write(RevitMessageLookup.CachePath(2099), legacy);
+
+            var enu = Sample();
+            enu.Build = "26.5.0.21";
+            enu.Language = "English_USA";
+            RevitMessageLookup.Write(RevitMessageLookup.CachePath(2099, enu.Build, enu.Language), enu);
+
+            var kor = Sample();
+            kor.Build = "26.5.0.21";
+            kor.Language = "Korean";
+            kor.TaskDialogs[0].Title = "Synthetic Korean Title";
+            RevitMessageLookup.Write(RevitMessageLookup.CachePath(2099, kor.Build, kor.Language), kor);
+
+            Assert.Equal("English_USA", FailureTools.Catalog(2099, "26.5.0.21", "English_USA")?.Language);
+            Assert.Equal("Synthetic Korean Title", FailureTools.Catalog(2099, "26.5.0.21", "Korean")?.TaskDialogs[0].Title);
+            // Missing scoped cache must not fall back to legacy revit-2099.json.
+            Assert.Null(FailureTools.Catalog(2099, "26.5.0.21", "Chinese_Simplified"));
+
+            // Mismatched payload inside the scoped file must also be rejected.
+            var wrongPayload = Sample();
+            wrongPayload.Build = "26.5.0.21";
+            wrongPayload.Language = "English_USA";
+            RevitMessageLookup.Write(RevitMessageLookup.CachePath(2099, "26.5.0.21", "Japanese"), wrongPayload);
+            Assert.Null(FailureTools.Catalog(2099, "26.5.0.21", "Japanese"));
         }
 
         [Fact]

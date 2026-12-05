@@ -172,6 +172,79 @@ namespace RvtMcp.Tests
             Assert.False(File.Exists(registryPath));
         }
 
+        [Theory]
+        [InlineData(false, false, false)] // ToolBaker disabled
+        [InlineData(true, true, false)]   // Read-only mode
+        [InlineData(true, false, true)]   // Corrupt config
+        public void Program_startup_migrates_bake_db_but_skips_legacy_import_when_policy_disables_it(
+            bool enableToolbaker, bool readOnly, bool corrupt)
+        {
+            using var sandbox = new TempDir();
+            var paths = new BakePaths(sandbox.Path);
+            Directory.CreateDirectory(paths.LegacyBakedDir);
+            File.WriteAllText(Path.Combine(paths.LegacyBakedDir, "startup_tool.cs"), "public class StartupTool {}");
+            File.WriteAllText(paths.LegacyRegistryJson, JsonConvert.SerializeObject(new[]
+            {
+                new { Name = "startup_tool", Description = "Startup imported", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" }
+            }));
+
+            var config = corrupt
+                ? RvtMcp.Plugin.RvtMcpConfig.CreateFailClosed("CONFIG_CORRUPT: bad")
+                : new RvtMcp.Plugin.RvtMcpConfig { EnableToolbaker = enableToolbaker, ReadOnly = readOnly };
+
+            var result = Program.InitializeBakeStorage(paths, config);
+
+            // Legacy ToolBaker import must be skipped, while bake.db schema v2 must still be migrated
+            // so send_code code modules keep working when ToolBaker is disabled.
+            Assert.Equal(0, result.Imported);
+            Assert.True(File.Exists(paths.BakeDb));
+            Assert.False(File.Exists(paths.AuditJsonl));
+            using var connection = OpenRead(paths.BakeDb);
+            Assert.Equal(0L, Scalar<long>(connection, "SELECT COUNT(*) FROM registry"));
+            Assert.Equal(0L, Scalar<long>(connection, "SELECT COUNT(*) FROM code_modules"));
+            using var db = new BakeDb(paths);
+            var moduleStore = new CodeModuleStore(db);
+            Assert.Empty(moduleStore.List());
+        }
+
+        [Fact]
+        public void ImportIfNeeded_rejects_traversal_absolute_and_invalid_tool_names()
+        {
+            using var sandbox = new TempDir();
+            var paths = new BakePaths(sandbox.Path);
+            Directory.CreateDirectory(paths.LegacyBakedDir);
+
+            // Create real files outside baked/ that a vulnerable Path.Combine would read.
+            var outsideParentFile = Path.Combine(Path.GetDirectoryName(paths.LegacyBakedDir)!, "escape.cs");
+            var absoluteTargetNoExt = Path.Combine(sandbox.Path, "abs_evil");
+            File.WriteAllText(outsideParentFile, "// outside parent");
+            File.WriteAllText(absoluteTargetNoExt + ".cs", "// absolute target");
+            File.WriteAllText(Path.Combine(paths.LegacyBakedDir, "valid_tool.cs"), "public class ValidTool {}");
+
+            File.WriteAllText(paths.LegacyRegistryJson, JsonConvert.SerializeObject(new[]
+            {
+                new { Name = "../escape", Description = "Traversal", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" },
+                new { Name = @"..\escape", Description = "Backslash traversal", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" },
+                new { Name = absoluteTargetNoExt, Description = "Absolute", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" },
+                new { Name = "UpperCaseTool", Description = "Uppercase", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" },
+                new { Name = "con", Description = "Reserved device", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" },
+                new { Name = "valid_tool\n", Description = "Trailing newline", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" },
+                new { Name = "valid_tool", Description = "Good", ParametersSchema = "{}", CreatedUtc = "2026-04-26T00:00:00.0000000Z" }
+            }));
+
+            using var db = new BakeDb(paths.BakeDb);
+            db.Migrate();
+            var importer = new LegacyBakedToolImporter(paths, db, new ToolBakerAuditLog(paths.AuditJsonl));
+
+            var result = importer.ImportIfNeeded();
+
+            Assert.Equal(1, result.Imported);
+            Assert.Equal(6, result.SkippedInvalid);
+            using var connection = OpenRead(paths.BakeDb);
+            Assert.Equal(1L, Scalar<long>(connection, "SELECT COUNT(*) FROM registry"));
+            Assert.Equal(1L, Scalar<long>(connection, "SELECT COUNT(*) FROM registry WHERE name='valid_tool'"));
+        }
+
         private static JObject[] ReadAuditEvents(string auditPath)
         {
             return File.ReadAllLines(auditPath)

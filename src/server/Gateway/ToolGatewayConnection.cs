@@ -94,9 +94,9 @@ namespace RvtMcp.Server
                 if (descriptor?.TargetId != record.TargetId || descriptor.Capabilities?.Contains("dialog_answers_v2", StringComparer.OrdinalIgnoreCase) != true
                     || (_conn is { Alive: true } c && c.Generation == snap.Generation && !c.DialogAnswersProtocol))
                     return new JObject { ["success"] = false, ["error"] = "PAIRING_REQUIRED", ["message"] = "The bound add-in must support dialog_answers_v2; update gateway and add-in together." };
-                var catalog = FailureTools.Catalog(record.HostYear);
+                var catalog = FailureTools.Catalog(record.HostYear, descriptor.RevitBuild, descriptor.RevitLanguage);
                 if (catalog == null || catalog.RevitYear != record.HostYear || catalog.TaskDialogError != null)
-                    return new JObject { ["success"] = false, ["error"] = "CATALOG_UNAVAILABLE", ["message"] = "No complete TaskDialog catalogue for the bound Revit year is available." };
+                    return new JObject { ["success"] = false, ["error"] = "CATALOG_UNAVAILABLE", ["message"] = "No complete TaskDialog catalogue for the bound Revit instance is available." };
                 var accepted = DialogAnswerPolicy.Validate(answers, catalog);
                 var stamp = DialogDocumentContext.Read(record.TargetId);
                 if (!stamp.HasValue)
@@ -464,7 +464,7 @@ namespace RvtMcp.Server
                         DiagnosticLog.Write("Gateway", $"Pipe {name} not present — no listener", desc.HostYear.ToString());
                         return null;
                     }
-                    var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+                    var pipe = CreatePipeClient(name);
                     openedPipe = pipe;
                     try
                     {
@@ -474,6 +474,16 @@ namespace RvtMcp.Server
                     {
                         try { pipe.Dispose(); } catch { }
                         failure = ConnectFailure.Busy;
+                        return null;
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        // CurrentUserOnly: the pipe owner is not this process's owner SID. An elevated
+                        // process owns objects as BUILTIN\Administrators, so a user/elevation mismatch lands here.
+                        try { pipe.Dispose(); } catch { }
+                        openedPipe = null;
+                        failure = ConnectFailure.AccessDenied;
+                        DiagnosticLog.Write("Gateway", $"Refused pipe {name}: owner or UAC elevation mismatch (run Revit and the MCP client under the same user and elevation level): {ex.Message}", desc.HostYear.ToString());
                         return null;
                     }
                     if (RevitTargetBinding.Probe is SystemProcessProbe
@@ -529,6 +539,11 @@ namespace RvtMcp.Server
                 return null;
             }
         }
+
+        internal const PipeOptions ClientPipeOptions = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+
+        internal static NamedPipeClientStream CreatePipeClient(string pipeName) =>
+            new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, ClientPipeOptions, System.Security.Principal.TokenImpersonationLevel.Identification);
 
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint serverProcessId);
@@ -880,6 +895,7 @@ namespace RvtMcp.Server
         internal static void ResetForTests()
         {
             BeforeWriteForTests = null;
+            FailureTools.ClearCatalogCache();
             PreviousOperations.Clear();
             lock (_connectLock) { _busyIdentity = null; _busyUntil = 0; }
             lock (_connectLock)
