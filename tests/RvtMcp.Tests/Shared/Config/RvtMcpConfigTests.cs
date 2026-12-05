@@ -5,6 +5,8 @@ using Xunit;
 
 namespace RvtMcp.Tests
 {
+    // Health_reports_config_corrupt_when_server_config_is_corrupt swaps ServerState.Config.
+    [Collection("ServerStateConfig")]
     public class RvtMcpConfigTests
     {
         private static System.Func<string, string> EnvLookup(Dictionary<string, string> map) =>

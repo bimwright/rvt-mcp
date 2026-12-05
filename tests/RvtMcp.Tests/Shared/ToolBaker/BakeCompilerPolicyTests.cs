@@ -327,33 +327,6 @@ public class BakedTool_linq_bypass
         }
 
         [Fact]
-        public void Validate_CompletesQuicklyOnGenericDagAndRecursiveTypes()
-        {
-            // Chained Pair<X, X> builds a depth-18 generic DAG (2^18 = 262,144 leaves if unmemoized,
-            // which would exceed MaxSymbolChecks = 8192 unless memoized in ValidationState.Visited).
-            var lines = new System.Text.StringBuilder();
-            lines.AppendLine("using System.Collections.Generic;");
-            lines.AppendLine("public class Pair<A, B> { }");
-            lines.AppendLine("public class SelfNode { public SelfNode Next; }");
-            lines.AppendLine("public class T {");
-            lines.AppendLine("    static Pair<X, X> Dup<X>(X x) => null;");
-            lines.AppendLine("    public object Run() {");
-            lines.AppendLine("        var a0 = 0;");
-            for (int i = 1; i <= 18; i++)
-                lines.AppendLine($"        var a{i} = Dup(a{i - 1});");
-            lines.AppendLine("        return new SelfNode();");
-            lines.AppendLine("    }");
-            lines.AppendLine("}");
-
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var result = ValidateSource(lines.ToString());
-            sw.Stop();
-
-            Assert.True(result.Allowed, result.Error);
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), "Validation took too long: " + sw.Elapsed);
-        }
-
-        [Fact]
         public void Validate_RejectsExcessiveGenericNestingDepth()
         {
             var typeExpr = "int";
@@ -481,7 +454,7 @@ public class BakedTool_test
             return BakeCompilerPolicy.Validate(source, References());
         }
 
-        private static MetadataReference[] References()
+        internal static MetadataReference[] References()
         {
             var assemblies = new[]
             {
@@ -509,6 +482,45 @@ public class BakedTool_test
             Assert.False(result.Allowed);
             Assert.StartsWith("SecurityViolation:", result.Error);
             Assert.Contains(expected, result.Error);
+        }
+    }
+
+    // Wall-clock bound on the policy itself: under the parallel suite the Roslyn work competes for CPU
+    // and took 9-25 s, so this test runs alone in a non-parallel collection with the same 5 s bound.
+    [CollectionDefinition("TimingSensitive", DisableParallelization = true)]
+    public class TimingSensitiveCollection { }
+
+    [Collection("TimingSensitive")]
+    public class BakeCompilerPolicyTimingTests
+    {
+        [Fact]
+        public void Validate_CompletesQuicklyOnGenericDagAndRecursiveTypes()
+        {
+            // Chained Pair<X, X> builds a depth-18 generic DAG (2^18 = 262,144 leaves if unmemoized,
+            // which would exceed MaxSymbolChecks = 8192 unless memoized in ValidationState.Visited).
+            var lines = new System.Text.StringBuilder();
+            lines.AppendLine("using System.Collections.Generic;");
+            lines.AppendLine("public class Pair<A, B> { }");
+            lines.AppendLine("public class SelfNode { public SelfNode Next; }");
+            lines.AppendLine("public class T {");
+            lines.AppendLine("    static Pair<X, X> Dup<X>(X x) => null;");
+            lines.AppendLine("    public object Run() {");
+            lines.AppendLine("        var a0 = 0;");
+            for (int i = 1; i <= 18; i++)
+                lines.AppendLine($"        var a{i} = Dup(a{i - 1});");
+            lines.AppendLine("        return new SelfNode();");
+            lines.AppendLine("    }");
+            lines.AppendLine("}");
+
+            // Build references before timing: References() wraps every assembly loaded in the test
+            // process, so its cost grows with the rest of the suite and is not the policy under test.
+            var references = BakeCompilerPolicyTests.References();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var result = BakeCompilerPolicy.Validate(lines.ToString(), references);
+            sw.Stop();
+
+            Assert.True(result.Allowed, result.Error);
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), "Validation took too long: " + sw.Elapsed);
         }
     }
 }
