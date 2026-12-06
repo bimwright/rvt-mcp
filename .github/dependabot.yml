@@ -24,7 +24,14 @@ updates:
       nuget-dependencies:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
+      # Major upgrades (Roslyn 5.x, .NET 11 packages, MCP SDK 2.x, etc.) are done deliberately.
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
       # Revit API packages are pinned per host year (2022..2027).
       - dependency-name: "Nice3point.Revit.Api.*"
     open-pull-requests-limit: 5
