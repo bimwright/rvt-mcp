@@ -21,7 +21,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: diff
@@ -40,7 +40,7 @@ jobs:
     name: public-tree
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check publication paths and guard fixtures
         shell: pwsh
         run: |
@@ -58,7 +58,7 @@ jobs:
       matrix:
         shell: [powershell, pwsh]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test isolated installer and NuGet packaging
         shell: pwsh
         run: |
@@ -72,7 +72,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/pack-nupkg.Tests.ps1 -ResultPath artifacts/installer-pack-nupkg-${{ matrix.shell }}.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: installer-upgrade-${{ matrix.shell }}
@@ -112,10 +112,10 @@ jobs:
             project: src/plugin-r27/RvtMcp.Plugin.R27.csproj
             tfm: net10.0-windows7.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.404
 
@@ -126,7 +126,7 @@ jobs:
         run: dotnet build ${{ matrix.project }} -c Release --no-restore /p:RvtMcpSkipDeploy=true
 
       - name: Upload plugin artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rvtmcp-plugin-${{ matrix.revit }}
           path: src/${{ matrix.dir }}/bin/Release/${{ matrix.tfm }}/
@@ -138,10 +138,10 @@ jobs:
     name: server-nuget
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.404
 
@@ -156,7 +156,7 @@ jobs:
         run: ./scripts/publish-nupkg.ps1
 
       - name: Upload nupkg
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rvtmcp-server-nupkg
           path: |
@@ -170,15 +170,15 @@ jobs:
     name: client-setup-zip
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.404
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
@@ -198,7 +198,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Setup verification evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: rvtmcp-setup-verification
@@ -207,7 +207,7 @@ jobs:
             build/client-setup/smoke-*-stderr.log
 
       - name: Upload client setup ZIP
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rvtmcp-client-setup
           path: |
@@ -219,10 +219,10 @@ jobs:
     name: tests-xunit
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.404
 
@@ -234,7 +234,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: tests/RvtMcp.Tests/TestResults/*.trx
