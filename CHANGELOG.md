@@ -30,6 +30,14 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
+## Unreleased
+
+Changes queued since `v2.5.3`.
+
+### Element creation
+
+- `revit_create_surface_based_element` and `revit_create_line_based_element` no longer put the element on the first level when the named `level` does not exist; the call fails with the list of level names. An omitted `level` still uses the first level. `revit_create_surface_based_element` also refuses a `typeId` that is not a floor type (for a floor) or a ceiling type (for a ceiling), as `revit_create_line_based_element` does for walls since [#44](https://github.com/bimwright/rvt-mcp/issues/44), instead of using the first type in the project. Fixes [#106](https://github.com/bimwright/rvt-mcp/issues/106).
+
 ## v2.5.3 - 2026-12-06
 
 Security hardening, parameter unit conversion fixes, inline view-image capture, startup crash fixes, and public docs standardization.

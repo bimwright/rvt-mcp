@@ -8,7 +8,7 @@ namespace RvtMcp.Server
     [McpServerToolType, Toolset("create")]
     public class CreateTools
     {
-        [McpServerTool(Name = "revit_create_line_based_element", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a wall from two points. Params: elementType (wall is the only supported value), startX/Y, endX/Y (mm), level (name), typeId (optional; must be a wall type, any other type fails), height (mm, default 3000).")]
+        [McpServerTool(Name = "revit_create_line_based_element", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a wall from two points. Params: elementType (wall is the only supported value), startX/Y, endX/Y (mm), level (name of an existing level; omitted = first level), typeId (optional; must be a wall type, any other type fails), height (mm, default 3000).")]
         public static async Task<string> CreateLineBasedElement(string elementType, double startX, double startY, double endX, double endY, string level = "", long? typeId = null, double height = 3000)
             => await ToolGateway.CallAsync("create_line_based_element", new { elementType, startX, startY, endX, endY, level, typeId, height });
 
@@ -16,7 +16,7 @@ namespace RvtMcp.Server
         public static async Task<string> CreatePointBasedElement(long typeId, double x, double y, double z = 0, string level = "", long? host_id = null)
             => await ToolGateway.CallAsync("create_point_based_element", new { typeId, x, y, z, level, host_id });
 
-        [McpServerTool(Name = "revit_create_surface_based_element", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a surface-based element (floor, ceiling). Params: elementType, points (JSON array of {x,y} in mm, min 3), level (name), typeId (optional). Example points: [{\"x\":0,\"y\":0},{\"x\":6000,\"y\":0},{\"x\":6000,\"y\":4000},{\"x\":0,\"y\":4000}].")]
+        [McpServerTool(Name = "revit_create_surface_based_element", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a surface-based element (floor, ceiling). Params: elementType, points (JSON array of {x,y} in mm, min 3), level (name of an existing level; omitted = first level), typeId (optional; must be a floor or ceiling type matching elementType). Example points: [{\"x\":0,\"y\":0},{\"x\":6000,\"y\":0},{\"x\":6000,\"y\":4000},{\"x\":0,\"y\":4000}].")]
         public static async Task<string> CreateSurfaceBasedElement(string elementType, string points, string level = "", long? typeId = null)
             => await ToolGateway.CallWithParamsAsync("create_surface_based_element", () =>
             {

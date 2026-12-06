@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -33,31 +34,15 @@ namespace RvtMcp.Plugin.Handlers
             var heightFt = height / 304.8;
             var line = Line.CreateBound(startPt, endPt);
 
-            // Find level
-            Level level = null;
-            if (!string.IsNullOrEmpty(levelName))
-            {
-                var collector = new FilteredElementCollector(doc).OfClass(typeof(Level));
-                foreach (Level lv in collector)
-                {
-                    if (lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        level = lv;
-                        break;
-                    }
-                }
-            }
+            // A named level must exist; only an omitted level falls back to the first one.
+            var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+            var level = string.IsNullOrEmpty(levelName)
+                ? levels.FirstOrDefault()
+                : levels.FirstOrDefault(lv => lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase));
             if (level == null)
-            {
-                var collector = new FilteredElementCollector(doc).OfClass(typeof(Level));
-                foreach (Level lv in collector)
-                {
-                    level = lv;
-                    break;
-                }
-            }
-            if (level == null)
-                return CommandResult.Fail("No level found in the project.");
+                return CommandResult.Fail(string.IsNullOrEmpty(levelName)
+                    ? "No level found in the project."
+                    : $"Level '{levelName}' was not found. Levels: {string.Join(", ", levels.Select(lv => lv.Name))}.");
 
             if (elementType != "wall")
                 return CommandResult.Fail($"Element type '{elementType}' not supported. Supported: wall");
