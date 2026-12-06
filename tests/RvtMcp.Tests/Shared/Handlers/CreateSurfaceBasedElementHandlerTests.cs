@@ -20,6 +20,7 @@ public class CreateSurfaceBasedElementHandlerTests
     [InlineData("ceiling_with_floor_type", "is a FloorType ('Thick floor'), not a ceiling type")]
     [InlineData("floor_with_level_id", "is a Level ('Level 1'), not a floor type")]
     [InlineData("missing_type", "typeId 77 does not exist in the document.")]
+    [InlineData("unsupported_kind", "not supported. Supported: floor, ceiling")]
     public void Refuses_before_creating_anything(string scenario, string error)
     {
         var result = Probe.Value(scenario);
@@ -57,7 +58,8 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 namespace Autodesk.Revit.DB {
  public class ElementId { public int IntegerValue; public ElementId(int id){IntegerValue=id;} public static ElementId InvalidElementId=new ElementId(-1); }
- public class Category { public string Name; }
+ public enum BuiltInCategory { OST_Floors = -2000032, OST_StructuralFoundation = -2001300 }
+ public class Category { public string Name; public BuiltInCategory BuiltIn; }
  public class Element { public ElementId Id; public virtual string Name {get;set;} public Category Category; }
  public class Level:Element {}
  public class ElementType:Element {}
@@ -79,10 +81,11 @@ namespace Autodesk.Revit.DB {
   public Element GetElement(ElementId id)=>Items.TryGetValue(id.IntegerValue,out var e)?e:null;
  }
  public class FilteredElementCollector:IEnumerable<Element> {
-  private Document Doc;private Type Type;public FilteredElementCollector(Document doc){Doc=doc;}
+  private Document Doc;private Type Type;private BuiltInCategory? Cat;public FilteredElementCollector(Document doc){Doc=doc;}
   public FilteredElementCollector OfClass(Type type){Type=type;return this;}
+  public FilteredElementCollector OfCategory(BuiltInCategory cat){Cat=cat;return this;}
   public Element FirstElement()=>this.FirstOrDefault();
-  public IEnumerator<Element> GetEnumerator()=>Doc.Items.Values.Where(x=>Type.IsInstanceOfType(x)).GetEnumerator();
+  public IEnumerator<Element> GetEnumerator()=>Doc.Items.Values.Where(x=>Type.IsInstanceOfType(x)&&(Cat==null||x.Category?.BuiltIn==Cat.Value)).GetEnumerator();
   IEnumerator IEnumerable.GetEnumerator()=>GetEnumerator();
  }
  public enum TransactionStatus { Uninitialized,Started,Committed,RolledBack }
@@ -109,8 +112,9 @@ public static class Probe {
   var doc=new Document();
   doc.Items[1]=new Level{Id=new ElementId(1),Name="Level 1"};
   doc.Items[2]=new Level{Id=new ElementId(2),Name="Level 2"};
-  doc.Items[10]=new FloorType{Id=new ElementId(10),Name="Generic floor"};
-  doc.Items[11]=new FloorType{Id=new ElementId(11),Name="Thick floor"};
+  doc.Items[9]=new FloorType{Id=new ElementId(9),Name="150mm Foundation Slab",Category=new Category{Name="Structural Foundations",BuiltIn=BuiltInCategory.OST_StructuralFoundation}};
+  doc.Items[10]=new FloorType{Id=new ElementId(10),Name="Generic floor",Category=new Category{Name="Floors",BuiltIn=BuiltInCategory.OST_Floors}};
+  doc.Items[11]=new FloorType{Id=new ElementId(11),Name="Thick floor",Category=new Category{Name="Floors",BuiltIn=BuiltInCategory.OST_Floors}};
   doc.Items[20]=new CeilingType{Id=new ElementId(20),Name="Acoustic ceiling"};
   var points=new JArray(new JObject{["x"]=0,["y"]=0},new JObject{["x"]=6000,["y"]=0},new JObject{["x"]=6000,["y"]=4000});
   var request=new JObject{["elementType"]="floor",["points"]=points,["level"]="Level 2"};
@@ -124,6 +128,7 @@ public static class Probe {
    case "ceiling_type": request["elementType"]="ceiling"; request["typeId"]=20; break;
    case "level_case": request["level"]="level 2"; break;
    case "no_level": request.Remove("level"); break;
+   case "unsupported_kind": request["elementType"]="roof"; break;
   }
   var app=new UIApplication{ActiveUIDocument=new UIDocument{Document=doc}};
   var result=new RvtMcp.Plugin.Handlers.CreateSurfaceBasedElementHandler().Execute(app,request.ToString());
