@@ -11,7 +11,7 @@ namespace RvtMcp.Plugin.Handlers
     {
         public string Name => "set_view_crop";
         public string Description => "Modify view crop box: toggle active/visible, set explicit bounds (mm), or fit to a list of element ids with optional padding_mm.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""view_id"":{""type"":""integer""},""enabled"":{""type"":""boolean""},""visible"":{""type"":""boolean""},""bounds"":{""type"":""object"",""properties"":{""min_x_mm"":{""type"":""number""},""min_y_mm"":{""type"":""number""},""min_z_mm"":{""type"":""number""},""max_x_mm"":{""type"":""number""},""max_y_mm"":{""type"":""number""},""max_z_mm"":{""type"":""number""}}},""fit_element_ids"":{""type"":""array"",""items"":{""type"":""integer""}},""padding_mm"":{""type"":""number"",""default"":100}}}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""view_id"":{""type"":""integer""},""enabled"":{""type"":""boolean""},""visible"":{""type"":""boolean""},""bounds"":{""type"":""object"",""description"":""Plan views: model XY in mm, mapped into the crop box frame. Other views: the crop box frame. min_x_mm, min_y_mm, max_x_mm and max_y_mm are required; min_z_mm and max_z_mm go together, and without them the crop keeps its depth. Unknown keys or an empty box are refused."",""properties"":{""min_x_mm"":{""type"":""number""},""min_y_mm"":{""type"":""number""},""min_z_mm"":{""type"":""number""},""max_x_mm"":{""type"":""number""},""max_y_mm"":{""type"":""number""},""max_z_mm"":{""type"":""number""}}},""fit_element_ids"":{""type"":""array"",""items"":{""type"":""integer""}},""padding_mm"":{""type"":""number"",""default"":100}}}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -33,6 +33,16 @@ namespace RvtMcp.Plugin.Handlers
             if (view == null) return CommandResult.Fail("Could not resolve view.");
             if (view.IsTemplate) return CommandResult.Fail("Cannot modify a view template.");
 
+            double[] bounds = null;
+            if (boundsObj != null)
+            {
+                var boundsError = ReadBounds(boundsObj, out bounds);
+                if (boundsError != null) return CommandResult.Fail(boundsError + " Nothing was changed.");
+            }
+            var fitRequested = fitIdsToken != null && fitIdsToken.Any();
+            if (bounds != null && fitRequested)
+                return CommandResult.Fail("Give bounds or fit_element_ids, not both. Nothing was changed.");
+
             using (var tx = new Transaction(doc, "RvtMcp: Set view crop"))
             {
                 tx.Start();
@@ -41,7 +51,12 @@ namespace RvtMcp.Plugin.Handlers
                     if (enabled.HasValue) view.CropBoxActive = enabled.Value;
                     if (visible.HasValue) view.CropBoxVisible = visible.Value;
 
-                    var newBox = BuildExplicitBox(boundsObj) ?? BuildFitBox(doc, view, fitIdsToken, paddingMm);
+                    var newBox = bounds != null ? BuildExplicitBox(view, bounds) : BuildFitBox(doc, view, fitIdsToken, paddingMm);
+                    if (fitRequested && newBox == null)
+                    {
+                        tx.RollBack();
+                        return CommandResult.Fail("None of fit_element_ids has a bounding box in this view. Nothing was changed.");
+                    }
                     if (newBox != null) view.CropBox = newBox;
 
                     if (tx.Commit() != TransactionStatus.Committed)
@@ -51,7 +66,8 @@ namespace RvtMcp.Plugin.Handlers
                         view_id = RevitCompat.GetId(view.Id),
                         crop_active = view.CropBoxActive,
                         crop_visible = view.CropBoxVisible,
-                        bounds_updated = newBox != null
+                        bounds_updated = newBox != null,
+                        crop_box_model_mm = newBox == null ? null : ModelExtentsMm(view.CropBox)
                     });
                 }
                 catch (Exception ex)
@@ -62,19 +78,55 @@ namespace RvtMcp.Plugin.Handlers
             }
         }
 
-        private static BoundingBoxXYZ BuildExplicitBox(JObject bounds)
+        private static readonly string[] BoundsKeys = { "min_x_mm", "min_y_mm", "max_x_mm", "max_y_mm", "min_z_mm", "max_z_mm" };
+
+        // A missing or misspelled key used to be read as 0, which set a zero-size crop and still reported bounds_updated.
+        // Returns min x, min y, max x, max y in mm, then min z and max z in mm or NaN when not given.
+        private static string ReadBounds(JObject json, out double[] bounds)
         {
-            if (bounds == null) return null;
-            return new BoundingBoxXYZ
+            bounds = null;
+            var unknown = json.Properties().Select(p => p.Name).Where(k => !BoundsKeys.Contains(k)).ToList();
+            if (unknown.Count > 0)
+                return "bounds has unknown keys (" + string.Join(", ", unknown) + "); use min_x_mm, min_y_mm, max_x_mm, max_y_mm and optionally min_z_mm, max_z_mm.";
+            var values = BoundsKeys.Select(k => json[k] != null && (json[k].Type == JTokenType.Integer || json[k].Type == JTokenType.Float)
+                ? json[k].Value<double>() : double.NaN).ToArray();
+            if (values.Take(4).Any(double.IsNaN))
+                return "bounds needs numeric min_x_mm, min_y_mm, max_x_mm and max_y_mm.";
+            if (double.IsNaN(values[4]) != double.IsNaN(values[5]))
+                return "bounds gives only one of min_z_mm and max_z_mm; give both or neither.";
+            if (values[2] - values[0] < 1 || values[3] - values[1] < 1 || values[5] - values[4] < 1)
+                return $"bounds is empty: each max must exceed its min by at least 1 mm (x {values[0]}..{values[2]}, y {values[1]}..{values[3]}).";
+            bounds = values;
+            return null;
+        }
+
+        // Keeps the crop box's own frame: a plan's bounds are model XY mapped into it, other views' bounds are in it.
+        // Without z the crop keeps its depth.
+        private static BoundingBoxXYZ BuildExplicitBox(View view, double[] mm)
+        {
+            var current = view.CropBox;
+            var t = current.Transform;
+            double minX = mm[0] / 304.8, minY = mm[1] / 304.8, maxX = mm[2] / 304.8, maxY = mm[3] / 304.8;
+            if (view is ViewPlan)
             {
-                Min = new XYZ(
-                    (bounds.Value<double?>("min_x_mm") ?? 0) / 304.8,
-                    (bounds.Value<double?>("min_y_mm") ?? 0) / 304.8,
-                    (bounds.Value<double?>("min_z_mm") ?? 0) / 304.8),
-                Max = new XYZ(
-                    (bounds.Value<double?>("max_x_mm") ?? 0) / 304.8,
-                    (bounds.Value<double?>("max_y_mm") ?? 0) / 304.8,
-                    (bounds.Value<double?>("max_z_mm") ?? 0) / 304.8)
+                var corners = new[] { new XYZ(minX, minY, t.Origin.Z), new XYZ(maxX, minY, t.Origin.Z), new XYZ(maxX, maxY, t.Origin.Z), new XYZ(minX, maxY, t.Origin.Z) }
+                    .Select(p => t.Inverse.OfPoint(p)).ToList();
+                minX = corners.Min(p => p.X); minY = corners.Min(p => p.Y);
+                maxX = corners.Max(p => p.X); maxY = corners.Max(p => p.Y);
+            }
+            var minZ = double.IsNaN(mm[4]) ? current.Min.Z : mm[4] / 304.8;
+            var maxZ = double.IsNaN(mm[5]) ? current.Max.Z : mm[5] / 304.8;
+            return new BoundingBoxXYZ { Transform = t, Min = new XYZ(minX, minY, minZ), Max = new XYZ(maxX, maxY, maxZ) };
+        }
+
+        private static object ModelExtentsMm(BoundingBoxXYZ box)
+        {
+            var points = new[] { box.Min, box.Max, new XYZ(box.Min.X, box.Max.Y, box.Min.Z), new XYZ(box.Max.X, box.Min.Y, box.Min.Z) }
+                .Select(p => box.Transform.OfPoint(p)).ToList();
+            return new
+            {
+                min = new { x = Math.Round(points.Min(p => p.X) * 304.8, 1), y = Math.Round(points.Min(p => p.Y) * 304.8, 1) },
+                max = new { x = Math.Round(points.Max(p => p.X) * 304.8, 1), y = Math.Round(points.Max(p => p.Y) * 304.8, 1) }
             };
         }
 
@@ -101,11 +153,21 @@ namespace RvtMcp.Plugin.Handlers
 
             if (min == null || max == null) return null;
 
+            // Element boxes are model coordinates; the crop box has its own frame (rotated plans, sections).
+            var current = view.CropBox;
+            var inverse = current.Transform.Inverse;
+            var local = new[]
+            {
+                new XYZ(min.X, min.Y, min.Z), new XYZ(max.X, min.Y, min.Z), new XYZ(min.X, max.Y, min.Z), new XYZ(max.X, max.Y, min.Z),
+                new XYZ(min.X, min.Y, max.Z), new XYZ(max.X, min.Y, max.Z), new XYZ(min.X, max.Y, max.Z), new XYZ(max.X, max.Y, max.Z)
+            }.Select(p => inverse.OfPoint(p)).ToList();
             var padding = paddingMm / 304.8;
+            var plan = view is ViewPlan;   // a plan keeps its depth; the view range decides what it cuts
             return new BoundingBoxXYZ
             {
-                Min = new XYZ(min.X - padding, min.Y - padding, min.Z - padding),
-                Max = new XYZ(max.X + padding, max.Y + padding, max.Z + padding)
+                Transform = current.Transform,
+                Min = new XYZ(local.Min(p => p.X) - padding, local.Min(p => p.Y) - padding, plan ? current.Min.Z : local.Min(p => p.Z) - padding),
+                Max = new XYZ(local.Max(p => p.X) + padding, local.Max(p => p.Y) + padding, plan ? current.Max.Z : local.Max(p => p.Z) + padding)
             };
         }
     }

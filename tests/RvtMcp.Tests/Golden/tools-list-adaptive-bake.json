@@ -7993,7 +7993,7 @@
     },
     {
       "name": "revit_set_view_crop",
-      "description_hash": "sha256:a836b19016d35e41981ead83f3191595cbe5557fa220ea80de87d8d9b4ed49a0",
+      "description_hash": "sha256:550f815a70ce7de308acd0bc127746125ce737776b03cb002f8c9ae71d92bf6a",
       "inputSchema": {
         "properties": {
           "bounds_json": {
