@@ -1810,7 +1810,7 @@
     },
     {
       "name": "revit_create_line_based_element",
-      "description_hash": "sha256:8e284db35c140e33e2f159548f371ef203d066156daf4bdce7b9d3506f12a135",
+      "description_hash": "sha256:131704ca4ffcaa498effc8306fd0120ec58c651ccf4e322735657789448fce2d",
       "inputSchema": {
         "properties": {
           "elementType": {
@@ -2776,7 +2776,7 @@
     },
     {
       "name": "revit_create_surface_based_element",
-      "description_hash": "sha256:5dfc916eb449d5a66dea6534e426331dc38e03631d8ca09c1ca1b5894d28c7f4",
+      "description_hash": "sha256:e7ef63926477a3ffa4017406cbee4fdf1e3e358692a92140eedc8a805a9b8bc0",
       "inputSchema": {
         "properties": {
           "elementType": {

@@ -38,6 +38,10 @@ Changes queued since `v2.5.3`.
 
 - `revit_set_view_crop` no longer reads bounds it cannot use as zeros. A missing, misspelled or non-numeric `bounds_json` key used to become 0, so the call set a zero-size crop and still reported `bounds_updated: true` (for example `{"min":[0,0,0],"max":[1,1,1]}`). Unknown keys, missing values, only one of `min_z_mm`/`max_z_mm`, an empty box, and `bounds_json` together with `fit_element_ids` are now refused before anything changes. The new box keeps the crop's own frame and, without z, its depth: on plan views the bounds are model XY, and `fit_element_ids` maps the elements' model boxes into the crop frame (rotated plans and sections were cropped in the wrong frame). `fit_element_ids` with no bounding box in the view fails instead of reporting success. The result adds the applied `crop_box_model_mm`. Fixes [#105](https://github.com/bimwright/rvt-mcp/issues/105).
 
+### Element creation
+
+- `revit_create_surface_based_element` and `revit_create_line_based_element` no longer put the element on the first level when the named `level` does not exist; the call fails with the list of level names. An omitted `level` still uses the first level. `revit_create_surface_based_element` also refuses a `typeId` that is not a floor type (for a floor) or a ceiling type (for a ceiling), as `revit_create_line_based_element` does for walls since [#44](https://github.com/bimwright/rvt-mcp/issues/44), instead of using the first type in the project. Fixes [#106](https://github.com/bimwright/rvt-mcp/issues/106).
+
 ## v2.5.3 - 2026-12-06
 
 Security hardening, parameter unit conversion fixes, inline view-image capture, startup crash fixes, and public docs standardization.

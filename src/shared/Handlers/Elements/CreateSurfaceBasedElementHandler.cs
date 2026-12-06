@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -27,10 +28,28 @@ namespace RvtMcp.Plugin.Handlers
             if (points == null || points.Count < 3)
                 return CommandResult.Fail("At least 3 corner points are required. Each point: {x, y} in mm.");
 
-            // Find level
-            var level = FindLevel(doc, levelName);
+            // A named level must exist; only an omitted level falls back to the first one.
+            var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+            var level = string.IsNullOrEmpty(levelName)
+                ? levels.FirstOrDefault()
+                : levels.FirstOrDefault(lv => lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase));
             if (level == null)
-                return CommandResult.Fail("No level found.");
+                return CommandResult.Fail(string.IsNullOrEmpty(levelName)
+                    ? "No level found."
+                    : $"Level '{levelName}' was not found. Levels: {string.Join(", ", levels.Select(lv => lv.Name))}.");
+
+            // Check the requested type before creating anything: a type of the wrong kind must fail, not fall back to the first type.
+            if (typeId.HasValue && (elementType == "floor" || elementType == "ceiling"))
+            {
+                if (!RevitCompat.CanRepresentElementId(typeId.Value))
+                    return CommandResult.Fail("typeId " + RevitCompat.ElementIdRangeError(typeId.Value));
+                var typeElement = doc.GetElement(RevitCompat.ToElementId(typeId.Value));
+                var matches = elementType == "floor" ? typeElement is FloorType : typeElement is CeilingType;
+                if (!matches)
+                    return CommandResult.Fail(typeElement == null
+                        ? $"typeId {typeId.Value} does not exist in the document."
+                        : $"typeId {typeId.Value} is a {typeElement.GetType().Name} ('{typeElement.Name}'), not a {elementType} type. Pass a {(elementType == "floor" ? "FloorType" : "CeilingType")} id, for example the typeId revit_get_element_details returns for an existing {elementType}.");
+            }
 
             // Build curve loop from points (mm → feet)
             var curveLoop = new CurveLoop();
@@ -105,18 +124,6 @@ namespace RvtMcp.Plugin.Handlers
                     return CommandResult.Fail($"Failed to create {elementType}: {ex.Message}");
                 }
             }
-        }
-
-        private Level FindLevel(Document doc, string levelName)
-        {
-            var levels = new FilteredElementCollector(doc).OfClass(typeof(Level));
-            foreach (Level lv in levels)
-            {
-                if (!string.IsNullOrEmpty(levelName) && lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase))
-                    return lv;
-            }
-            foreach (Level lv in levels) return lv;
-            return null;
         }
     }
 }
