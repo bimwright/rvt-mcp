@@ -30,6 +30,14 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
+## Unreleased
+
+Changes queued since `v2.5.3`.
+
+### Views
+
+- `revit_set_view_crop` no longer reads bounds it cannot use as zeros. A missing, misspelled or non-numeric `bounds_json` key used to become 0, so the call set a zero-size crop and still reported `bounds_updated: true` (for example `{"min":[0,0,0],"max":[1,1,1]}`). Unknown keys, missing values, only one of `min_z_mm`/`max_z_mm`, an empty box, and `bounds_json` together with `fit_element_ids` are now refused before anything changes. The new box keeps the crop's own frame and, without z, its depth: on plan views the bounds are model XY, and `fit_element_ids` maps the elements' model boxes into the crop frame (rotated plans and sections were cropped in the wrong frame). `fit_element_ids` with no bounding box in the view fails instead of reporting success. The result adds the applied `crop_box_model_mm`. Fixes [#105](https://github.com/bimwright/rvt-mcp/issues/105).
+
 ## v2.5.3 - 2026-12-06
 
 Security hardening, parameter unit conversion fixes, inline view-image capture, startup crash fixes, and public docs standardization.
