@@ -45,7 +45,7 @@ namespace RvtMcp.Server
             });
         }
 
-        [McpServerTool(Name = "revit_set_view_crop", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace saved view crop settings; restore them with Revit Undo. Modify view crop: enabled, visible, explicit bounds_json (mm), or fit_element_ids with padding_mm. Params: view_id (optional, default active), enabled, visible, bounds_json, fit_element_ids, padding_mm (default 100). Call revit_survey_change_impact first and read back the result.")]
+        [McpServerTool(Name = "revit_set_view_crop", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace saved view crop settings; restore them with Revit Undo. Modify view crop: enabled, visible, explicit bounds_json, or fit_element_ids with padding_mm (not both). bounds_json is {\"min_x_mm\",\"min_y_mm\",\"max_x_mm\",\"max_y_mm\"}, model XY for plan views, optional min_z_mm/max_z_mm together (default: keep the crop depth); unknown keys, missing values or an empty box are refused. Params: view_id (optional, default active), enabled, visible, bounds_json, fit_element_ids, padding_mm (default 100). Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> SetViewCrop(
             long? view_id = null, bool? enabled = null, bool? visible = null,
             string bounds_json = null, long[] fit_element_ids = null, double padding_mm = 100)
