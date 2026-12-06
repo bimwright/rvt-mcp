@@ -28,6 +28,9 @@ namespace RvtMcp.Plugin.Handlers
             if (points == null || points.Count < 3)
                 return CommandResult.Fail("At least 3 corner points are required. Each point: {x, y} in mm.");
 
+            if (elementType != "floor" && elementType != "ceiling")
+                return CommandResult.Fail($"Element type '{elementType}' not supported. Supported: floor, ceiling");
+
             // A named level must exist; only an omitted level falls back to the first one.
             var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
             var level = string.IsNullOrEmpty(levelName)
@@ -74,8 +77,10 @@ namespace RvtMcp.Plugin.Handlers
                             var floorTypeEl = typeId.HasValue ? doc.GetElement(RevitCompat.ToElementId(typeId.Value)) as FloorType : null;
                             if (floorTypeEl == null)
                             {
+                                // Restrict to OST_Floors so the default never picks a Structural Foundation slab.
                                 floorTypeEl = new FilteredElementCollector(doc)
                                     .OfClass(typeof(FloorType))
+                                    .OfCategory(BuiltInCategory.OST_Floors)
                                     .FirstElement() as FloorType;
                             }
                             if (floorTypeEl == null)
