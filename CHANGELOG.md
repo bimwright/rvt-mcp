@@ -30,7 +30,7 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
-## v2.5.3 — 2026-12-06
+## v2.5.3 - 2026-12-06
 
 Security hardening, parameter unit conversion fixes, inline view-image capture, startup crash fixes, and public docs standardization.
 
@@ -48,7 +48,7 @@ Security hardening, parameter unit conversion fixes, inline view-image capture, 
 
 ### Query, filtering, and UI
 
-- Return `revit_capture_view_image` inline as an MCP `ImageContentBlock` alongside the JSON metadata when `include_image=true` (default) and the encoded payload fits the transport cap, with `CaptureOutputPath` allowlist/symlink validation, bounded streaming reads, SHA-256 verification, and `ImageFileType.JPEGMedium` for JPEG captures ([#85](https://github.com/bimwright/rvt-mcp/pull/85)).
+- Return `revit_capture_view_image` inline as an MCP `ImageContentBlock` alongside the JSON metadata when `include_image=true` (default) and the encoded payload fits the transport cap, with `CaptureOutputPath` allowlist/symlink validation, bounded streaming reads, SHA-256 verification, and `ImageFileType.JPEGMedium` for JPEG captures. From [#85](https://github.com/bimwright/rvt-mcp/pull/85); thanks [@loranasaad](https://github.com/loranasaad).
 - Fix [#77](https://github.com/bimwright/rvt-mcp/issues/77) ([#79](https://github.com/bimwright/rvt-mcp/pull/79)): `revit_ai_element_filter` resolves category names against top-level categories first (so `"Lines"` no longer resolves to an empty subcategory), fixes empty-value and unknown-parameter bypasses, and adds `viewSpecific`.
 - Improve update-notice layout and trigger a 30-minute cooldown update check when opening History or Reports ([#76](https://github.com/bimwright/rvt-mcp/pull/76)).
 
@@ -63,13 +63,19 @@ Security hardening, parameter unit conversion fixes, inline view-image capture, 
 - `revit_batch_execute` rejects the whole batch before sending it to Revit when any sub-command belongs to a tool the session does not expose (`--toolsets`, `--read-only`, `--disable-*`), returning `TOOL_DISABLED`. Sub-command names are trimmed and must be strings, `params` must be an object, and code-module, `get_change_records` and save/checkpoint commands are also blocked inside a batch. With ToolBaker off, the server and the plug-in also reject the `list_baked_tools` wire command (`TOOLBAKER_DISABLED`).
 - CSV: `revit_workflow_data_roundtrip` reads CSV per RFC 4180, so a multi-line parameter value no longer splits into extra rows. Malformed quoting and rows with more or fewer cells than the header reject the file. Import changes only instances of the requested category (element types, other categories and duplicate targets fail validation), and import files are limited to 64 MiB.
 - CSV written by `revit_export_elements_data`, `revit_workflow_data_roundtrip` and `revit_workflow_takeoff_report` prefixes `'` to cells that a spreadsheet would read as a formula; signed numbers such as `-3500` stay unchanged, and numbers use the invariant culture. An unedited roundtrip proposes no changes. `revit_export_schedule_csv` is unchanged.
-- Revit 2025–2027: the gateway connects only to a Named Pipe owned by its own Windows user and elevation level (`CurrentUserOnly`, identification-only impersonation). An MCP client started with "Run as administrator" no longer connects to a Revit started normally (or the reverse): run both at the same elevation. The refusal returns `TARGET_UNAVAILABLE` with that next step, and nothing is sent.
+- Revit 2025-2027: the gateway connects only to a Named Pipe owned by its own Windows user and elevation level (`CurrentUserOnly`, identification-only impersonation). An MCP client started with "Run as administrator" no longer connects to a Revit started normally (or the reverse): run both at the same elevation. The refusal returns `TARGET_UNAVAILABLE` with that next step, and nothing is sent.
 - Discovery and log locks use per-session `Local\` mutex names instead of machine-wide `Global\` names, so another Windows session cannot hold or block them.
 - Remove the `--http` transport mode so `rvt-mcp` runs over `stdio` only, matching the other bimwright gateways (`dwg-mcp`, `nwd-mcp`, `ipt-mcp`). Drops `Microsoft.NET.Sdk.Web` and `ModelContextProtocol.AspNetCore` from `RvtMcp.Server`; passing `--http` now exits with a message pointing to `stdio` (or an external stdio-to-HTTP proxy such as `mcpo`).
 - Unload `revit_send_code_to_revit` dynamic assemblies via collectible `AssemblyLoadContext` with bounded return-graph detachment (`SendCodeAssemblyLoader`) and cache metadata references (`ScriptReferences`).
 - Fix [#90](https://github.com/bimwright/rvt-mcp/issues/90) ([#91](https://github.com/bimwright/rvt-mcp/pull/91)): skip bulk failure text formatting at startup and scope the Revit failure message catalog cache by build and language to prevent add-in startup crashes.
 - Add configurable `failureElementIndexLimit` (`--failure-element-index-limit` / `BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT`) with receipt truncation diagnostics for large failure element sets ([#89](https://github.com/bimwright/rvt-mcp/pull/89)).
 - Standardize multilingual READMEs and public docs to `BW-DOC-001` ([#82](https://github.com/bimwright/rvt-mcp/pull/82)), update `SECURITY.md` for Private Vulnerability Reporting ([#87](https://github.com/bimwright/rvt-mcp/pull/87)), and publish the live security hardening verification record in `docs/testing/2026-12-05-security-hardening-live.md` ([#94](https://github.com/bimwright/rvt-mcp/pull/94)).
+
+### Credits
+
+- Code contribution: [@loranasaad](https://github.com/loranasaad) for inline `revit_capture_view_image` support in [#85](https://github.com/bimwright/rvt-mcp/pull/85).
+- Issue reports and verification: [@tompilzys-hue](https://github.com/tompilzys-hue) ([#80](https://github.com/bimwright/rvt-mcp/issues/80)), [@TFoteinop](https://github.com/TFoteinop) ([#77](https://github.com/bimwright/rvt-mcp/issues/77)), [@autocadr](https://github.com/autocadr) ([#90](https://github.com/bimwright/rvt-mcp/issues/90)), and [@jsaunders91](https://github.com/jsaunders91) ([#25](https://github.com/bimwright/rvt-mcp/issues/25)).
+- Security audit: [@hakun96](https://github.com/hakun96) for the private security report that informed the hardening in this release.
 
 ## v2.5.2 — 2026-11-26
 
