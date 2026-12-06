@@ -23,6 +23,25 @@ namespace RvtMcp.Plugin.Handlers
             var levelName = request.Value<string>("level");
             var name = request.Value<string>("name");
 
+            var isFloorPlan = viewType == "floorplan" || viewType == "floor plan";
+            var isThreeD = viewType == "3d" || viewType == "3dview";
+            if (!isFloorPlan && !isThreeD)
+                return CommandResult.Fail($"View type '{viewType}' not supported. Supported: floorplan, 3d");
+
+            // Resolve level before starting a transaction: a named level must exist; only an omitted level uses the lowest elevation.
+            Level level = null;
+            if (isFloorPlan)
+            {
+                var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+                level = string.IsNullOrEmpty(levelName)
+                    ? levels.OrderBy(lv => lv.Elevation).FirstOrDefault()
+                    : levels.FirstOrDefault(lv => lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase));
+                if (level == null)
+                    return CommandResult.Fail(string.IsNullOrEmpty(levelName)
+                        ? "No level found in the project."
+                        : $"Level '{levelName}' was not found. Levels: {string.Join(", ", levels.Select(lv => lv.Name))}.");
+            }
+
             using (var tx = new Transaction(doc, "MCP: Create View"))
             {
                 tx.Start();
@@ -30,45 +49,31 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     View created = null;
 
-                    switch (viewType)
+                    if (isFloorPlan)
                     {
-                        case "floorplan":
-                        case "floor plan":
-                            var level = FindLevel(doc, levelName);
-                            if (level == null)
-                            {
-                                tx.RollBack();
-                                return CommandResult.Fail("Level not found.");
-                            }
-                            var floorPlanType = new FilteredElementCollector(doc)
-                                .OfClass(typeof(ViewFamilyType))
-                                .Cast<ViewFamilyType>()
-                                .FirstOrDefault(vft => vft.ViewFamily == ViewFamily.FloorPlan);
-                            if (floorPlanType == null)
-                            {
-                                tx.RollBack();
-                                return CommandResult.Fail("No floor plan view family type found.");
-                            }
-                            created = ViewPlan.Create(doc, floorPlanType.Id, level.Id);
-                            break;
-
-                        case "3d":
-                        case "3dview":
-                            var threeDType = new FilteredElementCollector(doc)
-                                .OfClass(typeof(ViewFamilyType))
-                                .Cast<ViewFamilyType>()
-                                .FirstOrDefault(vft => vft.ViewFamily == ViewFamily.ThreeDimensional);
-                            if (threeDType == null)
-                            {
-                                tx.RollBack();
-                                return CommandResult.Fail("No 3D view family type found.");
-                            }
-                            created = View3D.CreateIsometric(doc, threeDType.Id);
-                            break;
-
-                        default:
+                        var floorPlanType = new FilteredElementCollector(doc)
+                            .OfClass(typeof(ViewFamilyType))
+                            .Cast<ViewFamilyType>()
+                            .FirstOrDefault(vft => vft.ViewFamily == ViewFamily.FloorPlan);
+                        if (floorPlanType == null)
+                        {
                             tx.RollBack();
-                            return CommandResult.Fail($"View type '{viewType}' not supported. Supported: floorplan, 3d");
+                            return CommandResult.Fail("No floor plan view family type found.");
+                        }
+                        created = ViewPlan.Create(doc, floorPlanType.Id, level.Id);
+                    }
+                    else
+                    {
+                        var threeDType = new FilteredElementCollector(doc)
+                            .OfClass(typeof(ViewFamilyType))
+                            .Cast<ViewFamilyType>()
+                            .FirstOrDefault(vft => vft.ViewFamily == ViewFamily.ThreeDimensional);
+                        if (threeDType == null)
+                        {
+                            tx.RollBack();
+                            return CommandResult.Fail("No 3D view family type found.");
+                        }
+                        created = View3D.CreateIsometric(doc, threeDType.Id);
                     }
 
                     if (!string.IsNullOrEmpty(name))
@@ -89,17 +94,6 @@ namespace RvtMcp.Plugin.Handlers
                     return CommandResult.Fail($"Failed to create view: {ex.Message}");
                 }
             }
-        }
-
-        private Level FindLevel(Document doc, string levelName)
-        {
-            var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>();
-            if (!string.IsNullOrEmpty(levelName))
-            {
-                var match = levels.FirstOrDefault(lv => lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase));
-                if (match != null) return match;
-            }
-            return levels.OrderBy(lv => lv.Elevation).FirstOrDefault();
         }
     }
 }

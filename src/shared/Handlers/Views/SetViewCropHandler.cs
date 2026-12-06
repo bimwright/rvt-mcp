@@ -42,6 +42,19 @@ namespace RvtMcp.Plugin.Handlers
             var fitRequested = fitIdsToken != null && fitIdsToken.Any();
             if (bounds != null && fitRequested)
                 return CommandResult.Fail("Give bounds or fit_element_ids, not both. Nothing was changed.");
+            if (fitRequested && (double.IsNaN(paddingMm) || double.IsInfinity(paddingMm) || paddingMm < 0))
+                return CommandResult.Fail("padding_mm must be a non-negative finite number. Nothing was changed.");
+
+            if (bounds != null || fitRequested)
+            {
+                var scopeBoxId = view.get_Parameter(BuiltInParameter.VIEWER_VOLUME_OF_INTEREST_CROP)?.AsElementId();
+                if (scopeBoxId != null && RevitCompat.GetId(scopeBoxId) != RevitCompat.GetId(ElementId.InvalidElementId))
+                    return CommandResult.Fail("Cannot modify crop bounds while a Scope Box is assigned to this view. Remove or change the Scope Box first. Nothing was changed.");
+
+                var cropShape = view.GetCropRegionShapeManager();
+                if (cropShape != null && cropShape.ShapeSet)
+                    return CommandResult.Fail("Cannot modify crop bounds on a view with a non-rectangular edited crop boundary. Reset the crop shape first. Nothing was changed.");
+            }
 
             using (var tx = new Transaction(doc, "RvtMcp: Set view crop"))
             {
@@ -88,14 +101,23 @@ namespace RvtMcp.Plugin.Handlers
             var unknown = json.Properties().Select(p => p.Name).Where(k => !BoundsKeys.Contains(k)).ToList();
             if (unknown.Count > 0)
                 return "bounds has unknown keys (" + string.Join(", ", unknown) + "); use min_x_mm, min_y_mm, max_x_mm, max_y_mm and optionally min_z_mm, max_z_mm.";
-            var values = BoundsKeys.Select(k => json[k] != null && (json[k].Type == JTokenType.Integer || json[k].Type == JTokenType.Float)
-                ? json[k].Value<double>() : double.NaN).ToArray();
+            var values = BoundsKeys.Select(k =>
+            {
+                var tok = json[k];
+                if (tok == null || (tok.Type != JTokenType.Integer && tok.Type != JTokenType.Float))
+                    return double.NaN;
+                var d = tok.Value<double>();
+                return double.IsNaN(d) || double.IsInfinity(d) ? double.NaN : d;
+            }).ToArray();
             if (values.Take(4).Any(double.IsNaN))
                 return "bounds needs numeric min_x_mm, min_y_mm, max_x_mm and max_y_mm.";
             if (double.IsNaN(values[4]) != double.IsNaN(values[5]))
                 return "bounds gives only one of min_z_mm and max_z_mm; give both or neither.";
             if (values[2] - values[0] < 1 || values[3] - values[1] < 1 || values[5] - values[4] < 1)
-                return $"bounds is empty: each max must exceed its min by at least 1 mm (x {values[0]}..{values[2]}, y {values[1]}..{values[3]}).";
+            {
+                var zText = double.IsNaN(values[4]) ? "" : $", z {values[4]}..{values[5]}";
+                return $"bounds is empty: each max must exceed its min by at least 1 mm (x {values[0]}..{values[2]}, y {values[1]}..{values[3]}{zText}).";
+            }
             bounds = values;
             return null;
         }
@@ -121,12 +143,17 @@ namespace RvtMcp.Plugin.Handlers
 
         private static object ModelExtentsMm(BoundingBoxXYZ box)
         {
-            var points = new[] { box.Min, box.Max, new XYZ(box.Min.X, box.Max.Y, box.Min.Z), new XYZ(box.Max.X, box.Min.Y, box.Min.Z) }
-                .Select(p => box.Transform.OfPoint(p)).ToList();
+            var points = new[]
+            {
+                new XYZ(box.Min.X, box.Min.Y, box.Min.Z), new XYZ(box.Max.X, box.Min.Y, box.Min.Z),
+                new XYZ(box.Min.X, box.Max.Y, box.Min.Z), new XYZ(box.Max.X, box.Max.Y, box.Min.Z),
+                new XYZ(box.Min.X, box.Min.Y, box.Max.Z), new XYZ(box.Max.X, box.Min.Y, box.Max.Z),
+                new XYZ(box.Min.X, box.Max.Y, box.Max.Z), new XYZ(box.Max.X, box.Max.Y, box.Max.Z)
+            }.Select(p => box.Transform.OfPoint(p)).ToList();
             return new
             {
-                min = new { x = Math.Round(points.Min(p => p.X) * 304.8, 1), y = Math.Round(points.Min(p => p.Y) * 304.8, 1) },
-                max = new { x = Math.Round(points.Max(p => p.X) * 304.8, 1), y = Math.Round(points.Max(p => p.Y) * 304.8, 1) }
+                min = new { x = Math.Round(points.Min(p => p.X) * 304.8, 1), y = Math.Round(points.Min(p => p.Y) * 304.8, 1), z = Math.Round(points.Min(p => p.Z) * 304.8, 1) },
+                max = new { x = Math.Round(points.Max(p => p.X) * 304.8, 1), y = Math.Round(points.Max(p => p.Y) * 304.8, 1), z = Math.Round(points.Max(p => p.Z) * 304.8, 1) }
             };
         }
 
@@ -162,12 +189,12 @@ namespace RvtMcp.Plugin.Handlers
                 new XYZ(min.X, min.Y, max.Z), new XYZ(max.X, min.Y, max.Z), new XYZ(min.X, max.Y, max.Z), new XYZ(max.X, max.Y, max.Z)
             }.Select(p => inverse.OfPoint(p)).ToList();
             var padding = paddingMm / 304.8;
-            var plan = view is ViewPlan;   // a plan keeps its depth; the view range decides what it cuts
+            var keepDepth = view is ViewPlan || view is ViewSection;   // plans use view range; sections/elevations use cut plane + far clip
             return new BoundingBoxXYZ
             {
                 Transform = current.Transform,
-                Min = new XYZ(local.Min(p => p.X) - padding, local.Min(p => p.Y) - padding, plan ? current.Min.Z : local.Min(p => p.Z) - padding),
-                Max = new XYZ(local.Max(p => p.X) + padding, local.Max(p => p.Y) + padding, plan ? current.Max.Z : local.Max(p => p.Z) + padding)
+                Min = new XYZ(local.Min(p => p.X) - padding, local.Min(p => p.Y) - padding, keepDepth ? current.Min.Z : local.Min(p => p.Z) - padding),
+                Max = new XYZ(local.Max(p => p.X) + padding, local.Max(p => p.Y) + padding, keepDepth ? current.Max.Z : local.Max(p => p.Z) + padding)
             };
         }
     }

@@ -117,14 +117,15 @@ namespace RvtMcp.Tests
         public async Task Set_view_crop_parses_bounds_json()
         {
             var sent = await Capture.Send(() => ViewTools.SetViewCrop(
-                1, true, false, "{\"min\":[0,0,0],\"max\":[1,1,1]}", new long[] { 9 }, 50));
+                1, true, false, "{\"min_x_mm\":0,\"min_y_mm\":0,\"max_x_mm\":1000,\"max_y_mm\":2000}", new long[] { 9 }, 50));
 
             Assert.Equal("set_view_crop", sent.Command);
             var json = sent.Json();
             Assert.Equal(1, json.Value<long>("view_id"));
             Assert.True(json.Value<bool>("enabled"));
             Assert.False(json.Value<bool>("visible"));
-            Assert.Equal(0, json["bounds"]["min"][0].ToObject<double>());
+            Assert.Equal(1000, json["bounds"]!.Value<double>("max_x_mm"));
+            Assert.Equal(2000, json["bounds"]!.Value<double>("max_y_mm"));
             Assert.Single(json["fit_element_ids"]);
             Assert.Equal(50, json.Value<double>("padding_mm"));
         }
