@@ -105,7 +105,11 @@ namespace RvtMcp.Plugin
             if (string.IsNullOrWhiteSpace(line)) return null;
             try
             {
-                var obj = JObject.Parse(line);
+                JObject obj;
+                using (var reader = new JsonTextReader(new StringReader(line)) { DateParseHandling = DateParseHandling.None })
+                {
+                    obj = JObject.Load(reader);
+                }
                 var sessionId = obj.Value<string>("session_id");
 
                 var tool = obj.Value<string>("tool");

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using RvtMcp.Server.Bake;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -73,7 +74,9 @@ namespace RvtMcp.Server.Handlers
 
         private static DateTimeOffset? ParseTimestamp(string value)
         {
-            return DateTimeOffset.TryParse(value, out var timestamp) ? timestamp : (DateTimeOffset?)null;
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var timestamp)
+                ? timestamp
+                : (DateTimeOffset?)null;
         }
 
         private static string SanitizeRevitVersion(string currentRevitVersion)

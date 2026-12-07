@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
@@ -109,7 +110,11 @@ namespace RvtMcp.Server.Bake
 
                 foreach (var attempt in attempts.OfType<JObject>())
                 {
-                    if (DateTimeOffset.TryParse(attempt.Value<string>("attempted_at"), out var ts) &&
+                    if (DateTimeOffset.TryParse(
+                            attempt.Value<string>("attempted_at"),
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.RoundtripKind,
+                            out var ts) &&
                         ts.UtcDateTime.Date == today)
                     {
                         count++;

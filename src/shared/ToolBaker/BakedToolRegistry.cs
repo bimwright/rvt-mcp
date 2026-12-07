@@ -256,7 +256,10 @@ ORDER BY name";
                 return new JObject();
             try
             {
-                return JObject.Parse(json);
+                using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
+                {
+                    return JObject.Load(reader);
+                }
             }
             catch (JsonException)
             {

@@ -21,6 +21,7 @@ namespace RvtMcp.Tests
         [Theory]
         [InlineData("en-GB")]
         [InlineData("he-IL")]
+        [InlineData("vi-VN")]
         public void GetAllSortedForList_orders_by_recent_usage_score_under_day_first_culture(string culture)
         {
             var previous = CultureInfo.CurrentCulture;
@@ -38,14 +39,18 @@ namespace RvtMcp.Tests
             var bakedDir = Path.Combine(sandbox.Path, "baked");
             using var db = new BakeDb(Path.Combine(sandbox.Path, "bake.db"));
             db.Migrate();
+            // Avoid Month == Day (12 days/year) where MM/dd == dd/MM would mask day-first parsing bugs.
+            var recent = DateTimeOffset.UtcNow;
+            if (recent.Day == recent.Month)
+                recent = recent.AddDays(-1);
             Assert.True(db.TryInsertRegistryRecord(Record(
                 "old_tool",
                 usageCount: 10,
-                history: @"[{""event"":""run_succeeded"",""at"":""" + DateTimeOffset.UtcNow.AddDays(-40).ToString("o") + @"""}]")));
+                history: @"[{""event"":""run_succeeded"",""at"":""" + recent.AddDays(-40).ToString("o") + @"""}]")));
             Assert.True(db.TryInsertRegistryRecord(Record(
                 "recent_tool",
                 usageCount: 1,
-                history: @"[{""event"":""run_succeeded"",""at"":""" + DateTimeOffset.UtcNow.ToString("o") + @"""}]")));
+                history: @"[{""event"":""run_succeeded"",""at"":""" + recent.ToString("o") + @"""}]")));
 
             var registry = new BakedToolRegistry(bakedDir);
 
