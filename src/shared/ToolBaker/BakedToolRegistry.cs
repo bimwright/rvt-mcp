@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using Microsoft.Data.Sqlite;
@@ -281,7 +282,7 @@ ORDER BY name";
             var count = 0;
             try
             {
-                foreach (var entry in JArray.Parse(string.IsNullOrWhiteSpace(versionHistoryBlob) ? "[]" : versionHistoryBlob).OfType<JObject>())
+                foreach (var entry in ParseHistory(versionHistoryBlob).OfType<JObject>())
                 {
                     var evt = entry.Value<string>("event");
                     if (evt != "run_succeeded" && evt != "run_failed")
@@ -289,7 +290,7 @@ ORDER BY name";
 
                     sawRunEvent = true;
                     if (evt == "run_succeeded" &&
-                        DateTimeOffset.TryParse(entry.Value<string>("at"), out var at) &&
+                        TryParseTimestamp(entry.Value<string>("at"), out var at) &&
                         at >= cutoff)
                     {
                         count++;
@@ -304,9 +305,26 @@ ORDER BY name";
             return sawRunEvent ? count : usageCount;
         }
 
+        // Keep "at" as the stored ISO 8601 string. JArray.Parse would turn it into a DateTime,
+        // and Value<string> would then format it with the invariant culture (MM/dd/yyyy), which a
+        // current-culture parse misreads on a day-first locale.
+        private static JArray ParseHistory(string versionHistoryBlob)
+        {
+            using (var reader = new JsonTextReader(new StringReader(string.IsNullOrWhiteSpace(versionHistoryBlob) ? "[]" : versionHistoryBlob)))
+            {
+                reader.DateParseHandling = DateParseHandling.None;
+                return JArray.Load(reader);
+            }
+        }
+
+        private static bool TryParseTimestamp(string value, out DateTimeOffset timestamp)
+        {
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out timestamp);
+        }
+
         private static DateTimeOffset ParseTimestamp(string value)
         {
-            return DateTimeOffset.TryParse(value, out var timestamp) ? timestamp : DateTimeOffset.MinValue;
+            return TryParseTimestamp(value, out var timestamp) ? timestamp : DateTimeOffset.MinValue;
         }
 
         private static string UpdateCompatMap(string compatMap, string revitVersion, bool success, string error, string now)

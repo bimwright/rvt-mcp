@@ -44,6 +44,10 @@ Changes queued since `v2.5.3`.
 - `revit_create_surface_based_element` and `revit_create_line_based_element` no longer put the element on the first level when the named `level` does not exist; the call fails with the list of level names. An omitted `level` still uses the first level. `revit_create_surface_based_element` also refuses a `typeId` that is not a floor type (for a floor) or a ceiling type (for a ceiling), as `revit_create_line_based_element` does for walls since [#44](https://github.com/bimwright/rvt-mcp/issues/44), instead of using the first type in the project. Fixes [#106](https://github.com/bimwright/rvt-mcp/issues/106).
 - Follow-up hardening for element creation: `revit_create_surface_based_element` now restricts default `FloorType` selection to `OST_Floors` (so omitting `typeId` no longer picks a `Structural Foundations` slab) and refuses unsupported `elementType` before starting a transaction; `revit_create_structural_wall` now refuses unknown or wrong-class `wall_type_id`, `wall_type_name`, `level_id`, and `level_name` before creating a wall.
 
+### Send code and baked tools
+
+- The ToolBaker 30-day usage score no longer drops recent runs on a day-first locale (he-IL, en-GB). Run timestamps were parsed into a `DateTime`, written back month-first and read again with the current culture, so a run from today counted as months old or was skipped, and `revit_list_baked_tools` listed baked tools in the wrong order. Timestamps are now kept as stored and parsed with the invariant culture. Fixes [#110](https://github.com/bimwright/rvt-mcp/issues/110).
+
 ## v2.5.3 - 2026-12-06
 
 Security hardening, parameter unit conversion fixes, inline view-image capture, startup crash fixes, and public docs standardization.
