@@ -28,23 +28,15 @@ namespace RvtMcp.Plugin.Handlers
 
             var point = new UV(x / 304.8, y / 304.8);
 
-            // Find level
-            var level = new FilteredElementCollector(doc).OfClass(typeof(Level))
-                .Cast<Level>()
-                .FirstOrDefault(lv => !string.IsNullOrEmpty(levelName)
-                    ? lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase)
-                    : true);
-
+            // NewRoom needs only the level, not a plan view of it.
+            var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+            var level = string.IsNullOrEmpty(levelName)
+                ? levels.FirstOrDefault()
+                : levels.FirstOrDefault(lv => lv.Name.Equals(levelName, StringComparison.OrdinalIgnoreCase));
             if (level == null)
-                return CommandResult.Fail("No level found.");
-
-            // Find a floor plan view for this level
-            var planView = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan))
-                .Cast<ViewPlan>()
-                .FirstOrDefault(v => v.GenLevel?.Id == level.Id && !v.IsTemplate);
-
-            if (planView == null)
-                return CommandResult.Fail($"No floor plan view found for level '{level.Name}'.");
+                return CommandResult.Fail(string.IsNullOrEmpty(levelName)
+                    ? "No level found."
+                    : $"Level '{levelName}' was not found. Levels: {string.Join(", ", levels.Select(lv => lv.Name))}.");
 
             using (var tx = new Transaction(doc, "MCP: Create Room"))
             {
@@ -68,7 +60,7 @@ namespace RvtMcp.Plugin.Handlers
                     return CommandResult.Ok(new
                     {
                         elementId = RevitCompat.GetId(room.Id),
-                        name = room.Name,
+                        name = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString(),   // Room.Name reads back as "name number"
                         number = room.Number,
                         level = level.Name,
                         warnings = failures.HadWarnings ? failures.Messages : null

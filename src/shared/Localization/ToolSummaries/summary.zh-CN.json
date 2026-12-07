@@ -43,7 +43,7 @@
   "revit_create_surface_based_element": "Create a floor or ceiling from {x,y} points in mm (min 3) on an existing level (omitted = first level). typeId is optional and must be a floor or ceiling type to match.",
   "revit_create_level": "Create a level at specified elevation. Params: elevation (mm), name (optional).",
   "revit_create_grid": "Create a grid line. Params: startX/Y, endX/Y (mm), name (optional).",
-  "revit_create_room": "Create and place a room. Params: x/y (mm), level (name), name (optional), number (optional).",
+  "revit_create_room": "Create and place a room at a point. Params: x/y (mm), level (name of an existing level; omitted = first level; no plan view of it is needed), name (optional), number (optional).",
   "revit_create_group_from_elements": "Create a Revit group from two or more element ids. Optional name renames the generated group type.",
   "revit_operate_element": "Select/hide/isolate/color elements in current view. operation: select (highlight), hide, unhide, isolate (hide everything else), setcolor (RGB override). eleme…",
   "revit_color_elements": "Color-code all matching elements by parameter value. maxGroups caps response detail only; mutation summary remains complete.",
