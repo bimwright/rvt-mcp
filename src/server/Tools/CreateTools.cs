@@ -32,7 +32,7 @@ namespace RvtMcp.Server
         public static async Task<string> CreateGrid(double startX, double startY, double endX, double endY, string name = "")
             => await ToolGateway.CallAsync("create_grid", new { startX, startY, endX, endY, name });
 
-        [McpServerTool(Name = "revit_create_room", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create and place a room. Params: x/y (mm), level (name), name (optional), number (optional).")]
+        [McpServerTool(Name = "revit_create_room", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create and place a room at a point. Params: x/y (mm), level (name of an existing level; omitted = first level; no plan view of it is needed), name (optional), number (optional).")]
         public static async Task<string> CreateRoom(double x, double y, string level = "", string name = "", string number = "")
             => await ToolGateway.CallAsync("create_room", new { x, y, level, name, number });
 

@@ -43,6 +43,7 @@ Changes queued since `v2.5.3`.
 
 - `revit_create_surface_based_element` and `revit_create_line_based_element` no longer put the element on the first level when the named `level` does not exist; the call fails with the list of level names. An omitted `level` still uses the first level. `revit_create_surface_based_element` also refuses a `typeId` that is not a floor type (for a floor) or a ceiling type (for a ceiling), as `revit_create_line_based_element` does for walls since [#44](https://github.com/bimwright/rvt-mcp/issues/44), instead of using the first type in the project. Fixes [#106](https://github.com/bimwright/rvt-mcp/issues/106).
 - Follow-up hardening for element creation: `revit_create_surface_based_element` now restricts default `FloorType` selection to `OST_Floors` (so omitting `typeId` no longer picks a `Structural Foundations` slab) and refuses unsupported `elementType` before starting a transaction; `revit_create_structural_wall` now refuses unknown or wrong-class `wall_type_id`, `wall_type_name`, `level_id`, and `level_name` before creating a wall.
+- `revit_create_room` no longer requires a floor plan view of the level (`NewRoom` needs none). When `level` matches no level it names the levels, as the other creation tools do. It reports `name` as the room's name: it used to report `Room.Name`, which Revit reads back as name and number (`Office 101`). Fixes [#112](https://github.com/bimwright/rvt-mcp/issues/112).
 
 ## v2.5.3 - 2026-12-06
 
