@@ -68,6 +68,18 @@ public class ListAreasHandlerTests
         Assert.Empty(result["data"]!["areas"]!);
     }
 
+    [Fact]
+    public void Reports_area_name_without_the_number()
+    {
+        var result = Probe.Value("all");
+        Assert.True(result.Value<bool>("success"), result.Value<string>("error"));
+        var areas = result["data"]!["areas"]!.ToList();
+        Assert.Equal("Gross L1", areas[0].Value<string>("name"));
+        Assert.Equal("G-1", areas[0].Value<string>("number"));
+        Assert.Equal("Rent L2", areas[1].Value<string>("name"));
+        Assert.Equal("R-2", areas[1].Value<string>("number"));
+    }
+
     // Doubles model Areas as model elements (OwnerViewId == InvalidElementId) with Area.AreaScheme,
     // plus one legacy fallback case where Area.AreaScheme is null and OwnerViewId points to a ViewPlan.
     private const string Seam = """
@@ -81,17 +93,24 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 namespace Autodesk.Revit.DB {
  public enum BuiltInCategory { INVALID=-1,OST_Areas=-2003200 }
+ public enum BuiltInParameter { ROOM_NAME }
+ public class Parameter { public string Value; public string AsString()=>Value; }
  public class ElementId { public int IntegerValue; public ElementId(int id){IntegerValue=id;} public static ElementId InvalidElementId=new ElementId(-1);
   public override bool Equals(object o)=>o is ElementId e&&e.IntegerValue==IntegerValue; public override int GetHashCode()=>IntegerValue;
   public static bool operator==(ElementId a,ElementId b)=>Equals(a,b); public static bool operator!=(ElementId a,ElementId b)=>!Equals(a,b); }
  public class XYZ { public double X,Y,Z; public XYZ(double x,double y,double z){X=x;Y=y;Z=z;} }
  public class Location {}
  public class LocationPoint:Location { public XYZ Point; }
- public class Element { public ElementId Id; public string UniqueId=""; public string Name=""; public ElementId OwnerViewId=ElementId.InvalidElementId; }
+ public class Element { public ElementId Id; public string UniqueId=""; public virtual string Name { get; set; } = ""; public ElementId OwnerViewId=ElementId.InvalidElementId; }
  public class Level:Element {}
  public class AreaScheme:Element {}
  public class ViewPlan:Element { public AreaScheme AreaScheme; public Level GenLevel; }
- public class SpatialElement:Element { public string Number=""; public double Area; public Location Location; public Level Level; }
+ public class SpatialElement:Element {
+  private readonly Parameter _roomName = new Parameter();
+  public string Number=""; public double Area; public Location Location; public Level Level;
+  public override string Name { get => _roomName.Value + " " + Number; set => _roomName.Value = value; }
+  public Parameter get_Parameter(BuiltInParameter p) => p == BuiltInParameter.ROOM_NAME ? _roomName : null;
+ }
  public class Area:SpatialElement { public AreaScheme AreaScheme; }
  public class Document {
   public List<Element> Items=new List<Element>();

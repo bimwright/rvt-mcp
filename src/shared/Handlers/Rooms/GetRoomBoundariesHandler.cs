@@ -78,6 +78,8 @@ namespace RvtMcp.Plugin.Handlers
             var warnings = new List<string>();
             var loopsList = new List<object>();
 
+            var roomName = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name;
+
             if (status == "unplaced" || status == "not_enclosed")
             {
                 string warnMsg = $"Room is {status}. No boundary loops found.";
@@ -88,7 +90,7 @@ namespace RvtMcp.Plugin.Handlers
                     room = new
                     {
                         element_id = roomId,
-                        name = room.Name,
+                        name = roomName,
                         number = room.Number,
                         status = status
                     },
@@ -126,7 +128,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 return CommandResult.Ok(new
                 {
-                    room = new { element_id = roomId, name = room.Name, number = room.Number, status = status },
+                    room = new { element_id = roomId, name = roomName, number = room.Number, status = status },
                     boundary_location = boundaryLocationStr,
                     loop_count = 0,
                     loops = loopsList,
@@ -221,7 +223,7 @@ namespace RvtMcp.Plugin.Handlers
 
             return CommandResult.Ok(new
             {
-                room = new { element_id = roomId, name = room.Name, number = room.Number, status = status },
+                room = new { element_id = roomId, name = roomName, number = room.Number, status = status },
                 boundary_location = boundaryLocationStr,
                 loop_count = loopsList.Count,
                 loops = loopsList,
