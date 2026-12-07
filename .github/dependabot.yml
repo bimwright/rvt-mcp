@@ -34,6 +34,10 @@ updates:
           - "version-update:semver-major"
       # Revit API packages are pinned per host year (2022..2027).
       - dependency-name: "Nice3point.Revit.Api.*"
+      # Roslyn 4.14+ requires System.Collections.Immutable 9.0, which Revit 2025/2026 (.NET 8) hosts do not provide.
+      - dependency-name: "Microsoft.CodeAnalysis.*"
+        versions:
+          - ">= 4.14.0"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
