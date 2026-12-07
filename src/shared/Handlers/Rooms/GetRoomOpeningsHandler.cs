@@ -83,12 +83,14 @@ namespace RvtMcp.Plugin.Handlers
             int doorCount = 0;
             int windowCount = 0;
 
+            var roomName = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name;
+
             if (status == "unplaced")
             {
                 warnings.Add("Room is unplaced. Unplaced rooms cannot have associated openings.");
                 return CommandResult.Ok(new
                 {
-                    room = new { element_id = roomId, name = room.Name, number = room.Number },
+                    room = new { element_id = roomId, name = roomName, number = room.Number },
                     openings = openingsList,
                     counts = new { doors = 0, windows = 0 },
                     warnings = warnings
@@ -233,7 +235,7 @@ namespace RvtMcp.Plugin.Handlers
 
             return CommandResult.Ok(new
             {
-                room = new { element_id = roomId, name = room.Name, number = room.Number },
+                room = new { element_id = roomId, name = roomName, number = room.Number },
                 openings = openingsList,
                 counts = new { doors = doorCount, windows = windowCount },
                 phase = new { element_id = RevitCompat.GetId(phase.Id), name = phase.Name },

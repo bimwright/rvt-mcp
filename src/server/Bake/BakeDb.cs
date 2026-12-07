@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using RvtMcp.Plugin.ToolBaker;
@@ -492,7 +493,9 @@ ORDER BY rowid";
 
         private static DateTimeOffset ParseTimestamp(string value)
         {
-            return DateTimeOffset.TryParse(value, out var timestamp) ? timestamp : DateTimeOffset.MinValue;
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var timestamp)
+                ? timestamp
+                : DateTimeOffset.MinValue;
         }
 
         private static JArray ParseHistory(string json)
@@ -501,7 +504,8 @@ ORDER BY rowid";
                 return new JArray();
             try
             {
-                return JArray.Parse(json);
+                using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+                return JArray.Load(reader);
             }
             catch (JsonException)
             {
@@ -515,7 +519,8 @@ ORDER BY rowid";
                 return new JObject();
             try
             {
-                return JObject.Parse(json);
+                using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+                return JObject.Load(reader);
             }
             catch (JsonException)
             {

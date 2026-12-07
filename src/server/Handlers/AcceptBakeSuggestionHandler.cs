@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -357,7 +358,11 @@ namespace RvtMcp.Server.Handlers
         {
             var today = now.UtcDateTime.Date;
             return ((JArray)payload["condensation_attempts"] ?? new JArray())
-                .Count(a => DateTimeOffset.TryParse((string)a["attempted_at"], out var ts) && ts.UtcDateTime.Date == today);
+                .Count(a => DateTimeOffset.TryParse(
+                    (string)a["attempted_at"],
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out var ts) && ts.UtcDateTime.Date == today);
         }
 
         private static string RecordFailure(
@@ -444,7 +449,9 @@ namespace RvtMcp.Server.Handlers
             JArray history;
             try
             {
-                history = JArray.Parse(string.IsNullOrWhiteSpace(existing.VersionHistoryBlob) ? "[]" : existing.VersionHistoryBlob);
+                var raw = string.IsNullOrWhiteSpace(existing.VersionHistoryBlob) ? "[]" : existing.VersionHistoryBlob;
+                using var reader = new JsonTextReader(new StringReader(raw)) { DateParseHandling = DateParseHandling.None };
+                history = JArray.Load(reader);
             }
             catch (JsonException)
             {

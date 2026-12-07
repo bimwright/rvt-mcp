@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -259,6 +260,34 @@ INSERT INTO suggestions(
             command.Parameters.AddWithValue("$never_reason", string.IsNullOrEmpty(neverReason) ? DBNull.Value : neverReason);
             command.Parameters.AddWithValue("$version_history", versionHistory);
             command.ExecuteNonQuery();
+        }
+
+        [Fact]
+        public void TryRecordRegistryRun_preserves_prior_iso_timestamps_verbatim_across_cultures()
+        {
+            using var sandbox = new TempDir();
+            var dbPath = Path.Combine(sandbox.Path, "bake.db");
+            using var db = new BakeDb(dbPath);
+            db.Migrate();
+
+            var firstRun = "2026-12-03T10:15:30.1234567+02:00";
+            var record = RegistryRecord("iso_tool");
+            record.CompatMap = $@"{{""origin"":""2027"",""tested"":{{""2026"":{{""ok"":true,""last_run"":""{firstRun}""}}}}}}";
+            record.VersionHistoryBlob = $@"[{{""event"":""run_succeeded"",""revit_version"":""2026"",""at"":""{firstRun}"",""error"":null}}]";
+            Assert.True(db.TryInsertRegistryRecord(record));
+
+            var previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("he-IL");
+                var secondRun = new DateTimeOffset(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
+                Assert.True(db.TryRecordRegistryRun("iso_tool", "2027", success: true, error: null, secondRun));
+            }
+            finally { CultureInfo.CurrentCulture = previous; }
+
+            var updated = Assert.Single(db.ReadRegistryRecords());
+            Assert.Contains(firstRun, updated.VersionHistoryBlob, StringComparison.Ordinal);
+            Assert.Contains(firstRun, updated.CompatMap, StringComparison.Ordinal);
         }
 
         private static System.Collections.Generic.IEnumerable<string> ReadStrings(SqliteDataReader reader)

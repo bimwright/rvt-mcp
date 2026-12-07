@@ -248,7 +248,7 @@ namespace RvtMcp.Plugin.Handlers
                     room = new
                     {
                         element_id = RevitCompat.GetId(room.Id),
-                        name = room.Name,
+                        name = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name,
                         number = room.Number,
                         level_name = room.Level?.Name ?? ""
                     },

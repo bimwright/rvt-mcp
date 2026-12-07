@@ -117,7 +117,7 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     element_id = RevitCompat.GetId(a.Id),
                     unique_id = a.UniqueId,
-                    name = a.Name,
+                    name = a.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? a.Name,
                     number = a.Number,
                     status = status,
                     area_m2 = Math.Round(a.Area * 0.09290304, 4),

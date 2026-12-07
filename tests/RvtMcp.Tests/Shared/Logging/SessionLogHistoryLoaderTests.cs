@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
@@ -249,6 +250,32 @@ namespace RvtMcp.Tests
             var entries = SessionLogHistoryLoader.LoadPastSessions(
                 Path.Combine(_tempDir, "does-not-exist"), "x", liveSessionCount: 0);
             Assert.Empty(entries);
+        }
+
+        [Theory]
+        [InlineData("en-GB")]
+        [InlineData("he-IL")]
+        [InlineData("vi-VN")]
+        public void LoadPastSessions_PreservesSubSecondOrderAndOffsetsUnderDayFirstCulture(string culture)
+        {
+            var t1 = "2026-12-03T10:00:00.1000000+02:00";
+            var t2 = "2026-12-03T10:00:00.9000000+02:00";
+            File.WriteAllLines(Path.Combine(_tempDir, "mcp-calls.jsonl"), new[]
+            {
+                Line("past", "second_call", timestamp: t2),
+                Line("past", "first_call", timestamp: t1)
+            });
+
+            var previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo(culture);
+                var entries = SessionLogHistoryLoader.LoadPastSessions(_tempDir, "current", liveSessionCount: 0);
+                Assert.Equal(new[] { "first_call", "second_call" }, entries.Select(e => e.ToolName).ToArray());
+                Assert.Equal(DateTimeOffset.Parse(t1, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).LocalDateTime, entries[0].Timestamp);
+                Assert.Equal(DateTimeOffset.Parse(t2, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).LocalDateTime, entries[1].Timestamp);
+            }
+            finally { CultureInfo.CurrentCulture = previous; }
         }
     }
 }

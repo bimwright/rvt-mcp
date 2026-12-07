@@ -320,7 +320,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 ["room_id"] = RevitCompat.GetId(room.Id),
                 ["room_number"] = room.Number,
-                ["room_name"] = room.Name,
+                ["room_name"] = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name,
                 ["level_name"] = room.Level?.Name ?? string.Empty,
                 ["status"] = "planned",
                 ["callout_view_id"] = JValue.CreateNull(),
@@ -389,10 +389,11 @@ namespace RvtMcp.Plugin.Handlers
             var min = new XYZ(bbox.Min.X - pad, bbox.Min.Y - pad, bbox.Min.Z);
             var max = new XYZ(bbox.Max.X + pad, bbox.Max.Y + pad, bbox.Max.Z);
             var callout = ViewSection.CreateCallout(doc, parentView.Id, calloutType.Id, min, max);
+            var roomName = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name;
             callout.Name = WorkflowSupport.UniqueName(
                 doc,
                 new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<Element>(),
-                "Room " + room.Number + " - " + room.Name);
+                "Room " + room.Number + " - " + roomName);
             ((JObject)roomReport)["callout_view_id"] = RevitCompat.GetId(callout.Id);
             ((JObject)roomReport)["status"] = "created";
             return callout;

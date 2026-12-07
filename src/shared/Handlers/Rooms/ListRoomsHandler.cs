@@ -167,7 +167,7 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     element_id = RevitCompat.GetId(r.Id),
                     unique_id = r.UniqueId,
-                    name = r.Name,
+                    name = r.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? r.Name,
                     number = r.Number,
                     level = levelData,
                     phase = phaseData,
