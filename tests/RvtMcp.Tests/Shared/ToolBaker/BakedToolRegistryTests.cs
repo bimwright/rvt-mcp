@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using RvtMcp.Plugin.ToolBaker;
@@ -13,6 +14,25 @@ namespace RvtMcp.Tests
     {
         [Fact]
         public void GetAllSortedForList_orders_by_recent_usage_score()
+        {
+            AssertOrdersByRecentUsageScore();
+        }
+
+        [Theory]
+        [InlineData("en-GB")]
+        [InlineData("he-IL")]
+        public void GetAllSortedForList_orders_by_recent_usage_score_under_day_first_culture(string culture)
+        {
+            var previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo(culture);
+                AssertOrdersByRecentUsageScore();
+            }
+            finally { CultureInfo.CurrentCulture = previous; }
+        }
+
+        private static void AssertOrdersByRecentUsageScore()
         {
             using var sandbox = new TempDir();
             var bakedDir = Path.Combine(sandbox.Path, "baked");
