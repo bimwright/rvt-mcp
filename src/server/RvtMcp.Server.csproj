@@ -115,7 +115,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
     <!-- Pin patched native SQLite without changing managed assembly bindings. -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
 </Project>
