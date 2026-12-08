@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#対応バージョン"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-257%20tools-6C47FF" alt="MCP 257 tools" /></a>
+  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,9 +32,9 @@
 | ホスト製品 | Autodesk Revit 2022-2027（Windows デスクトップ版、ツール境界は mm） |
 | 構成 | .NET 10 MCP stdio サーバー + 年別インプロセス Revit アドイン |
 | ローカル通信 | Loopback TCP (2022-2024) / Named Pipe (2025-2027)、トークン認証付き |
-| ツール構成 | 24 ツールセット計 257 ツール（adaptive bake 有効時 260、素の起動時 63） |
-| 安全制御 | `--read-only`（105 ツール）、PID/ドキュメント固定、警告時ロールバック、バッチ実行 |
-| MCP プロトコル | MCP stdio（Tools、Prompts、Resources、権限ヒント、レスポンス予算） |
+| ツール構成 | 24 ツールセット計 260 ツール（adaptive bake 有効時 263、素の起動時 66） |
+| 安全制御 | `--read-only`（106 ツール）、PID/ドキュメント固定、警告時ロールバック、バッチ実行 |
+| MCP プロトコル | MCP 2026-07-28 stdio（Tools、Tasks、Skills、Prompts、Resources、権限ヒント、レスポンス予算） |
 | ライセンス | Apache-2.0 |
 
 ## 主な機能
@@ -133,7 +133,7 @@ Autodesk Revit .NET API (2022-2027)
 | `query` | はい | 17 | 17 | `revit_get_current_view_info`, `revit_ai_element_filter`, `revit_survey_change_impact` |
 | `create` | はい | 0 | 7 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | はい | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
-| `meta` | はい | 17 | 28 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
+| `meta` | はい | 18 | 31 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
 | `documents` | 任意 | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | 任意 | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | 任意 | 0 | 1 | `revit_delete_element` |
@@ -155,16 +155,16 @@ Autodesk Revit .NET API (2022-2027)
 | `structural` | 任意 | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | 任意 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`（+3 adaptive bake ツール） |
 
-素の起動では **63** ツール（読取専用 37）を登録します。`install.ps1` は `"toolsets": ["all"]` を設定し標準 **257** ツール（読取専用 105）、`--enable-adaptive-bake` 指定時は **260** ツール（+3 提案ツール）になります。全一覧：[docs/tools.md](docs/tools.md) | プロンプトと手順：[docs/workflows.md](docs/workflows.md)。
+素の起動では **66** ツール（読取専用 38）を登録します。`install.ps1` は `"toolsets": ["all"]` を設定し標準 **260** ツール（読取専用 106）、`--enable-adaptive-bake` 指定時は **263** ツール（+3 提案ツール）になります。全一覧：[docs/tools.md](docs/tools.md) | プロンプトと手順：[docs/workflows.md](docs/workflows.md)。
 
 ## 安全性と権限
 
 - ローカルループバック専用通信で、セッションごとのランダムトークンで認証します。
 - 書き込み前に PID とアクティブドキュメントの明示的な確認が必要です（`revit_switch_target`）。
 - 未承認の Revit 警告・エラーは既定でロールバックされ、ローカル障害台帳へ記録されます（[docs/controlled-failures.md](docs/controlled-failures.md)）。
-- `--read-only` は登録時に全書き込み・書き出し・コード実行ツールを除外します（全ツールセットで 105 読取専用ツール）。
+- `--read-only` は登録時に全書き込み・書き出し・コード実行ツールを除外します（全ツールセットで 106 読取専用ツール）。
 - `revit_send_code_to_revit` は Revit 内でフル権限の C# を実行します。不要時は `--disable-send-code` または `--read-only` で無効化してください。
-- 広範な `mcp__rvt-mcp__*` ワイルドカードは許可せず、[docs/safety.md](docs/safety.md) のテスト検証済み 105 ツール読取専用許可リストを使ってください。
+- 広範な `mcp__rvt-mcp__*` ワイルドカードは許可せず、[docs/safety.md](docs/safety.md) のテスト検証済み 106 ツール読取専用許可リストを使ってください。
 - 詳細ポリシー、複数インスタンス固定、レスポンス予算、任意ログ：[docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md)。
 
 ## ドキュメント
@@ -175,9 +175,9 @@ Autodesk Revit .NET API (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI エージェント向け導入・運用手順 |
 | [docs/install.md](docs/install.md) | Setup ZIP、更新、削除、NuGet、Claude Desktop MCPB、ソースビルド |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 設定 |
-| [docs/tools.md](docs/tools.md) | 24 ツールセット全 260 組み込み MCP ツール一覧 |
+| [docs/tools.md](docs/tools.md) | 24 ツールセット全 263 組み込み MCP ツール一覧 |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、JSON 設定、レスポンス予算、ログ保持 |
-| [docs/safety.md](docs/safety.md) | ターゲット/ドキュメント固定、105 読取専用リスト、権限、C# スクリプト、ヘルス |
+| [docs/safety.md](docs/safety.md) | ターゲット/ドキュメント固定、106 読取専用リスト、権限、C# スクリプト、ヘルス |
 | [docs/host-ui.md](docs/host-ui.md) | リボン操作、通知トースト、History、Issues、Reports ウィンドウ、15 言語 UI |
 | [docs/workflows.md](docs/workflows.md) | 組み込み MCP プロンプト、安全編集フロー、領域別ガイド、スモーク確認 |
 | [docs/controlled-failures.md](docs/controlled-failures.md) | 警告ポリシー、参考 Issues、ネイティブダイアログ判断、保留操作の回復 |

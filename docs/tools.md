@@ -1,15 +1,15 @@
 # Tool Catalog
 
-Complete reference for all **260** built-in MCP tools registered by vt-mcp across **24** toolsets.
+Complete reference for all **263** built-in MCP tools registered by `rvt-mcp` across **24** toolsets.
 
 ## Surface Modes
 
 | Mode | Tools | Read-only | Notes |
 |---|---:|---:|---|
-| Bare `rvt-mcp.exe` | **63** | 37 | Default toolsets: `query`, `create`, `view`, `meta` |
-| `--toolsets all` | **257** | 105 | Full standard catalog; seeded by `install.ps1` in `rvtmcp.config.json` |
-| `all` + adaptive bake | **260** | 105 | Adds 3 suggestion-lifecycle tools via `--enable-adaptive-bake` |
-| `--toolsets all --read-only` | **105** | 105 | Strips all write, file-export, and code-execution tools |
+| Bare `rvt-mcp.exe` | **66** | 38 | Default toolsets: `query`, `create`, `view`, `meta` |
+| `--toolsets all` | **260** | 106 | Full standard catalog; seeded by `install.ps1` in `rvtmcp.config.json` |
+| `all` + adaptive bake | **263** | 106 | Adds 3 suggestion-lifecycle tools via `--enable-adaptive-bake` |
+| `--toolsets all --read-only` | **106** | 106 | Strips all write, file-export, and code-execution tools |
 
 Personal baked tools created with ToolBaker are additional to these built-in counts. Lengths are millimetres at the tool boundary. Pass `--toolsets <csv>` or configure `toolsets` in `rvtmcp.config.json` to narrow or expand the exposed surface. See [configuration.md](configuration.md) and [safety.md](safety.md).
 
@@ -69,7 +69,7 @@ Create, crop, scale, style, orient, activate, and capture views and camera views
 | `revit_set_view_style` | No |  |
 | `revit_show_element_in_view` | Yes |  |
 
-## meta (Default) - 28 tools (17 read-only)
+## meta (Default) - 31 tools (18 read-only)
 
 Target routing, health, document state, atomic batch execution, change tracking, failure records, agent reports, C# scripting, and code modules.
 
@@ -78,6 +78,7 @@ Target routing, health, document state, atomic batch execution, change tracking,
 | `revit_analyze_usage_patterns` | Yes |  |
 | `revit_batch_execute` | No |  |
 | `revit_delete_code_module` | No |  |
+| `revit_delete_skill` | No |  |
 | `revit_describe_api` | Yes |  |
 | `revit_get_change_records` | Yes |  |
 | `revit_get_current_target` | Yes |  |
@@ -85,6 +86,7 @@ Target routing, health, document state, atomic batch execution, change tracking,
 | `revit_get_failure_records` | Yes |  |
 | `revit_get_operation_status` | Yes |  |
 | `revit_get_report_history` | Yes |  |
+| `revit_get_workflow` | Yes |  |
 | `revit_health` | Yes |  |
 | `revit_list_available_targets` | Yes |  |
 | `revit_list_code_modules` | Yes |  |
@@ -96,6 +98,7 @@ Target routing, health, document state, atomic batch execution, change tracking,
 | `revit_report_task_result` | Yes |  |
 | `revit_resolve_history_identity` | No |  |
 | `revit_save_code_module` | No |  |
+| `revit_save_skill` | No |  |
 | `revit_send_code_to_revit` | No |  |
 | `revit_set_dialog_answers` | No |  |
 | `revit_set_project_info` | No |  |

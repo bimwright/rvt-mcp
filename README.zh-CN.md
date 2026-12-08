@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#支持的版本"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#工具目录"><img src="https://img.shields.io/badge/MCP-257%20tools-6C47FF" alt="MCP 257 tools" /></a>
+  <a href="#工具目录"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,9 +32,9 @@
 | 宿主应用 | Autodesk Revit 2022-2027（Windows 桌面版；工具边界单位为毫米） |
 | 架构 | .NET 10 MCP stdio 服务器 + 按 Revit 年份划分的进程内插件 |
 | 本地传输 | Loopback TCP (2022-2024) 与 Named Pipe (2025-2027)，会话令牌认证 |
-| 工具范围 | 24 个工具集共 257 个类型化工具（启用自适应烘焙为 260，默认裸启动 63） |
-| 安全控制 | `--read-only`（105 个只读工具）、PID/文档绑定、警告回滚、原子批处理 |
-| MCP 协议 | MCP stdio（Tools、Prompts、Resources、权限提示、响应体积预算） |
+| 工具范围 | 24 个工具集共 260 个类型化工具（启用自适应烘焙为 263，默认裸启动 66） |
+| 安全控制 | `--read-only`（106 个只读工具）、PID/文档绑定、警告回滚、原子批处理 |
+| MCP 协议 | MCP 2026-07-28 stdio（Tools、Tasks、Skills、Prompts、Resources、权限提示、响应体积预算） |
 | 许可证 | Apache-2.0 |
 
 ## 核心能力
@@ -133,7 +133,7 @@ Autodesk Revit .NET API (2022-2027)
 | `query` | 是 | 17 | 17 | `revit_get_current_view_info`, `revit_ai_element_filter`, `revit_survey_change_impact` |
 | `create` | 是 | 0 | 7 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | 是 | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
-| `meta` | 是 | 17 | 28 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
+| `meta` | 是 | 18 | 31 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
 | `documents` | 可选 | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | 可选 | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | 可选 | 0 | 1 | `revit_delete_element` |
@@ -155,16 +155,16 @@ Autodesk Revit .NET API (2022-2027)
 | `structural` | 可选 | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | 可选 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`（+3 个自适应烘焙工具） |
 
-裸启动注册 **63** 个工具（37 个只读）。`install.ps1` 预设 `"toolsets": ["all"]` 提供 **257** 个标准工具（105 个只读），启用 `--enable-adaptive-bake` 共 **260** 个（+3 个建议工具）。完整目录：[docs/tools.md](docs/tools.md) | 提示词与流程：[docs/workflows.md](docs/workflows.md)。
+裸启动注册 **66** 个工具（38 个只读）。`install.ps1` 预设 `"toolsets": ["all"]` 提供 **260** 个标准工具（106 个只读），启用 `--enable-adaptive-bake` 共 **263** 个（+3 个建议工具）。完整目录：[docs/tools.md](docs/tools.md) | 提示词与流程：[docs/workflows.md](docs/workflows.md)。
 
 ## 安全与权限
 
 - 仅限本地回环传输，使用每会话随机令牌认证。
 - 写入前必须显式确认目标 PID 与当前活动文档（`revit_switch_target`）。
 - 未经批准的 Revit 警告和错误默认回滚并记录到本地故障账本（[docs/controlled-failures.md](docs/controlled-failures.md)）。
-- `--read-only` 在注册阶段即移除所有写入、文件导出和代码执行工具（全工具集共 105 个只读工具）。
+- `--read-only` 在注册阶段即移除所有写入、文件导出和代码执行工具（全工具集共 106 个只读工具）。
 - `revit_send_code_to_revit` 在 Revit 进程内以完全信任模式执行 C#；不需要时请启用 `--disable-send-code` 或 `--read-only`。
-- 切勿批准宽泛的 `mcp__rvt-mcp__*` 通配符；请使用 [docs/safety.md](docs/safety.md) 中经测试校验的 105 个只读白名单。
+- 切勿批准宽泛的 `mcp__rvt-mcp__*` 通配符；请使用 [docs/safety.md](docs/safety.md) 中经测试校验的 106 个只读白名单。
 - 安全策略、多实例绑定、响应预算和可选日志：[docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md)。
 
 ## 详细文档
@@ -175,9 +175,9 @@ Autodesk Revit .NET API (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI Agent 安装与操作协议 |
 | [docs/install.md](docs/install.md) | Setup ZIP、升级、卸载、NuGet、Claude Desktop MCPB、源码构建 |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 配置 |
-| [docs/tools.md](docs/tools.md) | 24 个工具集全部 260 个内置 MCP 工具参考 |
+| [docs/tools.md](docs/tools.md) | 24 个工具集全部 263 个内置 MCP 工具参考 |
 | [docs/configuration.md](docs/configuration.md) | CLI 参数、环境变量、JSON 配置、响应预算与日志保留 |
-| [docs/safety.md](docs/safety.md) | 目标/文档绑定、105 个只读白名单、权限、C# 脚本与健康检查 |
+| [docs/safety.md](docs/safety.md) | 目标/文档绑定、106 个只读白名单、权限、C# 脚本与健康检查 |
 | [docs/host-ui.md](docs/host-ui.md) | 功能区按钮、活动通知卡片、History、Issues、Reports 窗口与 15 种语言 |
 | [docs/workflows.md](docs/workflows.md) | 内置 MCP 提示词、安全修改流程、专业指南与冒烟检查 |
 | [docs/controlled-failures.md](docs/controlled-failures.md) | 警告策略、参考 Issues、原生对话框决策与挂起操作恢复 |

@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#phiên-bản-hỗ-trợ"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-257%20tools-6C47FF" alt="MCP 257 tools" /></a>
+  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,9 +32,9 @@
 | Ứng dụng host | Autodesk Revit 2022-2027 (Windows desktop; đơn vị mm ở ranh giới công cụ) |
 | Kiến trúc | MCP stdio server .NET 10 + add-in in-process theo từng năm Revit |
 | Kênh cục bộ | Loopback TCP (2022-2024) và Named Pipe (2025-2027), xác thực bằng token |
-| Bề mặt công cụ | 257 công cụ trên 24 toolset (260 khi bật adaptive bake, 63 mặc định) |
-| Kiểm soát an toàn | `--read-only` (105 công cụ), ghim PID/mô hình, rollback khi có cảnh báo, batch nguyên tử |
-| Giao thức MCP | MCP stdio (Tools, Prompts, Resources, gợi ý phân quyền, ngân sách phản hồi) |
+| Bề mặt công cụ | 260 công cụ trên 24 toolset (263 khi bật adaptive bake, 66 mặc định) |
+| Kiểm soát an toàn | `--read-only` (106 công cụ), ghim PID/mô hình, rollback khi có cảnh báo, batch nguyên tử |
+| Giao thức MCP | MCP 2026-07-28 stdio (Tools, Tasks, Skills, Prompts, Resources, gợi ý phân quyền, ngân sách phản hồi) |
 | Giấy phép | Apache-2.0 |
 
 ## Năng lực chính
@@ -133,7 +133,7 @@ Chỉ hỗ trợ Revit desktop đầy đủ (không hỗ trợ Revit Viewer). G�
 | `query` | Có | 17 | 17 | `revit_get_current_view_info`, `revit_ai_element_filter`, `revit_survey_change_impact` |
 | `create` | Có | 0 | 7 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | Có | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
-| `meta` | Có | 17 | 28 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
+| `meta` | Có | 18 | 31 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
 | `documents` | Tùy chọn | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | Tùy chọn | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | Tùy chọn | 0 | 1 | `revit_delete_element` |
@@ -155,16 +155,16 @@ Chỉ hỗ trợ Revit desktop đầy đủ (không hỗ trợ Revit Viewer). G�
 | `structural` | Tùy chọn | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | Tùy chọn | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool` (+3 công cụ adaptive bake) |
 
-Khởi chạy trần bật **63** công cụ (37 chỉ đọc). `install.ps1` cài sẵn `"toolsets": ["all"]` với **257** công cụ chuẩn (105 chỉ đọc), hoặc **260** khi bật `--enable-adaptive-bake` (+3 công cụ đề xuất). Danh mục đầy đủ: [docs/tools.md](docs/tools.md) | Prompt và quy trình: [docs/workflows.md](docs/workflows.md).
+Khởi chạy trần bật **66** công cụ (38 chỉ đọc). `install.ps1` cài sẵn `"toolsets": ["all"]` với **260** công cụ chuẩn (106 chỉ đọc), hoặc **263** khi bật `--enable-adaptive-bake` (+3 công cụ đề xuất). Danh mục đầy đủ: [docs/tools.md](docs/tools.md) | Prompt và quy trình: [docs/workflows.md](docs/workflows.md).
 
 ## An toàn và phân quyền
 
 - Kênh truyền chỉ chạy cục bộ trên loopback và xác thực bằng token ngẫu nhiên mỗi phiên.
 - Bắt buộc xác nhận PID và mô hình đang mở trước khi ghi (`revit_switch_target`).
 - Cảnh báo và lỗi Revit chưa được chấp thuận mặc định rollback và ghi vào sổ sự cố cục bộ ([docs/controlled-failures.md](docs/controlled-failures.md)).
-- Cờ `--read-only` gỡ bỏ toàn bộ công cụ ghi, xuất file và thực thi mã ngay lúc đăng ký (105 công cụ chỉ đọc trên toàn bộ toolset).
+- Cờ `--read-only` gỡ bỏ toàn bộ công cụ ghi, xuất file và thực thi mã ngay lúc đăng ký (106 công cụ chỉ đọc trên toàn bộ toolset).
 - `revit_send_code_to_revit` chạy C# toàn quyền trong tiến trình Revit; tắt bằng `--disable-send-code` hoặc `--read-only` khi không cần.
-- Không duyệt wildcard rộng `mcp__rvt-mcp__*`; hãy dùng đúng danh sách 105 công cụ chỉ đọc đã có test đối chiếu tại [docs/safety.md](docs/safety.md).
+- Không duyệt wildcard rộng `mcp__rvt-mcp__*`; hãy dùng đúng danh sách 106 công cụ chỉ đọc đã có test đối chiếu tại [docs/safety.md](docs/safety.md).
 - Chính sách chi tiết, ghim đa phiên bản, ngân sách phản hồi và nhật ký opt-in: [docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md).
 
 ## Tài liệu chi tiết
@@ -175,9 +175,9 @@ Khởi chạy trần bật **63** công cụ (37 chỉ đọc). `install.ps1` c�
 | [AGENTS.md](AGENTS.md) | Hướng dẫn cài đặt và vận hành dành cho AI agent |
 | [docs/install.md](docs/install.md) | Setup ZIP, nâng cấp, gỡ cài, NuGet, Claude Desktop MCPB, build từ nguồn |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Cấu hình cho Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 260 công cụ MCP có sẵn trên 24 toolset |
+| [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 263 công cụ MCP có sẵn trên 24 toolset |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, file JSON, ngân sách phản hồi, lưu giữ nhật ký |
-| [docs/safety.md](docs/safety.md) | Ghim target/mô hình, danh sách 105 công cụ chỉ đọc, phân quyền, C# scripting, health |
+| [docs/safety.md](docs/safety.md) | Ghim target/mô hình, danh sách 106 công cụ chỉ đọc, phân quyền, C# scripting, health |
 | [docs/host-ui.md](docs/host-ui.md) | Ribbon, activity toast, History, Issues, cửa sổ Reports, 15 ngôn ngữ giao diện |
 | [docs/workflows.md](docs/workflows.md) | MCP prompt tích hợp, quy trình sửa đổi an toàn, hướng dẫn chuyên sâu và smoke test |
 | [docs/controlled-failures.md](docs/controlled-failures.md) | Chính sách cảnh báo, Issues tham khảo, quyết định hộp thoại và khôi phục tác vụ |

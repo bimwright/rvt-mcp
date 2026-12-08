@@ -34,6 +34,16 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 Changes queued since `v2.5.3`.
 
+- Catalog counts: `--toolsets all` **260**, adaptive bake **263**, and bare defaults **66**.
+
+### MCP 2026-07-28, Tasks, and Skills
+
+- Upgrade `ModelContextProtocol` to `2.4.0` (MCP `2026-07-28` while staying compatible with `2025-11-25` clients) on the `stdio`-only server, adding `ModelContextProtocol.Extensions.Tasks` and `ModelContextProtocol.Extensions.Skills`.
+- Add opt-in MCP Tasks (SEP-2663) backed by the local operation ledger for `revit_clash_detection`, `revit_batch_export_sheets`, `revit_export_ifc`, and `revit_export_nwc`, with fast completion wakeup (`TerminalSignal`), honest post-dispatch cancellation reporting, and completion-based TTL retention.
+- Add bundled MCP Skills (6 workflows led by `skill://revit-change/SKILL.md`), read-only `revit_get_workflow` fallback in `meta`, and user-defined Markdown skills stored under `%LOCALAPPDATA%\Bimwright\rvt-mcp\skills\<name>\SKILL.md` (`revit_save_skill`, `revit_delete_skill`) with reparse-point/junction rejection, control-character name validation, and `CONFIG_CORRUPT` / `--read-only` fail-closed guards.
+- Add Layer 1 passive adoption logging (`[McpSession]`, `[Skills]`, `[Workflows]`, `[Tasks]`) in `DiagnosticLog`.
+- Fix `revit_purge_unused` candidate accounting before `limit` truncation, expose bounding-box overlap and outside-titleblock diagnostics in `revit_analyze_sheet_layout`, document `maxPairs`/`maxResults` caps on clash/overlap tools, and tolerate one layer of double-encoded `call_ids` JSON in `revit_report_task_result`.
+
 ### Views
 
 - `revit_set_view_crop` no longer reads bounds it cannot use as zeros. A missing, misspelled or non-numeric `bounds_json` key used to become 0, so the call set a zero-size crop and still reported `bounds_updated: true` (for example `{"min":[0,0,0],"max":[1,1,1]}`). Unknown keys, missing values, only one of `min_z_mm`/`max_z_mm`, an empty box, and `bounds_json` together with `fit_element_ids` are now refused before anything changes. The new box keeps the crop's own frame and, without z, its depth: on plan views the bounds are model XY, and `fit_element_ids` maps the elements' model boxes into the crop frame (rotated plans and sections were cropped in the wrong frame). `fit_element_ids` with no bounding box in the view fails instead of reporting success. The result adds the applied `crop_box_model_mm`. Fixes [#105](https://github.com/bimwright/rvt-mcp/issues/105).
