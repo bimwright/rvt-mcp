@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Revit 2022-2024 load path without Revit: the Roslyn + SQLite payload sits in engine\ and is
+       loaded with LoadFrom, in a process whose base folder holds none of its dependencies and which
+       has no binding redirects. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>false</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/shared/Infrastructure/PrivateDependencyResolver.cs" Link="PrivateDependencyResolver.cs" />
+    <ProjectReference Include="../RvtMcp.Scripting.Net48Payload/RvtMcp.Scripting.Net48Payload.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="CopyProbeEngine" AfterTargets="Build">
+    <ItemGroup>
+      <EnginePayload Include="../RvtMcp.Scripting.Net48Payload/bin/$(Configuration)/net48/*.dll" />
+      <EngineNativeSqlite Include="../RvtMcp.Scripting.Net48Payload/bin/$(Configuration)/net48/runtimes/win-x64/native/e_sqlite3.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(EnginePayload)" DestinationFolder="$(OutDir)engine" />
+    <Copy SourceFiles="@(EngineNativeSqlite)" DestinationFolder="$(OutDir)engine" />
+    <Copy SourceFiles="@(EngineNativeSqlite)" DestinationFolder="$(OutDir)engine\runtimes\win-x64\native" />
+  </Target>
+</Project>
