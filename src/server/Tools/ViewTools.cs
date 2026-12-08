@@ -30,7 +30,8 @@ namespace RvtMcp.Server
             "May overwrite files that Revit Undo cannot restore; back up the destination first.")]
         public static async Task<string> CaptureViewImage(
             string output_path = null,
-            long? view_id = null, int pixel_size = 1600, string image_format = "png", bool include_image = true)
+            long? view_id = null, int pixel_size = 1600, string image_format = "png", bool include_image = true,
+            [System.ComponentModel.Description("On a cropped view, section/elevation/callout marks wholly outside the crop are hidden for the export only (rolled back) so they do not widen the image; false keeps them.")] bool hide_markers_outside_crop = true)
         {
             var blocked = ServerState.BlockIfReadOnly("capture_view_image");
             if (blocked != null) return blocked;
@@ -41,7 +42,8 @@ namespace RvtMcp.Server
                 view_id,
                 output_path,
                 pixel_size,
-                image_format
+                image_format,
+                hide_markers_outside_crop
             });
         }
 

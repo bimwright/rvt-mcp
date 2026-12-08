@@ -510,7 +510,7 @@
       "calls": [
         {
           "command": "capture_view_image",
-          "params": "{\"view_id\":null,\"output_path\":null,\"pixel_size\":1600,\"image_format\":\"png\"}",
+          "params": "{\"view_id\":null,\"output_path\":null,\"pixel_size\":1600,\"image_format\":\"png\",\"hide_markers_outside_crop\":true}",
           "timeout": null
         }
       ],
@@ -520,7 +520,7 @@
       "calls": [
         {
           "command": "capture_view_image",
-          "params": "{\"view_id\":null,\"output_path\":null,\"pixel_size\":1600,\"image_format\":\"png\"}",
+          "params": "{\"view_id\":null,\"output_path\":null,\"pixel_size\":1600,\"image_format\":\"png\",\"hide_markers_outside_crop\":true}",
           "timeout": null
         }
       ],

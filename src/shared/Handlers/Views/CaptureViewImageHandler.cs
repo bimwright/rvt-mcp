@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -11,8 +12,8 @@ namespace RvtMcp.Plugin.Handlers
     public class CaptureViewImageHandler : IRevitCommand
     {
         public string Name => "capture_view_image";
-        public string Description => "Export a view to a raster image (png/jpeg). output_path is optional; if provided it must be absolute and inside %TEMP%, %LOCALAPPDATA%\\Bimwright\\rvt-mcp\\captures\\ or a folder the user allowed (captureRoots). Returns saved path + pixel size.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""view_id"":{""type"":""integer""},""output_path"":{""type"":""string"",""description"":""Optional absolute path inside %TEMP%, %LOCALAPPDATA%\\Bimwright\\rvt-mcp\\captures\\ or a folder the user allowed (captureRoots). Defaults to a generated name under captures.""},""pixel_size"":{""type"":""integer"",""default"":1600},""image_format"":{""type"":""string"",""enum"":[""png"",""jpeg""],""default"":""png""}},""required"":[]}";
+        public string Description => "Export a view to a raster image (png/jpeg). output_path is optional; if provided it must be absolute and inside %TEMP%, %LOCALAPPDATA%\\Bimwright\\rvt-mcp\\captures\\ or a folder the user allowed (captureRoots). Returns saved path + pixel size. On a cropped view, section, elevation and callout marks wholly outside the crop are hidden for the export only (rolled back), so they do not widen the image.";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""view_id"":{""type"":""integer""},""output_path"":{""type"":""string"",""description"":""Optional absolute path inside %TEMP%, %LOCALAPPDATA%\\Bimwright\\rvt-mcp\\captures\\ or a folder the user allowed (captureRoots). Defaults to a generated name under captures.""},""pixel_size"":{""type"":""integer"",""default"":1600},""image_format"":{""type"":""string"",""enum"":[""png"",""jpeg""],""default"":""png""},""hide_markers_outside_crop"":{""type"":""boolean"",""default"":true,""description"":""On a cropped view, hide section, elevation and callout marks wholly outside the crop for the export only, in a transaction group that is rolled back. Not done on a workshared view the user does not already own.""}},""required"":[]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -25,6 +26,7 @@ namespace RvtMcp.Plugin.Handlers
             var rawOutputPath = req.Value<string>("output_path");
             var pixelSize = req.Value<int?>("pixel_size") ?? 1600;
             var imageFormat = (req.Value<string>("image_format") ?? "png").ToLowerInvariant();
+            var hideMarks = req.Value<bool?>("hide_markers_outside_crop") ?? true;
 
             if (imageFormat != "png" && imageFormat != "jpeg")
                 return CommandResult.Fail("image_format must be 'png' or 'jpeg'.");
@@ -60,7 +62,13 @@ namespace RvtMcp.Plugin.Handlers
             // remember what was there, so only a file this export wrote is returned.
             var before = CaptureOutputResolver.Snapshot(outputPath, imageFormat);
 
+            // FitToPage frames the crop plus every section, elevation and callout mark the view draws, however far
+            // away. Marks wholly outside the crop are hidden for the export only; the group is rolled back below.
+            string marksSkipped = null;
+            var hiddenMarks = new List<long>();
+            var marksGroup = hideMarks ? StartHidingMarksOutsideCrop(doc, view, hiddenMarks, out marksSkipped) : null;
             string exportError = null;
+            var marksRestored = true;
             try
             {
                 doc.ExportImage(options);
@@ -69,6 +77,17 @@ namespace RvtMcp.Plugin.Handlers
             {
                 exportError = ex.Message;
             }
+            finally
+            {
+                if (marksGroup != null)
+                {
+                    marksRestored = marksGroup.RollBack() == TransactionStatus.RolledBack;
+                    marksGroup.Dispose();
+                }
+            }
+            if (!marksRestored)
+                return CommandResult.Fail("Revit did not roll back the marks hidden for the capture; they may still be hidden in the view. Check the view and use Undo. Hidden mark ids: "
+                    + string.Join(", ", hiddenMarks.Take(CaptureCropRules.MaxReportedIds)));
 
             var actualPath = CaptureOutputResolver.FindActualOutput(outputPath, imageFormat, before);
             if (actualPath == null)
@@ -103,8 +122,75 @@ namespace RvtMcp.Plugin.Handlers
                 pixel_size = pixelSize,
                 image_format = imageFormat,
                 size_bytes = sizeBytes,
-                sha256
+                sha256,
+                // The marks were shown again before returning: the model is as it was.
+                markers_hidden = hiddenMarks.Count,
+                markers_hidden_ids = hiddenMarks.Count > 0 ? hiddenMarks.Take(CaptureCropRules.MaxReportedIds).ToList() : null,
+                group_rolled_back = marksGroup != null ? true : (bool?)null,
+                markers_skipped = marksSkipped
             });
+        }
+
+        /// <summary>
+        /// On a view whose crop is on, hides the marks (sections, elevations, callouts) whose box in the view lies
+        /// wholly outside the crop, inside a transaction group the caller rolls back after the export. Returns null
+        /// when there is nothing to hide, or when hiding would change the document in a way a rollback does not undo
+        /// (<paramref name="skipped"/> says why).
+        /// </summary>
+        private static TransactionGroup StartHidingMarksOutsideCrop(Document doc, View view, List<long> hidden, out string skipped)
+        {
+            skipped = null;
+            if (!view.CropBoxActive || view.CropBox == null) return null;
+            if (doc.IsReadOnly || doc.IsModifiable) { skipped = "document_not_editable"; return null; }
+            // Editing the view would borrow it from the central model, and rolling the edit back does not return it.
+            if (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, view.Id) != CheckoutStatus.OwnedByCurrentUser)
+            { skipped = "workshared_view_not_owned"; return null; }
+
+            var crop = view.CropBox;
+            var toCrop = crop.Transform.Inverse;
+            var cropBox = new CaptureCropRules.Box2D(crop.Min.X, crop.Min.Y, crop.Max.X, crop.Max.Y);
+            var candidates = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Viewers).WhereElementIsNotElementType().ToElements()
+                .Concat(new FilteredElementCollector(doc).OfClass(typeof(ElevationMarker)).ToElements())
+                .GroupBy(e => RevitCompat.GetId(e.Id)).Select(g => g.First());
+            var marks = new List<(long Id, CaptureCropRules.Box2D Box)>();
+            foreach (var mark in candidates)
+            {
+                if (!mark.CanBeHidden(view) || mark.IsHidden(view)) continue;
+                var box = mark.get_BoundingBox(view);
+                if (box == null) continue;
+                marks.Add((RevitCompat.GetId(mark.Id), CaptureCropRules.Box2D.Around(Corners(box).Select(p => toCrop.OfPoint(p)).Select(p => (p.X, p.Y)))));
+            }
+            var ids = CaptureCropRules.MarksToHide(cropBox, marks);
+            if (ids.Count == 0) return null;
+
+            var group = new TransactionGroup(doc, "MCP: Capture without far marks");
+            group.Start();
+            try
+            {
+                using (var tx = new Transaction(doc, "MCP: Hide marks outside the crop for capture"))
+                {
+                    tx.Start();
+                    view.HideElements(ids.Select(RevitCompat.ToElementId).ToList());
+                    if (tx.Commit() != TransactionStatus.Committed)
+                        throw new InvalidOperationException("Revit did not commit hiding the marks outside the crop.");
+                }
+            }
+            catch
+            {
+                group.RollBack();
+                group.Dispose();
+                throw;
+            }
+            hidden.AddRange(ids);
+            return group;
+        }
+
+        private static IEnumerable<XYZ> Corners(BoundingBoxXYZ box)
+        {
+            foreach (var x in new[] { box.Min.X, box.Max.X })
+            foreach (var y in new[] { box.Min.Y, box.Max.Y })
+            foreach (var z in new[] { box.Min.Z, box.Max.Z })
+                yield return box.Transform.OfPoint(new XYZ(x, y, z));
         }
     }
 }

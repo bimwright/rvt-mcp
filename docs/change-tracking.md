@@ -34,7 +34,9 @@ produce incomplete coverage. The response guard can replace details with an expl
 omission notice. Never interpret missing IDs or null counts as zero changes.
 
 Transaction rollback has no accepted changes. A confirmed full rollback from
-`batch_execute` produces no `_changes`. A group rollback/undo inside arbitrary code
+`batch_execute` produces no `_changes`, and neither does `capture_view_image` when it
+hid section, elevation or callout marks outside the crop for the export and rolled
+its transaction group back (`group_rolled_back=true`). A group rollback/undo inside arbitrary code
 cannot reliably identify the surviving commits from event IDs alone, so that document
 reports `status=incomplete`, null counts and empty ID lists. A command that commits
 and then fails still returns captured metadata with its error; inspect before retrying.

@@ -216,7 +216,10 @@ namespace RvtMcp.Plugin
                                     ? batchHandler.Execute(app, request.ParamsJson, runtimeConfig)
                                     : command.Execute(app, request.ParamsJson);
                             rolledBack = request.CommandName == "batch_execute"
-                                && result.Data != null && JObject.FromObject(result.Data).Value<bool>("rolledBack");
+                                && result.Data != null && JObject.FromObject(result.Data).Value<bool>("rolledBack")
+                                // capture_view_image: the marks it hid for the export were shown again (group rolled back).
+                                || request.CommandName == "capture_view_image"
+                                && result.Data != null && JObject.FromObject(result.Data).Value<bool?>("group_rolled_back") == true;
                         }
                         finally
                         {
