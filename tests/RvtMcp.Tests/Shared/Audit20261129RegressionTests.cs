@@ -654,10 +654,20 @@ namespace RvtMcp.Tests
                 }
 
                 using (clientOwner)
-                using (var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true })
                 using (var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true))
                 {
-                    await writer.WriteLineAsync("POST / HTTP/1.1");
+                    var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true };
+                    try
+                    {
+                        await writer.WriteLineAsync("POST / HTTP/1.1");
+                    }
+                    finally
+                    {
+                        // The server deliberately drops this connection on non-JSON input;
+                        // disposing the writer flushes the pipe, which may already be broken.
+                        try { writer.Dispose(); } catch (IOException) { }
+                    }
+
                     var eof = await reader.ReadLineAsync(cts.Token);
                     Assert.Null(eof);
                 }
