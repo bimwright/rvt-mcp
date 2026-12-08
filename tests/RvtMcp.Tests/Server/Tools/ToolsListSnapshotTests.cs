@@ -93,7 +93,7 @@ namespace RvtMcp.Tests
 
             var count = (int)Newtonsoft.Json.Linq.JObject.Parse(captured)["tool_count"]!;
             Assert.Contains("revit_get_report_history", captured);
-            Assert.Equal(64, count);
+            Assert.Equal(66, count);
         }
 
         [Fact]
