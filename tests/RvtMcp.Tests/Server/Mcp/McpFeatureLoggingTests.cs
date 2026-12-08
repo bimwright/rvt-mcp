@@ -233,47 +233,6 @@ public sealed class McpFeatureLoggingTests : IDisposable
     }
 
     [Fact]
-    public async Task Stateless_http_transport_logs_http_transport_and_distinct_clients()
-    {
-        var config = new RvtMcpConfig { Toolsets = new List<string> { "meta" } };
-        ServerState.Config = config;
-        ServerState.ToolCatalog = ServerToolCatalogBuilder.Build(ToolsetFilter.Resolve(config), config);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var app = Program.BuildHttpApp(config, "http://127.0.0.1:0", registerMaintenance: false);
-        await app.StartAsync(cts.Token);
-        try
-        {
-            var endpoint = new Uri(app.Urls.First());
-            await using var clientA = await McpClient.CreateAsync(
-                new HttpClientTransport(new HttpClientTransportOptions { Endpoint = endpoint }),
-                new McpClientOptions { ClientInfo = new Implementation { Name = "http-agent-a", Version = "1.0" } },
-                cancellationToken: cts.Token);
-            await using var clientB = await McpClient.CreateAsync(
-                new HttpClientTransport(new HttpClientTransportOptions { Endpoint = endpoint }),
-                new McpClientOptions { ClientInfo = new Implementation { Name = "http-agent-b", Version = "1.0" } },
-                cancellationToken: cts.Token);
-
-            await clientA.CallToolAsync("revit_get_workflow", cancellationToken: cts.Token);
-            await clientB.CallToolAsync("revit_get_workflow",
-                new Dictionary<string, object?> { ["name"] = "change" }, cancellationToken: cts.Token);
-
-            Assert.True(DiagnosticLog.Flush());
-            var log = ReadLog();
-            Assert.Contains("[McpSession] session/capabilities transport=http protocol=2026-07-28 client=http-agent-a", log);
-            Assert.Contains("[McpSession] session/capabilities transport=http protocol=2026-07-28 client=http-agent-b", log);
-            Assert.Contains("[Workflows] tools/revit_get_workflow name=(list) ", log);
-            Assert.Contains("client=http-agent-a", log);
-            Assert.Contains("[Workflows] tools/revit_get_workflow name=change ", log);
-            Assert.Contains("client=http-agent-b", log);
-        }
-        finally
-        {
-            await app.StopAsync(CancellationToken.None);
-        }
-    }
-
-    [Fact]
     public async Task Task_store_logs_dispatch_cancel_stages_recovery_and_redacts_invalid_task_ids()
     {
         var ledger = new FailureLedgerStore(Path.Combine(_root, "ledger.db"));

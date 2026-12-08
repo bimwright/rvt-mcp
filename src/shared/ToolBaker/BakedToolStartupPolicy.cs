@@ -202,7 +202,7 @@ namespace RvtMcp.Plugin.ToolBaker
         /// using FindFirstFileW directly. Catches symlinks, junctions, dangling links, and fails
         /// closed on access-denied segments. Sets <paramref name="leafExists"/> when the leaf exists.
         /// </summary>
-        private static bool HasUnsafeReparsePointOrError(string canonical, out bool leafExists)
+        internal static bool HasUnsafeReparsePointOrError(string canonical, out bool leafExists)
         {
             leafExists = false;
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

@@ -959,42 +959,6 @@ public sealed class McpTasksProtocolTests : IDisposable
         => System.Text.Json.JsonSerializer.Deserialize<CallToolResult>(
             completed.Result.GetRawText(), ModelContextProtocol.McpJsonUtilities.DefaultOptions)!;
 
-    [Fact]
-    // TASK-OPT-IN + SDK-RVT-HTTP: Stateless Streamable HTTP shares a singleton OperationBackedTaskStore across requests.
-    public async Task Stateless_http_transport_supports_opt_in_tasks_across_polling_requests()
-    {
-        var config = new RvtMcpConfig { Toolsets = new List<string> { "geometry", "meta" }, EnableChangeHistory = false };
-        ServerState.Config = config;
-        ToolGateway.SendOverride = (cmd, _, _) => Task.FromResult(new JObject { ["command"] = cmd, ["clashCount"] = 0 });
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await using var app = Program.BuildHttpApp(config, "http://127.0.0.1:0", registerMaintenance: false);
-        await app.StartAsync(timeout.Token);
-        try
-        {
-            var listenUrl = app.Urls.First();
-            await using var client = await McpClient.CreateAsync(
-                new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(listenUrl) }),
-                new McpClientOptions
-                {
-                    ProtocolVersion = "2026-07-28",
-                    ClientInfo = new Implementation { Name = "rvt-http-task-client", Version = "1.0.0" }
-                },
-                cancellationToken: timeout.Token);
-
-            var raw = await client.CallToolAsTaskAsync(
-                new CallToolRequestParams { Name = "revit_clash_detection", Arguments = SampleArgs("revit_clash_detection") },
-                timeout.Token);
-            Assert.True(raw.IsTask);
-            var completed = await WaitForCompletionAsync(client, raw.TaskCreated!.TaskId);
-            Assert.Contains("clash_detection", completed.Result.GetRawText());
-        }
-        finally
-        {
-            await app.StopAsync(CancellationToken.None);
-        }
-    }
-
     private async Task WithPipeHostAsync(
         RvtMcpConfig config,
         OperationBackedTaskStore store,

@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Extensions.Skills;
 using Newtonsoft.Json;
 using RvtMcp.Plugin;
+using RvtMcp.Plugin.ToolBaker;
 
 namespace RvtMcp.Server.Prompts
 {
@@ -50,7 +51,8 @@ namespace RvtMcp.Server.Prompts
         internal const int MaxDescriptionLength = 500;
         internal const int MaxUserSkills = 50;
 
-        private static readonly Regex ValidNameRegex = new Regex("^[a-z0-9][a-z0-9-]{0,63}$", RegexOptions.Compiled);
+        // \A and \z match strictly start/end of string (unlike $, which in .NET also matches before trailing \n).
+        private static readonly Regex ValidNameRegex = new Regex(@"\A[a-z0-9][a-z0-9-]{0,63}\z", RegexOptions.CultureInvariant | RegexOptions.Compiled);
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "con", "prn", "aux", "nul",
@@ -108,7 +110,7 @@ namespace RvtMcp.Server.Prompts
                 error = "INVALID_ARGUMENT: skill name is required (lowercase letters, digits, hyphens; 1-64 chars, e.g. 'company-bep').";
                 return false;
             }
-            if (raw.IndexOf('\0') >= 0)
+            if (raw.Any(char.IsControl))
             {
                 error = "INVALID_ARGUMENT: skill name contains invalid control characters.";
                 return false;
@@ -165,7 +167,7 @@ namespace RvtMcp.Server.Prompts
         internal static IReadOnlyList<UserSkillRecord> ListAll()
         {
             var root = SkillsDirectory;
-            if (!Directory.Exists(root))
+            if (BakedToolStartupPolicy.HasUnsafeReparsePointOrError(root, out var rootExists) || !rootExists || !Directory.Exists(root))
                 return Array.Empty<UserSkillRecord>();
 
             string[] dirs;
@@ -321,7 +323,12 @@ namespace RvtMcp.Server.Prompts
                     return UserSkillMutationResult.Fail("INVALID_ARGUMENT: resolved skill path escapes the skills root.");
 
                 var filePath = Path.Combine(skillDir, "SKILL.md");
-                var existed = File.Exists(filePath);
+                if (BakedToolStartupPolicy.HasUnsafeReparsePointOrError(filePath, out var leafExists))
+                    return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill path contains a symlink or reparse point.");
+                if (leafExists && Directory.Exists(filePath))
+                    return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill target path is a directory.");
+
+                var existed = leafExists && File.Exists(filePath);
                 if (existed && !overwrite)
                     return UserSkillMutationResult.Fail($"CONFLICT: user skill '{normalizedName}' already exists. Pass overwrite=true to update it.");
 
@@ -379,7 +386,9 @@ namespace RvtMcp.Server.Prompts
                     return UserSkillMutationResult.Fail("INVALID_ARGUMENT: resolved skill path escapes the skills root.");
 
                 var filePath = Path.Combine(skillDir, "SKILL.md");
-                if (!File.Exists(filePath))
+                if (BakedToolStartupPolicy.HasUnsafeReparsePointOrError(filePath, out var leafExists))
+                    return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill path contains a symlink or reparse point.");
+                if (!leafExists || Directory.Exists(filePath) || !File.Exists(filePath))
                     return UserSkillMutationResult.Fail($"NOT_FOUND: user skill '{normalizedName}' does not exist.");
 
                 File.Delete(filePath);
@@ -422,7 +431,11 @@ namespace RvtMcp.Server.Prompts
             if (skillDir == null) return false;
 
             var filePath = Path.Combine(skillDir, "SKILL.md");
-            if (!File.Exists(filePath)) return false;
+            if (BakedToolStartupPolicy.HasUnsafeReparsePointOrError(filePath, out var leafExists)
+                || !leafExists
+                || Directory.Exists(filePath)
+                || !File.Exists(filePath))
+                return false;
 
             try
             {

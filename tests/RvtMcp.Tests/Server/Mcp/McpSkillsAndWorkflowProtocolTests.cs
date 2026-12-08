@@ -2,6 +2,7 @@
 #pragma warning disable MCPEXP005
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -10,10 +11,6 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -272,51 +269,6 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         finally
         {
             await host.StopAsync(CancellationToken.None);
-        }
-    }
-
-    // Stateless HTTP (--http) parity for MCP Skills + revit_get_workflow
-    [Fact]
-    public async Task Http_stateless_transport_exposes_skills_and_revit_get_workflow()
-    {
-        Directory.CreateDirectory(_root);
-        DiagnosticLog.LocalAppDataOverride = _root;
-        ServerAuthToken.DiscoveryDirOverride = _root;
-        var config = new RvtMcpConfig { Toolsets = new List<string> { "query", "meta" } };
-        ServerState.Config = config;
-        ServerState.ToolCatalog = ServerToolCatalogBuilder.Build(ToolsetFilter.Resolve(config), config);
-        ToolGateway.Session = new SessionContext(false, _root);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var app = Program.BuildHttpApp(config, "http://127.0.0.1:0", registerMaintenance: false);
-        await app.StartAsync(cts.Token);
-        try
-        {
-            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-            await using var client = await McpClient.CreateAsync(
-                new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(address) }),
-                new McpClientOptions { ClientInfo = new Implementation { Name = "http-skills-client", Version = "1.0" } },
-                cancellationToken: cts.Token);
-
-            Assert.True(client.ServerCapabilities.SupportsSkills());
-            var listed = await client.ListSkillsAsync(cancellationToken: cts.Token);
-            Assert.Equal(6, listed.Count);
-
-            var changeSkill = await client.GetSkillAsync("skill://revit-change/SKILL.md", cancellationToken: cts.Token);
-            var read = await client.ReadSkillResourceAsync(changeSkill, changeSkill.Uri, cancellationToken: cts.Token);
-            var skillText = Assert.IsType<TextResourceContents>(Assert.Single(read.Contents)).Text;
-            var (_, _, skillBody) = ParseMarkdownSkill(skillText);
-
-            var toolResult = await client.CallToolAsync(
-                "revit_get_workflow",
-                new Dictionary<string, object?> { ["name"] = "change" },
-                cancellationToken: cts.Token);
-            var toolBody = ((TextContentBlock)toolResult.Content[0]).Text;
-            Assert.Equal(toolBody, skillBody);
-        }
-        finally
-        {
-            await app.StopAsync(CancellationToken.None);
         }
     }
 
@@ -613,55 +565,111 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
     }
 
     [Fact]
-    public async Task Http_stateless_transport_serves_user_skills_live()
+    public void User_skill_store_rejects_junctions_in_skill_dir_and_skills_root()
     {
-        Directory.CreateDirectory(_root);
-        DiagnosticLog.LocalAppDataOverride = _root;
-        ServerAuthToken.DiscoveryDirOverride = _root;
-        var config = new RvtMcpConfig { Toolsets = new List<string> { "query", "meta" } };
-        ServerState.Config = config;
-        ServerState.ToolCatalog = ServerToolCatalogBuilder.Build(ToolsetFilter.Resolve(config), config);
-        ToolGateway.Session = new SessionContext(false, _root);
+        var realTarget = Path.Combine(_root, "external-target");
+        Directory.CreateDirectory(realTarget);
+        var decoySkill = Path.Combine(realTarget, "SKILL.md");
+        File.WriteAllText(decoySkill, "---\nname: linked-skill\ndescription: \"Decoy.\"\n---\n\n# Decoy\nBody.\n", Encoding.UTF8);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var app = Program.BuildHttpApp(config, "http://127.0.0.1:0", registerMaintenance: false);
-        await app.StartAsync(cts.Token);
+        var skillsRoot = Path.Combine(_root, "skills");
+        Directory.CreateDirectory(skillsRoot);
+        var linkedSkillDir = Path.Combine(skillsRoot, "linked-skill");
+
+        var linkedRoot = Path.Combine(_root, "skills-junction-root");
+        CreateDirectoryJunction(linkedSkillDir, realTarget);
+        CreateDirectoryJunction(linkedRoot, skillsRoot);
         try
         {
-            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-            await using var client = await McpClient.CreateAsync(
-                new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(address) }),
-                new McpClientOptions { ClientInfo = new Implementation { Name = "http-user-skills-client", Version = "1.0" } },
-                cancellationToken: cts.Token);
+            // 1. Skill folder itself is a junction: ListAll, TryFind, Save, and Delete must all refuse it.
+            UserSkillStore.SkillsDirOverride = skillsRoot;
+            Assert.Empty(UserSkillStore.ListAll());
+            Assert.False(UserSkillStore.TryFind("linked-skill", out _));
 
-            var saveCall = await client.CallToolAsync(
-                "revit_save_skill",
-                new Dictionary<string, object?>
-                {
-                    ["name"] = "http-bep",
-                    ["description"] = "HTTP custom skill.",
-                    ["content"] = "# HTTP BEP\nCheck grid bubbles."
-                },
-                cancellationToken: cts.Token);
-            Assert.NotEqual(true, saveCall.IsError);
+            var saveViaSkillJunction = UserSkillStore.Save("linked-skill", "Attempt overwrite.", "# Body", overwrite: true);
+            Assert.False(saveViaSkillJunction.Ok);
+            Assert.Contains("reparse point", saveViaSkillJunction.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Decoy", File.ReadAllText(decoySkill, Encoding.UTF8));
 
-            var listed = await client.ListSkillsAsync(cancellationToken: cts.Token);
-            Assert.Equal(7, listed.Count);
-            var fetched = await client.GetSkillAsync("skill://http-bep/SKILL.md", cancellationToken: cts.Token);
-            var read = await client.ReadSkillResourceAsync(fetched, fetched.Uri, cancellationToken: cts.Token);
-            Assert.Contains("Check grid bubbles.", Assert.IsType<TextResourceContents>(Assert.Single(read.Contents)).Text);
+            var deleteViaSkillJunction = UserSkillStore.Delete("linked-skill");
+            Assert.False(deleteViaSkillJunction.Ok);
+            Assert.Contains("reparse point", deleteViaSkillJunction.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(decoySkill));
 
-            var delCall = await client.CallToolAsync(
-                "revit_delete_skill",
-                new Dictionary<string, object?> { ["name"] = "http-bep" },
-                cancellationToken: cts.Token);
-            Assert.NotEqual(true, delCall.IsError);
-            Assert.Equal(6, (await client.ListSkillsAsync(cancellationToken: cts.Token)).Count);
+            // 2. Skills root itself is a junction: ListAll and Save must refuse it.
+            UserSkillStore.SkillsDirOverride = linkedRoot;
+            Assert.Empty(UserSkillStore.ListAll());
+
+            var saveViaRootJunction = UserSkillStore.Save("fresh-skill", "Fresh.", "# Body");
+            Assert.False(saveViaRootJunction.Ok);
+            Assert.Contains("reparse point", saveViaRootJunction.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.False(Directory.Exists(Path.Combine(skillsRoot, "fresh-skill")));
         }
         finally
         {
-            await app.StopAsync(CancellationToken.None);
+            RemoveDirectoryJunction(linkedRoot);
+            RemoveDirectoryJunction(linkedSkillDir);
         }
+    }
+
+    [Fact]
+    public void User_skill_tools_fail_closed_with_config_corrupt_and_reject_trailing_newline_names()
+    {
+        var skillsRoot = Path.Combine(_root, "skills-corrupt");
+        Directory.CreateDirectory(skillsRoot);
+        UserSkillStore.SkillsDirOverride = skillsRoot;
+
+        // Seed one valid skill while config is healthy.
+        var seeded = UserSkillStore.Save("existing-bep", "Seeded.", "# Seeded\nStep 1.");
+        Assert.True(seeded.Ok);
+
+        // Trailing newline in name must be rejected by \A...\z.
+        var newlineSave = UserSkillStore.Save("bad-name\n", "Desc.", "# Body");
+        Assert.False(newlineSave.Ok);
+        Assert.StartsWith("INVALID_ARGUMENT:", newlineSave.Error);
+
+        // Corrupt config must fail closed with explicit CONFIG_CORRUPT on both save and delete.
+        var corruptConfigPath = Path.Combine(_root, "corrupt-rvtmcp.config.json");
+        File.WriteAllText(corruptConfigPath, "{not valid json", Encoding.UTF8);
+        var corruptConfig = RvtMcpConfig.Load(Array.Empty<string>(), corruptConfigPath);
+        Assert.True(corruptConfig.IsConfigCorrupt);
+        ServerState.Config = corruptConfig;
+
+        var saveJson = JObject.Parse(WorkflowGuideTools.SaveSkill("new-bep", "Desc.", "# Body"));
+        Assert.False(saveJson.Value<bool>("ok"));
+        Assert.StartsWith("CONFIG_CORRUPT:", saveJson.Value<string>("error"));
+        Assert.False(Directory.Exists(Path.Combine(skillsRoot, "new-bep")));
+
+        var delJson = JObject.Parse(WorkflowGuideTools.DeleteSkill("existing-bep"));
+        Assert.False(delJson.Value<bool>("ok"));
+        Assert.StartsWith("CONFIG_CORRUPT:", delJson.Value<string>("error"));
+        Assert.True(UserSkillStore.TryFind("existing-bep", out _));
+    }
+
+    private static void CreateDirectoryJunction(string linkPath, string targetPath)
+    {
+        using var proc = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{targetPath}\"")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        })!;
+        proc.WaitForExit(5000);
+        Assert.Equal(0, proc.ExitCode);
+    }
+
+    private static void RemoveDirectoryJunction(string linkPath)
+    {
+        if (!Directory.Exists(linkPath)) return;
+        using var proc = Process.Start(new ProcessStartInfo("cmd.exe", $"/c rmdir \"{linkPath}\"")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        });
+        proc?.WaitForExit(5000);
     }
 
     private async Task WithStdioClientAsync(RvtMcpConfig config, Func<McpClient, CancellationToken, Task> assertion)

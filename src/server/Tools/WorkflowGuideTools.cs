@@ -111,6 +111,16 @@ namespace RvtMcp.Server
             var callCtx = TargetCallContext.Current;
             var clientName = callCtx?.ClientNameResolved == true ? callCtx.ClientName : ToolGateway.ClientName;
 
+            if (ServerState.Config?.IsConfigCorrupt == true)
+            {
+                PromptRequestLogging.LogSkillMutation("save", ok: false, sessionId, clientName);
+                return JsonConvert.SerializeObject(new
+                {
+                    ok = false,
+                    error = "CONFIG_CORRUPT: rvtmcp.config.json is unreadable or invalid JSON. Writes, send_code, ToolBaker, and skill edits are disabled until the configuration file is repaired or removed."
+                }, Formatting.Indented);
+            }
+
             if (ServerState.Config?.ReadOnlyOrDefault == true)
             {
                 PromptRequestLogging.LogSkillMutation("save", ok: false, sessionId, clientName);
@@ -160,6 +170,16 @@ namespace RvtMcp.Server
             var sessionId = PromptRequestLogging.CurrentSessionId ?? "stdio";
             var callCtx = TargetCallContext.Current;
             var clientName = callCtx?.ClientNameResolved == true ? callCtx.ClientName : ToolGateway.ClientName;
+
+            if (ServerState.Config?.IsConfigCorrupt == true)
+            {
+                PromptRequestLogging.LogSkillMutation("delete", ok: false, sessionId, clientName);
+                return JsonConvert.SerializeObject(new
+                {
+                    ok = false,
+                    error = "CONFIG_CORRUPT: rvtmcp.config.json is unreadable or invalid JSON. Writes, send_code, ToolBaker, and skill edits are disabled until the configuration file is repaired or removed."
+                }, Formatting.Indented);
+            }
 
             if (ServerState.Config?.ReadOnlyOrDefault == true)
             {
