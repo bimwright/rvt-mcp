@@ -140,6 +140,7 @@ private readonly List<JObject> WindowsWithoutModel = new List<JObject>();
 private DocumentState State(FakeDocument document, bool refresh=false) => _state;
 private static string Revision(DocumentState state) => "revision";
 private void IndexAndBaseline(DocumentState state) { Indexed=true; }
+private void SnapshotWarnings(DocumentState state) { }
 private void AttachExistingOpenIndexes(string activeScopeKey) { }
 public static object[] Run(FailureLedgerStore store, FailureModel model, bool oldStorageError) {
     var scope=new DispatchProbe { Store=store, _state=new DocumentState { Model=model },

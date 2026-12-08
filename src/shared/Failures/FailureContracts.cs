@@ -119,6 +119,9 @@ namespace RvtMcp.Failures
         public bool Complete { get; set; } = true;
         public bool TextTruncated { get; set; }
         public bool ResolutionsApplied { get; set; }
+        // A warning that existed before the operation (same definition, same elements or a subset): Revit posted it
+        // again at commit, but the operation did not cause it. Null, and not serialized, unless set.
+        public bool? PreExisting { get; set; }
     }
     public sealed class FailureIncident
     {

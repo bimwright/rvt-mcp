@@ -35,7 +35,10 @@ namespace RvtMcp.Failures
         {
             var all = (messages ?? Enumerable.Empty<FailureMessage>()).ToList();
             if (!complete || all.Any(m => m == null || !m.Complete || m.TextTruncated)) return Stop("FAILURE_CAPTURE_INCOMPLETE");
-            if (all.Count == 0) return new FailurePolicyResult { Action = "continue" };
+            // A warning that existed before the operation is not decided here; rules and grants cover only new ones.
+            bool preExisting = all.Any(IsPreExisting);
+            all = all.Where(m => !IsPreExisting(m)).ToList();
+            if (all.Count == 0) return new FailurePolicyResult { Action = "continue", Reason = preExisting ? "pre_existing_warnings" : null };
             if (all.Any(m => m.Severity != "Warning" || string.IsNullOrEmpty(m.DefinitionId)))
                 return Stop("REVIT_FAILURE_ROLLED_BACK");
             // The opt-in covers warnings only, after completeness and severity validation.
@@ -90,6 +93,10 @@ namespace RvtMcp.Failures
                 && g.ExpiresUtc > (now ?? DateTimeOffset.UtcNow));
             return grant == null ? Stop("REVIT_OPERATION_REQUIRES_USER")
                 : new FailurePolicyResult { Action = "continue", Reason = "accepted_dialog", GrantIds = new List<string> { grant.GrantId } };
+        }
+        public static bool IsPreExisting(FailureMessage message)
+        {
+            return message != null && message.Severity == "Warning" && message.PreExisting == true;
         }
         private static FailurePolicyResult Stop(string reason) { return new FailurePolicyResult { Action = "rollback", Reason = reason }; }
     }

@@ -51,6 +51,10 @@ Changes queued since `v2.5.3`.
 - The ToolBaker 30-day usage score no longer drops recent runs on a day-first locale (he-IL, en-GB). Run timestamps were parsed into a `DateTime`, written back month-first and read again with the current culture, so a run from today counted as months old or was skipped, and `revit_list_baked_tools` listed baked tools in the wrong order. Timestamps are now kept as stored and parsed with the invariant culture. Fixes [#110](https://github.com/bimwright/rvt-mcp/issues/110).
 - Follow-up hardening for JSON timestamp handling: `BakeDb`, `BakedToolRegistry` (`compat_map`), `AcceptBakeSuggestionHandler`, `SuggestionProposer`, `CreateBakeIssueDraftHandler`, and `SessionLogHistoryLoader` now keep stored ISO 8601 strings verbatim via `DateParseHandling.None` and parse timestamps with `CultureInfo.InvariantCulture`.
 
+### Controlled failures
+
+- A warning that already existed in the model no longer rolls back a valid write. When a write touches an element of an existing warning (a duplicate Mark shared with other elements, for example), Revit posts that warning again at commit, and the default `rollback` policy undid the write for it: the baseline of existing warnings was recorded but never compared. Each write now reads the model's warnings first; a posted warning with the same definition and the same elements, or a subset of them, is recorded as `pre_existing_warnings` and listed in `_operation.preExistingWarnings` instead of being decided by the policy. New warnings, errors and incomplete captures are unchanged. Fixes [#118](https://github.com/bimwright/rvt-mcp/issues/118).
+
 ## v2.5.3 - 2026-12-06
 
 Security hardening, parameter unit conversion fixes, inline view-image capture, startup crash fixes, and public docs standardization.
