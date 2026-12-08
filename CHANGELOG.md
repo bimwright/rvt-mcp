@@ -38,7 +38,7 @@ Changes queued since `v2.5.3`.
 
 ### MCP 2026-07-28, Tasks, and Skills
 
-- Upgrade `ModelContextProtocol` to `2.4.0` (MCP `2026-07-28` while staying compatible with `2025-11-25` clients) on the `stdio`-only server, adding `ModelContextProtocol.Extensions.Tasks` and `ModelContextProtocol.Extensions.Skills`.
+- Upgrade `ModelContextProtocol` to `2.4.1` (MCP `2026-07-28` while staying compatible with `2025-11-25` clients) on the `stdio`-only server, adding `ModelContextProtocol.Extensions.Tasks` and `ModelContextProtocol.Extensions.Skills`.
 - Add opt-in MCP Tasks (SEP-2663) backed by the local operation ledger for `revit_clash_detection`, `revit_batch_export_sheets`, `revit_export_ifc`, and `revit_export_nwc`, with fast completion wakeup (`TerminalSignal`), honest post-dispatch cancellation reporting, and completion-based TTL retention.
 - Add bundled MCP Skills (6 workflows led by `skill://revit-change/SKILL.md`), read-only `revit_get_workflow` fallback in `meta`, and user-defined Markdown skills stored under `%LOCALAPPDATA%\Bimwright\rvt-mcp\skills\<name>\SKILL.md` (`revit_save_skill`, `revit_delete_skill`) with reparse-point/junction rejection, control-character name validation, and `CONFIG_CORRUPT` / `--read-only` fail-closed guards.
 - Add Layer 1 passive adoption logging (`[McpSession]`, `[Skills]`, `[Workflows]`, `[Tasks]`) in `DiagnosticLog`.
