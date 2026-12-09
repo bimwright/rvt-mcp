@@ -87,6 +87,7 @@ namespace RvtMcp.Plugin.Views
                 && incident.OmittedElementCount == 0 && incident.Messages != null
                 && incident.Messages.Count > 0 && incident.MessageCount == incident.Messages.Count
                 && incident.RevitYear >= 2022 && !string.IsNullOrWhiteSpace(incident.OperationContext)
+                && incident.Messages.Any(m => !FailurePolicy.IsPreExisting(m))
                 && incident.Messages.All(m => m.Complete && !m.TextTruncated && !m.ResolutionsApplied
                     && m.Severity == "Warning" && Guid.TryParse(m.DefinitionId, out _));
         }
@@ -94,7 +95,9 @@ namespace RvtMcp.Plugin.Views
         internal static List<FailureRule> WarningConstraints(FailureIncident incident)
         {
             if (!CanAcceptWarning(incident)) throw new InvalidOperationException("security.failure.warningOnly");
-            return incident.Messages.GroupBy(m => m.DefinitionId, StringComparer.OrdinalIgnoreCase)
+            return incident.Messages
+                .Where(m => !FailurePolicy.IsPreExisting(m))
+                .GroupBy(m => m.DefinitionId, StringComparer.OrdinalIgnoreCase)
                 .Select(group => new FailureRule {
                     ModelScopeKey = incident.ModelScopeKey,
                     DefinitionId = group.Key,

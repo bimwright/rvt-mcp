@@ -85,6 +85,22 @@ namespace RvtMcp.Tests
             Assert.False(FailureIssuesPresentation.CanAcceptWarning(incident));
         }
 
+        [Fact]
+        public void Pre_existing_warnings_are_excluded_from_warning_rules_and_sole_pre_existing_incidents_cannot_create_rules()
+        {
+            var mixed = Incident();
+            mixed.Messages[0].PreExisting = true;
+            Assert.True(FailureIssuesPresentation.CanAcceptWarning(mixed));
+            var rules = FailureIssuesPresentation.WarningConstraints(mixed);
+            var rule = Assert.Single(rules);
+            Assert.Equal(mixed.Messages[1].DefinitionId, rule.DefinitionId);
+            Assert.Equal(1, rule.MaxCount);
+            Assert.Equal(mixed.Messages[1].ExistingElementIds, rule.ExistingElementIds);
+
+            mixed.Messages[1].PreExisting = true;
+            Assert.False(FailureIssuesPresentation.CanAcceptWarning(mixed));
+        }
+
         [Theory]
         [InlineData("partial", "rework")]
         [InlineData("unknown", "abandon")]
