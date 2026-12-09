@@ -360,6 +360,7 @@ namespace RvtMcp.Plugin.Failures
             internal readonly int ElementIndexLimit;
             private readonly Dictionary<string, BeforeEditElementIndex> _beforeIndexes = new Dictionary<string, BeforeEditElementIndex>(StringComparer.Ordinal);
             private readonly Dictionary<string, FailureElementIndexStatus> _elementIndexStatuses = new Dictionary<string, FailureElementIndexStatus>(StringComparer.Ordinal);
+            private readonly Dictionary<string, WarningBaseline> _warningBaselines = new Dictionary<string, WarningBaseline>(StringComparer.Ordinal);
             internal readonly bool IsRead;
             private readonly bool _opensModel;
             internal bool Stopped, Cancelled, BatchRolledBack, AnyCommitted, NativeCommitted, StorageFailed, Persisted, ExecutionStarted;
@@ -438,6 +439,7 @@ namespace RvtMcp.Plugin.Failures
                             if (!Stopped)
                             {
                                 IndexAndBaseline(state);
+                                SnapshotWarnings(state);
                                 AttachExistingOpenIndexes(state.Model.ModelScopeKey);
                             }
                         }
@@ -534,6 +536,21 @@ namespace RvtMcp.Plugin.Failures
                     }
                 }
                 _ = indexed;
+            }
+
+            // The model's warnings before this operation, taken for every write (the baseline incident above is recorded
+            // once per document). A warning Revit posts again at commit with the same definition and the same elements,
+            // or a subset of them, existed before this call and is not decided by the warning policy.
+            private void SnapshotWarnings(DocumentState state)
+            {
+                var baseline = new WarningBaseline();
+                foreach (var warning in state.Document.GetWarnings())
+                {
+                    if (baseline.Count >= WarningBaseline.MaxWarnings) break;
+                    baseline.Add(warning.GetFailureDefinitionId().Guid.ToString(),
+                        warning.GetFailingElements().Concat(warning.GetAdditionalElements()).Select(RevitCompat.GetId));
+                }
+                _warningBaselines[state.Model.ModelScopeKey] = baseline;
             }
 
             internal FailureIncident NewIncident(DocumentState state, string source, string transaction, string status = "open", string action = "rolled_back")
@@ -656,16 +673,20 @@ namespace RvtMcp.Plugin.Failures
                         incident.Messages.Add(message);
                     }
                     bool openingWarnings = OpenPath != null && incident.Messages.All(m => m.Severity == "Warning") && incident.Complete;
+                    if (OpenPath == null && _warningBaselines.TryGetValue(state.Model.ModelScopeKey, out var warningBaseline))
+                        warningBaseline.MarkPreExisting(incident.Messages);
+                    bool preExistingOnly = OpenPath == null && incident.Complete && incident.Messages.Count > 0 && incident.Messages.All(FailurePolicy.IsPreExisting);
                     var accumulated = Incidents.Where(i => i.ModelScopeKey == incident.ModelScopeKey && i.OperationContext == incident.OperationContext
                         && (i.State == "accepted_by_rule" || i.State == "accepted_once" || i.State == "accepted_by_policy")).SelectMany(i => i.Messages).Concat(incident.Messages);
                     var policy = openingWarnings ? new FailurePolicyResult { Action = "continue", Reason = "opened_with_warnings" }
+                        : preExistingOnly ? new FailurePolicyResult { Action = "continue", Reason = "pre_existing_warnings" }
                         : FailurePolicy.Evaluate(accumulated, incident.Complete, state.Model.ModelScopeKey, Year,
                             incident.OperationContext, Operation.RequestHash, incident.DocumentRevision, Store.GetRules(state.Model.ModelScopeKey), Store.GetGrants(state.Model.ModelScopeKey),
                             warningPolicy: Operation.WarningPolicy);
                     incident.RuleIds = policy.RuleIds; incident.GrantIds = policy.GrantIds;
-                    incident.State = policy.Action == "continue" ? (openingWarnings ? "observed" : policy.Reason == "accepted_by_policy" ? "accepted_by_policy"
+                    incident.State = policy.Action == "continue" ? (openingWarnings || preExistingOnly ? "observed" : policy.Reason == "accepted_by_policy" ? "accepted_by_policy"
                         : policy.RuleIds.Count == 0 && policy.GrantIds.Count > 0 ? "accepted_once" : "accepted_by_rule") : "open";
-                    incident.Action = policy.Action == "continue" ? (openingWarnings ? "opened_with_warnings" : "accepted_warning") : "rolled_back";
+                    incident.Action = policy.Action == "continue" ? (openingWarnings ? "opened_with_warnings" : preExistingOnly ? "pre_existing_warnings" : "accepted_warning") : "rolled_back";
                     stage = "record_incident";
                     Record(incident, policy.GrantIds);
                     if (policy.Action != "continue" || StorageFailed)
@@ -772,10 +793,12 @@ namespace RvtMcp.Plugin.Failures
             {
                 // Existing model warnings stay in the ledger but are not a failure of this call.
                 var baselineIds = new HashSet<string>(Incidents.Where(i => i.Source == "baseline").Select(i => i.IncidentId));
-                var own = Incidents.Where(i => i.Source != "baseline").ToList();
+                // Warnings Revit posted again for this call's commit but that existed before it are reported apart.
+                var preExisting = Incidents.Where(i => i.Source != "baseline").SelectMany(i => i.Messages).Where(FailurePolicy.IsPreExisting).ToList();
+                var own = Incidents.Where(i => i.Source != "baseline" && i.Action != "pre_existing_warnings").ToList();
                 if (own.Count > 0 || Stopped)
                 {
-                    var messages = own.SelectMany(i => i.Messages).ToList();
+                    var messages = own.SelectMany(i => i.Messages).Where(m => !FailurePolicy.IsPreExisting(m)).ToList();
                     // Review status describes the recorded outcome; it never locks later commands.
                     bool needsReview = Operation.RequiresReview || StorageFailed
                         || ErrorCode == "FAILURE_STORAGE_FAILED" || ErrorCode == "FAILURE_CAPTURE_INCOMPLETE"
@@ -841,6 +864,11 @@ namespace RvtMcp.Plugin.Failures
                 }
                 if (baselineIds.Count > 0 && envelope["_operation"] is JObject operation)
                     operation["baselineIncidentId"] = baselineIds.First();
+                if (preExisting.Count > 0 && envelope["_operation"] is JObject withPreExisting)
+                    withPreExisting["preExistingWarnings"] = new JArray(preExisting.GroupBy(m => m.DefinitionId).Take(20).Select(g => new JObject
+                    { ["failureDefinitionId"] = g.Key, ["count"] = g.Count(),
+                        ["description"] = (g.First().Description ?? "").Substring(0, Math.Min(320, (g.First().Description ?? "").Length)),
+                        ["sampleElementIds"] = new JArray(g.SelectMany(m => m.FailingElementIds.Concat(m.AdditionalElementIds)).Distinct().Take(20)) }));
                 // Windows without a Revit event that have no incident: model not certain, or past the per-operation cap.
                 if (windowExtras && envelope["_operation"] is JObject windowReceipt)
                 {

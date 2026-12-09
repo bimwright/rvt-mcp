@@ -49,6 +49,7 @@
     <Compile Include="..\shared\Failures\FailureElementIndex.cs" Link="Shared\Failures\FailureElementIndex.cs" />
     <Compile Include="..\shared\Failures\FailureCompletion.cs" Link="Shared\Failures\FailureCompletion.cs" />
     <Compile Include="..\shared\Failures\FailurePolicy.cs" Link="Shared\Failures\FailurePolicy.cs" />
+    <Compile Include="..\shared\Failures\WarningBaseline.cs" Link="Shared\Failures\WarningBaseline.cs" />
     <Compile Include="..\shared\Failures\FailureCapture.cs" Link="Shared\Failures\FailureCapture.cs" />
     <Compile Include="..\shared\Failures\FailureLedgerStore.cs" Link="Shared\Failures\FailureLedgerStore.cs" />
     <Compile Include="..\shared\Failures\RevitMessageCatalogModel.cs" Link="Shared\Failures\RevitMessageCatalogModel.cs" />

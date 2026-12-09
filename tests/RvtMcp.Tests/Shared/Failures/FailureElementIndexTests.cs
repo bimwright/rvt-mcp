@@ -280,6 +280,7 @@ readonly List<FailureIncident> Incidents = new List<FailureIncident>();
 readonly Dictionary<string, BeforeEditElementIndex> _beforeIndexes = new Dictionary<string, BeforeEditElementIndex>(StringComparer.Ordinal);
 readonly Dictionary<string, FailureElementIndexStatus> _elementIndexStatuses = new Dictionary<string, FailureElementIndexStatus>(StringComparer.Ordinal);
 readonly HashSet<string> _snapshotKeys = new HashSet<string>();
+readonly Dictionary<string, WarningBaseline> _warningBaselines = new Dictionary<string, WarningBaseline>(StringComparer.Ordinal);
 readonly RequestInfo Request = new RequestInfo();
 readonly DialogBuffer UserDialogs = new DialogBuffer();
 readonly Stack<bool> GroupStates = new Stack<bool>();

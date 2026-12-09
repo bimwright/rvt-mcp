@@ -75,7 +75,7 @@ namespace RvtMcp.Failures
                 var message = new FailureMessage { DefinitionId = original.DefinitionId, Description = SafeText(original.Description),
                     Severity = original.Severity, Source = original.Source, TransactionKey = original.TransactionKey, Cycle = original.Cycle,
                     Sequence = original.Sequence, Complete = original.Complete, TextTruncated = original.TextTruncated || (original.Description?.Length ?? 0) > MaxText,
-                    ResolutionsApplied = original.ResolutionsApplied };
+                    ResolutionsApplied = original.ResolutionsApplied, PreExisting = original.PreExisting };
                 // Text alone is not identity. Dedup only exact cross-adapter observations with native cycle evidence.
                 string key = null;
                 if (!string.IsNullOrEmpty(message.TransactionKey) && !string.IsNullOrEmpty(message.Cycle) && message.Sequence.HasValue

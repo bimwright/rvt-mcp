@@ -80,6 +80,64 @@ public class WarningPolicyProcessingTests : IDisposable
         Assert.Contains("rule", nextStep);
     }
 
+    // A warning that existed before the write (a duplicate Mark, say) is posted again when the write touches one of
+    // its elements. The default rollback policy used to undo the valid write for it.
+    [Theory]
+    [InlineData("rollback")]
+    [InlineData("accept-and-log")]
+    public void A_warning_that_existed_before_the_write_does_not_roll_it_back(string policy)
+    {
+        var values = RunPreExisting(policy, "same_or_superset", completeIndex: true, out var store);
+        Assert.Equal("Continue", values[0]);
+        Assert.True((bool)values[1]);
+        var incident = Assert.Single(store.Query(new FailureRecordQuery { OperationId = (string)values[2], IncludeDetails = true }).Records);
+        Assert.Equal("observed", incident.State);
+        Assert.Equal("pre_existing_warnings", incident.Action);
+        Assert.True(Assert.Single(incident.Messages).PreExisting);
+        var receipt = JObject.Parse((string)values[3]);
+        Assert.Null(receipt["_failure"]);
+        var reported = Assert.Single((JArray)receipt["_operation"]!["preExistingWarnings"]!);
+        Assert.Equal("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9", reported.Value<string>("failureDefinitionId"));
+        Assert.Equal(new long[] { 11 }, reported["sampleElementIds"]!.Values<long>());
+    }
+
+    [Theory]
+    [InlineData("other_elements")]
+    [InlineData("other_definition")]
+    [InlineData("none")]
+    public void A_warning_the_write_caused_still_rolls_back(string baseline)
+    {
+        var values = RunPreExisting("rollback", baseline, completeIndex: true, out var store);
+        Assert.Equal("ProceedWithRollBack", values[0]);
+        Assert.False((bool)values[1]);
+        var incident = Assert.Single(store.Query(new FailureRecordQuery { OperationId = (string)values[2], IncludeDetails = true }).Records);
+        Assert.Equal("open", incident.State);
+        Assert.Equal("rolled_back", incident.Action);
+        Assert.Null(Assert.Single(incident.Messages).PreExisting);
+        var receipt = JObject.Parse((string)values[3]);
+        Assert.NotNull(receipt["_failure"]);
+        Assert.Null(receipt["_operation"]!["preExistingWarnings"]);
+    }
+
+    [Fact]
+    public void An_incomplete_element_index_still_rolls_back_a_pre_existing_warning()
+    {
+        var values = RunPreExisting("rollback", "same_or_superset", completeIndex: false, out var store);
+        Assert.Equal("ProceedWithRollBack", values[0]);
+        Assert.False((bool)values[1]);
+        var incident = Assert.Single(store.Query(new FailureRecordQuery { OperationId = (string)values[2], IncludeDetails = true }).Records);
+        Assert.Equal("open", incident.State);
+        Assert.Null(Assert.Single(incident.Messages).PreExisting);
+    }
+
+    private object[] RunPreExisting(string policy, string baseline, bool completeIndex, out FailureLedgerStore store)
+    {
+        store = new FailureLedgerStore(Db);
+        var model = store.ResolveModel(new FailureModelIdentity { PhysicalKey = "fixture", ModelKey = "fixture", Title = "Fixture model" });
+        var method = Run.Value.DeclaringType!.GetMethod("RunPreExisting")!;
+        return (object[])method.Invoke(null, new object[] { store, model, policy, baseline, completeIndex })!;
+    }
+
     private static MethodInfo Compile([CallerFilePath] string file = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "..", ".."));
@@ -138,6 +196,7 @@ readonly int ElementIndexLimit=FailureElementIndex.DefaultLimit;
 readonly Dictionary<string,BeforeEditElementIndex> _beforeIndexes=new Dictionary<string,BeforeEditElementIndex>(StringComparer.Ordinal);
 readonly Dictionary<string,FailureElementIndexStatus> _elementIndexStatuses=new Dictionary<string,FailureElementIndexStatus>(StringComparer.Ordinal);
 readonly HashSet<string> _snapshotKeys=new HashSet<string>(),UncertainModels=new HashSet<string>();
+readonly Dictionary<string,WarningBaseline> _warningBaselines=new Dictionary<string,WarningBaseline>(StringComparer.Ordinal);
 readonly RequestInfo Request=new RequestInfo();
 readonly DialogBuffer UserDialogs=new DialogBuffer();
 int _capturedMessages,_capturedReferences,_capturedBytes,_cycle;
@@ -155,6 +214,28 @@ public static string ReceiptForAcceptedDialog() {
  probe.Operation.Outcome="committed";
  probe.Incidents.Add(new FailureIncident {Source="dialog",State="accepted_by_rule"});
  var receipt=new JObject();probe.Enrich(receipt);return receipt.ToString();
+}
+// baseline: the model's warnings before the write. The fixture warning is posted for element 11.
+public static object[] RunPreExisting(FailureLedgerStore store,FailureModel model,string policy,string baseline,bool completeIndex) {
+ var probe=new Probe {Store=store,_state=new DocumentState {Model=model}};
+ probe.Operation.WarningPolicy=policy;
+ probe.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
+ if(completeIndex) {
+  probe._state.ElementIndex.EnsureIndexed(probe.ElementIndexLimit,()=>2,()=>new long[]{11,12});
+  probe._beforeIndexes[model.ModelScopeKey]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
+ }
+ var before=new WarningBaseline();
+ if(baseline=="same_or_superset") before.Add("CF531A66-C854-4E14-BB9B-FD5B6A48E5C9",new long[]{11,12});
+ if(baseline=="other_elements") before.Add("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",new long[]{12});
+ if(baseline=="other_definition") before.Add("b4176cef-6086-45a8-a066-c3fd424c9412",new long[]{11,12});
+ probe._warningBaselines[model.ModelScopeKey]=before;
+ var accessor=new FailuresAccessor {Failure=new NativeFailure {Severity=FailureSeverity.Warning}};
+ var result=probe.Process(accessor,"preprocessor");
+ probe.Operation.Execution="completed";probe.Operation.Outcome=result==FailureProcessingResult.Continue?"committed":"rolled_back";
+ probe.Operation.MutationApplied=result==FailureProcessingResult.Continue;
+ var receipt=new JObject { ["success"]=result==FailureProcessingResult.Continue };
+ probe.Enrich(receipt);
+ return new object[]{result.ToString(),accessor.Deleted,probe.Operation.OperationId,receipt.ToString()};
 }
 public static object[] Run(FailureLedgerStore store,FailureModel model,string policy,string severity,bool incomplete) {
  var probe=new Probe {Store=store,_state=new DocumentState {Model=model}};
