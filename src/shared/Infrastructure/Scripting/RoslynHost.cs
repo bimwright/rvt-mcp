@@ -151,6 +151,7 @@ namespace RvtMcp.Plugin
             {
                 if (_bridge != null) return _bridge;
 #if NETFRAMEWORK
+                PrivateDependencyResolver.Register(Path.GetDirectoryName(typeof(RoslynHost).Assembly.Location));
                 _bridge = typeof(RoslynBridge);
 #else
                 var self = typeof(RoslynHost).Assembly;

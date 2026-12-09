@@ -48,6 +48,7 @@ namespace RvtMcp.Plugin
 
         public Result OnStartup(UIControlledApplication application)
         {
+            PrivateDependencyResolver.Register(System.IO.Path.GetDirectoryName(typeof(App).Assembly.Location));
             AuthToken.RevitVersion = "2022";
             AuthToken.RevitBuild = application.ControlledApplication.VersionBuild;
             AuthToken.RevitLanguage = application.ControlledApplication.Language.ToString();

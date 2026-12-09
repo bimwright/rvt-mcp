@@ -103,7 +103,7 @@ namespace RvtMcp.Plugin.Handlers
             }
             catch (Exception ex)
             {
-                return Fail($"Error: {ex.Message}");
+                return Fail($"Error: {FormatExceptionChain(ex)}");
             }
         }
 
@@ -126,8 +126,21 @@ namespace RvtMcp.Plugin.Handlers
                 Failures.FailureControl.NotifyCompileFailed();
                 // A compiler that cannot load is a host problem, not bad input (issue #68).
                 var unavailable = RoslynHost.CompilerUnavailable(ex);
-                return Fail(unavailable != null ? unavailable.ErrorCode + ": " + unavailable.Message : ScriptErrorCodes.InputInvalid + ": " + ex.Message);
+                return Fail(unavailable != null ? unavailable.ErrorCode + ": " + unavailable.Message : ScriptErrorCodes.InputInvalid + ": " + FormatExceptionChain(ex));
             }
+        }
+
+        private static string FormatExceptionChain(Exception ex)
+        {
+            if (ex.InnerException == null) return ex.Message;
+            var parts = new List<string>();
+            for (var current = ex; current != null && parts.Count < 6; current = current.InnerException)
+            {
+                if ((current is AggregateException || current is TargetInvocationException) && current.InnerException != null)
+                    continue;
+                parts.Add(current.GetType().Name + ": " + current.Message);
+            }
+            return string.Join(" -> ", parts);
         }
 
         internal CommandResult ExecuteEnhanced(UIApplication app, ScriptInput input, IReadOnlyList<ScriptModuleRevision> modules, ScriptExecutionState state = null)

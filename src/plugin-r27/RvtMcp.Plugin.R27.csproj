@@ -33,7 +33,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <!-- Pinned to 13.0.3 (2026-12-09): Revit 2022-2027 preload older Newtonsoft.Json (11.0.2 on R22; 13.0.1 on R24/R26/R27).
+         13.0.4 added JToken.ToString(Formatting), which binds single-arg ToString(Formatting) calls in plugin IL and throws MissingMethodException inside Revit. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
     <!-- Pin patched native SQLite without changing managed assembly bindings. -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
