@@ -48,6 +48,7 @@ namespace RvtMcp.Plugin.Failures
         internal static bool IsResetting { get; private set; }
         private static int Year { get { int.TryParse(AuthToken.RevitVersion, out var year); return year; } }
         public static bool IsStopped { get { return Active != null && Active.Stopped; } }
+        public static bool IsInBatch { get { return Active != null && Active.GroupStates.Count > 0; } }
 
         private static string ProcessIdentity(Process process)
         {
@@ -544,11 +545,29 @@ namespace RvtMcp.Plugin.Failures
             private void SnapshotWarnings(DocumentState state)
             {
                 var baseline = new WarningBaseline();
-                foreach (var warning in state.Document.GetWarnings())
+                try
                 {
-                    if (baseline.Count >= WarningBaseline.MaxWarnings) break;
-                    baseline.Add(warning.GetFailureDefinitionId().Guid.ToString(),
-                        warning.GetFailingElements().Concat(warning.GetAdditionalElements()).Select(RevitCompat.GetId));
+                    var warnings = state.Document.GetWarnings();
+                    if (warnings != null)
+                    {
+                        foreach (var warning in warnings)
+                        {
+                            if (baseline.Count >= WarningBaseline.MaxWarnings) break;
+                            try
+                            {
+                                baseline.Add(warning.GetFailureDefinitionId().Guid.ToString(),
+                                    warning.GetFailingElements().Concat(warning.GetAdditionalElements()).Select(RevitCompat.GetId));
+                            }
+                            catch
+                            {
+                                // A partial snapshot matches fewer warnings, never more.
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    App.DebugLog("Warning baseline snapshot failed for " + Request.CommandName + ": " + ex.GetType().Name + ": " + ex.Message);
                 }
                 _warningBaselines[state.Model.ModelScopeKey] = baseline;
             }
@@ -640,8 +659,8 @@ namespace RvtMcp.Plugin.Failures
                         try { message.Severity = failure.GetSeverity().ToString(); } catch { message.Complete = false; }
                         try { message.DefinitionId = failure.GetFailureDefinitionId().Guid.ToString(); } catch { message.Complete = false; }
                         try { var description = failure.GetDescriptionText(); message.Description = Bounded(description); message.TextTruncated = description?.Length > 4096; message.Complete &= !message.TextTruncated; } catch { message.Complete = false; }
-                        try { CaptureIds(failure.GetFailingElementIds(), message.FailingElementIds, refs, incident); } catch { message.Complete = false; }
-                        try { CaptureIds(failure.GetAdditionalElementIds(), message.AdditionalElementIds, refs, incident); } catch { message.Complete = false; }
+                        try { CaptureIds(failure.GetFailingElementIds(), message.FailingElementIds, refs, incident, message); } catch { message.Complete = false; }
+                        try { CaptureIds(failure.GetAdditionalElementIds(), message.AdditionalElementIds, refs, incident, message); } catch { message.Complete = false; }
                         if (OpenPath != null)
                             message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct().ToList();
                         else if (_beforeIndexes.TryGetValue(state.Model.ModelScopeKey, out var before) && before.IsComplete)
@@ -718,12 +737,12 @@ namespace RvtMcp.Plugin.Failures
                 }
             }
 
-            private void CaptureIds(ICollection<ElementId> ids, List<long> result, HashSet<long> all, FailureIncident incident)
+            private void CaptureIds(ICollection<ElementId> ids, List<long> result, HashSet<long> all, FailureIncident incident, FailureMessage message)
             {
                 foreach (var elementId in ids)
                 {
                     var id = RevitCompat.GetId(elementId);
-                    if (_capturedReferences >= 50000) { incident.Complete = false; incident.OmittedElementCount++; continue; }
+                    if (_capturedReferences >= 50000) { incident.Complete = false; message.Complete = false; incident.OmittedElementCount++; continue; }
                     _capturedReferences++; all.Add(id); result.Add(id);
                 }
             }
@@ -793,9 +812,10 @@ namespace RvtMcp.Plugin.Failures
             {
                 // Existing model warnings stay in the ledger but are not a failure of this call.
                 var baselineIds = new HashSet<string>(Incidents.Where(i => i.Source == "baseline").Select(i => i.IncidentId));
+                var preExistingOnlyIds = new HashSet<string>(Incidents.Where(i => i.Action == "pre_existing_warnings" && i.Persistence == "recorded").Select(i => i.IncidentId));
                 // Warnings Revit posted again for this call's commit but that existed before it are reported apart.
                 var preExisting = Incidents.Where(i => i.Source != "baseline").SelectMany(i => i.Messages).Where(FailurePolicy.IsPreExisting).ToList();
-                var own = Incidents.Where(i => i.Source != "baseline" && i.Action != "pre_existing_warnings").ToList();
+                var own = Incidents.Where(i => i.Source != "baseline" && !(i.Action == "pre_existing_warnings" && i.Persistence == "recorded")).ToList();
                 if (own.Count > 0 || Stopped)
                 {
                     var messages = own.SelectMany(i => i.Messages).Where(m => !FailurePolicy.IsPreExisting(m)).ToList();
@@ -825,13 +845,13 @@ namespace RvtMcp.Plugin.Failures
                     var failureReceipt = new JObject
                     {
                         ["schemaVersion"] = 1, ["operationId"] = Operation.OperationId,
-                        ["incidentIds"] = new JArray(Operation.IncidentIds.Where(id => !baselineIds.Contains(id)).Distinct().Take(100)),
+                        ["incidentIds"] = new JArray(Operation.IncidentIds.Where(id => !baselineIds.Contains(id) && !preExistingOnlyIds.Contains(id)).Distinct().Take(100)),
                         ["modelScopeKey"] = receiptModelKey,
                         ["action"] = Operation.Outcome, ["mutationApplied"] = Operation.MutationApplied,
                         ["gate"] = "open", ["requiresReview"] = needsReview, ["warningPolicy"] = Operation.WarningPolicy,
                         ["persistence"] = StorageFailed ? "failed" : "recorded",
                         ["complete"] = Operation.Complete && own.All(i => i.Complete),
-                        ["messageCount"] = own.Sum(i => i.MessageCount), ["observationCoverage"] = Operation.ObservationCoverage,
+                        ["messageCount"] = own.Sum(i => Math.Max(0, i.MessageCount - i.Messages.Count(FailurePolicy.IsPreExisting))), ["observationCoverage"] = Operation.ObservationCoverage,
                         ["groups"] = groups,
                         ["captureErrors"] = new JArray(own.Where(i => i.Action == "capture_failed").Take(10).Select(i => new JObject
                         { ["incidentId"] = i.IncidentId, ["description"] = FailureCapture.SafeText(i.NativeContextDescription, 512) })),

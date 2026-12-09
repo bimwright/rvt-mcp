@@ -84,6 +84,10 @@ namespace Autodesk.Revit.DB {
   public bool IsTemplate; public bool CropBoxActive; public BoundingBoxXYZ CropBox;
   public void HideElements(ICollection<ElementId> ids)=>throw new InvalidOperationException("Nothing is hidden on an uncropped view.");
  }
+ public class ViewSheet:View {}
+ public class TableView:View {}
+ public class ViewSchedule:TableView {}
+ public class View3D:View {}
  public enum CheckoutStatus { OwnedByCurrentUser, NotOwned }
  public static class WorksharingUtils { public static CheckoutStatus GetCheckoutStatus(Document doc,ElementId id)=>CheckoutStatus.NotOwned; }
  public enum TransactionStatus { Started,Committed,RolledBack }
@@ -123,6 +127,14 @@ namespace Autodesk.Revit.DB {
  }
 }
 namespace Autodesk.Revit.UI { public class UIDocument { public Document Document; public View ActiveView; } public class UIApplication { public UIDocument ActiveUIDocument; } }
+namespace RvtMcp.Plugin.Failures {
+ public static class FailureControl {
+  public static bool IsStopped => false;
+  public static bool IsInBatch => false;
+  public static IDisposable BeginBatch() => null;
+  public static void NotifyBatchRolledBack() {}
+ }
+}
 namespace RvtMcp.Plugin {
  public interface IRevitCommand {}
  public class CommandResult { public bool Success;public string Error;public object Data;

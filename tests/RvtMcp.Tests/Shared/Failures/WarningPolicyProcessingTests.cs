@@ -130,6 +130,70 @@ public class WarningPolicyProcessingTests : IDisposable
         Assert.Null(Assert.Single(incident.Messages).PreExisting);
     }
 
+    [Fact]
+    public void SnapshotWarnings_skips_unreadable_warnings_without_triggering_storage_failure()
+    {
+        var method = Run.Value.DeclaringType!.GetMethod("RunSnapshotResilience")!;
+        var result = (object[])method.Invoke(null, new object[] { false })!;
+        Assert.False((bool)result[0]);
+        Assert.Equal(1, (int)result[1]);
+        Assert.True((bool)result[2]);
+    }
+
+    [Fact]
+    public void SnapshotWarnings_falls_back_to_empty_baseline_when_GetWarnings_throws()
+    {
+        var method = Run.Value.DeclaringType!.GetMethod("RunSnapshotResilience")!;
+        var result = (object[])method.Invoke(null, new object[] { true })!;
+        Assert.False((bool)result[0]);
+        Assert.Equal(0, (int)result[1]);
+        Assert.False((bool)result[2]);
+    }
+
+    [Fact]
+    public void Failure_receipt_excludes_pre_existing_warnings_from_message_count_and_incident_ids()
+    {
+        var method = Run.Value.DeclaringType!.GetMethod("ReceiptForMixedPreExistingAndNew")!;
+        var receipt = JObject.Parse((string)method.Invoke(null, null)!);
+        var failure = (JObject)receipt["_failure"]!;
+        Assert.Equal(1, failure.Value<int>("messageCount"));
+        Assert.Equal(new[] { "inc-mixed" }, failure["incidentIds"]!.Values<string>());
+        var group = Assert.Single((JArray)failure["groups"]!);
+        Assert.Equal("b4176cef-6086-45a8-a066-c3fd424c9412", group.Value<string>("failureDefinitionId"));
+        var preExisting = Assert.Single((JArray)receipt["_operation"]!["preExistingWarnings"]!);
+        Assert.Equal(2, preExisting.Value<int>("count"));
+    }
+
+    [Fact]
+    public void Truncated_element_capture_is_never_marked_pre_existing()
+    {
+        var store = new FailureLedgerStore(Db);
+        var model = store.ResolveModel(new FailureModelIdentity { PhysicalKey = "fixture", ModelKey = "fixture", Title = "Fixture model" });
+        var method = Run.Value.DeclaringType!.GetMethod("RunTruncatedElementCapture")!;
+        var values = (object[])method.Invoke(null, new object[] { store, model })!;
+        Assert.Equal("ProceedWithRollBack", values[0]);
+        var incident = Assert.Single(store.Query(new FailureRecordQuery { OperationId = (string)values[1], IncludeDetails = true }).Records);
+        Assert.False(incident.Complete);
+        var message = Assert.Single(incident.Messages);
+        Assert.False(message.Complete);
+        Assert.Null(message.PreExisting);
+        var receipt = JObject.Parse((string)values[2]);
+        Assert.Equal(1, receipt["_failure"]!.Value<int>("messageCount"));
+        Assert.Single((JArray)receipt["_failure"]!["groups"]!);
+        Assert.Null(receipt["_operation"]!["preExistingWarnings"]);
+    }
+
+    [Fact]
+    public void Failed_storage_on_pre_existing_warning_keeps_incident_in_failure_receipt()
+    {
+        var method = Run.Value.DeclaringType!.GetMethod("ReceiptForStorageFailedPreExisting")!;
+        var receipt = JObject.Parse((string)method.Invoke(null, null)!);
+        var failure = (JObject)receipt["_failure"]!;
+        Assert.Equal(new[] { "inc-pre-failed" }, failure["incidentIds"]!.Values<string>());
+        Assert.Equal("failed", failure.Value<string>("persistence"));
+        Assert.True(failure.Value<bool>("requiresReview"));
+    }
+
     private object[] RunPreExisting(string policy, string baseline, bool completeIndex, out FailureLedgerStore store)
     {
         store = new FailureLedgerStore(Db);
@@ -141,7 +205,7 @@ public class WarningPolicyProcessingTests : IDisposable
     private static MethodInfo Compile([CallerFilePath] string file = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "..", ".."));
-        var names = new[] { "Process", "CaptureIds", "Rollback", "NewIncident", "Record", "SaveOperation", "StorageFailure", "Stop", "Enrich", "Bounded" };
+        var names = new[] { "SnapshotWarnings", "Process", "CaptureIds", "Rollback", "NewIncident", "Record", "SaveOperation", "StorageFailure", "Stop", "Enrich", "Bounded" };
         var methods = string.Join("\n", CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "src/shared/Failures/FailureControl.cs")))
             .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Where(m => names.Contains(m.Identifier.ValueText)).Select(m => m.ToFullString()));
         var text = "using System; using System.Collections.Generic; using System.Linq; using System.Text; using Newtonsoft.Json.Linq; using RvtMcp.Failures; using RvtMcp.Plugin; public class Probe {" + methods + Body + "}";
@@ -163,16 +227,24 @@ public class XYZ {public double X,Y,Z;}
 public class LocationPoint {public XYZ Point;}
 public class Named {public string Name;}
 public class Element {public object Location; public Named Category; public ElementId LevelId; public ElementId GetTypeId()=>null; public string Name;}
-public class Document {public Element GetElement(ElementId id)=>null;}
+public class Document {
+ public bool ThrowOnGetWarnings;
+ public List<NativeFailure> Warnings=new List<NativeFailure>();
+ public Element GetElement(ElementId id)=>null;
+ public IList<NativeFailure> GetWarnings()=>ThrowOnGetWarnings ? throw new InvalidOperationException("GetWarnings unavailable") : Warnings;
+}
 public class DocumentState {public FailureModel Model;public Document Document=new Document();public FailureElementIndex ElementIndex=new FailureElementIndex();}
 public class FailureDefinitionId {public Guid Guid=Guid.Parse("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9");}
 public class NativeFailure {
  public FailureSeverity Severity;
+ public bool ThrowOnRead;
  public FailureSeverity GetSeverity()=>Severity;
- public FailureDefinitionId GetFailureDefinitionId()=>new FailureDefinitionId();
+ public FailureDefinitionId GetFailureDefinitionId()=>ThrowOnRead ? throw new InvalidOperationException("corrupt warning") : new FailureDefinitionId();
  public string GetDescriptionText()=>"Fixture warning";
  public List<ElementId> GetFailingElementIds()=>new List<ElementId> {new ElementId()};
  public List<ElementId> GetAdditionalElementIds()=>new List<ElementId>();
+ public List<ElementId> GetFailingElements()=>GetFailingElementIds();
+ public List<ElementId> GetAdditionalElements()=>GetAdditionalElementIds();
 }
 public class FailureHandlingOptions {public FailureHandlingOptions SetClearAfterRollback(bool clear)=>this;}
 public class FailuresAccessor {
@@ -208,6 +280,57 @@ DocumentState State(Document doc)=>_state;
 void Attach(DocumentState state){}
 static string Revision(DocumentState state)=>"revision";
 void DescribeDialog(JObject group){}
+public static object[] RunSnapshotResilience(bool throwAll) {
+ var state=new DocumentState {Model=new FailureModel {ModelScopeKey="m1"}};
+ state.Document.ThrowOnGetWarnings=throwAll;
+ if(!throwAll) {
+  state.Document.Warnings.Add(new NativeFailure {Severity=FailureSeverity.Warning,ThrowOnRead=true});
+  state.Document.Warnings.Add(new NativeFailure {Severity=FailureSeverity.Warning});
+ }
+ var probe=new Probe {_state=state};
+ probe.SnapshotWarnings(state);
+ var baseline=probe._warningBaselines["m1"];
+ return new object[]{probe.StorageFailed,baseline.Count,baseline.Contains("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",new long[]{11})};
+}
+public static string ReceiptForMixedPreExistingAndNew() {
+ var probe=new Probe();
+ probe.Operation.Outcome="rolled_back";
+ var purePre=new FailureIncident {IncidentId="inc-pre",Source="preprocessor",State="observed",Action="pre_existing_warnings",MessageCount=1,
+  Messages={new FailureMessage {DefinitionId="cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",Severity="Warning",Description="Old",PreExisting=true,FailingElementIds={11}}}};
+ var mixed=new FailureIncident {IncidentId="inc-mixed",Source="preprocessor",State="open",Action="rolled_back",MessageCount=2,
+  Messages={
+   new FailureMessage {DefinitionId="cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",Severity="Warning",Description="Old",PreExisting=true,FailingElementIds={11}},
+   new FailureMessage {DefinitionId="b4176cef-6086-45a8-a066-c3fd424c9412",Severity="Warning",Description="New",FailingElementIds={22}}
+  }};
+ probe.Incidents.Add(purePre); probe.Operation.IncidentIds.Add(purePre.IncidentId);
+ probe.Incidents.Add(mixed); probe.Operation.IncidentIds.Add(mixed.IncidentId);
+ var receipt=new JObject(); probe.Enrich(receipt); return receipt.ToString();
+}
+public static string ReceiptForStorageFailedPreExisting() {
+ var probe=new Probe();
+ probe.Stopped=true; probe.StorageFailed=true; probe.ErrorCode="FAILURE_STORAGE_FAILED";
+ probe.Operation.Outcome="rolled_back"; probe.Operation.RequiresReview=true;
+ var failed=new FailureIncident {IncidentId="inc-pre-failed",Source="preprocessor",State="observed",Action="pre_existing_warnings",Persistence="failed",MessageCount=1,
+  Messages={new FailureMessage {DefinitionId="cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",Severity="Warning",Description="Old",PreExisting=true,FailingElementIds={11}}}};
+ probe.Incidents.Add(failed); probe.Operation.IncidentIds.Add(failed.IncidentId);
+ var receipt=new JObject(); probe.Enrich(receipt); return receipt.ToString();
+}
+public static object[] RunTruncatedElementCapture(FailureLedgerStore store,FailureModel model) {
+ var probe=new Probe {Store=store,_state=new DocumentState {Model=model},_capturedReferences=50000};
+ probe.Operation.WarningPolicy="rollback";
+ probe.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
+ probe._state.ElementIndex.EnsureIndexed(probe.ElementIndexLimit,()=>2,()=>new long[]{11,12});
+ probe._beforeIndexes[model.ModelScopeKey]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
+ var before=new WarningBaseline();
+ before.Add("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",new long[0]);
+ probe._warningBaselines[model.ModelScopeKey]=before;
+ var accessor=new FailuresAccessor {Failure=new NativeFailure {Severity=FailureSeverity.Warning}};
+ var result=probe.Process(accessor,"preprocessor");
+ probe.Operation.Execution="completed";probe.Operation.Outcome="rolled_back";
+ var receipt=new JObject { ["success"]=false };
+ probe.Enrich(receipt);
+ return new object[]{result.ToString(),probe.Operation.OperationId,receipt.ToString()};
+}
 public static string ReceiptForAcceptedDialog() {
  var probe=new Probe();
  probe.Operation.WarningPolicy="accept-and-log";

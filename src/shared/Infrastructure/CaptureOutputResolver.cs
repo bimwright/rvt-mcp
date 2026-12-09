@@ -18,7 +18,16 @@ namespace RvtMcp.Plugin
         {
             var result = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
             foreach (var candidate in Candidates(requestedPath, format))
-                result[candidate] = File.GetLastWriteTimeUtc(candidate);
+            {
+                try
+                {
+                    result[candidate] = File.GetLastWriteTimeUtc(candidate);
+                }
+                catch
+                {
+                    // Ignore unreadable legacy files in captures/.
+                }
+            }
             return result;
         }
 
@@ -33,8 +42,17 @@ namespace RvtMcp.Plugin
             var bestTime = DateTime.MinValue;
             foreach (var candidate in Candidates(requestedPath, format))
             {
-                var writeTime = File.GetLastWriteTimeUtc(candidate);
-                if (before.TryGetValue(candidate, out var earlier) && earlier == writeTime)
+                DateTime writeTime;
+                try
+                {
+                    writeTime = File.GetLastWriteTimeUtc(candidate);
+                }
+                catch
+                {
+                    // Ignore unreadable legacy files in captures/.
+                    continue;
+                }
+                if (before != null && before.TryGetValue(candidate, out var earlier) && earlier == writeTime)
                     continue;
                 if (best == null || writeTime >= bestTime)
                 {
@@ -50,20 +68,37 @@ namespace RvtMcp.Plugin
             if (string.IsNullOrWhiteSpace(requestedPath))
                 yield break;
 
-            var directory = Path.GetDirectoryName(requestedPath);
-            if (string.IsNullOrWhiteSpace(directory))
-                yield break;
+            string directory;
+            string baseName;
+            string extension;
+            IEnumerable<string> files;
+            try
+            {
+                directory = Path.GetDirectoryName(requestedPath);
+                if (string.IsNullOrWhiteSpace(directory))
+                    yield break;
 
-            directory = Path.GetFullPath(directory);
-            if (!Directory.Exists(directory))
-                yield break;
+                directory = Path.GetFullPath(directory);
+                if (!Directory.Exists(directory))
+                    yield break;
 
-            var baseName = Path.GetFileNameWithoutExtension(requestedPath);
-            if (string.IsNullOrEmpty(baseName))
-                yield break;
+                baseName = Path.GetFileNameWithoutExtension(requestedPath);
+                if (string.IsNullOrEmpty(baseName))
+                    yield break;
 
-            var extension = format == "jpeg" ? "jpg" : format;
-            foreach (var candidate in Directory.EnumerateFiles(directory, baseName + "*." + extension))
+                if (string.IsNullOrWhiteSpace(format))
+                    yield break;
+
+                var normalizedFormat = format.Trim().ToLowerInvariant();
+                extension = normalizedFormat == "jpeg" ? "jpg" : normalizedFormat;
+                files = Directory.GetFiles(directory, baseName + "*." + extension);
+            }
+            catch
+            {
+                yield break;
+            }
+
+            foreach (var candidate in files)
             {
                 if (IsRevitExportMatch(Path.GetFileName(candidate), baseName, extension))
                     yield return candidate;
@@ -72,7 +107,7 @@ namespace RvtMcp.Plugin
 
         public static bool IsRevitExportMatch(string fileName, string baseName, string extension)
         {
-            if (string.IsNullOrEmpty(fileName) || string.IsNullOrEmpty(baseName))
+            if (string.IsNullOrEmpty(fileName) || string.IsNullOrEmpty(baseName) || string.IsNullOrEmpty(extension))
                 return false;
 
             if (fileName.Equals(baseName + "." + extension, StringComparison.OrdinalIgnoreCase))

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
+using RvtMcp.Plugin.Failures;
 
 namespace RvtMcp.Plugin.Handlers
 {
@@ -66,23 +67,49 @@ namespace RvtMcp.Plugin.Handlers
             // away. Marks wholly outside the crop are hidden for the export only; the group is rolled back below.
             string marksSkipped = null;
             var hiddenMarks = new List<long>();
-            var marksGroup = hideMarks ? StartHidingMarksOutsideCrop(doc, view, hiddenMarks, out marksSkipped) : null;
+            TransactionGroup marksGroup = null;
             string exportError = null;
             var marksRestored = true;
-            try
+            var alreadyInBatch = FailureControl.IsInBatch;
+            using (alreadyInBatch ? null : FailureControl.BeginBatch())
             {
-                doc.ExportImage(options);
-            }
-            catch (Exception ex)
-            {
-                exportError = ex.Message;
-            }
-            finally
-            {
-                if (marksGroup != null)
+                if (hideMarks)
                 {
-                    marksRestored = marksGroup.RollBack() == TransactionStatus.RolledBack;
-                    marksGroup.Dispose();
+                    try
+                    {
+                        marksGroup = StartHidingMarksOutsideCrop(doc, view, alreadyInBatch, hiddenMarks, out marksSkipped, out var startRollbackFailed);
+                        if (startRollbackFailed)
+                            return CommandResult.Fail("Revit did not roll back the marks hidden for the capture; they may still be hidden in the view. Check the view and use Undo. Hidden mark ids: "
+                                + string.Join(", ", hiddenMarks.Take(CaptureCropRules.MaxReportedIds)));
+                    }
+                    catch (Exception ex)
+                    {
+                        if (FailureControl.IsStopped)
+                            return CommandResult.Fail($"Could not hide marks outside the crop: {ex.Message}");
+                        marksSkipped = "hide_failed";
+                        hiddenMarks.Clear();
+                        marksGroup = null;
+                    }
+                }
+
+                try
+                {
+                    doc.ExportImage(options);
+                }
+                catch (Exception ex)
+                {
+                    exportError = ex.Message;
+                }
+                finally
+                {
+                    if (marksGroup != null)
+                    {
+                        try { marksRestored = marksGroup.RollBack() == TransactionStatus.RolledBack; }
+                        catch { marksRestored = false; }
+                        finally { try { marksGroup.Dispose(); } catch { } }
+                        if (marksRestored)
+                            FailureControl.NotifyBatchRolledBack();
+                    }
                 }
             }
             if (!marksRestored)
@@ -137,11 +164,15 @@ namespace RvtMcp.Plugin.Handlers
         /// when there is nothing to hide, or when hiding would change the document in a way a rollback does not undo
         /// (<paramref name="skipped"/> says why).
         /// </summary>
-        private static TransactionGroup StartHidingMarksOutsideCrop(Document doc, View view, List<long> hidden, out string skipped)
+        private static TransactionGroup StartHidingMarksOutsideCrop(Document doc, View view, bool alreadyInBatch, List<long> hidden, out string skipped, out bool rollbackFailed)
         {
             skipped = null;
+            rollbackFailed = false;
+            if (view is ViewSheet || view is TableView || view is View3D) return null;
             if (!view.CropBoxActive || view.CropBox == null) return null;
             if (doc.IsReadOnly || doc.IsModifiable) { skipped = "document_not_editable"; return null; }
+            // Inside batch_execute an outer TransactionGroup owns rollback and change-tracker accounting.
+            if (alreadyInBatch) { skipped = "in_batch"; return null; }
             // Editing the view would borrow it from the central model, and rolling the edit back does not return it.
             if (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, view.Id) != CheckoutStatus.OwnedByCurrentUser)
             { skipped = "workshared_view_not_owned"; return null; }
@@ -164,12 +195,17 @@ namespace RvtMcp.Plugin.Handlers
             if (ids.Count == 0) return null;
 
             var group = new TransactionGroup(doc, "MCP: Capture without far marks");
-            group.Start();
+            if (group.Start() != TransactionStatus.Started)
+            {
+                group.Dispose();
+                throw new InvalidOperationException("Revit did not start the transaction group to hide marks outside the crop.");
+            }
             try
             {
                 using (var tx = new Transaction(doc, "MCP: Hide marks outside the crop for capture"))
                 {
-                    tx.Start();
+                    if (tx.Start() != TransactionStatus.Started)
+                        throw new InvalidOperationException("Revit did not start the transaction to hide marks outside the crop.");
                     view.HideElements(ids.Select(RevitCompat.ToElementId).ToList());
                     if (tx.Commit() != TransactionStatus.Committed)
                         throw new InvalidOperationException("Revit did not commit hiding the marks outside the crop.");
@@ -177,9 +213,18 @@ namespace RvtMcp.Plugin.Handlers
             }
             catch
             {
-                group.RollBack();
-                group.Dispose();
-                throw;
+                var rolled = false;
+                try { rolled = group.RollBack() == TransactionStatus.RolledBack; }
+                catch { rolled = false; }
+                finally { try { group.Dispose(); } catch { } }
+                if (rolled)
+                {
+                    FailureControl.NotifyBatchRolledBack();
+                    throw;
+                }
+                hidden.AddRange(ids);
+                rollbackFailed = true;
+                return null;
             }
             hidden.AddRange(ids);
             return group;
