@@ -21,7 +21,7 @@ namespace RvtMcp.Server
             + "Check revit_get_operation_status before retrying timed-out writes; if absent, don't retry. REVIT_BUSY means not started. "
             // INSTR-SURVEY-HINT
             + "Call revit_survey_change_impact before editing existing elements; read the result back. Enable meta to verify or query to survey if missing."
-            + " Use revit_get_workflow (meta) for workflows.";
+            + " Workflows: revit_get_workflow (meta).";
 
         internal const string Reporting =
             "If available, call revit_report_task_result once for model changes or items to check, not chat-only.";
