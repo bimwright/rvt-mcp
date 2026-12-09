@@ -38,6 +38,12 @@ updates:
       - dependency-name: "Microsoft.CodeAnalysis.*"
         versions:
           - ">= 4.14.0"
+      # Pinned (2026-12-09): Revit 2022-2027 preload older Newtonsoft.Json (11.0.2 on R22; 13.0.1 on R24/R26/R27).
+      # Newtonsoft.Json 13.0.4 added JToken.ToString(Formatting); compiling plugin shells against 13.0.4+
+      # binds single-arg ToString(Formatting) calls to that overload and throws MissingMethodException inside Revit.
+      - dependency-name: "Newtonsoft.Json"
+        versions:
+          - ">= 13.0.4"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"

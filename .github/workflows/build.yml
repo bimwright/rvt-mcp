@@ -53,6 +53,8 @@ jobs:
           ./tests/check-public-tree.Tests.ps1
           ./scripts/check-readme-contract.ps1
           ./tests/ci/readme-contract.Tests.ps1
+          ./scripts/check-plugin-newtonsoft-abi.ps1
+          ./tests/ci/plugin-newtonsoft-abi.Tests.ps1
 
   installer:
     needs: changes
@@ -131,6 +133,12 @@ jobs:
 
       - name: Build
         run: dotnet build ${{ matrix.project }} -c Release --no-restore /p:RvtMcpSkipDeploy=true
+
+      # Note (2026-12-09): block Newtonsoft.Json >= 13.0.4 pins and compiled JToken.ToString(Formatting)
+      # MemberRefs that throw MissingMethodException under Revit's preloaded Newtonsoft.Json (11.0.2 / 13.0.1).
+      - name: Verify host-compatible Newtonsoft.Json ABI
+        shell: pwsh
+        run: ./scripts/check-plugin-newtonsoft-abi.ps1 -ProjectPath ${{ matrix.project }} -AssemblyPath src/${{ matrix.dir }}/bin/Release/${{ matrix.tfm }}/RvtMcp.Plugin.dll
 
       - name: Upload plugin artifact
         uses: actions/upload-artifact@v7
