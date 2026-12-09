@@ -342,7 +342,7 @@ internal static class RecentActivityVisualTests
                     var container = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(i);
                     var card = VisualChildren<Border>(container).Single(b =>
                         System.Windows.Automation.AutomationProperties.GetName(b) == entries[i].Title);
-                    if (card.BorderThickness != new Thickness(1) || card.CornerRadius != new CornerRadius(4)
+                    if (card.BorderThickness != new Thickness(1) || card.CornerRadius != new CornerRadius(McpToastTheme.ActivityCardCornerRadius)
                         || card.ActualHeight > 38.1 || card.Margin != new Thickness(16, 0, 0, 4)
                         || !(card.BorderBrush is SolidColorBrush stroke)
                         || stroke.Color != (Color)ColorConverter.ConvertFromString("#D8DEE8"))

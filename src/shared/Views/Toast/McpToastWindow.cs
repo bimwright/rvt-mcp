@@ -20,10 +20,12 @@ namespace RvtMcp.Plugin.Views.Toast
 {
     internal sealed class McpToastWindow : Window
     {
-        private const double CardWidth = 300;
-        // Counter row width: the card minus the accent border (6), content margins (10 + 12)
-        // and the icon column (24). The spare width is shared evenly around the separators.
-        private const double CounterRowWidth = CardWidth - 52;
+        private const double CardWidth = 324;
+        private const double CardShadowMargin = 10;
+        // Left inset aligning body, thumbnail and brand rows with the title column next to the 32 DIP orb (+ 10 gap).
+        private const double ContentIndent = 42;
+        // Counter dock width: the card minus the optical rim (3), content padding (26) and orb column (42).
+        private const double CounterRowWidth = CardWidth - 71;
         // The capture sits in a fixed frame with the image centred on both axes, so the card never
         // changes size between captures of different shapes and only opens or closes as a whole.
         private const double ThumbnailFrameHeight = 120;
@@ -32,6 +34,11 @@ namespace RvtMcp.Plugin.Views.Toast
         private const int ThumbnailOpenMs = 260;
         private const int ThumbnailCloseMs = 240;
         private const int ThumbnailFadeMs = 300;
+        private const int DockSlideMs = 300;
+        private const int EventSheenMs = 620;
+        private const int OrbRippleMs = 520;
+        private const int OrbPopMs = 320;
+        private const int SpotlightFadeMs = 200;
         private const double BrandSettleOpacity = 0.8;
         private const int BrandRevealDelayMs = 100;
         private const int BrandRevealDurationMs = 500;
@@ -48,6 +55,11 @@ namespace RvtMcp.Plugin.Views.Toast
         private const long WsExToolWindow = 0x00000080L;
 
         private readonly TextBlock _iconText;
+        private readonly Border _orbBorder;
+        private readonly ScaleTransform _orbScale = new ScaleTransform(1, 1);
+        private readonly Border _orbPulseRing;
+        private readonly ScaleTransform _orbPulseScale = new ScaleTransform(1, 1);
+        private int _orbEffectGeneration;
         private readonly TextBlock _titleText;
         // Title = identity ("rvt-mcp 2027 · Claude") + PID. The PID is always laid out, so revealing it never moves
         // the card; its brush fades in on a deliberate hover.
@@ -68,6 +80,15 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly TextBlock _toolText;
         private readonly TextBlock _bodyText;
         private readonly Viewbox _counterRow;
+        private readonly Border _counterDock;
+        private readonly Border _dockSlider;
+        private readonly TranslateTransform _dockSliderShift = new TranslateTransform();
+        private int _activeDockColumn;
+        private int _dockSlideGeneration;
+        private bool _hasRenderedSnapshot;
+        private int _lastSucceeded;
+        private int _lastFailed;
+        private int _lastImages;
         private readonly RollingToastNumber _successCount = new RollingToastNumber();
         private readonly RollingToastNumber _failedCount = new RollingToastNumber();
         private readonly RollingToastNumber _captureCount = new RollingToastNumber();
@@ -98,13 +119,26 @@ namespace RvtMcp.Plugin.Views.Toast
         private int _thumbnailSwapGeneration;
         private readonly TranslateTransform _brandSweep = new TranslateTransform(-0.75, 0);
         private readonly TranslateTransform _shineSweep = new TranslateTransform(-0.75, 0);
+        private readonly RadialGradientBrush _cursorRimBrush;
+        private readonly RadialGradientBrush _cursorCausticBrush;
+        private readonly Border _cursorRimOverlay;
+        private readonly Border _cursorCausticLayer;
+        private bool _spotlightVisible;
+        private int _spotlightGeneration;
+        private readonly TranslateTransform _eventSheenSweep = new TranslateTransform(-1.2, 0);
+        private readonly Border _eventSheenLayer;
+        private int _eventSheenGeneration;
+        private readonly Border _glassBody;
         private readonly Func<Point> _cursorPosition;
         private readonly Func<bool> _motionEnabled;
         private readonly Border _root;
         private readonly TranslateTransform _slideTransform;
         private readonly ScaleTransform _scaleTransform;
         private Border _closeHost;
+        private TextBlock _closeGlyph;
         private MouseButtonEventHandler _closeHostMouseUpHandler;
+        private MouseEventHandler _closeHostMouseEnterHandler;
+        private MouseEventHandler _closeHostMouseLeaveHandler;
         private MouseEventHandler _mouseEnterHandler;
         private MouseEventHandler _mouseMoveHandler;
         private MouseEventHandler _mouseLeaveHandler;
@@ -169,7 +203,7 @@ namespace RvtMcp.Plugin.Views.Toast
             var identityTitle = string.IsNullOrWhiteSpace(instanceIdentity) ? BrandAssets.ProductName : instanceIdentity;
             // This window runs inside Revit; never take its PID from a gateway or report payload.
             using (var process = Process.GetCurrentProcess()) _titlePidRun = new Run(" · PID " + process.Id);
-            _pidBrush = new SolidColorBrush(McpToastTheme.Text.Color) { Opacity = 0 };
+            _pidBrush = new SolidColorBrush(McpToastTheme.TextSecondary.Color) { Opacity = 0 };
             _titlePidRun.Foreground = _pidBrush;
             _isPaused = isPaused;
             _setPaused = setPaused;
@@ -191,7 +225,7 @@ namespace RvtMcp.Plugin.Views.Toast
             Topmost = true;
             ResizeMode = ResizeMode.NoResize;
             SizeToContent = SizeToContent.WidthAndHeight;
-            Width = CardWidth;
+            Width = CardWidth + CardShadowMargin * 2;
             Opacity = 0;
 
             _slideTransform = new TranslateTransform(-24, 0);
@@ -201,34 +235,74 @@ namespace RvtMcp.Plugin.Views.Toast
             transformGroup.Children.Add(_scaleTransform);
             transformGroup.Children.Add(_slideTransform);
 
+            _cursorRimBrush = McpToastTheme.CreateCursorRimBrush();
+            _cursorCausticBrush = McpToastTheme.CreateCursorCausticBrush();
+
             _root = new Border
             {
                 Width = CardWidth,
-                Margin = new Thickness(8),
-                CornerRadius = new CornerRadius(8),
-                Background = McpToastTheme.Background,
-                BorderBrush = McpToastTheme.BuildAccentBrush(new McpToastViewModel { Success = !snapshot.HasFailure }),
-                BorderThickness = new Thickness(6, 0, 0, 0),
+                Margin = new Thickness(CardShadowMargin),
+                Padding = new Thickness(McpToastTheme.RimThickness),
+                CornerRadius = new CornerRadius(McpToastTheme.OuterCornerRadius),
+                Background = McpToastTheme.OpticalRimBrush,
+                BorderThickness = new Thickness(0),
                 RenderTransformOrigin = new Point(0, 0.5),
                 RenderTransform = transformGroup,
                 Effect = new DropShadowEffect
                 {
-                    BlurRadius = 16,
-                    ShadowDepth = 4,
-                    Opacity = 0.22,
-                    Color = Colors.Black
+                    BlurRadius = 22,
+                    ShadowDepth = 6,
+                    Opacity = 0.16,
+                    Color = McpToastTheme.ShadowColor
                 }
             };
 
-            var content = new Grid { Margin = new Thickness(10, 10, 12, 10) };
-            // Title (product + Revit year + agent, PID on hover), then the latest tool or status title.
+            // Optical rim spotlight sits over _root's 1.5 DIP bevel and tracks the cursor in pure white light.
+            _cursorRimOverlay = new Border
+            {
+                Margin = new Thickness(-McpToastTheme.RimThickness),
+                CornerRadius = new CornerRadius(McpToastTheme.OuterCornerRadius),
+                BorderThickness = new Thickness(McpToastTheme.RimThickness),
+                BorderBrush = _cursorRimBrush,
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+
+            var meniscus = new Border
+            {
+                Height = 24,
+                VerticalAlignment = VerticalAlignment.Top,
+                CornerRadius = new CornerRadius(McpToastTheme.InnerCornerRadius, McpToastTheme.InnerCornerRadius, 0, 0),
+                Background = McpToastTheme.GlassMeniscusBrush,
+                IsHitTestVisible = false
+            };
+
+            _cursorCausticLayer = new Border
+            {
+                CornerRadius = new CornerRadius(McpToastTheme.InnerCornerRadius),
+                Background = _cursorCausticBrush,
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+
+            _eventSheenLayer = new Border
+            {
+                CornerRadius = new CornerRadius(McpToastTheme.InnerCornerRadius),
+                Background = McpToastTheme.CreateEventSheenBrush(_eventSheenSweep),
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+
+            var content = new Grid { Margin = new Thickness(13, 12, 13, 12) };
+            // Row 0: orb + identity/PID + latest tool title + close control.
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            // Row 1: unified recessed counter dock (or status summary) in one fixed-height row (8 top margin + 33 natural dock height = 1:1 crisp rendering).
+            content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(41) });
+            // Row 2: hover-revealed recent activity timeline + pause row.
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            // Status summary and activity counters share one fixed-height body row.
-            content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
-            // Recent outcomes only expand on deliberate hover; then capture and branding.
+            // Row 3: latest capture thumbnail preview.
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            // Row 4: hover-revealed BIMwright wordmark.
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var header = new DockPanel { LastChildFill = true };
@@ -241,27 +315,62 @@ namespace RvtMcp.Plugin.Views.Toast
             _iconText = new TextBlock
             {
                 FontFamily = McpToastTheme.IconFont,
-                FontSize = 16,
-                Margin = new Thickness(0, 1, 8, 0),
+                FontSize = 14,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _orbBorder = new Border
+            {
+                Width = 32,
+                Height = 32,
+                CornerRadius = new CornerRadius(16),
+                Background = McpToastTheme.OrbSurfaceBrush,
+                BorderBrush = McpToastTheme.OrbBorder,
+                BorderThickness = new Thickness(1),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = _orbScale,
+                Child = _iconText
+            };
+            _orbPulseRing = new Border
+            {
+                Width = 32,
+                Height = 32,
+                CornerRadius = new CornerRadius(16),
+                BorderBrush = McpToastTheme.RippleNeutral,
+                BorderThickness = new Thickness(1.5),
+                Opacity = 0,
+                IsHitTestVisible = false,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = _orbPulseScale
+            };
+            var orbHost = new Grid
+            {
+                Width = 32,
+                Height = 32,
+                Margin = new Thickness(0, 1, 10, 0),
                 VerticalAlignment = VerticalAlignment.Top
             };
-            DockPanel.SetDock(_iconText, Dock.Left);
-            header.Children.Add(_iconText);
+            orbHost.Children.Add(_orbPulseRing);
+            orbHost.Children.Add(_orbBorder);
+            DockPanel.SetDock(orbHost, Dock.Left);
+            header.Children.Add(orbHost);
 
             var closeHost = _closeHost = new Border
             {
-                Width = 22,
-                Height = 22,
-                CornerRadius = new CornerRadius(11),
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(8),
                 Background = Brushes.Transparent,
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Top
             };
-            var closeGlyph = new TextBlock
+            var closeGlyph = _closeGlyph = new TextBlock
             {
                 Text = "\uE711",
                 FontFamily = McpToastTheme.IconFont,
-                FontSize = 10,
+                FontSize = 9.5,
                 Foreground = McpToastTheme.CloseIcon,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
@@ -272,72 +381,108 @@ namespace RvtMcp.Plugin.Views.Toast
                 e.Handled = true;
                 _card.DismissCommand.Execute(null);
             };
+            _closeHostMouseEnterHandler = (_, __) =>
+            {
+                closeHost.Background = McpToastTheme.CloseHoverBackground;
+                closeHost.BorderBrush = McpToastTheme.CloseHoverBorder;
+                closeGlyph.Foreground = McpToastTheme.Text;
+            };
+            _closeHostMouseLeaveHandler = (_, __) =>
+            {
+                closeHost.Background = Brushes.Transparent;
+                closeHost.BorderBrush = Brushes.Transparent;
+                closeGlyph.Foreground = McpToastTheme.CloseIcon;
+            };
             closeHost.MouseLeftButtonUp += _closeHostMouseUpHandler;
+            closeHost.MouseEnter += _closeHostMouseEnterHandler;
+            closeHost.MouseLeave += _closeHostMouseLeaveHandler;
             DockPanel.SetDock(closeHost, Dock.Right);
             header.Children.Add(closeHost);
 
             _titleText = new TextBlock
             {
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 13,
-                Foreground = McpToastTheme.Text,
-                TextWrapping = TextWrapping.Wrap,
+                FontWeight = FontWeights.Medium,
+                FontSize = 11,
+                Foreground = McpToastTheme.TextSecondary,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
             };
             _titleText.Inlines.Add(_titleIdentityRun);
             _titleText.Inlines.Add(_titlePidRun);
             SetIdentityTitle(identityTitle);
-            header.Children.Add(_titleText);
-
-            Grid.SetRow(header, 0);
-            content.Children.Add(header);
 
             _toolText = new TextBlock
             {
-                Margin = new Thickness(24, 1, 0, 0),
-                FontSize = 12,
+                Margin = new Thickness(0, 1, 4, 0),
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
                 Foreground = McpToastTheme.Text,
                 TextWrapping = TextWrapping.NoWrap,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            Grid.SetRow(_toolText, 1);
-            content.Children.Add(_toolText);
 
-            var body = new Grid { Margin = new Thickness(24, 2, 0, 0) };
-            // group · group · group: the star columns split the spare width evenly, so the
-            // separators sit centred between the groups and the row spans the card.
-            var counters = new Grid { MinWidth = CounterRowWidth };
-            for (var i = 0; i < 5; i++)
+            var headerText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            headerText.Children.Add(_titleText);
+            headerText.Children.Add(_toolText);
+            header.Children.Add(headerText);
+
+            Grid.SetRow(header, 0);
+            content.Children.Add(header);
+
+            var body = new Grid { Margin = new Thickness(ContentIndent, 8, 0, 0) };
+            // Unified recessed glass counter dock: three equal columns with a sliding specular lens.
+            var dockGrid = new Grid { MinWidth = CounterRowWidth - 8 };
+            for (var i = 0; i < 3; i++)
+                dockGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            _dockSlider = new Border
             {
-                counters.ColumnDefinitions.Add(new ColumnDefinition
-                {
-                    Width = i % 2 == 0 ? GridLength.Auto : new GridLength(1, GridUnitType.Star)
-                });
-            }
-            _successLabel = AddCounter(counters, 0, _successCount);
-            AddCounterSeparator(counters, 1);
-            _failedLabel = AddCounter(counters, 2, _failedCount);
-            AddCounterSeparator(counters, 3);
-            _captureLabel = AddCounter(counters, 4, _captureCount);
+                CornerRadius = new CornerRadius(McpToastTheme.DockLensCornerRadius),
+                Background = McpToastTheme.DockLensBrush,
+                BorderBrush = McpToastTheme.DockLensBorder,
+                BorderThickness = new Thickness(1),
+                IsHitTestVisible = false,
+                RenderTransform = _dockSliderShift
+            };
+            _dockSlider.SizeChanged += OnDockSliderSizeChanged;
+            Grid.SetColumn(_dockSlider, 0);
+            dockGrid.Children.Add(_dockSlider);
+
+            _successLabel = AddDockCounter(dockGrid, 0, McpToastTheme.DotSuccess, _successCount);
+            _failedLabel = AddDockCounter(dockGrid, 1, McpToastTheme.DotError, _failedCount);
+            _captureLabel = AddDockCounter(dockGrid, 2, McpToastTheme.DotCapture, _captureCount);
+
+            _counterDock = new Border
+            {
+                MinWidth = CounterRowWidth,
+                Padding = new Thickness(3),
+                CornerRadius = new CornerRadius(McpToastTheme.DockCornerRadius),
+                Background = McpToastTheme.DockTrackBackground,
+                BorderBrush = McpToastTheme.DockTrackBorder,
+                BorderThickness = new Thickness(1),
+                Child = dockGrid
+            };
             // Long translations and large counts shrink within the same row; card size never changes.
             _counterRow = new Viewbox
             {
-                Child = counters,
+                Child = _counterDock,
                 Stretch = Stretch.Uniform,
                 StretchDirection = StretchDirection.DownOnly,
-                HorizontalAlignment = HorizontalAlignment.Left
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center
             };
             body.Children.Add(_counterRow);
             _bodyText = new TextBlock
             {
                 FontSize = 12,
-                Foreground = McpToastTheme.Text,
+                Foreground = McpToastTheme.TextSecondary,
                 TextWrapping = TextWrapping.NoWrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
             };
             body.Children.Add(_bodyText);
-            Grid.SetRow(body, 2);
+            Grid.SetRow(body, 1);
             content.Children.Add(body);
 
             _detailsPanel = new ToastActivityPanel(_motionEnabled)
@@ -359,7 +504,7 @@ namespace RvtMcp.Plugin.Views.Toast
             // Reading/scrolling the preview must not invoke the card's dismiss action.
             _detailsUpHandler = (_, e) => e.Handled = true;
             _detailsRow.MouseLeftButtonUp += _detailsUpHandler;
-            Grid.SetRow(_detailsRow, 3);
+            Grid.SetRow(_detailsRow, 2);
             content.Children.Add(_detailsRow);
 
             _thumbnailImage = CreateThumbnailImage();
@@ -369,11 +514,11 @@ namespace RvtMcp.Plugin.Views.Toast
             thumbnailStack.Children.Add(_thumbnailImage);
             _thumbnailHost = new Border
             {
-                Margin = new Thickness(24, ThumbnailGap, 0, 0),
+                Margin = new Thickness(ContentIndent, ThumbnailGap, 0, 0),
                 Height = ThumbnailFrameHeight,
                 Padding = new Thickness(3),
-                CornerRadius = new CornerRadius(4),
-                BorderBrush = McpToastTheme.MutedAccent,
+                CornerRadius = new CornerRadius(McpToastTheme.SectionCornerRadius),
+                BorderBrush = McpToastTheme.HairlineBorder,
                 BorderThickness = new Thickness(1),
                 Background = McpToastTheme.ThumbnailBackground,
                 Child = thumbnailStack,
@@ -393,10 +538,10 @@ namespace RvtMcp.Plugin.Views.Toast
                 Child = _thumbnailHost,
                 Visibility = Visibility.Collapsed
             };
-            Grid.SetRow(_thumbnailRow, 4);
+            Grid.SetRow(_thumbnailRow, 3);
             content.Children.Add(_thumbnailRow);
 
-            _brandRow = new Grid { Margin = new Thickness(24, 5, 0, 0) };
+            _brandRow = new Grid { Margin = new Thickness(ContentIndent, 6, 0, 0) };
 
             _brandText = new TextBlock
             {
@@ -440,18 +585,38 @@ namespace RvtMcp.Plugin.Views.Toast
             _brandCell.Children.Add(_brandShine);
             _brandRow.Children.Add(_brandCell);
 
-            Grid.SetRow(_brandRow, 5);
+            Grid.SetRow(_brandRow, 4);
             content.Children.Add(_brandRow);
             ParkBrandRow();
 
             RenderCard();
 
             BindCard();
-            _root.Child = content;
+
+            var glassLayers = new Grid();
+            glassLayers.Children.Add(meniscus);
+            glassLayers.Children.Add(_cursorCausticLayer);
+            glassLayers.Children.Add(_eventSheenLayer);
+            glassLayers.Children.Add(content);
+
+            _glassBody = new Border
+            {
+                CornerRadius = new CornerRadius(McpToastTheme.InnerCornerRadius),
+                Background = McpToastTheme.GlassSurfaceBrush,
+                BorderBrush = McpToastTheme.GlassInnerTopHighlight,
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Child = glassLayers
+            };
+
+            var rootLayers = new Grid();
+            rootLayers.Children.Add(_glassBody);
+            rootLayers.Children.Add(_cursorRimOverlay);
+
+            _root.Child = rootLayers;
             _root.Cursor = Cursors.Hand;
             Content = _root;
 
-            _mouseEnterHandler = (_, __) =>
+            _mouseEnterHandler = (_, e) =>
             {
                 var moved = PointerPositionChanged();
                 if (moved)
@@ -460,6 +625,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (moved)
                 {
                     _brandPointerMoved = true;
+                    UpdateCursorSpotlight(e.GetPosition(_root));
+                    SetSpotlightVisible(true);
                     ScheduleBrandReveal();
                     SchedulePidReveal();
                     ScheduleDetailsReveal();
@@ -467,14 +634,20 @@ namespace RvtMcp.Plugin.Views.Toast
             };
             // A card that opens under a still cursor ignores that enter. The first
             // real movement while the pointer remains inside is the hover.
-            _mouseMoveHandler = (_, __) =>
+            _mouseMoveHandler = (_, e) =>
             {
-                if (!_brandPointerOver || !PointerPositionChanged())
+                if (!_brandPointerOver)
+                    return;
+                if (_brandPointerMoved)
+                    UpdateCursorSpotlight(e.GetPosition(_root));
+                if (!PointerPositionChanged())
                     return;
                 // The card opened under a still cursor, so MouseEnter did not count.
                 // This first real movement is the hover: pause idle as well as reveal the wordmark.
                 _activityPointerEntered?.Invoke(CardId);
                 _brandPointerMoved = true;
+                UpdateCursorSpotlight(e.GetPosition(_root));
+                SetSpotlightVisible(true);
                 ScheduleBrandReveal();
                 SchedulePidReveal();
                 ScheduleDetailsReveal();
@@ -486,6 +659,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 _activityPointerLeft?.Invoke(CardId);
                 _brandPointerOver = false;
                 _brandPointerMoved = false;
+                SetSpotlightVisible(false);
                 HideBrand(immediate: false);
                 HidePid(immediate: false);
                 ScheduleDetailsHide();
@@ -858,7 +1032,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 Height = SnoozeRowHeight - 4,
                 Margin = new Thickness(0, 4, 0, 0),
                 Padding = new Thickness(6, 0, 6, 0),
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(7),
                 Background = Brushes.Transparent,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Cursor = Cursors.Hand,
@@ -875,7 +1049,7 @@ namespace RvtMcp.Plugin.Views.Toast
                     if (!_isClosing && !_closedCallbackRaised) ShowPauseState(button, _setPaused(!_pauseShown));
                 };
                 button.MouseLeftButtonUp += _snoozeUpHandler;
-                button.MouseEnter += (_, __) => button.Background = McpToastTheme.ThumbnailBackground;
+                button.MouseEnter += (_, __) => button.Background = McpToastTheme.CloseHoverBackground;
                 button.MouseLeave += (_, __) => button.Background = Brushes.Transparent;
             }
             return button;
@@ -951,7 +1125,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _detailsRevealed = true;
             _detailsHiding = false;
             var generation = ++_detailsGeneration;
-            _detailsBody.Measure(new Size(CardWidth - 28, double.PositiveInfinity));
+            _detailsBody.Measure(new Size(CardWidth - 30, double.PositiveInfinity));
             var height = _detailsBody.DesiredSize.Height;
             _detailsRow.Visibility = Visibility.Visible;
             if (newReading)
@@ -1174,40 +1348,199 @@ namespace RvtMcp.Plugin.Views.Toast
             };
         }
 
-        private static TextBlock AddCounter(Grid row, int column, RollingToastNumber number)
+        private static TextBlock AddDockCounter(Grid dockGrid, int column, Brush dotBrush, RollingToastNumber number)
         {
-            var group = new StackPanel { Orientation = Orientation.Horizontal };
+            var group = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(5, 1, 5, 1)
+            };
+            var dot = new Border
+            {
+                Width = 6,
+                Height = 6,
+                CornerRadius = new CornerRadius(3),
+                Background = dotBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 5, 0)
+            };
+            group.Children.Add(dot);
             group.Children.Add(number);
             // Same size as the number, both centred in the slot height, so they share a baseline.
             var label = new TextBlock
             {
-                FontSize = RollingToastNumber.TextSize,
+                FontSize = 11.5,
                 Foreground = McpToastTheme.TextSecondary,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(4, 0, 0, 0)
             };
             group.Children.Add(label);
             Grid.SetColumn(group, column);
-            row.Children.Add(group);
+            dockGrid.Children.Add(group);
             return label;
         }
 
-        private static void AddCounterSeparator(Grid row, int column)
+        internal void UpdateCursorSpotlight(Point relativeToRoot)
         {
-            var separator = new TextBlock
-            {
-                Text = "\u00B7",
-                FontSize = RollingToastNumber.TextSize,
-                FontWeight = FontWeights.Bold,
-                Foreground = McpToastTheme.MutedAccent,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                // Minimum gap when large counts leave no spare width.
-                Margin = new Thickness(6, 0, 6, 0)
-            };
-            Grid.SetColumn(separator, column);
-            row.Children.Add(separator);
+            var width = _root.ActualWidth > 0 ? _root.ActualWidth : CardWidth;
+            var height = _root.ActualHeight > 0 ? _root.ActualHeight : 100;
+            var nx = Clamp01(relativeToRoot.X / width);
+            var ny = Clamp01(relativeToRoot.Y / height);
+            var point = new Point(nx, ny);
+            _cursorRimBrush.Center = point;
+            _cursorRimBrush.GradientOrigin = point;
+            _cursorCausticBrush.Center = point;
+            _cursorCausticBrush.GradientOrigin = point;
         }
+
+        private void SetSpotlightVisible(bool show)
+        {
+            if (_spotlightVisible == show || _closedCallbackRaised)
+                return;
+            _spotlightVisible = show;
+            var target = show ? 1.0 : 0.0;
+            var generation = ++_spotlightGeneration;
+            if (!_motionEnabled())
+            {
+                SettleSpotlight(target);
+                return;
+            }
+            var duration = TimeSpan.FromMilliseconds(SpotlightFadeMs);
+            var ease = new QuadraticEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn };
+            var fadeRim = new DoubleAnimation(target, duration) { EasingFunction = ease };
+            fadeRim.Completed += (_, __) =>
+            {
+                if (generation == _spotlightGeneration && !_closedCallbackRaised)
+                    SettleSpotlight(target);
+            };
+            _cursorRimOverlay.BeginAnimation(OpacityProperty, fadeRim);
+            _cursorCausticLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(target, duration) { EasingFunction = ease });
+        }
+
+        private void SettleSpotlight(double opacity)
+        {
+            _cursorRimOverlay.BeginAnimation(OpacityProperty, null);
+            _cursorCausticLayer.BeginAnimation(OpacityProperty, null);
+            _cursorRimOverlay.Opacity = opacity;
+            _cursorCausticLayer.Opacity = opacity;
+        }
+
+        private void OnDockSliderSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!_dockSliderShift.HasAnimatedProperties && _dockSlider.ActualWidth > 0)
+                _dockSliderShift.X = _activeDockColumn * _dockSlider.ActualWidth;
+        }
+
+        private void MoveDockSlider(int column, bool animate)
+        {
+            _activeDockColumn = column;
+            var colWidth = _dockSlider.ActualWidth;
+            if (colWidth <= 0)
+                return;
+            var targetX = column * colWidth;
+            var generation = ++_dockSlideGeneration;
+            if (!animate || Math.Abs(_dockSliderShift.X - targetX) < 0.25)
+            {
+                _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, null);
+                _dockSliderShift.X = targetX;
+                return;
+            }
+            var slide = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(DockSlideMs))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            slide.Completed += (_, __) =>
+            {
+                if (generation == _dockSlideGeneration && !_closedCallbackRaised)
+                {
+                    _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, null);
+                    _dockSliderShift.X = targetX;
+                }
+            };
+            _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, slide);
+        }
+
+        private void PlayEventFeedback(bool isFailure)
+        {
+            // Calm optical feedback only: subtle orb ripple + icon pop + white diagonal glass sheen. Never shakes the card.
+            var orbGen = ++_orbEffectGeneration;
+            _orbPulseRing.BorderBrush = isFailure ? McpToastTheme.RippleError : McpToastTheme.RippleNeutral;
+            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _orbPulseRing.BeginAnimation(OpacityProperty, null);
+            _orbPulseScale.ScaleX = _orbPulseScale.ScaleY = 0.92;
+            _orbPulseRing.Opacity = 0.72;
+
+            var rippleDuration = TimeSpan.FromMilliseconds(OrbRippleMs);
+            var rippleEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var expand = new DoubleAnimation(0.92, 1.56, rippleDuration) { EasingFunction = rippleEase };
+            var fadeRing = new DoubleAnimation(0.72, 0, rippleDuration) { EasingFunction = rippleEase };
+            fadeRing.Completed += (_, __) =>
+            {
+                if (orbGen == _orbEffectGeneration && !_closedCallbackRaised)
+                    SettleOrbFeedback();
+            };
+            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, expand);
+            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, expand);
+            _orbPulseRing.BeginAnimation(OpacityProperty, fadeRing);
+
+            var pop = new DoubleAnimation(0.84, 1.0, TimeSpan.FromMilliseconds(OrbPopMs))
+            {
+                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.45 }
+            };
+            pop.Completed += (_, __) =>
+            {
+                if (orbGen == _orbEffectGeneration && !_closedCallbackRaised)
+                {
+                    _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                    _orbScale.ScaleX = _orbScale.ScaleY = 1;
+                }
+            };
+            _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+            _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+
+            var sheenGen = ++_eventSheenGeneration;
+            _eventSheenSweep.BeginAnimation(TranslateTransform.XProperty, null);
+            _eventSheenLayer.BeginAnimation(OpacityProperty, null);
+            _eventSheenSweep.X = -1.2;
+            _eventSheenLayer.Opacity = 1;
+            var sheenDuration = TimeSpan.FromMilliseconds(EventSheenMs);
+            var sweep = new DoubleAnimation(-1.2, 1.2, sheenDuration)
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            sweep.Completed += (_, __) =>
+            {
+                if (sheenGen == _eventSheenGeneration && !_closedCallbackRaised)
+                    SettleEventSheen();
+            };
+            _eventSheenSweep.BeginAnimation(TranslateTransform.XProperty, sweep);
+        }
+
+        private void SettleOrbFeedback()
+        {
+            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _orbPulseRing.BeginAnimation(OpacityProperty, null);
+            _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _orbPulseScale.ScaleX = _orbPulseScale.ScaleY = 1;
+            _orbPulseRing.Opacity = 0;
+            _orbScale.ScaleX = _orbScale.ScaleY = 1;
+        }
+
+        private void SettleEventSheen()
+        {
+            _eventSheenSweep.BeginAnimation(TranslateTransform.XProperty, null);
+            _eventSheenLayer.BeginAnimation(OpacityProperty, null);
+            _eventSheenSweep.X = -1.2;
+            _eventSheenLayer.Opacity = 0;
+        }
+
+        private static double Clamp01(double value) => value < 0 ? 0 : (value > 1 ? 1 : value);
 
         /// <summary>Narrow alpha band peaking on the brand front's crest so the glint
         /// and the wipe arrive together.</summary>
@@ -1283,9 +1616,14 @@ namespace RvtMcp.Plugin.Views.Toast
         // Custom animated controls consume the same projection; their clocks and reader position belong to the View.
         private void RenderCard(bool preserveSnapshot = false)
         {
-            _root.BorderBrush = McpToastTheme.BuildAccentBrush(new McpToastViewModel { Success = !_card.HasFailure });
-            _iconText.Foreground = _card.HasFailure ? McpToastTheme.Error : McpToastTheme.Primary;
+            _root.Background = McpToastTheme.BuildAccentBrush(new McpToastViewModel { Success = !_card.HasFailure });
+            _iconText.Foreground = _card.HasFailure ? McpToastTheme.Error : McpToastTheme.Success;
             var animate = !preserveSnapshot && IsVisible && _motionEnabled();
+            var isLiveUpdate = _hasRenderedSnapshot && !preserveSnapshot;
+            var failedIncreased = isLiveUpdate && _card.Failed > _lastFailed;
+            var imagesIncreased = isLiveUpdate && _card.Images > _lastImages;
+            var succeededIncreased = isLiveUpdate && _card.Succeeded > _lastSucceeded;
+
             if (_card.IsStatus)
             {
                 HideDetails(immediate: true);
@@ -1293,7 +1631,18 @@ namespace RvtMcp.Plugin.Views.Toast
             }
             else
             {
-                _successCount.SetValue(_card.Succeeded, McpToastTheme.Primary, animate);
+                var targetColumn = _activeDockColumn;
+                if (!_hasRenderedSnapshot)
+                    targetColumn = _card.Failed > 0 ? 1 : (_card.Images > 0 && _card.Succeeded == 0 ? 2 : 0);
+                else if (failedIncreased)
+                    targetColumn = 1;
+                else if (imagesIncreased)
+                    targetColumn = 2;
+                else if (succeededIncreased)
+                    targetColumn = 0;
+
+                MoveDockSlider(targetColumn, animate);
+                _successCount.SetValue(_card.Succeeded, McpToastTheme.Text, animate);
                 _failedCount.SetValue(_card.Failed, _card.Failed > 0 ? McpToastTheme.Error : McpToastTheme.TextSecondary, animate);
                 _captureCount.SetValue(_card.Images, McpToastTheme.Text, animate);
                 if (_detailsRevealed && !_isClosing)
@@ -1306,6 +1655,14 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (_brandPointerOver && _brandPointerMoved) ScheduleDetailsReveal();
                 ApplyThumbnail(_card.ThumbnailPath, animate);
             }
+
+            if (isLiveUpdate && animate)
+                PlayEventFeedback(failedIncreased || _card.HasFailure && !succeededIncreased && !imagesIncreased);
+
+            _hasRenderedSnapshot = true;
+            _lastSucceeded = _card.Succeeded;
+            _lastFailed = _card.Failed;
+            _lastImages = _card.Images;
             _titleText.TextWrapping = TextWrapping.NoWrap;
             _titleText.TextTrimming = TextTrimming.CharacterEllipsis;
         }
@@ -1583,7 +1940,18 @@ namespace RvtMcp.Plugin.Views.Toast
             if (_closeHost != null)
             {
                 _closeHost.MouseLeftButtonUp -= _closeHostMouseUpHandler;
+                _closeHost.MouseEnter -= _closeHostMouseEnterHandler;
+                _closeHost.MouseLeave -= _closeHostMouseLeaveHandler;
             }
+            _dockSlider.SizeChanged -= OnDockSliderSizeChanged;
+            _dockSlideGeneration++;
+            _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, null);
+            _orbEffectGeneration++;
+            SettleOrbFeedback();
+            _eventSheenGeneration++;
+            SettleEventSheen();
+            _spotlightGeneration++;
+            SettleSpotlight(0);
             _detailsRow.MouseLeftButtonUp -= _detailsUpHandler;
             if (_snoozeUpHandler != null) _snoozeButton.MouseLeftButtonUp -= _snoozeUpHandler;
             HideDetails(immediate: true);

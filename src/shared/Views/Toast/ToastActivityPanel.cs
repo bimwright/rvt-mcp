@@ -37,9 +37,9 @@ namespace RvtMcp.Plugin.Views.Toast
         public ToastActivityPanel(Func<bool> motionEnabled = null)
         {
             _motionEnabled = motionEnabled ?? (() => SystemParameters.ClientAreaAnimation);
-            Margin = new Thickness(24, 6, 0, 0);
+            Margin = new Thickness(0, 6, 0, 0);
             Padding = new Thickness(0, 6, 0, 0);
-            BorderBrush = McpToastTheme.ThumbnailBackground;
+            BorderBrush = McpToastTheme.HairlineBorder;
             BorderThickness = new Thickness(0, 1, 0, 0);
             Cursor = Cursors.Arrow;
             Focusable = false;
@@ -375,7 +375,7 @@ namespace RvtMcp.Plugin.Views.Toast
             dot.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
             dot.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Top);
             dot.SetBinding(Border.CornerRadiusProperty, Project(e => new CornerRadius(e.Success ? 4 : 1.5)));
-            dot.SetBinding(Border.BackgroundProperty, Project(e => e.Success ? McpToastTheme.Primary : McpToastTheme.Error));
+            dot.SetBinding(Border.BackgroundProperty, Project(e => e.Success ? McpToastTheme.DotSuccess : McpToastTheme.DotError));
             dot.SetBinding(FrameworkElement.ToolTipProperty, Project(e => L.T(e.Success ? "toast.activity.success" : "toast.activity.failed")));
             dot.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, Project(e => L.T(e.Success ? "toast.activity.success" : "toast.activity.failed")));
             row.AppendChild(dot);
@@ -384,10 +384,10 @@ namespace RvtMcp.Plugin.Views.Toast
             card.SetValue(FrameworkElement.TagProperty, "OutcomeCard");
             card.SetValue(FrameworkElement.HeightProperty, 38.0);
             card.SetValue(FrameworkElement.MarginProperty, new Thickness(16, 0, 0, 4));
-            card.SetValue(Border.PaddingProperty, new Thickness(6, 2, 6, 2));
-            card.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+            card.SetValue(Border.PaddingProperty, new Thickness(7, 2, 7, 2));
+            card.SetValue(Border.CornerRadiusProperty, new CornerRadius(McpToastTheme.ActivityCardCornerRadius));
             card.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            card.SetValue(Border.BackgroundProperty, Brushes.White);
+            card.SetValue(Border.BackgroundProperty, McpToastTheme.ActivityCardBackground);
             card.SetValue(Border.BorderBrushProperty, McpToastTheme.ActivityBorder);
             card.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, new Binding("Title"));
             card.SetBinding(System.Windows.Automation.AutomationProperties.HelpTextProperty, new Binding("Body"));

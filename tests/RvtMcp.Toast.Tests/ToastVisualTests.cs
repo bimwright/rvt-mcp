@@ -24,6 +24,7 @@ internal static class ToastVisualTests
         CheckHiddenBrand();
         CheckReducedMotionAndStatus();
         CheckPalette();
+        CheckOpticalGlassAndWowEffects();
     }
 
     private static void CheckRollingNumbers()
@@ -583,15 +584,120 @@ internal static class ToastVisualTests
         foreach (var kind in new[] { ToolActivityKind.Read, ToolActivityKind.Write })
         {
             var vm = new McpToastViewModel { Success = true, Kind = kind };
-            var gradient = (LinearGradientBrush)McpToastTheme.BuildAccentBrush(vm);
-            if (gradient.GradientStops[1].Color != McpToastTheme.Primary.Color
-                || McpToastTheme.BuildIconBrush(vm) != McpToastTheme.Primary)
-                throw new Exception("All successful tool kinds must keep the blue gradient.");
+            if (!ReferenceEquals(McpToastTheme.BuildAccentBrush(vm), McpToastTheme.OpticalRimBrush)
+                || McpToastTheme.BuildIconBrush(vm) != McpToastTheme.Success)
+                throw new Exception("Successful tools must use the neutral optical glass rim and emerald icon ink.");
         }
-        var error = (LinearGradientBrush)McpToastTheme.BuildAccentBrush(new McpToastViewModel { Success = false });
-        if (error.GradientStops[1].Color != McpToastTheme.Error.Color)
-            throw new Exception("Errors must keep the red gradient.");
-        Console.WriteLine("PASS: blue success (including writes), red failure");
+        var error = new McpToastViewModel { Success = false };
+        if (!ReferenceEquals(McpToastTheme.BuildAccentBrush(error), McpToastTheme.OpticalRimBrush)
+            || McpToastTheme.BuildIconBrush(error) != McpToastTheme.Error)
+            throw new Exception("Errors must keep the neutral optical glass rim (no red card gradient) and crimson icon ink.");
+        Console.WriteLine("PASS: neutral optical glass rim with semantic emerald/crimson icon inks");
+    }
+
+    private static void CheckOpticalGlassAndWowEffects()
+    {
+        var cursor = new Point(10, 10);
+        var window = new McpToastWindow(
+            new ActivitySnapshot(1, false, 1, 0, 0, "Tag Rooms", "Done", true, false),
+            null, null, null, null, null, () => cursor, () => true);
+        try
+        {
+            window.CapturePointerBaseline();
+            window.SetPosition(50, 50);
+            window.Show();
+            window.PlayEnterAnimation();
+            Pump(340);
+            window.UpdateLayout();
+
+            var root = Field<Border>(window, "_root");
+            var glassBody = Field<Border>(window, "_glassBody");
+            var slide = Field<TranslateTransform>(window, "_slideTransform");
+            var rimBrush = Field<RadialGradientBrush>(window, "_cursorRimBrush");
+            var causticBrush = Field<RadialGradientBrush>(window, "_cursorCausticBrush");
+            var rimOverlay = Field<Border>(window, "_cursorRimOverlay");
+            var causticLayer = Field<Border>(window, "_cursorCausticLayer");
+            var dockSlider = Field<Border>(window, "_dockSlider");
+            var dockShift = Field<TranslateTransform>(window, "_dockSliderShift");
+            var orbPulse = Field<Border>(window, "_orbPulseRing");
+            var orbPulseScale = Field<ScaleTransform>(window, "_orbPulseScale");
+            var orbScale = Field<ScaleTransform>(window, "_orbScale");
+            var sheenLayer = Field<Border>(window, "_eventSheenLayer");
+            var sheenSweep = Field<TranslateTransform>(window, "_eventSheenSweep");
+
+            if (root.CornerRadius != new CornerRadius(16) || glassBody.CornerRadius != new CornerRadius(14.5))
+                throw new Exception("Optical glass capsule must keep r16 outer / r14.5 inner corners.");
+
+            // WOW #1: cursor-tracking specular rim & caustic reflection
+            cursor = new Point(25, 15);
+            RaisePointer(window, Mouse.MouseEnterEvent);
+            window.UpdateCursorSpotlight(new Point(root.ActualWidth * 0.75, root.ActualHeight * 0.25));
+            Pump(240);
+            if (Math.Abs(rimBrush.Center.X - 0.75) > 0.02 || Math.Abs(rimBrush.Center.Y - 0.25) > 0.02
+                || Math.Abs(causticBrush.Center.X - 0.75) > 0.02 || rimOverlay.Opacity < 0.99 || causticLayer.Opacity < 0.99)
+                throw new Exception("Pointer hover must track and illuminate the optical rim and caustic reflection.");
+
+            cursor = new Point(120, 120);
+            RaisePointer(window, Mouse.MouseLeaveEvent);
+            Pump(260);
+            if (rimOverlay.Opacity > 0.01 || causticLayer.Opacity > 0.01)
+                throw new Exception("Pointer leave must fade out the optical rim and caustic reflection.");
+
+            // WOW #2: unified recessed counter dock slides to whichever counter incremented,
+            // and errors NEVER shake the toast card.
+            var colWidth = dockSlider.ActualWidth;
+            if (colWidth <= 0)
+                throw new Exception("Counter dock slider was not laid out.");
+            var leftBeforeError = window.Left;
+            window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
+            if (!dockShift.HasAnimatedProperties)
+                throw new Exception("Incrementing Failed must animate the dock lens to column 1.");
+            for (var sample = 0; sample < 3; sample++)
+            {
+                Pump(35);
+                if (Math.Abs(slide.X) > 0.01 || Math.Abs(window.Left - leftBeforeError) > 0.01)
+                    throw new Exception($"Errors must never shake or shift the toast card (slide.X={slide.X}, left={window.Left}).");
+            }
+            Pump(500);
+            if (Math.Abs(dockShift.X - colWidth) > 0.5 || dockShift.HasAnimatedProperties)
+                throw new Exception($"Dock lens did not settle on column 1 ({dockShift.X} vs {colWidth}).");
+
+            window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
+            Pump(600);
+            if (Math.Abs(dockShift.X - colWidth * 2) > 0.5)
+                throw new Exception($"Dock lens did not settle on column 2 ({dockShift.X} vs {colWidth * 2}).");
+
+            window.Update(new ActivitySnapshot(1, false, 3, 1, 1, "List Rooms", "Done", true, true));
+            Pump(600);
+            if (Math.Abs(dockShift.X) > 0.5)
+                throw new Exception($"Dock lens did not settle back on column 0 ({dockShift.X}).");
+
+            // Trigger an in-flight event sheen/ripple and verify CloseImmediate clears every clock cleanly.
+            window.Update(new ActivitySnapshot(1, false, 4, 1, 1, "Align Views", "Done", true, true));
+            window.CloseImmediate();
+            if (dockShift.HasAnimatedProperties || orbPulse.HasAnimatedProperties || orbPulseScale.HasAnimatedProperties
+                || orbScale.HasAnimatedProperties || sheenLayer.HasAnimatedProperties || sheenSweep.HasAnimatedProperties
+                || rimOverlay.HasAnimatedProperties || causticLayer.HasAnimatedProperties)
+                throw new Exception("Closing the toast retained optical glass animation clocks.");
+        }
+        finally { window.CloseImmediate(); }
+
+        // Reduced motion: dock lens snaps immediately without clocks and no event sheen runs.
+        var still = Create(motion: false);
+        try
+        {
+            still.SetPosition(50, 50);
+            still.Show();
+            still.UpdateLayout();
+            var slider = Field<Border>(still, "_dockSlider");
+            var shift = Field<TranslateTransform>(still, "_dockSliderShift");
+            var sheen = Field<Border>(still, "_eventSheenLayer");
+            still.Update(new ActivitySnapshot(1, false, 9, 1, 0, "Set Parameter", "Failed", false, true));
+            if (Math.Abs(shift.X - slider.ActualWidth) > 0.5 || shift.HasAnimatedProperties || sheen.Opacity != 0)
+                throw new Exception("Reduced motion must snap the dock lens and skip optical sheen animations.");
+        }
+        finally { still.CloseImmediate(); }
+        Console.WriteLine("PASS: optical glass r16 rim, cursor refraction, sliding counter dock, calm no-shake errors and clock cleanup");
     }
 
     private static void RaisePointer(McpToastWindow window, RoutedEvent kind)

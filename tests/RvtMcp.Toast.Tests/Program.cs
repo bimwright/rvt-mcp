@@ -21,6 +21,14 @@ internal static class Program
                 ToastCardStateChecks.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--visual")
+            {
+                CheckCompactBody();
+                CheckCloseHover();
+                CheckCompactLayout();
+                ToastVisualTests.Run();
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--hover-regression")
             {
                 HoverRegressionTests.Run();
@@ -135,14 +143,15 @@ internal static class Program
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(window);
             var original = close.Background;
             close.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
-            if (!ReferenceEquals(close.Background, original))
-                throw new Exception("Hovering × must not change its transparent background.");
+            if (!ReferenceEquals(close.Background, McpToastTheme.CloseHoverBackground)
+                || !ReferenceEquals(close.BorderBrush, McpToastTheme.CloseHoverBorder))
+                throw new Exception("Hovering × must show the frosted glass pill highlight.");
             close.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
-            if (!ReferenceEquals(close.Background, original))
-                throw new Exception("Leaving × must not change its background.");
+            if (!ReferenceEquals(close.Background, original) || !ReferenceEquals(close.BorderBrush, System.Windows.Media.Brushes.Transparent))
+                throw new Exception("Leaving × must restore its transparent resting state.");
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: close control keeps a transparent hover background");
+        Console.WriteLine("PASS: close control shows frosted glass pill on hover and restores transparent state on leave");
     }
 
     private static void CheckCompactLayout()
@@ -156,48 +165,50 @@ internal static class Program
             try
             {
                 var root = (Border)window.Content;
-                var grid = (Grid)root.Child;
-                if (grid.RowDefinitions.Count != 6 || grid.Children.Count != 6)
-                    throw new Exception("Expected the stable activity card layout.");
+                if (root.CornerRadius != new CornerRadius(McpToastTheme.OuterCornerRadius))
+                    throw new Exception("Outer glass card must keep r16 precision corners.");
+                var rootLayers = (Grid)root.Child;
+                var glassBody = (Border)rootLayers.Children[0];
+                if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.InnerCornerRadius))
+                    throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
+                var glassLayers = (Grid)glassBody.Child;
+                var grid = (Grid)glassLayers.Children[3];
+                if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
+                    throw new Exception("Expected the five-row optical glass activity card layout.");
                 var header = (DockPanel)grid.Children[0];
-                var hasProductHeader = false;
-                foreach (var child in header.Children)
-                {
-                    if (child is TextBlock text && PlainText(text) == "rvt-mcp · PID " + processId)
-                    {
-                        hasProductHeader = true;
-                        break;
-                    }
-                }
-                if (!hasProductHeader)
-                    throw new Exception("The activity card must name the product and owning process PID in its title. Header texts: "
-                        + string.Join(" | ", System.Linq.Enumerable.Select(System.Linq.Enumerable.OfType<TextBlock>(header.Children), t => "[" + PlainText(t) + "]")));
-                if (((TextBlock)grid.Children[1]).Text != "List Rooms")
+                var titleBlock = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var toolBlock = (TextBlock)typeof(McpToastWindow).GetField("_toolText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                if (PlainText(titleBlock) != "rvt-mcp · PID " + processId)
+                    throw new Exception("The activity card must name the product and owning process PID in its title: " + PlainText(titleBlock));
+                if (toolBlock.Text != "List Rooms")
                     throw new Exception("The line under the title must name the latest tool.");
-                var bodyGrid = (Grid)grid.Children[2];
+                var bodyGrid = (Grid)grid.Children[1];
                 var counterRow = (Viewbox)bodyGrid.Children[0];
                 if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null
                     || bodyGrid.Children[1].Visibility != Visibility.Collapsed)
-                    throw new Exception("Activity must show counters; results require deliberate hover.");
-                var thumbnail = (Border)grid.Children[4];
+                    throw new Exception("Activity must show the counter dock; results require deliberate hover.");
+                var thumbnail = (Border)grid.Children[3];
                 if (thumbnail.Visibility != Visibility.Collapsed)
                     throw new Exception("Thumbnail row must stay collapsed without a capture.");
-                var footer = (Grid)grid.Children[5];
+                var footer = (Grid)grid.Children[4];
                 if (((Grid)footer.Children[0]).HorizontalAlignment != HorizontalAlignment.Right)
                     throw new Exception("Brand must align right independently of footer fill.");
                 root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 root.Arrange(new Rect(root.DesiredSize));
 
-                // The counter row spans the card: first group flush with the tool line,
-                // equal gaps around both separators.
-                var counters = (Grid)counterRow.Child;
-                var gap1 = counters.ColumnDefinitions[1].ActualWidth;
-                var gap2 = counters.ColumnDefinitions[3].ActualWidth;
-                if (counters.ColumnDefinitions.Count != 5 || gap1 < 20 || Math.Abs(gap1 - gap2) > 0.5)
-                    throw new Exception($"Counter separators must be spread evenly (gaps {gap1} / {gap2}).");
-                var toolX = grid.Children[1].TranslatePoint(new Point(0, 0), grid).X;
+                // The unified recessed counter dock has three equal columns and lines up with the tool title.
+                var dock = (Border)counterRow.Child;
+                var dockGrid = (Grid)dock.Child;
+                if (dockGrid.ColumnDefinitions.Count != 3)
+                    throw new Exception($"Counter dock must have 3 equal columns, got {dockGrid.ColumnDefinitions.Count}.");
+                var col0 = dockGrid.ColumnDefinitions[0].ActualWidth;
+                var col1 = dockGrid.ColumnDefinitions[1].ActualWidth;
+                var col2 = dockGrid.ColumnDefinitions[2].ActualWidth;
+                if (Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5)
+                    throw new Exception($"Counter dock columns must be equal ({col0} / {col1} / {col2}).");
+                var toolX = toolBlock.TranslatePoint(new Point(0, 0), grid).X;
                 if (Math.Abs(counterRow.TranslatePoint(new Point(0, 0), grid).X - toolX) > 0.5)
-                    throw new Exception("The first counter must line up with the tool line.");
+                    throw new Exception("The counter dock must line up with the tool title.");
                 return root.DesiredSize.Height;
             }
             finally { window.CloseImmediate(); }
@@ -207,7 +218,7 @@ internal static class Program
         var second = Measure("A longer body still stays on one fixed row");
         if (Math.Abs(first - second) > 0.1)
             throw new Exception($"Activity card height changed ({first} -> {second}).");
-        Console.WriteLine("PASS: product title, latest-tool line, evenly spread counters, right-aligned brand and stable height");
+        Console.WriteLine("PASS: r16 optical glass layout, identity/tool hierarchy, unified 3-column counter dock, right-aligned brand and stable height");
     }
 
     private static void CheckNaNSafePlacement()
