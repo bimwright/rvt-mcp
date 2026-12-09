@@ -184,6 +184,10 @@ Bare startup registers **63** tools (37 read-only). `install.ps1` seeds `"toolse
 | [docs/send-code.md](docs/send-code.md) | `revit_send_code_to_revit` structured inputs, helper modules, failure handling |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
 
+## Feedback
+
+Problems or feedback: https://bimwright.dev/feedback
+
 ## The bimwright Family
 
 | Repository | Scope | License |

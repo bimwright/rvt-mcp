@@ -184,6 +184,10 @@ Khởi chạy trần bật **63** công cụ (37 chỉ đọc). `install.ps1` c�
 | [docs/send-code.md](docs/send-code.md) | Đầu vào có cấu trúc cho `revit_send_code_to_revit`, module hỗ trợ và xử lý lỗi |
 | [CHANGELOG.md](CHANGELOG.md) | Lịch sử phiên bản và ghi chú phát hành |
 
+## Góp ý
+
+Sự cố hoặc góp ý: https://bimwright.dev/feedback
+
 ## Hệ sinh thái bimwright
 
 | Kho mã nguồn | Phạm vi | Giấy phép |
