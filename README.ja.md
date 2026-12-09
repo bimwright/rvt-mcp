@@ -184,6 +184,10 @@ Autodesk Revit .NET API (2022-2027)
 | [docs/send-code.md](docs/send-code.md) | `revit_send_code_to_revit` の構造化入力、共通モジュール、エラー処理 |
 | [CHANGELOG.md](CHANGELOG.md) | 更新履歴とリリースノート |
 
+## フィードバック
+
+問題・フィードバック：<https://bimwright.dev/feedback>
+
 ## bimwright ファミリー
 
 | リポジトリ | 対象 | ライセンス |
