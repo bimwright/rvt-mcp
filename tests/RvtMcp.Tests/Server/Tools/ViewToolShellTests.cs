@@ -114,6 +114,16 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Capture_view_image_forwards_hide_markers_outside_crop()
+        {
+            var byDefault = (await Capture.Send(() => ViewTools.CaptureViewImage(null, 10449048))).Json();
+            Assert.True(byDefault.Value<bool>("hide_markers_outside_crop"));
+
+            var kept = (await Capture.Send(() => ViewTools.CaptureViewImage(null, 10449048, hide_markers_outside_crop: false))).Json();
+            Assert.False(kept.Value<bool>("hide_markers_outside_crop"));
+        }
+
+        [Fact]
         public async Task Set_view_crop_parses_bounds_json()
         {
             var sent = await Capture.Send(() => ViewTools.SetViewCrop(

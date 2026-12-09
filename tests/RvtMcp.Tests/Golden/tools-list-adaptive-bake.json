@@ -849,6 +849,10 @@
       "description_hash": "sha256:b0528aa3c8124550566d3c72afad4c6d84e2036de3524ad9df8829040502ace1",
       "inputSchema": {
         "properties": {
+          "hide_markers_outside_crop": {
+            "description": "On a cropped view, section/elevation/callout marks wholly outside the crop are hidden for the export only (rolled back) so they do not widen the image; false keeps them.",
+            "type": "Boolean"
+          },
           "image_format": {
             "description": "",
             "type": "String"

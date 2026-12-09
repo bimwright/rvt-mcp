@@ -68,8 +68,44 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 namespace Autodesk.Revit.DB {
  public class ElementId { public int IntegerValue; public ElementId(int id){IntegerValue=id;} }
- public class Element { public ElementId Id; }
- public class View:Element { public bool IsTemplate; }
+ // The marks API the handler compiles against; these views are not cropped, so nothing is hidden.
+ public class XYZ { public double X,Y,Z; public XYZ(double x,double y,double z){X=x;Y=y;Z=z;} }
+ public class Transform { public Transform Inverse=>this; public XYZ OfPoint(XYZ p)=>p; }
+ public class BoundingBoxXYZ { public XYZ Min,Max; public Transform Transform=new Transform(); }
+ public enum BuiltInCategory { OST_Viewers }
+ public class Element {
+  public ElementId Id;
+  public bool CanBeHidden(View view)=>false;
+  public bool IsHidden(View view)=>false;
+  public BoundingBoxXYZ get_BoundingBox(View view)=>null;
+ }
+ public class ElevationMarker:Element {}
+ public class View:Element {
+  public bool IsTemplate; public bool CropBoxActive; public BoundingBoxXYZ CropBox;
+  public void HideElements(ICollection<ElementId> ids)=>throw new InvalidOperationException("Nothing is hidden on an uncropped view.");
+ }
+ public enum CheckoutStatus { OwnedByCurrentUser, NotOwned }
+ public static class WorksharingUtils { public static CheckoutStatus GetCheckoutStatus(Document doc,ElementId id)=>CheckoutStatus.NotOwned; }
+ public enum TransactionStatus { Started,Committed,RolledBack }
+ public class TransactionGroup:IDisposable {
+  public TransactionGroup(Document doc,string name){}
+  public TransactionStatus Start()=>TransactionStatus.Started;
+  public TransactionStatus RollBack()=>TransactionStatus.RolledBack;
+  public void Dispose(){}
+ }
+ public class Transaction:IDisposable {
+  public Transaction(Document doc,string name){}
+  public TransactionStatus Start()=>TransactionStatus.Started;
+  public TransactionStatus Commit()=>TransactionStatus.Committed;
+  public void Dispose(){}
+ }
+ public class FilteredElementCollector {
+  public FilteredElementCollector(Document doc){}
+  public FilteredElementCollector OfCategory(BuiltInCategory c)=>this;
+  public FilteredElementCollector OfClass(Type t)=>this;
+  public FilteredElementCollector WhereElementIsNotElementType()=>this;
+  public IList<Element> ToElements()=>new List<Element>();
+ }
  public enum ZoomFitType { FitToPage }
  public enum FitDirectionType { Horizontal }
  public enum ImageResolution { DPI_150 }
@@ -81,7 +117,7 @@ namespace Autodesk.Revit.DB {
   public void SetViewsAndSheets(IList<ElementId> ids){}
  }
  public class Document {
-  public View View; public Action<ImageExportOptions> Export;
+  public View View; public Action<ImageExportOptions> Export; public bool IsReadOnly, IsModifiable, IsWorkshared;
   public Element GetElement(ElementId id)=>View;
   public void ExportImage(ImageExportOptions options)=>Export(options);
  }

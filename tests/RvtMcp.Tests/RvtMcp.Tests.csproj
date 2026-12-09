@@ -82,6 +82,7 @@
     <Compile Include="..\..\src\shared\Views\Toast\McpToastViewModel.cs" Link="Shared\Views\Toast\McpToastViewModel.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\ToastThumbnailLoader.cs" Link="Shared\Views\Toast\ToastThumbnailLoader.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\CaptureOutputResolver.cs" Link="Shared\Infrastructure\CaptureOutputResolver.cs" />
+    <Compile Include="..\..\src\shared\Handlers\Views\CaptureCropRules.cs" Link="Shared\Handlers\Views\CaptureCropRules.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\CsvCodec.cs" Link="Shared\Infrastructure\CsvCodec.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\WorkflowRoundtripValidator.cs" Link="Shared\Infrastructure\WorkflowRoundtripValidator.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\SchemaValidator.cs" Link="Shared\Infrastructure\SchemaValidator.cs" />
