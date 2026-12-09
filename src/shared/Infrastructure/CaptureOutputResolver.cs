@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace RvtMcp.Plugin
@@ -8,59 +9,64 @@ namespace RvtMcp.Plugin
     /// </summary>
     public static class CaptureOutputResolver
     {
-        public static string FindActualOutput(string requestedPath, string format)
+        /// <summary>
+        /// The files an export to <paramref name="requestedPath"/> could be mistaken for (the exact name and the
+        /// Revit-suffixed names), with their write times. Take it before ExportImage and pass it to
+        /// <see cref="FindActualOutput"/>.
+        /// </summary>
+        public static Dictionary<string, DateTime> Snapshot(string requestedPath, string format)
+        {
+            var result = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            foreach (var candidate in Candidates(requestedPath, format))
+                result[candidate] = File.GetLastWriteTimeUtc(candidate);
+            return result;
+        }
+
+        /// <summary>
+        /// The newest matching file this export wrote: one that is not in <paramref name="before"/>, or whose write
+        /// time changed since. A file left by an earlier call is never returned, so an export that wrote nothing
+        /// cannot pass off an old image as this call's result.
+        /// </summary>
+        public static string FindActualOutput(string requestedPath, string format, IReadOnlyDictionary<string, DateTime> before)
+        {
+            string best = null;
+            var bestTime = DateTime.MinValue;
+            foreach (var candidate in Candidates(requestedPath, format))
+            {
+                var writeTime = File.GetLastWriteTimeUtc(candidate);
+                if (before.TryGetValue(candidate, out var earlier) && earlier == writeTime)
+                    continue;
+                if (best == null || writeTime >= bestTime)
+                {
+                    bestTime = writeTime;
+                    best = candidate;
+                }
+            }
+            return best;
+        }
+
+        private static IEnumerable<string> Candidates(string requestedPath, string format)
         {
             if (string.IsNullOrWhiteSpace(requestedPath))
-                return null;
+                yield break;
 
-            try
+            var directory = Path.GetDirectoryName(requestedPath);
+            if (string.IsNullOrWhiteSpace(directory))
+                yield break;
+
+            directory = Path.GetFullPath(directory);
+            if (!Directory.Exists(directory))
+                yield break;
+
+            var baseName = Path.GetFileNameWithoutExtension(requestedPath);
+            if (string.IsNullOrEmpty(baseName))
+                yield break;
+
+            var extension = format == "jpeg" ? "jpg" : format;
+            foreach (var candidate in Directory.EnumerateFiles(directory, baseName + "*." + extension))
             {
-                var directory = Path.GetDirectoryName(requestedPath);
-                if (string.IsNullOrWhiteSpace(directory))
-                    return null;
-
-                directory = Path.GetFullPath(directory);
-                if (!Directory.Exists(directory))
-                    return null;
-
-                var baseName = Path.GetFileNameWithoutExtension(requestedPath);
-                if (string.IsNullOrEmpty(baseName))
-                    return null;
-
-                var extension = format == "jpeg" ? "jpg" : format;
-                var exact = Path.Combine(directory, baseName + "." + extension);
-                if (File.Exists(exact))
-                    return exact;
-
-                string best = null;
-                var bestTime = DateTime.MinValue;
-
-                foreach (var candidate in Directory.EnumerateFiles(directory, baseName + "*." + extension))
-                {
-                    var fileName = Path.GetFileName(candidate);
-                    if (!IsRevitExportMatch(fileName, baseName, extension))
-                        continue;
-
-                    try
-                    {
-                        var writeTime = File.GetLastWriteTimeUtc(candidate);
-                        if (writeTime >= bestTime)
-                        {
-                            bestTime = writeTime;
-                            best = candidate;
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore unreadable legacy files in captures/.
-                    }
-                }
-
-                return best;
-            }
-            catch
-            {
-                return null;
+                if (IsRevitExportMatch(Path.GetFileName(candidate), baseName, extension))
+                    yield return candidate;
             }
         }
 

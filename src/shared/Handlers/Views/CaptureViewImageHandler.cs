@@ -56,6 +56,9 @@ namespace RvtMcp.Plugin.Handlers
                 ExportRange = ExportRange.SetOfViews
             };
             options.SetViewsAndSheets(new List<ElementId> { view.Id });
+            // Revit appends " - <view type> - <view name>" to the file name and leaves earlier files in place:
+            // remember what was there, so only a file this export wrote is returned.
+            var before = CaptureOutputResolver.Snapshot(outputPath, imageFormat);
 
             string exportError = null;
             try
@@ -67,12 +70,12 @@ namespace RvtMcp.Plugin.Handlers
                 exportError = ex.Message;
             }
 
-            var actualPath = CaptureOutputResolver.FindActualOutput(outputPath, imageFormat);
+            var actualPath = CaptureOutputResolver.FindActualOutput(outputPath, imageFormat, before);
             if (actualPath == null)
             {
                 if (!string.IsNullOrEmpty(exportError))
                     return CommandResult.Fail($"ExportImage failed: {exportError}");
-                return CommandResult.Fail("ExportImage completed but output file was not found.");
+                return CommandResult.Fail("ExportImage completed but wrote no output file; an older file with this name was not returned.");
             }
 
             if (PathAllowlist.IsUnderRoot(actualPath, PathAllowlist.CapturesDirectory))
