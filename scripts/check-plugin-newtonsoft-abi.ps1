@@ -85,7 +85,8 @@ function Test-PluginAssemblyMetadata([string]$DllPath) {
     }
 
     $errors = New-Object System.Collections.Generic.List[string]
-    $stream = [System.IO.File]::OpenRead($DllPath)
+    $resolvedDllPath = (Resolve-Path -LiteralPath $DllPath).Path
+    $stream = [System.IO.File]::OpenRead($resolvedDllPath)
     try {
         $peReader = [System.Reflection.PortableExecutable.PEReader]::new($stream)
         try {
