@@ -102,6 +102,28 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
         "revit_workflow_view_cleanup"
     };
 
+    // FB-GW-04: the exact feedback line every instructions text must carry (literal, not the production constant).
+    private const string FeedbackLine = "Problems or feedback: https://bimwright.dev/feedback";
+
+    private static void AssertFeedbackLine(string text)
+    {
+        Assert.Single(text.Split('\n'), line => line == FeedbackLine);
+    }
+
+    // FB-GW-01 / FB-GW-04 (BW-FB-001): one descriptive pointer to the human feedback page, after the tool index and
+    // before the Safety & permissions block; the domain appears nowhere else, so no other link can slip in.
+    [Fact]
+    public void Server_instructions_carry_exactly_the_feedback_line_before_safety_FB_GW_04()
+    {
+        var text = InstructionsText();
+        AssertFeedbackLine(text);
+        Assert.Single(Regex.Matches(text, Regex.Escape("bimwright.dev")));
+        Assert.Single(Regex.Matches(text, "https?://"));
+        var iFeedback = text.IndexOf(FeedbackLine, StringComparison.Ordinal);
+        Assert.True(text.IndexOf(Program.ToolIndex, StringComparison.Ordinal) < iFeedback);
+        Assert.True(iFeedback < text.IndexOf(Program.SafetyAndPermissions, StringComparison.Ordinal));
+    }
+
     private static string InstructionsText() =>
         (string)typeof(Program).GetField("ServerInstructionsText",
             BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;
@@ -333,6 +355,8 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
                 Assert.Equal(InstructionsText(), instructions);
                 Assert.True(Encoding.UTF8.GetByteCount(instructions) <= 2048);
                 Assert.EndsWith(Program.SafetyAndPermissions, instructions, StringComparison.Ordinal);
+                // FB-GW-04: the exact feedback line is on the wire in every CLI mode.
+                AssertFeedbackLine(instructions);
 
                 var catalog = await RequestAsync(writer, reader, 2, "tools/list", new { });
                 var tools = (JArray)catalog["result"]!["tools"]!;
