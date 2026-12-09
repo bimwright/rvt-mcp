@@ -114,7 +114,7 @@
     <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
     <PackageReference Include="ModelContextProtocol.Extensions.Tasks" Version="2.4.1" />
     <PackageReference Include="ModelContextProtocol.Extensions.Skills" Version="2.4.1" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
     <!-- Pin patched native SQLite without changing managed assembly bindings. -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
