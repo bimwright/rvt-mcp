@@ -77,5 +77,23 @@ namespace RvtMcp.Tests
             Assert.True(CaptureOutputResolver.IsRevitExportMatch("z - Sheet - A.png", "z", "png"));
             Assert.False(CaptureOutputResolver.IsRevitExportMatch("ztest - Sheet - A.png", "z", "png"));
         }
+
+        [Fact]
+        public void Snapshot_and_FindActualOutput_tolerate_missing_or_invalid_paths()
+        {
+            var missing = Path.Combine(_dir, "does-not-exist", "shot.png");
+            Assert.Empty(CaptureOutputResolver.Snapshot(missing, "png"));
+            Assert.Null(CaptureOutputResolver.FindActualOutput(missing, "png", null));
+            Assert.Empty(CaptureOutputResolver.Snapshot("bad\0path.png", "png"));
+            Assert.Null(CaptureOutputResolver.FindActualOutput("bad\0path.png", "png", null));
+            Assert.Empty(CaptureOutputResolver.Snapshot(Path.Combine(_dir, "demo.png"), " "));
+            Assert.False(CaptureOutputResolver.IsRevitExportMatch("demo.png", "demo", ""));
+
+            var requested = Path.Combine(_dir, "upper.jpg");
+            var before = CaptureOutputResolver.Snapshot(requested, "JPEG");
+            var written = Path.Combine(_dir, "upper - Floor Plan - Level 1.jpg");
+            File.WriteAllText(written, "new");
+            Assert.Equal(written, CaptureOutputResolver.FindActualOutput(requested, "JPEG", before));
+        }
     }
 }
