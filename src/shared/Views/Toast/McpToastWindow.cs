@@ -81,10 +81,16 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly TextBlock _bodyText;
         private readonly Viewbox _counterRow;
         private readonly Border _counterDock;
+        private readonly Grid _dockGrid;
+        private readonly Grid[] _dockCells = new Grid[3];
         private readonly Border _dockSlider;
         private readonly TranslateTransform _dockSliderShift = new TranslateTransform();
         private int _activeDockColumn;
         private int _dockSlideGeneration;
+        private bool _dockSliderAnimating;
+        private DateTime _dockSlideEndUtc;
+        private double _dockTargetX;
+        private double _dockTargetWidth;
         private bool _hasRenderedSnapshot;
         private int _lastSucceeded;
         private int _lastFailed;
@@ -431,13 +437,16 @@ namespace RvtMcp.Plugin.Views.Toast
             content.Children.Add(header);
 
             var body = new Grid { Margin = new Thickness(ContentIndent, 8, 0, 0) };
-            // Unified recessed glass counter dock: three equal columns with a sliding specular lens.
-            var dockGrid = new Grid { MinWidth = CounterRowWidth - 8 };
+            // Unified recessed glass counter dock: three star columns with a sliding specular lens
+            // tracked directly against the target column's laid-out Offset and ActualWidth.
+            _dockGrid = new Grid { MinWidth = CounterRowWidth - 8 };
             for (var i = 0; i < 3; i++)
-                dockGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                _dockGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             _dockSlider = new Border
             {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 0,
                 CornerRadius = new CornerRadius(McpToastTheme.DockLensCornerRadius),
                 Background = McpToastTheme.DockLensBrush,
                 BorderBrush = McpToastTheme.DockLensBorder,
@@ -445,13 +454,16 @@ namespace RvtMcp.Plugin.Views.Toast
                 IsHitTestVisible = false,
                 RenderTransform = _dockSliderShift
             };
-            _dockSlider.SizeChanged += OnDockSliderSizeChanged;
             Grid.SetColumn(_dockSlider, 0);
-            dockGrid.Children.Add(_dockSlider);
+            Grid.SetColumnSpan(_dockSlider, 3);
+            _dockGrid.Children.Add(_dockSlider);
+            _dockGrid.SizeChanged += OnDockLayoutSizeChanged;
 
-            _successLabel = AddDockCounter(dockGrid, 0, McpToastTheme.DotSuccess, _successCount);
-            _failedLabel = AddDockCounter(dockGrid, 1, McpToastTheme.DotError, _failedCount);
-            _captureLabel = AddDockCounter(dockGrid, 2, McpToastTheme.DotCapture, _captureCount);
+            _successLabel = AddDockCounter(_dockGrid, 0, McpToastTheme.DotSuccess, _successCount, out _dockCells[0]);
+            _failedLabel = AddDockCounter(_dockGrid, 1, McpToastTheme.DotError, _failedCount, out _dockCells[1]);
+            _captureLabel = AddDockCounter(_dockGrid, 2, McpToastTheme.DotCapture, _captureCount, out _dockCells[2]);
+            foreach (var cell in _dockCells)
+                cell.SizeChanged += OnDockLayoutSizeChanged;
 
             _counterDock = new Border
             {
@@ -461,7 +473,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 Background = McpToastTheme.DockTrackBackground,
                 BorderBrush = McpToastTheme.DockTrackBorder,
                 BorderThickness = new Thickness(1),
-                Child = dockGrid
+                Child = _dockGrid
             };
             // Long translations and large counts shrink within the same row; card size never changes.
             _counterRow = new Viewbox
@@ -1348,7 +1360,7 @@ namespace RvtMcp.Plugin.Views.Toast
             };
         }
 
-        private static TextBlock AddDockCounter(Grid dockGrid, int column, Brush dotBrush, RollingToastNumber number)
+        private static TextBlock AddDockCounter(Grid dockGrid, int column, Brush dotBrush, RollingToastNumber number, out Grid cell)
         {
             var group = new StackPanel
             {
@@ -1377,8 +1389,10 @@ namespace RvtMcp.Plugin.Views.Toast
                 Margin = new Thickness(4, 0, 0, 0)
             };
             group.Children.Add(label);
-            Grid.SetColumn(group, column);
-            dockGrid.Children.Add(group);
+            cell = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+            cell.Children.Add(group);
+            Grid.SetColumn(cell, column);
+            dockGrid.Children.Add(cell);
             return label;
         }
 
@@ -1427,39 +1441,83 @@ namespace RvtMcp.Plugin.Views.Toast
             _cursorCausticLayer.Opacity = opacity;
         }
 
-        private void OnDockSliderSizeChanged(object sender, SizeChangedEventArgs e)
+        private bool TryGetDockColumnBounds(int column, out double offset, out double width)
         {
-            if (!_dockSliderShift.HasAnimatedProperties && _dockSlider.ActualWidth > 0)
-                _dockSliderShift.X = _activeDockColumn * _dockSlider.ActualWidth;
+            offset = 0;
+            width = 0;
+            if (column < 0 || column >= _dockGrid.ColumnDefinitions.Count)
+                return false;
+            var def = _dockGrid.ColumnDefinitions[column];
+            if (def.ActualWidth <= 0)
+                return false;
+            offset = def.Offset;
+            width = def.ActualWidth;
+            return true;
+        }
+
+        private void OnDockLayoutSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (_closedCallbackRaised || !TryGetDockColumnBounds(_activeDockColumn, out var targetX, out var targetWidth))
+                return;
+            if (_dockSliderAnimating)
+            {
+                if (Math.Abs(targetX - _dockTargetX) < 0.25 && Math.Abs(targetWidth - _dockTargetWidth) < 0.25)
+                    return;
+                var remainingMs = Math.Max(60.0, (_dockSlideEndUtc - DateTime.UtcNow).TotalMilliseconds);
+                AnimateDockSlider(targetX, targetWidth, remainingMs);
+                return;
+            }
+            SettleDockSlider(targetX, targetWidth);
         }
 
         private void MoveDockSlider(int column, bool animate)
         {
             _activeDockColumn = column;
-            var colWidth = _dockSlider.ActualWidth;
-            if (colWidth <= 0)
+            if (!TryGetDockColumnBounds(column, out var targetX, out var targetWidth))
                 return;
-            var targetX = column * colWidth;
-            var generation = ++_dockSlideGeneration;
-            if (!animate || Math.Abs(_dockSliderShift.X - targetX) < 0.25)
+            if (!animate || _dockSlider.Width <= 0
+                || (Math.Abs(_dockSliderShift.X - targetX) < 0.25 && Math.Abs(_dockSlider.Width - targetWidth) < 0.25))
             {
-                _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, null);
-                _dockSliderShift.X = targetX;
+                _dockSlideGeneration++;
+                SettleDockSlider(targetX, targetWidth);
                 return;
             }
-            var slide = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(DockSlideMs))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
+            _dockSlideEndUtc = DateTime.UtcNow.AddMilliseconds(DockSlideMs);
+            AnimateDockSlider(targetX, targetWidth, DockSlideMs);
+        }
+
+        private void AnimateDockSlider(double targetX, double targetWidth, double durationMs)
+        {
+            _dockTargetX = targetX;
+            _dockTargetWidth = targetWidth;
+            _dockSliderAnimating = true;
+            var generation = ++_dockSlideGeneration;
+            var duration = TimeSpan.FromMilliseconds(durationMs);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var slide = new DoubleAnimation(targetX, duration) { EasingFunction = ease };
+            var resize = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
             slide.Completed += (_, __) =>
             {
-                if (generation == _dockSlideGeneration && !_closedCallbackRaised)
-                {
-                    _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, null);
-                    _dockSliderShift.X = targetX;
-                }
+                if (generation != _dockSlideGeneration || _closedCallbackRaised)
+                    return;
+                if (TryGetDockColumnBounds(_activeDockColumn, out var finalX, out var finalWidth))
+                    SettleDockSlider(finalX, finalWidth);
+                else
+                    SettleDockSlider(targetX, targetWidth);
             };
             _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, slide);
+            _dockSlider.BeginAnimation(WidthProperty, resize);
+        }
+
+        private void SettleDockSlider(double offset, double width)
+        {
+            _dockSliderAnimating = false;
+            _dockTargetX = offset;
+            _dockTargetWidth = width;
+            _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, null);
+            _dockSlider.BeginAnimation(WidthProperty, null);
+            _dockSliderShift.X = offset;
+            _dockSlider.Width = width;
         }
 
         private void PlayEventFeedback(bool isFailure)
@@ -1656,8 +1714,9 @@ namespace RvtMcp.Plugin.Views.Toast
                 ApplyThumbnail(_card.ThumbnailPath, animate);
             }
 
-            if (isLiveUpdate && animate)
-                PlayEventFeedback(failedIncreased || _card.HasFailure && !succeededIncreased && !imagesIncreased);
+            var anyCounterIncreased = failedIncreased || imagesIncreased || succeededIncreased;
+            if (isLiveUpdate && animate && anyCounterIncreased)
+                PlayEventFeedback(failedIncreased);
 
             _hasRenderedSnapshot = true;
             _lastSucceeded = _card.Succeeded;
@@ -1943,9 +2002,13 @@ namespace RvtMcp.Plugin.Views.Toast
                 _closeHost.MouseEnter -= _closeHostMouseEnterHandler;
                 _closeHost.MouseLeave -= _closeHostMouseLeaveHandler;
             }
-            _dockSlider.SizeChanged -= OnDockSliderSizeChanged;
+            _dockGrid.SizeChanged -= OnDockLayoutSizeChanged;
+            foreach (var cell in _dockCells)
+                if (cell != null) cell.SizeChanged -= OnDockLayoutSizeChanged;
             _dockSlideGeneration++;
+            _dockSliderAnimating = false;
             _dockSliderShift.BeginAnimation(TranslateTransform.XProperty, null);
+            _dockSlider.BeginAnimation(WidthProperty, null);
             _orbEffectGeneration++;
             SettleOrbFeedback();
             _eventSheenGeneration++;

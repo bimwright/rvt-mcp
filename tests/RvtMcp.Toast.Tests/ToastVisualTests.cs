@@ -617,6 +617,8 @@ internal static class ToastVisualTests
             var causticBrush = Field<RadialGradientBrush>(window, "_cursorCausticBrush");
             var rimOverlay = Field<Border>(window, "_cursorRimOverlay");
             var causticLayer = Field<Border>(window, "_cursorCausticLayer");
+            var dockGrid = Field<Grid>(window, "_dockGrid");
+            var dockCells = Field<Grid[]>(window, "_dockCells");
             var dockSlider = Field<Border>(window, "_dockSlider");
             var dockShift = Field<TranslateTransform>(window, "_dockSliderShift");
             var orbPulse = Field<Border>(window, "_orbPulseRing");
@@ -624,6 +626,23 @@ internal static class ToastVisualTests
             var orbScale = Field<ScaleTransform>(window, "_orbScale");
             var sheenLayer = Field<Border>(window, "_eventSheenLayer");
             var sheenSweep = Field<TranslateTransform>(window, "_eventSheenSweep");
+
+            void AssertLensMatchesColumn(int column, string context)
+            {
+                window.UpdateLayout();
+                var def = dockGrid.ColumnDefinitions[column];
+                if (def.ActualWidth <= 0)
+                    throw new Exception($"{context}: column {column} was not laid out.");
+                if (Math.Abs(dockShift.X - def.Offset) > 0.5 || Math.Abs(dockSlider.ActualWidth - def.ActualWidth) > 0.5)
+                    throw new Exception($"{context}: lens ({dockShift.X:0.##}, w={dockSlider.ActualWidth:0.##}) drifted from col {column} ({def.Offset:0.##}, w={def.ActualWidth:0.##}).");
+                var content = (FrameworkElement)dockCells[column].Children[0];
+                var contentStart = content.TranslatePoint(new Point(0, 0), dockGrid).X;
+                var contentEnd = contentStart + content.ActualWidth;
+                var lensStart = dockShift.X;
+                var lensEnd = dockShift.X + dockSlider.ActualWidth;
+                if (contentStart < lensStart - 0.5 || contentEnd > lensEnd + 0.5)
+                    throw new Exception($"{context}: column {column} content [{contentStart:0.##}..{contentEnd:0.##}] overflowed lens [{lensStart:0.##}..{lensEnd:0.##}].");
+            }
 
             if (root.CornerRadius != new CornerRadius(16) || glassBody.CornerRadius != new CornerRadius(14.5))
                 throw new Exception("Optical glass capsule must keep r16 outer / r14.5 inner corners.");
@@ -643,11 +662,9 @@ internal static class ToastVisualTests
             if (rimOverlay.Opacity > 0.01 || causticLayer.Opacity > 0.01)
                 throw new Exception("Pointer leave must fade out the optical rim and caustic reflection.");
 
-            // WOW #2: unified recessed counter dock slides to whichever counter incremented,
+            // WOW #2: unified recessed counter dock slides to actual target column Offset/ActualWidth,
             // and errors NEVER shake the toast card.
-            var colWidth = dockSlider.ActualWidth;
-            if (colWidth <= 0)
-                throw new Exception("Counter dock slider was not laid out.");
+            AssertLensMatchesColumn(0, "initial en col 0");
             var leftBeforeError = window.Left;
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             if (!dockShift.HasAnimatedProperties)
@@ -658,29 +675,107 @@ internal static class ToastVisualTests
                 if (Math.Abs(slide.X) > 0.01 || Math.Abs(window.Left - leftBeforeError) > 0.01)
                     throw new Exception($"Errors must never shake or shift the toast card (slide.X={slide.X}, left={window.Left}).");
             }
-            Pump(500);
-            if (Math.Abs(dockShift.X - colWidth) > 0.5 || dockShift.HasAnimatedProperties)
-                throw new Exception($"Dock lens did not settle on column 1 ({dockShift.X} vs {colWidth}).");
+            Pump(650);
+            if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties)
+                throw new Exception("Dock lens did not settle cleanly on column 1.");
+            AssertLensMatchesColumn(1, "en failed col 1");
+
+            // Bug 2 regression: no-op Update and deferred-capture Update (same counts) on a card with HasFailure
+            // must NOT trigger a false red ripple or sheen sweep.
+            window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
+            Pump(60);
+            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties || sheenLayer.Opacity > 0.01 || sheenSweep.HasAnimatedProperties)
+                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, sheen opacity={sheenLayer.Opacity}).");
+
+            var deferredCapture = WritePng("rvtmcp-toast-deferred-capture.png", 120, 80);
+            window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true, imagePath: deferredCapture));
+            Pump(60);
+            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties || sheenLayer.Opacity > 0.01 || sheenSweep.HasAnimatedProperties)
+                throw new Exception("Deferred capture tick without counter increase triggered false red ripple or sheen.");
 
             window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
-            Pump(600);
-            if (Math.Abs(dockShift.X - colWidth * 2) > 0.5)
-                throw new Exception($"Dock lens did not settle on column 2 ({dockShift.X} vs {colWidth * 2}).");
+            Pump(650);
+            AssertLensMatchesColumn(2, "en capture col 2");
 
             window.Update(new ActivitySnapshot(1, false, 3, 1, 1, "List Rooms", "Done", true, true));
-            Pump(600);
-            if (Math.Abs(dockShift.X) > 0.5)
-                throw new Exception($"Dock lens did not settle back on column 0 ({dockShift.X}).");
+            Pump(650);
+            AssertLensMatchesColumn(0, "en success col 0");
+
+            // Bug 1 secondary regression: column width grows mid-slide (en 99 -> 100 while sliding col 1 -> col 0).
+            window.Update(new ActivitySnapshot(1, false, 99, 2, 1, "Set Parameter", "Failed", false, true));
+            Pump(750);
+            AssertLensMatchesColumn(1, "en 99 before growth");
+            window.Update(new ActivitySnapshot(1, false, 100, 2, 1, "List Rooms", "Done", true, true));
+            Pump(750);
+            if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties)
+                throw new Exception("Dock lens retained clocks after 99 -> 100 mid-slide growth.");
+            AssertLensMatchesColumn(0, "en 99->100 mid-slide col 0");
 
             // Trigger an in-flight event sheen/ripple and verify CloseImmediate clears every clock cleanly.
-            window.Update(new ActivitySnapshot(1, false, 4, 1, 1, "Align Views", "Done", true, true));
+            window.Update(new ActivitySnapshot(1, false, 101, 2, 1, "Align Views", "Done", true, true));
             window.CloseImmediate();
-            if (dockShift.HasAnimatedProperties || orbPulse.HasAnimatedProperties || orbPulseScale.HasAnimatedProperties
-                || orbScale.HasAnimatedProperties || sheenLayer.HasAnimatedProperties || sheenSweep.HasAnimatedProperties
-                || rimOverlay.HasAnimatedProperties || causticLayer.HasAnimatedProperties)
+            if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || orbPulse.HasAnimatedProperties
+                || orbPulseScale.HasAnimatedProperties || orbScale.HasAnimatedProperties || sheenLayer.HasAnimatedProperties
+                || sheenSweep.HasAnimatedProperties || rimOverlay.HasAnimatedProperties || causticLayer.HasAnimatedProperties)
                 throw new Exception("Closing the toast retained optical glass animation clocks.");
         }
         finally { window.CloseImmediate(); }
+
+        // Bug 1 regression: sweep all 15 shipped locales (including de: Erfolge / Fehler / Aufnahmen)
+        // with 0-digit and 3-digit counts; lens must match exact Offset & ActualWidth of every column.
+        var enCatalog = RvtMcp.Plugin.Localization.EmbeddedCatalog.Load(typeof(ToastVisualTests).Assembly, "en");
+        var locales = new[] { "cs", "de", "en", "es", "fr", "hu", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "zh-CN", "zh-TW" };
+        try
+        {
+            foreach (var locale in locales)
+            {
+                var catalog = locale == "en"
+                    ? enCatalog
+                    : RvtMcp.Plugin.Localization.EmbeddedCatalog.Load(typeof(ToastVisualTests).Assembly, locale);
+                RvtMcp.Plugin.Localization.L.InitializeForTests(
+                    RvtMcp.Plugin.Localization.StringTable.Build(locale, catalog, enCatalog, null));
+                var locWindow = new McpToastWindow(
+                    new ActivitySnapshot(2, false, 0, 0, 0, "Capture View", "Ready", true, false),
+                    null, null, null, null, null, () => new Point(-999, -999), () => false);
+                try
+                {
+                    locWindow.SetPosition(50, 50);
+                    locWindow.Show();
+                    locWindow.UpdateLayout();
+                    var locGrid = Field<Grid>(locWindow, "_dockGrid");
+                    var locCells = Field<Grid[]>(locWindow, "_dockCells");
+                    var locSlider = Field<Border>(locWindow, "_dockSlider");
+                    var locShift = Field<TranslateTransform>(locWindow, "_dockSliderShift");
+
+                    void AssertLocColumn(int column, string label)
+                    {
+                        locWindow.UpdateLayout();
+                        var def = locGrid.ColumnDefinitions[column];
+                        if (Math.Abs(locShift.X - def.Offset) > 0.5 || Math.Abs(locSlider.ActualWidth - def.ActualWidth) > 0.5)
+                            throw new Exception($"{locale} {label}: lens ({locShift.X:0.##}, w={locSlider.ActualWidth:0.##}) drifted from col {column} ({def.Offset:0.##}, w={def.ActualWidth:0.##}).");
+                        var content = (FrameworkElement)locCells[column].Children[0];
+                        var start = content.TranslatePoint(new Point(0, 0), locGrid).X;
+                        var end = start + content.ActualWidth;
+                        if (start < locShift.X - 0.5 || end > locShift.X + locSlider.ActualWidth + 0.5)
+                            throw new Exception($"{locale} {label}: col {column} text [{start:0.##}..{end:0.##}] overflowed lens [{locShift.X:0.##}..{(locShift.X + locSlider.ActualWidth):0.##}].");
+                    }
+
+                    AssertLocColumn(0, "0/0/0 col 0");
+                    locWindow.Update(new ActivitySnapshot(2, false, 120, 12, 105, "Capture View", "Failed", false, true));
+                    AssertLocColumn(1, "120/12/105 col 1");
+                    locWindow.Update(new ActivitySnapshot(2, false, 121, 12, 106, "Capture View", "Saved", true, true));
+                    AssertLocColumn(2, "121/12/106 col 2");
+                    locWindow.Update(new ActivitySnapshot(2, false, 122, 12, 106, "List Rooms", "Done", true, true));
+                    AssertLocColumn(0, "122/12/106 col 0");
+                }
+                finally { locWindow.CloseImmediate(); }
+            }
+        }
+        finally
+        {
+            RvtMcp.Plugin.Localization.L.InitializeForTests(
+                RvtMcp.Plugin.Localization.StringTable.Build("en", enCatalog, null, null));
+        }
 
         // Reduced motion: dock lens snaps immediately without clocks and no event sheen runs.
         var still = Create(motion: false);
@@ -689,15 +784,19 @@ internal static class ToastVisualTests
             still.SetPosition(50, 50);
             still.Show();
             still.UpdateLayout();
+            var stillGrid = Field<Grid>(still, "_dockGrid");
             var slider = Field<Border>(still, "_dockSlider");
             var shift = Field<TranslateTransform>(still, "_dockSliderShift");
             var sheen = Field<Border>(still, "_eventSheenLayer");
             still.Update(new ActivitySnapshot(1, false, 9, 1, 0, "Set Parameter", "Failed", false, true));
-            if (Math.Abs(shift.X - slider.ActualWidth) > 0.5 || shift.HasAnimatedProperties || sheen.Opacity != 0)
-                throw new Exception("Reduced motion must snap the dock lens and skip optical sheen animations.");
+            still.UpdateLayout();
+            var col1 = stillGrid.ColumnDefinitions[1];
+            if (Math.Abs(shift.X - col1.Offset) > 0.5 || Math.Abs(slider.ActualWidth - col1.ActualWidth) > 0.5
+                || shift.HasAnimatedProperties || slider.HasAnimatedProperties || sheen.Opacity != 0)
+                throw new Exception("Reduced motion must snap the dock lens to column bounds and skip optical sheen animations.");
         }
         finally { still.CloseImmediate(); }
-        Console.WriteLine("PASS: optical glass r16 rim, cursor refraction, sliding counter dock, calm no-shake errors and clock cleanup");
+        Console.WriteLine("PASS: optical glass r16 rim, cursor refraction, exact-bounds dock lens (en/de/3-digit/mid-slide), no-op feedback guard, calm no-shake errors and clock cleanup");
     }
 
     private static void RaisePointer(McpToastWindow window, RoutedEvent kind)
