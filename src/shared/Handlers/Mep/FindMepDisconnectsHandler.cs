@@ -25,7 +25,7 @@ namespace RvtMcp.Plugin.Handlers
             "piping, cable tray, or conduit runs). Inspects ducts, pipes, cable trays, conduits, " +
             "and MEP family instances (fittings, equipment, terminals). Only physical 'End' " +
             "connectors are considered — logical/curve connectors are ignored. Returns each " +
-            "element's open connector count, domain, and connector origins in mm. " +
+            "element's open connector count, domain, stable connector_id (pass it to connect_mep_elements / create_mep_fitting) and connector origins in mm. " +
             "Optionally scope to a single domain or the active view.";
 
         public string ParametersSchema => @"{
@@ -235,8 +235,14 @@ namespace RvtMcp.Plugin.Handlers
                     }
                     catch { originMm = null; }
 
+                    int? connectorId = null;
+                    try { connectorId = connector.Id; } catch { }
+
+                    // index is only the enumeration position and can change between reads (live Revit 2027,
+                    // 2026-12-10: 3, then 0, for the same connector); connector_id is the stable Connector.Id.
                     open.Add(new
                     {
+                        connector_id = connectorId,
                         index = currentIndex,
                         domain = domain.ToString().Replace("Domain", ""),
                         origin_mm = originMm

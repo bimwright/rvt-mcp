@@ -186,8 +186,13 @@ namespace RvtMcp.Plugin.Reports.Changes
                 foreach (var id in ids)
                 {
                     if (known.Contains(id)) continue;
-                    if (!_captureIds.TryGetValue(id, out var node) || node.Value.Session != scope.Session)
-                        throw new ReportCaptureException("REPORT_CAPTURE_UNAVAILABLE: A capture is missing, expired, assigned, or belongs to another client: " + id);
+                    // One combined report for calls on two Revits was refused as "belongs to another client",
+                    // although the calls came from the same client (live Revit 2022 + 2027, 2026-12-10).
+                    if (!_captureIds.TryGetValue(id, out var node))
+                        throw new ReportCaptureException("REPORT_CAPTURE_UNAVAILABLE: Call " + id + " is not pending in this Revit: it ran in another Revit, " +
+                            "was already reported under another task_id, or expired. Report each Revit's calls to that Revit.");
+                    if (node.Value.Session != scope.Session)
+                        throw new ReportCaptureException("REPORT_CAPTURE_UNAVAILABLE: Call " + id + " was made by another MCP client session; report only this session's calls.");
                 }
             var selected = _captures.Where(c => c.Session == scope.Session && (ids != null ? ids.Contains(c.Id) : mode != "calls"))
                 .OrderBy(c => c.Sequence).ToList();

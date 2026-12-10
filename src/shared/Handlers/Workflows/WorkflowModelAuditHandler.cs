@@ -188,32 +188,14 @@ namespace RvtMcp.Plugin.Handlers
             return CommandResult.Ok(envelope);
         }
 
+        // Counting stopped after limit_per_section elements and reported those as the model's statistics
+        // (live Revit 2022, 2026-12-10: limit 2 gave "2 elements, Uncategorized"). Count every element and
+        // let the limit bound the categories listed.
         private static JObject CollectModelStatistics(Document doc, int limit, out bool truncated)
-        {
-            truncated = false;
-            var categories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var processed = 0;
-
-            foreach (var element in new FilteredElementCollector(doc).WhereElementIsNotElementType())
-            {
-                if (processed >= limit)
-                {
-                    truncated = true;
-                    break;
-                }
-
-                processed++;
-                var category = WorkflowSupport.SafeCategoryName(element) ?? "Uncategorized";
-                categories[category] = categories.TryGetValue(category, out var count) ? count + 1 : 1;
-            }
-
-            return new JObject
-            {
-                ["elements_counted"] = processed,
-                ["truncated"] = truncated,
-                ["categories"] = JArray.FromObject(categories.OrderByDescending(kv => kv.Value).Select(kv => new { category = kv.Key, count = kv.Value }).ToArray())
-            };
-        }
+            => CategoryCountSummary.Summarize(
+                new FilteredElementCollector(doc).WhereElementIsNotElementType().Select(WorkflowSupport.SafeCategoryName),
+                limit,
+                out truncated);
 
         private static JObject AuditWarnings(Document doc, int limit, out bool truncated)
         {

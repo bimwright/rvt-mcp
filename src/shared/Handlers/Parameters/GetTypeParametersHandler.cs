@@ -78,7 +78,6 @@ namespace RvtMcp.Plugin.Handlers
                     continue;
                 }
 
-                var familySymbol = typeElement as FamilySymbol;
                 var sourceElementIds = sourceElementIdsByType.TryGetValue(typeId, out var sourceIds)
                     ? sourceIds.ToArray()
                     : new long[0];
@@ -87,7 +86,7 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     typeId = RevitCompat.GetId(typeElement.Id),
                     typeName = typeElement.Name,
-                    familyName = familySymbol?.FamilyName,
+                    familyName = FamilyNameOf(typeElement),
                     category = typeElement.Category?.Name,
                     sourceElementIds,
                     parameters = GetParameterDtos(doc, typeElement)
@@ -273,6 +272,21 @@ namespace RvtMcp.Plugin.Handlers
             }
         }
 
+        // ElementType.FamilyName also names system families (Basic Wall, Conduit with Fittings); FamilySymbol
+        // alone left it null for every system type.
+        internal static string FamilyNameOf(Element typeElement)
+        {
+            try
+            {
+                var name = (typeElement as ElementType)?.FamilyName;
+                return string.IsNullOrEmpty(name) ? null : name;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static string GetDataType(Parameter parameter)
         {
             try
@@ -281,9 +295,8 @@ namespace RvtMcp.Plugin.Handlers
                 if (dataType == null)
                     return null;
 
-                return string.IsNullOrEmpty(dataType.TypeId)
-                    ? dataType.ToString()
-                    : dataType.TypeId;
+                // An empty TypeId means the parameter has no spec; ToString() would only give the class name.
+                return string.IsNullOrEmpty(dataType.TypeId) ? null : dataType.TypeId;
             }
             catch
             {

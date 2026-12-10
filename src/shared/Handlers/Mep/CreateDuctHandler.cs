@@ -22,7 +22,7 @@ namespace RvtMcp.Plugin.Handlers
   ""properties"": {
     ""start_x"": {""type"":""number""}, ""start_y"": {""type"":""number""}, ""start_z"": {""type"":""number""},
     ""end_x"": {""type"":""number""}, ""end_y"": {""type"":""number""}, ""end_z"": {""type"":""number""},
-    ""duct_type_id"": {""type"":""integer"",""description"":""DuctType ElementId. If omitted, first available DuctType is used.""},
+    ""duct_type_id"": {""type"":""integer"",""description"":""DuctType ElementId. If omitted, the first DuctType whose shape matches the size (Round for diameter, Rectangular for width/height) is used.""},
     ""system_type_id"": {""type"":""integer"",""description"":""MEP system type ElementId. If omitted, first available MechanicalSystemType is used.""},
     ""level_id"": {""type"":""integer"",""description"":""Level ElementId. If omitted, nearest level to start_z.""},
     ""width"": {""type"":""number"",""description"":""Rectangular duct width in mm.""},
@@ -71,7 +71,12 @@ namespace RvtMcp.Plugin.Handlers
             var height = request.Value<double?>("height");
             var diameter = request.Value<double?>("diameter");
 
-            // Resolve DuctType.
+            var sizeError = DuctSectionInput.Validate(diameter, width, height, out var requiredShape);
+            if (sizeError != null)
+                return CommandResult.Fail(sizeError);
+
+            // Resolve DuctType. A size only applies to a type of the same profile: a diameter on a rectangular
+            // type is ignored by Revit and left a default-size rectangular duct (live Revit 2027, 2026-12-10).
             DuctType ductType = null;
             if (ductTypeId.HasValue)
             {
@@ -80,15 +85,18 @@ namespace RvtMcp.Plugin.Handlers
                 ductType = doc.GetElement(RevitCompat.ToElementId(ductTypeId.Value)) as DuctType;
                 if (ductType == null)
                     return CommandResult.Fail($"DuctType with ID {ductTypeId.Value} not found.");
+                var mismatch = DuctSectionInput.ShapeMismatch(ductType.Name, ductType.Shape.ToString(), requiredShape);
+                if (mismatch != null)
+                    return CommandResult.Fail(mismatch);
             }
             else
             {
                 ductType = new FilteredElementCollector(doc)
                     .OfClass(typeof(DuctType))
                     .Cast<DuctType>()
-                    .FirstOrDefault();
+                    .FirstOrDefault(t => requiredShape == null || t.Shape.ToString() == requiredShape);
                 if (ductType == null)
-                    return CommandResult.Fail("No DuctType found in the project.");
+                    return CommandResult.Fail(requiredShape == null ? "No DuctType found in the project." : DuctSectionInput.NoTypeOfShape(requiredShape));
             }
 
             // Resolve MechanicalSystemType.
@@ -145,17 +153,21 @@ namespace RvtMcp.Plugin.Handlers
                         return CommandResult.Fail("Duct.Create returned null.");
                     }
 
-                    // Apply cross-section if supplied.
+                    // Apply cross-section if supplied; a size Revit does not take fails the call instead of keeping the default.
+                    string unsetSize = null;
                     if (diameter.HasValue)
                     {
-                        SetParam(duct, BuiltInParameter.RBS_CURVE_DIAMETER_PARAM, diameter.Value * MmToFeet);
+                        if (!SetParam(duct, BuiltInParameter.RBS_CURVE_DIAMETER_PARAM, diameter.Value * MmToFeet)) unsetSize = "diameter";
                     }
                     else
                     {
-                        if (width.HasValue)
-                            SetParam(duct, BuiltInParameter.RBS_CURVE_WIDTH_PARAM, width.Value * MmToFeet);
-                        if (height.HasValue)
-                            SetParam(duct, BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, height.Value * MmToFeet);
+                        if (width.HasValue && !SetParam(duct, BuiltInParameter.RBS_CURVE_WIDTH_PARAM, width.Value * MmToFeet)) unsetSize = "width";
+                        if (height.HasValue && unsetSize == null && !SetParam(duct, BuiltInParameter.RBS_CURVE_HEIGHT_PARAM, height.Value * MmToFeet)) unsetSize = "height";
+                    }
+                    if (unsetSize != null)
+                    {
+                        tx.RollBack();
+                        return CommandResult.Fail($"Duct type '{ductType.Name}' does not accept a {unsetSize}; no duct was created.");
                     }
 
                     double lengthMm = 0;
@@ -170,6 +182,7 @@ namespace RvtMcp.Plugin.Handlers
                         created = true,
                         duct_id = RevitCompat.GetId(duct.Id),
                         duct_type = ductType.Name,
+                        shape = ductType.Shape.ToString(),
                         system_type = systemType.Name,
                         level = level.Name,
                         length_mm = Math.Round(lengthMm, 1),
@@ -188,11 +201,10 @@ namespace RvtMcp.Plugin.Handlers
             }
         }
 
-        private static void SetParam(Element element, BuiltInParameter bip, double valueFeet)
+        private static bool SetParam(Element element, BuiltInParameter bip, double valueFeet)
         {
             var p = element.get_Parameter(bip);
-            if (p != null && !p.IsReadOnly)
-                p.Set(valueFeet);
+            return p != null && !p.IsReadOnly && p.Set(valueFeet);
         }
     }
 }

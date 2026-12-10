@@ -1,4 +1,5 @@
 using System;
+using Newtonsoft.Json.Linq;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -177,6 +178,17 @@ namespace RvtMcp.Tests
             Assert.Single(json["element_ids"]);
             Assert.Equal(12589, json.Value<long>("phase_created_id"));
             Assert.Equal(86961, json.Value<long>("phase_demolished_id"));
+        }
+
+        [Fact]
+        public async Task Set_element_phase_by_created_name_alone_does_not_send_a_blank_demolished_name()
+        {
+            // Live Revit 2022 (2026-12-10): phaseCreatedName alone failed with "phase_demolished_name must not be blank."
+            var sent = await Capture.Send(() => GraphicsTools.SetElementPhase(new long[] { 1 }, phaseCreatedName: "Working Drawings"));
+
+            var json = sent.Json();
+            Assert.Equal("Working Drawings", json.Value<string>("phase_created_name"));
+            Assert.NotEqual(JTokenType.String, json["phase_demolished_name"]?.Type ?? JTokenType.Null);
         }
     }
 }

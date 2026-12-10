@@ -78,6 +78,9 @@ namespace RvtMcp.Server
 
         [McpServerTool(Name = "revit_set_element_phase", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace element phase assignments; restore them with Revit Undo. Set the Phase Created and/or Phase Demolished of elements. Identify phases by id or name. Use phaseDemolishedName='None' to clear demolition. At least one phase must be supplied. Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> SetElementPhase(long[] elementIds, long? phaseCreatedId = null, string phaseCreatedName = "", long? phaseDemolishedId = null, string phaseDemolishedName = "")
-            => await ToolGateway.CallAsync("set_element_phase", new { element_ids = elementIds, phase_created_id = phaseCreatedId, phase_created_name = phaseCreatedName, phase_demolished_id = phaseDemolishedId, phase_demolished_name = phaseDemolishedName });
+            => await ToolGateway.CallAsync("set_element_phase", new { element_ids = elementIds, phase_created_id = phaseCreatedId, phase_created_name = NullIfBlank(phaseCreatedName), phase_demolished_id = phaseDemolishedId, phase_demolished_name = NullIfBlank(phaseDemolishedName) });
+
+        // The add-in refuses a blank phase name it was sent, so an omitted name must not reach it as "".
+        private static string NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
     }
 }

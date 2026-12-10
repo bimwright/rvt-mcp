@@ -21,6 +21,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\shared\Documents\**\*.cs" LinkBase="Shared\Documents" />
     <Compile Include="../../src/shared/Handlers/Elements/PlacementInput.cs" Link="Shared/Handlers/Elements/PlacementInput.cs" />
+    <Compile Include="../../src/shared/Handlers/Mep/DuctSectionInput.cs" Link="Shared/Handlers/Mep/DuctSectionInput.cs" />
     <Compile Include="..\..\src\shared\Presentation\Common\ObservableObject.cs" Link="Shared\Presentation\Common\ObservableObject.cs" />
     <Compile Include="..\..\src\shared\Presentation\Common\RelayCommand.cs" Link="Shared\Presentation\Common\RelayCommand.cs" />
     <Compile Include="..\..\src\shared\Reports\Presentation\**\*.cs" LinkBase="Shared\Reports\Presentation" />
@@ -33,6 +34,13 @@
     <Compile Include="../../src/shared/Views/Toast/ToastActivityEntry.cs" Link="Shared/Views/Toast/ToastActivityEntry.cs" />
     <Compile Include="../../src/shared/Infrastructure/HostHealthSnapshot.cs" Link="Shared/Infrastructure/HostHealthSnapshot.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleSortInput.cs" Link="Shared/Handlers/Schedules/ScheduleSortInput.cs" />
+    <Compile Include="../../src/shared/Handlers/Workflows/CategoryCountSummary.cs" Link="Shared/Handlers/Workflows/CategoryCountSummary.cs" />
+    <Compile Include="../../src/shared/Handlers/Documents/BasePointMoveCheck.cs" Link="Shared/Handlers/Documents/BasePointMoveCheck.cs" />
+    <Compile Include="../../src/shared/Handlers/Rooms/AutoRoomLimit.cs" Link="Shared/Handlers/Rooms/AutoRoomLimit.cs" />
+    <Compile Include="../../src/shared/Handlers/Materials/MaterialAssignmentInput.cs" Link="Shared/Handlers/Materials/MaterialAssignmentInput.cs" />
+    <Compile Include="../../src/shared/Handlers/Parameters/ParameterUpdateSummary.cs" Link="Shared/Handlers/Parameters/ParameterUpdateSummary.cs" />
+    <Compile Include="../../src/shared/Handlers/Workflows/SheetSetInput.cs" Link="Shared/Handlers/Workflows/SheetSetInput.cs" />
+    <Compile Include="../../src/shared/Handlers/Schedules/ScheduleFieldKindInput.cs" Link="Shared/Handlers/Schedules/ScheduleFieldKindInput.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastActivityLog.cs" Link="Shared/Views/Toast/ToastActivityLog.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastPlacement.cs" Link="Shared/Views/Toast/ToastPlacement.cs" />
     <Compile Include="../../src/shared/Views/Toast/AgentDisplayName.cs" Link="Shared/Views/Toast/AgentDisplayName.cs" />

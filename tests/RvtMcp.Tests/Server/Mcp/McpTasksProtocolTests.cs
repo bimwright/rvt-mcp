@@ -421,6 +421,115 @@ public sealed class McpTasksProtocolTests : IDisposable
         }, protocolVersion: "2026-07-28");
     }
 
+    // Sends dialog_wait for the first tool command and reports its operation id; the final frame never comes.
+    private static FakeWireHost DialogWaitHost(TaskCompletionSource<string> dialogSent) => new FakeWireHost((req, wire) =>
+    {
+        var opId = req.Value<string>("operation_id");
+        wire.Send(new JObject
+        {
+            ["id"] = req.Value<string>("id"),
+            ["frame"] = "event",
+            ["event"] = "dialog_wait",
+            ["_operation"] = new JObject
+            {
+                ["operationId"] = opId,
+                ["execution"] = "waiting_for_user",
+                ["outcome"] = "unknown",
+                ["complete"] = false,
+                ["dialog"] = new JObject { ["kind"] = "window", ["title"] = "Resolve Link Dialog" }
+            }
+        });
+        dialogSent.TrySetResult(opId);
+    });
+
+    [Fact]
+    // Fable review of PR #130: the task wait stops at DeadlineUtc. A Revit dialog still open then ends the task
+    // Completed with the pending waiting_for_user receipt, so the agent polls revit_get_operation_status instead of resending.
+    public async Task Task_past_its_deadline_completes_with_the_pending_receipt_while_revit_still_waits()
+    {
+        var config = new RvtMcpConfig { Toolsets = new List<string> { "geometry", "meta" }, EnableChangeHistory = false };
+        ServerState.Config = config;
+        var dialogSent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = DialogWaitHost(dialogSent);
+        WriteDiscoveryAndPin(host.Port);
+        var store = new OperationBackedTaskStore(
+            timeToLive: TimeSpan.FromSeconds(2),
+            pollIntervalMs: 25,
+            ledgerFactory: () => new FailureLedgerStore(_ledger.DatabasePath, readOnly: true));
+
+        await WithPipeHostAsync(config, store, async client =>
+        {
+            var raw = await client.CallToolAsTaskAsync(
+                new CallToolRequestParams { Name = "revit_clash_detection", Arguments = SampleArgs("revit_clash_detection") },
+                CancellationToken.None);
+            var taskId = raw.TaskCreated!.TaskId;
+            Assert.Equal(taskId, await dialogSent.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+
+            var completed = await WaitForCompletionAsync(client, taskId);
+            var callResult = System.Text.Json.JsonSerializer.Deserialize<CallToolResult>(
+                completed.Result.GetRawText(), ModelContextProtocol.McpJsonUtilities.DefaultOptions);
+            var text = ((TextContentBlock)callResult!.Content[0]).Text;
+            Assert.Contains("waiting_for_user", text);
+            Assert.Contains(taskId, text);
+            Assert.Equal("waiting_for_user", JObject.Parse(await FailureTools.GetOperationStatus(taskId)).Value<string>("execution"));
+        }, protocolVersion: "2026-07-28");
+    }
+
+    [Fact]
+    // Fable review of PR #130: when the connection drops while a task waits on Revit, the outcome is unknown.
+    // The task must say interrupted_unknown, never claim the command finished.
+    public async Task Connection_lost_during_task_wait_reports_interrupted_unknown()
+    {
+        var config = new RvtMcpConfig { Toolsets = new List<string> { "geometry", "meta" }, EnableChangeHistory = false };
+        ServerState.Config = config;
+        var dialogSent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = DialogWaitHost(dialogSent);
+        WriteDiscoveryAndPin(host.Port);
+        var store = new OperationBackedTaskStore(
+            pollIntervalMs: 25,
+            ledgerFactory: () => new FailureLedgerStore(_ledger.DatabasePath, readOnly: true));
+
+        await WithPipeHostAsync(config, store, async client =>
+        {
+            var raw = await client.CallToolAsTaskAsync(
+                new CallToolRequestParams { Name = "revit_clash_detection", Arguments = SampleArgs("revit_clash_detection") },
+                CancellationToken.None);
+            var taskId = raw.TaskCreated!.TaskId;
+            Assert.Equal(taskId, await dialogSent.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            for (var i = 0; i < 40 && JObject.Parse(await FailureTools.GetOperationStatus(taskId)).Value<string>("execution") != "waiting_for_user"; i++)
+                await Task.Delay(25);
+
+            host.DropClient();
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            string text = null;
+            while (text == null)
+            {
+                var state = await client.GetTaskAsync(taskId, timeout.Token);
+                if (state is CompletedTaskResult done)
+                {
+                    var callResult = System.Text.Json.JsonSerializer.Deserialize<CallToolResult>(
+                        done.Result.GetRawText(), ModelContextProtocol.McpJsonUtilities.DefaultOptions);
+                    Assert.True(callResult!.IsError == true, "A lost connection must not read as success.");
+                    text = ((TextContentBlock)callResult.Content[0]).Text;
+                }
+                else if (state is FailedTaskResult failed)
+                    text = failed.Error.GetRawText();
+                else
+                {
+                    Assert.IsType<WorkingTaskResult>(state);
+                    await Task.Delay(25, timeout.Token);
+                }
+            }
+            // The tracker drops a lost operation; for writes the local ledger answers status queries (a read has none).
+            var result = JObject.Parse(text);
+            Assert.StartsWith("TARGET_INTERRUPTED:", result.Value<string>("error"));
+            Assert.Equal(taskId, result["_operation"]!.Value<string>("operationId"));
+            Assert.Equal("interrupted_unknown", result["_operation"]!.Value<string>("execution"));
+            Assert.False(result["_operation"]!.Value<bool>("complete"));
+        }, protocolVersion: "2026-07-28");
+    }
+
     [Fact]
     // TASK-ON-OPERATION: wire command carries operation_id == taskId; fake host dialog_wait keeps task Working
     // while both tasks/get and revit_get_operation_status reflect waiting_for_user until final completion frame arrives.
@@ -1122,6 +1231,12 @@ public sealed class McpTasksProtocolTests : IDisposable
                 };
             }
             lock (_gate) _writer?.WriteLine(response.ToString(Formatting.None));
+        }
+
+        /// <summary>Closes the current connection the way a Revit crash would; the listener stays open.</summary>
+        public void DropClient()
+        {
+            try { _client?.Close(); } catch { }
         }
 
         public void Dispose()

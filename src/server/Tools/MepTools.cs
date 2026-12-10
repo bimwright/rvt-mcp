@@ -8,11 +8,11 @@ namespace RvtMcp.Server
     [McpServerToolType, Toolset("mep")]
     public class MepTools
     {
-        [McpServerTool(Name = "revit_detect_system_elements", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Walk an MEP system and page IDs per category with startElement + maxElements (hard max 5000).")]
+        [McpServerTool(Name = "revit_detect_system_elements", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Walk the seed element's MEP system (connectors of other systems, such as the return side of an air handler, are not followed) and page IDs per category (pipes, ducts, fittings, accessories, terminals, equipment, other) with startElement + maxElements (hard max 5000).")]
         public static async Task<string> DetectSystemElements(long elementId, int startElement = 0, int maxElements = 500)
             => await ToolGateway.CallAsync("detect_system_elements", new { elementId, start_element = startElement, max_elements = maxElements });
 
-        [McpServerTool(Name = "revit_create_duct", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create an HVAC duct between two points (mm). ductTypeId/systemTypeId/levelId default to first available / nearest level. Provide diameter for round duct OR width+height (mm) for rectangular.")]
+        [McpServerTool(Name = "revit_create_duct", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create an HVAC duct between two points (mm). Provide diameter for a round duct OR width+height (mm) for a rectangular one; an omitted ductTypeId picks the first type of that shape, and an explicit type of the other shape is refused. systemTypeId/levelId default to first available / nearest level.")]
         public static async Task<string> CreateDuct(double startX, double startY, double startZ, double endX, double endY, double endZ, long? ductTypeId = null, long? systemTypeId = null, long? levelId = null, double? width = null, double? height = null, double? diameter = null)
             => await ToolGateway.CallAsync("create_duct", new { start_x = startX, start_y = startY, start_z = startZ, end_x = endX, end_y = endY, end_z = endZ, duct_type_id = ductTypeId, system_type_id = systemTypeId, level_id = levelId, width, height, diameter });
 
@@ -68,7 +68,7 @@ namespace RvtMcp.Server
         public static async Task<string> GetPanelSchedule(long? panelId = null, string panelName = "", int startCircuit = 0, int maxCircuits = 100)
             => await ToolGateway.CallAsync("get_panel_schedule", new { panel_id = panelId, panel_name = panelName, start_circuit = startCircuit, max_circuits = maxCircuits });
 
-        [McpServerTool(Name = "revit_find_mep_disconnects", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Find MEP elements with open/unconnected End connectors (potential gaps in ductwork, piping, conduit). domainFilter: all|mechanical|piping|electrical. viewOnly restricts to the active view.")]
+        [McpServerTool(Name = "revit_find_mep_disconnects", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Find MEP elements with open/unconnected End connectors (potential gaps in ductwork, piping, conduit). domainFilter: all|mechanical|piping|electrical. viewOnly restricts to the active view. Each open connector has connector_id (stable Connector.Id, the value connect and fitting tools take); index is only its enumeration position.")]
         public static async Task<string> FindMepDisconnects(string domainFilter = "all", bool viewOnly = false, int limit = 2000)
             => await ToolGateway.CallAsync("find_mep_disconnects", new { domain_filter = domainFilter, view_only = viewOnly, limit });
 

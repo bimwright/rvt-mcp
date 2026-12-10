@@ -47,8 +47,10 @@ namespace RvtMcp.Server
                 return new { category, name, fields = parsedFields, filters = parsedFilters, sortGroup = parsedSortGroup, isItemized, phase };
             });
 
-        [McpServerTool(Name = "revit_add_schedule_field", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Add one new field to an existing schedule. Supports parameter, formula, or combined-parameter kinds via a discriminated-union spec. Optional insertIndex, columnHeading, hidden, columnWidth (mm).")]
-        public static async Task<string> AddScheduleField(string field, long? scheduleId = null, string scheduleName = "", int? insertIndex = null, string columnHeading = "", bool hidden = false, double? columnWidth = null)
+        [McpServerTool(Name = "revit_add_schedule_field", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Add one new field to an existing schedule. Supports parameter or combined-parameter kinds via a discriminated-union spec; formula fields cannot be created through the Revit API. Optional insertIndex, columnHeading, hidden, columnWidth (mm).")]
+        public static async Task<string> AddScheduleField(
+            [System.ComponentModel.Description("JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}.")] string field,
+            long? scheduleId = null, string scheduleName = "", int? insertIndex = null, string columnHeading = "", bool hidden = false, double? columnWidth = null)
             => await ToolGateway.CallWithParamsAsync("add_schedule_field", () =>
             {
                 var parsedField = JObject.Parse(field);

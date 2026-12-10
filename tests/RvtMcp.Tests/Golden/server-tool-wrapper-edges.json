@@ -17,19 +17,19 @@
   },
   "revit_create_surface_based_element:bad_points": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_delete_element:bad_elementIds": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_operate_element:bad_elementIds": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_duplicate_family_type:bad_typeParameterOverrides": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_find_elements_in_volume:bad_volume": {
     "calls": [],
@@ -37,47 +37,47 @@
   },
   "revit_create_view_filter:bad_rules": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_create_mep_fitting:bad_connectors": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_create_schedule:bad_fields": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_create_schedule:bad_filters": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_create_schedule:bad_sortGroup": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_add_schedule_field:bad_field": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_update_schedule_field:bad_fieldRef": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_update_schedule_field:bad_changes": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_apply_schedule_filter_sort:bad_filters": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_apply_schedule_filter_sort:bad_sortGroup": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_apply_schedule_filter_sort:bad_settings": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_set_titleblock_parameters:bad_parameters": {
     "calls": [
@@ -95,7 +95,7 @@
   },
   "revit_set_view_crop:bad_bounds_json": {
     "calls": [],
-    "result": "Error: Unexpected character encountered while parsing value: n. Path '', line 0, position 0."
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
   "revit_set_filter_overrides:colors": {
     "calls": [

@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "Activiteit · {count:n} aanroepen",
+  "toast.activity.recent.one": "Activiteit · 1 aanroep",
   "toast.generic.fields": "Velden: {count:n}",
   "toast.survey.partial": "Onderzoek: dekking onvolledig",
   "toast.survey.complete": "Onderzoek: ondersteunde controles voltooid",

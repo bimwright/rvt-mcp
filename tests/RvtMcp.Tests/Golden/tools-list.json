@@ -54,7 +54,7 @@
     },
     {
       "name": "revit_add_schedule_field",
-      "description_hash": "sha256:0ec4aa1838c057fb968dc1f25c5c81c400ec06fe66127264a511569851fe6106",
+      "description_hash": "sha256:4608396dca67e3dd86001daa9c25b3379f5030fc20e54b0c0d4dfb8e57644bd7",
       "inputSchema": {
         "properties": {
           "columnHeading": {
@@ -66,7 +66,7 @@
             "type": "Nullable`1"
           },
           "field": {
-            "description": "",
+            "description": "JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}.",
             "type": "String"
           },
           "hidden": {
@@ -268,7 +268,7 @@
     },
     {
       "name": "revit_analyze_sheet_layout",
-      "description_hash": "sha256:48c711ed8d256422abc69fe1a8bf1efdabc8bbadc8d1a30410037d1ad68340f8",
+      "description_hash": "sha256:64d569fce364be5b43526269a9b0f48cb74accc75bde53284c98ce8db7d13bfd",
       "inputSchema": {
         "properties": {
           "maxViewports": {
@@ -1490,7 +1490,7 @@
     },
     {
       "name": "revit_create_duct",
-      "description_hash": "sha256:8db395dce5ee5ea7beeb8bed61d155a8d5fe4e99e3564dc14a5ed815dc84d21a",
+      "description_hash": "sha256:5d7431306f6fa5cf60bc72904229555f9e6743e64ff55a5d935a0a470bb8e88f",
       "inputSchema": {
         "properties": {
           "diameter": {
@@ -3163,7 +3163,7 @@
     },
     {
       "name": "revit_detect_system_elements",
-      "description_hash": "sha256:ea9018665ae0a8bf4099f0f8cc3ef7a341920c53e4f37133d06166a1faa3157d",
+      "description_hash": "sha256:87837cb9c0ab61ba6f6e613ae9f8484515f71fb87c15141f3738cd45d95066c8",
       "inputSchema": {
         "properties": {
           "elementId": {
@@ -3502,7 +3502,7 @@
     },
     {
       "name": "revit_export_fbx",
-      "description_hash": "sha256:d0e1b63fddef950ff3d69cfd9cd1d35d12f32b016f333a0a5c6055f1989715a6",
+      "description_hash": "sha256:3ae49de0220a77bf6a518f6d6865675c20918658d966f412934d3a80b27038b0",
       "inputSchema": {
         "properties": {
           "fileName": {
@@ -3512,6 +3512,10 @@
           "outputFolder": {
             "description": "",
             "type": "String"
+          },
+          "timeout_seconds": {
+            "description": "",
+            "type": "Int32"
           },
           "viewId": {
             "description": "",
@@ -3812,7 +3816,7 @@
     },
     {
       "name": "revit_find_mep_disconnects",
-      "description_hash": "sha256:23f8f23df473605d0f5a196695f724821569e69322df750c5eebef3a56ed6029",
+      "description_hash": "sha256:1663b1354af278b0435f65dab0b328be96eeb96435a34a4fec2328e5942651ed",
       "inputSchema": {
         "properties": {
           "domainFilter": {
@@ -8201,7 +8205,7 @@
     },
     {
       "name": "revit_show_element_in_view",
-      "description_hash": "sha256:cd2523ef2a14d8b325c1d77c0f836bbd15aefd384a9a331bb0240af20964c180",
+      "description_hash": "sha256:d75ab7a9157da1adfa4f03b47eef887508db9d5c1ae484e3b3a90164740db6ac",
       "inputSchema": {
         "properties": {
           "activate_view": {
@@ -9001,11 +9005,11 @@
             "type": "Boolean"
           },
           "renumber_strategy": {
-            "description": "",
+            "description": "Only 'none' is implemented; rename sheet numbers afterwards with revit_renumber_sheets.",
             "type": "String"
           },
           "sheets": {
-            "description": "",
+            "description": "Array of sheet objects: {sheet_number, sheet_name (both required), titleblock_type_id?, view_ids?: [id], schedule_ids?: [id], parameters?: {name: value}}. Example: [{\"sheet_number\":\"A-101\",\"sheet_name\":\"Plan\",\"view_ids\":[12345]}].",
             "type": "List`1"
           }
         },

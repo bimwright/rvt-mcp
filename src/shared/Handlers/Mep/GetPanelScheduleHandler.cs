@@ -37,7 +37,7 @@ namespace RvtMcp.Plugin.Handlers
                 return CommandResult.Fail(pagingError);
 
             if (panelId == null && string.IsNullOrWhiteSpace(panelName))
-                return CommandResult.Fail("Either panel_id or panel_name is required.");
+                return CommandResult.Fail("Either panelId or panelName is required.");
 
             // Resolve the panel: a FamilyInstance of category OST_ElectricalEquipment.
             FamilyInstance panel = null;
@@ -73,7 +73,7 @@ namespace RvtMcp.Plugin.Handlers
                 if (candidates.Count == 0)
                     return CommandResult.Fail($"No electrical panel named '{panelName}' found in model.");
                 if (candidates.Count > 1)
-                    return CommandResult.Fail($"Multiple electrical panels named '{panelName}' found ({candidates.Count}). Use panel_id to disambiguate.");
+                    return CommandResult.Fail($"Multiple electrical panels named '{panelName}' found ({candidates.Count}). Use panelId to disambiguate.");
 
                 panel = candidates[0];
             }

@@ -167,14 +167,19 @@ namespace RvtMcp.Plugin.Handlers
 
         private static CommandResult BuildErrorDto(long? viewId, string viewName, string error)
         {
-            return CommandResult.Ok(new
+            return new CommandResult
             {
-                exported = false,
-                output_path = (string)null,
-                view_id = viewId,
-                view_name = viewName,
-                error
-            });
+                Success = false,
+                Error = error,
+                Data = new
+                {
+                    exported = false,
+                    output_path = (string)null,
+                    view_id = viewId,
+                    view_name = viewName,
+                    error
+                }
+            };
         }
 
         private static string SafeName(Element element)

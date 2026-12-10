@@ -148,13 +148,18 @@ namespace RvtMcp.Plugin.Handlers
 
         private static CommandResult BuildErrorDto(string outputFolder, string error)
         {
-            return CommandResult.Ok(new
+            return new CommandResult
             {
-                exported = false,
-                output_path = (string)null,
-                file_size_bytes = 0L,
-                error
-            });
+                Success = false,
+                Error = error,
+                Data = new
+                {
+                    exported = false,
+                    output_path = (string)null,
+                    file_size_bytes = 0L,
+                    error
+                }
+            };
         }
     }
 }

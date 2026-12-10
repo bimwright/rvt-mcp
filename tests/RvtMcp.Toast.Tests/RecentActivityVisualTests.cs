@@ -23,6 +23,24 @@ internal static class RecentActivityVisualTests
         CheckAllCallsScrollingAndVirtualization();
         CheckScrollbarMotionAndReducedMotion();
         CheckAgentTitlePidAndPause();
+        CheckHeadingCountsOneCallInTheSingular();
+    }
+
+    private static void CheckHeadingCountsOneCallInTheSingular()
+    {
+        var panel = new ToastActivityPanel(() => false);
+        var heading = Field<TextBlock>(panel, "_heading");
+        panel.SetEntries(ToastActivityLog.Freeze(new[] { new ToastActivityEntry("Get Document Info", "2 loaded models", true, 90) }));
+        if (heading.Text != "Activity · 1 call")
+            throw new Exception("One call must read in the singular: " + heading.Text);
+        panel.SetEntries(ToastActivityLog.Freeze(new[]
+        {
+            new ToastActivityEntry("Get Document Info", "2 loaded models", true, 90),
+            new ToastActivityEntry("Find Items", "24 matching items", true, 830)
+        }));
+        if (heading.Text != "Activity · 2 calls")
+            throw new Exception("Two calls must read in the plural: " + heading.Text);
+        Console.WriteLine("PASS: the activity heading reads 1 call in the singular and 2 calls in the plural");
     }
 
     /// <summary>

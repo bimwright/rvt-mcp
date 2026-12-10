@@ -1963,7 +1963,7 @@
         {
           "command": "export_fbx",
           "params": "{\"output_folder\":\"probe\",\"file_name\":\"probe\",\"view_id\":null}",
-          "timeout": null
+          "timeout": 600
         }
       ],
       "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
@@ -1973,7 +1973,7 @@
         {
           "command": "export_fbx",
           "params": "{\"output_folder\":\"probe\",\"file_name\":\"probe\",\"view_id\":null}",
-          "timeout": null
+          "timeout": 600
         }
       ],
       "result": "Error: golden probe failure"
@@ -4360,7 +4360,7 @@
       "calls": [
         {
           "command": "set_element_phase",
-          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":\"\",\"phase_demolished_id\":null,\"phase_demolished_name\":\"\"}",
+          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":null,\"phase_demolished_id\":null,\"phase_demolished_name\":null}",
           "timeout": null
         }
       ],
@@ -4370,7 +4370,7 @@
       "calls": [
         {
           "command": "set_element_phase",
-          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":\"\",\"phase_demolished_id\":null,\"phase_demolished_name\":\"\"}",
+          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":null,\"phase_demolished_id\":null,\"phase_demolished_name\":null}",
           "timeout": null
         }
       ],

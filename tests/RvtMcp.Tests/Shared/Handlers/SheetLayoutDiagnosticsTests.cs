@@ -31,6 +31,8 @@ namespace RvtMcp.Tests.Shared.Handlers
             var result = SheetLayoutDiagnostics.Analyze(titleBlock, viewports);
 
             var overlap = Assert.Single(result.BoxOverlaps);
+            Assert.Equal(1, result.BoxOverlapCount);
+            Assert.False(result.BoxOverlapsTruncated);
             Assert.Equal(101, overlap.VpIdA);
             Assert.Equal(102, overlap.VpIdB);
             Assert.Equal(160.0, overlap.OverlapWidthMm);
@@ -44,6 +46,21 @@ namespace RvtMcp.Tests.Shared.Handlers
             Assert.Equal(36.0, outside.OverflowTopMm);
             Assert.Equal(0.0, outside.OverflowBottomMm);
             Assert.Equal(36.0, outside.MaxOverflowMm);
+        }
+
+        [Fact]
+        public void Many_stacked_viewports_count_every_overlap_but_list_at_most_the_cap()
+        {
+            // Fable review of PR #130: 50 mutually overlapping viewports give 1,225 pairs.
+            var viewports = new SheetViewportBox[50];
+            for (var i = 0; i < viewports.Length; i++)
+                viewports[i] = new SheetViewportBox { VpId = i + 1, ViewId = 1000 + i, ViewName = "Legend " + i, BoxMm = new SheetRect(0, 0, 100, 100) };
+
+            var result = SheetLayoutDiagnostics.Analyze(null, viewports);
+
+            Assert.Equal(1225, result.BoxOverlapCount);
+            Assert.Equal(SheetLayoutDiagnostics.MaxBoxOverlaps, result.BoxOverlaps.Count);
+            Assert.True(result.BoxOverlapsTruncated);
         }
 
         [Fact]

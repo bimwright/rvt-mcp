@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json;
@@ -62,6 +63,13 @@ namespace RvtMcp.Plugin.Handlers
 
                     foreach (var elementId in elementIds)
                         SetElementParameter(doc, elementId, parameterName, value, requestedValueType, updated, failed, errors);
+
+                    // Nothing was set: report a failure instead of a committed no-op (live Revit 2022, 2026-12-10).
+                    if (updated.Count == 0)
+                    {
+                        tx.RollBack();
+                        return CommandResult.Fail(ParameterUpdateSummary.NoneUpdated("element", elementIds.Count, errors.Values<string>().ToList()));
+                    }
 
                     var status = tx.Commit();
                     if (status != TransactionStatus.Committed)

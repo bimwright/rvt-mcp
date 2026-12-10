@@ -106,22 +106,34 @@ namespace RvtMcp.Plugin.Handlers
             {
                 // The most common failure here is that the Navisworks NWC exporter
                 // add-in is not installed for this Revit version.
-                return CommandResult.Ok(new
+                var failure = "NWC export failed — the Navisworks NWC exporter add-in may not be installed for this Revit version. " + ex.Message;
+                return new CommandResult
                 {
-                    exported = false,
-                    output_path = (string)null,
-                    error = "NWC export failed — the Navisworks NWC exporter add-in may not be installed for this Revit version. " + ex.Message
-                });
+                    Success = false,
+                    Error = failure,
+                    Data = new
+                    {
+                        exported = false,
+                        output_path = (string)null,
+                        error = failure
+                    }
+                };
             }
 
             if (!File.Exists(outputPath))
             {
-                return CommandResult.Ok(new
+                var failure = "NWC export completed without error but the expected file was not found: " + outputPath;
+                return new CommandResult
                 {
-                    exported = false,
-                    output_path = (string)null,
-                    error = "NWC export completed without error but the expected file was not found: " + outputPath
-                });
+                    Success = false,
+                    Error = failure,
+                    Data = new
+                    {
+                        exported = false,
+                        output_path = (string)null,
+                        error = failure
+                    }
+                };
             }
 
             return CommandResult.Ok(new

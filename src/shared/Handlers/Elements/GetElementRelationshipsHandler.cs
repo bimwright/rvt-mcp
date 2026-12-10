@@ -73,7 +73,8 @@ namespace RvtMcp.Plugin.Handlers
             AddDesignOption(element, result);
 
             if (includeDependents)
-                result["dependentElementIds"] = ToIdArray(element.GetDependentElements(null));
+                // GetDependentElements includes the element itself; it is not its own dependent.
+                result["dependentElementIds"] = ToIdArray(element.GetDependentElements(null)?.Where(id => RevitCompat.GetId(id) != RevitCompat.GetId(element.Id)));
 
             return result;
         }

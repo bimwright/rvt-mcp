@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "Tevékenység · {count:n} hívás",
+  "toast.activity.recent.one": "Tevékenység · 1 hívás",
   "toast.generic.fields": "Mezők: {count:n}",
   "toast.survey.partial": "Felmérés: hiányos lefedettség",
   "toast.survey.complete": "Felmérés: támogatott ellenőrzések kész",

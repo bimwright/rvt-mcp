@@ -12,7 +12,7 @@ namespace RvtMcp.Plugin.Handlers
     public class DetectSystemElementsHandler : IRevitCommand
     {
         public string Name => "detect_system_elements";
-        public string Description => "Detect all elements in a MEP system and return counts plus bounded element-ID previews.";
+        public string Description => "Detect the elements connected to a seed element within its MEP system (the first system found on the seed's connectors; connectors of other systems are not followed) and return counts plus bounded element-ID previews by category.";
         public string ParametersSchema => @"{""type"":""object"",""properties"":{""elementId"":{""type"":""integer"",""description"":""Element ID to trace connected system""},""start_element"":{""type"":""integer"",""default"":0,""minimum"":0},""max_elements"":{""type"":""integer"",""default"":500,""minimum"":1,""maximum"":5000}},""required"":[""elementId""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
@@ -48,6 +48,7 @@ namespace RvtMcp.Plugin.Handlers
             queue.Enqueue(seedElement);
 
             string systemName = null;
+            long? systemId = null;
 
             while (queue.Count > 0)
             {
@@ -57,10 +58,21 @@ namespace RvtMcp.Plugin.Handlers
 
                 foreach (Connector connector in cm.Connectors)
                 {
-                    // Try to get system name from first non-null MEPSystem
-                    if (systemName == null)
+                    MEPSystem connectorSystem = null;
+                    try { connectorSystem = connector.MEPSystem; } catch { }
+
+                    // The system is the first one found on the seed. Equipment joins several systems
+                    // (supply and return on one unit), so a connector of another system is not followed.
+                    if (connectorSystem != null)
                     {
-                        try { systemName = connector.MEPSystem?.Name; } catch { }
+                        var connectorSystemId = RevitCompat.GetId(connectorSystem.Id);
+                        if (systemId == null)
+                        {
+                            systemId = connectorSystemId;
+                            try { systemName = connectorSystem.Name; } catch { }
+                        }
+                        else if (connectorSystemId != systemId.Value)
+                            continue;
                     }
 
                     ConnectorSet refs;
@@ -71,7 +83,9 @@ namespace RvtMcp.Plugin.Handlers
                         var owner = refConn.Owner;
                         if (owner == null) continue;
 
-                        // Skip logical connectors (e.g. system pseudo-connectors with no real element)
+                        // Skip logical connectors: system pseudo-connectors with no real element, and the
+                        // MEPSystem element itself, which AllRefs lists but is not part of the network.
+                        if (owner is MEPSystem) continue;
                         long ownerId = RevitCompat.GetId(owner.Id);
                         if (ownerId <= 0) continue;
                         if (visited.Contains(ownerId)) continue;
@@ -82,11 +96,14 @@ namespace RvtMcp.Plugin.Handlers
                 }
             }
 
-            // Classify elements by category
+            // Classify elements by category; every element lands in one bucket, so the counts add up to elementCount.
             var pipes = new List<long>();
+            var ducts = new List<long>();
             var fittings = new List<long>();
             var accessories = new List<long>();
+            var terminals = new List<long>();
             var equipment = new List<long>();
+            var other = new List<long>();
 
             // Bounding box aggregation (in feet, convert at end)
             double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
@@ -100,14 +117,21 @@ namespace RvtMcp.Plugin.Handlers
 
                 // Classify
                 long catId = RevitCompat.GetIdOrNull(el.Category?.Id) ?? 0;
-                if (catId == (long)BuiltInCategory.OST_PipeCurves)
+                if (catId == (long)BuiltInCategory.OST_PipeCurves || catId == (long)BuiltInCategory.OST_FlexPipeCurves)
                     pipes.Add(id);
-                else if (catId == (long)BuiltInCategory.OST_PipeFitting)
+                else if (catId == (long)BuiltInCategory.OST_DuctCurves || catId == (long)BuiltInCategory.OST_FlexDuctCurves)
+                    ducts.Add(id);
+                else if (catId == (long)BuiltInCategory.OST_PipeFitting || catId == (long)BuiltInCategory.OST_DuctFitting)
                     fittings.Add(id);
-                else if (catId == (long)BuiltInCategory.OST_PipeAccessory)
+                else if (catId == (long)BuiltInCategory.OST_PipeAccessory || catId == (long)BuiltInCategory.OST_DuctAccessory)
                     accessories.Add(id);
+                else if (catId == (long)BuiltInCategory.OST_DuctTerminal || catId == (long)BuiltInCategory.OST_PlumbingFixtures
+                    || catId == (long)BuiltInCategory.OST_Sprinklers)
+                    terminals.Add(id);
                 else if (catId == (long)BuiltInCategory.OST_MechanicalEquipment)
                     equipment.Add(id);
+                else
+                    other.Add(id);
 
                 // Aggregate bounding box
                 BoundingBoxXYZ bb = null;
@@ -137,16 +161,18 @@ namespace RvtMcp.Plugin.Handlers
                 }
                 : null;
 
-            var pipePreview = pipes.OrderBy(id => id).Skip(startElement).Take(maxElements).ToArray();
-            var fittingPreview = fittings.OrderBy(id => id).Skip(startElement).Take(maxElements).ToArray();
-            var accessoryPreview = accessories.OrderBy(id => id).Skip(startElement).Take(maxElements).ToArray();
-            var equipmentPreview = equipment.OrderBy(id => id).Skip(startElement).Take(maxElements).ToArray();
-            var classifiedCount = pipes.Count + fittings.Count + accessories.Count + equipment.Count;
-            var returnedCount = pipePreview.Length + fittingPreview.Length + accessoryPreview.Length + equipmentPreview.Length;
-            var truncated = pipes.Count > startElement + pipePreview.Length
-                || fittings.Count > startElement + fittingPreview.Length
-                || accessories.Count > startElement + accessoryPreview.Length
-                || equipment.Count > startElement + equipmentPreview.Length;
+            var buckets = new[] { pipes, ducts, fittings, accessories, terminals, equipment, other };
+            long[] Preview(List<long> ids) => ids.OrderBy(id => id).Skip(startElement).Take(maxElements).ToArray();
+            var pipePreview = Preview(pipes);
+            var ductPreview = Preview(ducts);
+            var fittingPreview = Preview(fittings);
+            var accessoryPreview = Preview(accessories);
+            var terminalPreview = Preview(terminals);
+            var equipmentPreview = Preview(equipment);
+            var otherPreview = Preview(other);
+            var classifiedCount = buckets.Sum(b => b.Count) - other.Count;
+            var returnedCount = new[] { pipePreview, ductPreview, fittingPreview, accessoryPreview, terminalPreview, equipmentPreview, otherPreview }.Sum(p => p.Length);
+            var truncated = buckets.Any(b => b.Count > startElement + maxElements);
 
             return CommandResult.Ok(new
             {
@@ -162,16 +188,22 @@ namespace RvtMcp.Plugin.Handlers
                 by_category_counts = new
                 {
                     pipes = pipes.Count,
+                    ducts = ducts.Count,
                     fittings = fittings.Count,
                     accessories = accessories.Count,
-                    equipment = equipment.Count
+                    terminals = terminals.Count,
+                    equipment = equipment.Count,
+                    other = other.Count
                 },
                 byCategory = new
                 {
                     pipes = pipePreview,
+                    ducts = ductPreview,
                     fittings = fittingPreview,
                     accessories = accessoryPreview,
-                    equipment = equipmentPreview
+                    terminals = terminalPreview,
+                    equipment = equipmentPreview,
+                    other = otherPreview
                 }
             });
         }

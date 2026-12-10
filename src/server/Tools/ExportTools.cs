@@ -46,10 +46,16 @@ namespace RvtMcp.Server
         public static async Task<string> ExportNwc(string outputFolder, string fileName, long? exportScopeViewId = null)
             => await ToolGateway.CallAsync("export_nwc", new { output_folder = outputFolder, file_name = fileName, export_scope_view_id = exportScopeViewId });
 
-        [McpServerTool(Name = "revit_export_fbx", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export a 3D view to Autodesk FBX. outputFolder must be an existing absolute path. viewId must reference a 3D view (defaults to the active view, which must be 3D)." +
+        [McpServerTool(Name = "revit_export_fbx", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export a 3D view to Autodesk FBX. outputFolder must be an existing absolute path. viewId must reference a 3D view (defaults to the active view, which must be 3D). timeout_seconds: plugin wait 1-900s, default 600; FBX of a full model can take minutes. Do not retry after a timeout; Revit may still be exporting." +
             " May overwrite existing output files. Revit Undo cannot restore them; back up the destination first.")]
-        public static async Task<string> ExportFbx(string outputFolder, string fileName, long? viewId = null)
-            => await ToolGateway.CallAsync("export_fbx", new { output_folder = outputFolder, file_name = fileName, view_id = viewId });
+        public static async Task<string> ExportFbx(string outputFolder, string fileName, long? viewId = null, int timeout_seconds = 600)
+        {
+            // Live Revit 2027 (2026-12-10): a sample-model FBX took about 11 minutes, far past the 60 s default.
+            var timeoutError = ToolGateway.ValidateTimeoutSeconds(timeout_seconds);
+            if (timeoutError != null) return timeoutError;
+
+            return await ToolGateway.CallAsync("export_fbx", new { output_folder = outputFolder, file_name = fileName, view_id = viewId }, timeout_seconds);
+        }
 
         [McpServerTool(Name = "revit_export_gbxml", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export the model's energy analytical data to gbXML. outputFolder must be an existing absolute path. Requires rooms/spaces with energy settings. Do not retry on 60s timeout; Revit may still be running the command." +
             " May overwrite existing output files. Revit Undo cannot restore them; back up the destination first.")]

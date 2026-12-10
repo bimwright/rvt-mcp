@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "Активность · вызовов: {count:n}",
+  "toast.activity.recent.one": "Активность · 1 вызов",
   "toast.generic.fields": "Полей: {count:n}",
   "toast.survey.partial": "Обследование: неполный охват",
   "toast.survey.complete": "Обследование: поддерживаемые проверки завершены",

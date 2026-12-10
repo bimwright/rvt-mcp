@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "Aktywność · {count:n} wywołań",
+  "toast.activity.recent.one": "Aktywność · 1 wywołanie",
   "toast.generic.fields": "Pola: {count:n}",
   "toast.survey.partial": "Analiza: niepełny zakres",
   "toast.survey.complete": "Analiza: obsługiwane kontrole zakończone",

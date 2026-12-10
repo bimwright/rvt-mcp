@@ -174,6 +174,11 @@ namespace RvtMcp.Server.Prompts
             return true;
         }
 
+        // The check covers every parent folder up to the drive root, so a junctioned or redirected profile
+        // folder blocks user skills too (Fable review of PR #130). Say so instead of naming only the skill.
+        internal const string ReparsePointError = "INVALID_ARGUMENT: skill path contains a symlink or reparse point. " +
+            "The skills folder and every parent folder up to the drive root must be plain folders; a junctioned or redirected %LOCALAPPDATA% also blocks user skills.";
+
         internal static IReadOnlyList<UserSkillRecord> ListAll()
         {
             if (!Enabled) return Array.Empty<UserSkillRecord>();
@@ -340,7 +345,7 @@ namespace RvtMcp.Server.Prompts
 
                 var filePath = Path.Combine(skillDir, "SKILL.md");
                 if (BakedToolStartupPolicy.HasUnsafeReparsePointOrError(filePath, out var leafExists))
-                    return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill path contains a symlink or reparse point.");
+                    return UserSkillMutationResult.Fail(ReparsePointError);
                 if (leafExists && Directory.Exists(filePath))
                     return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill target path is a directory.");
 
@@ -406,7 +411,7 @@ namespace RvtMcp.Server.Prompts
 
                 var filePath = Path.Combine(skillDir, "SKILL.md");
                 if (BakedToolStartupPolicy.HasUnsafeReparsePointOrError(filePath, out var leafExists))
-                    return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill path contains a symlink or reparse point.");
+                    return UserSkillMutationResult.Fail(ReparsePointError);
                 if (!leafExists || Directory.Exists(filePath) || !File.Exists(filePath))
                     return UserSkillMutationResult.Fail($"NOT_FOUND: user skill '{normalizedName}' does not exist.");
 

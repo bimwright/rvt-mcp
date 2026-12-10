@@ -130,11 +130,15 @@ namespace RvtMcp.Plugin.Views.Toast
             private set => SetValue(EntriesProperty, value);
         }
 
+        // "Activity · 1 calls" read wrong; one call has its own string.
+        internal static string HeadingText(int count)
+            => L.T(count == 1 ? "toast.activity.recent.one" : "toast.activity.recent", ("count", count));
+
         internal void SetEntries(IReadOnlyList<ToastActivityEntry> entries)
         {
             CancelArrival();
             Entries = entries;
-            _heading.Text = L.T("toast.activity.recent", ("count", entries.Count));
+            _heading.Text = HeadingText(entries.Count);
             _list.ItemsSource = entries;
             _list.Height = Math.Min(VisibleEntryCount, entries.Count) * EntryHeight;
             if (entries.Count == 0) StopScrollCue();
@@ -143,7 +147,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
         internal void RefreshLocalization()
         {
-            _heading.Text = L.T("toast.activity.recent", ("count", Entries.Count));
+            _heading.Text = HeadingText(Entries.Count);
             var offset = _scrollViewer?.VerticalOffset ?? 0;
             // Recreate only the small realized viewport so status automation labels use the new locale.
             _list.ItemTemplate = EntryTemplate();

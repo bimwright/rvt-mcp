@@ -212,7 +212,14 @@ namespace RvtMcp.Server
         {
             try
             {
-                var parameters = buildParameters();
+                object parameters;
+                try { parameters = buildParameters(); }
+                catch (JsonReaderException ex)
+                {
+                    // A bare Newtonsoft message ("Unexpected character ... Path '', line 0") does not say which input was wrong.
+                    return "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (" + ex.Message
+                        + ") Pass the JSON object or array shown in the parameter description, not a plain name or number.";
+                }
                 var result = await SendToRevit(command, parameters, timeoutSeconds);
                 return JsonConvert.SerializeObject(result, Formatting.Indented);
             }

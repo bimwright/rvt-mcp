@@ -143,21 +143,14 @@ namespace RvtMcp.Plugin.Handlers
 
                     if (densityKgPerM3.HasValue)
                         asset.Density = ConvertToInternal(densityKgPerM3.Value, UnitTypeId.KilogramsPerCubicMeter);
+                    // An isotropic asset takes one value through SetYoungModulus / SetPoissonRatio / SetShearModulus;
+                    // its XYZ properties throw "the behavior is isotropic" (live Revit 2022, 2026-12-10).
                     if (youngModulusMpa.HasValue)
-                    {
-                        double youngInternal = ConvertToInternal(youngModulusMpa.Value, UnitTypeId.Megapascals);
-                        asset.YoungModulus = new XYZ(youngInternal, youngInternal, youngInternal);
-                    }
+                        asset.SetYoungModulus(ConvertToInternal(youngModulusMpa.Value, UnitTypeId.Megapascals));
                     if (poissonRatio.HasValue)
-                    {
-                        double poissonVal = poissonRatio.Value;
-                        asset.PoissonRatio = new XYZ(poissonVal, poissonVal, poissonVal);
-                    }
+                        asset.SetPoissonRatio(poissonRatio.Value);
                     if (shearModulusMpa.HasValue)
-                    {
-                        double shearInternal = ConvertToInternal(shearModulusMpa.Value, UnitTypeId.Megapascals);
-                        asset.ShearModulus = new XYZ(shearInternal, shearInternal, shearInternal);
-                    }
+                        asset.SetShearModulus(ConvertToInternal(shearModulusMpa.Value, UnitTypeId.Megapascals));
 
                     var pse = PropertySetElement.Create(doc, asset);
                     mat.StructuralAssetId = pse.Id;

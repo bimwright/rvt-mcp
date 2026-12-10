@@ -229,16 +229,21 @@ namespace RvtMcp.Plugin.Handlers
 
         private static CommandResult BuildErrorDto(string format, string outputFolder, string error)
         {
-            return CommandResult.Ok(new
+            return new CommandResult
             {
-                exported = false,
-                format = format ?? string.Empty,
-                output_folder = outputFolder ?? string.Empty,
-                sheet_count = 0,
-                file_count = 0,
-                files = new string[0],
-                error
-            });
+                Success = false,
+                Error = error,
+                Data = new
+                {
+                    exported = false,
+                    format = format ?? string.Empty,
+                    output_folder = outputFolder ?? string.Empty,
+                    sheet_count = 0,
+                    file_count = 0,
+                    files = new string[0],
+                    error
+                }
+            };
         }
     }
 }

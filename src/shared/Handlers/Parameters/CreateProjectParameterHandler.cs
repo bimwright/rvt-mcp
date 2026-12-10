@@ -35,7 +35,7 @@ namespace RvtMcp.Plugin.Handlers
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
             // Explicitly fail under the unverified Revit public API constraints
-            return CommandResult.Fail("create_project_parameter requires a verified pure project parameter API path for Revit R22-R27; use create_shared_parameter + bind_shared_parameter for shared-backed parameters.");
+            return CommandResult.Fail("create_project_parameter is not supported: the Revit 2022-2027 API cannot create a non-shared project parameter. Use create_shared_parameter, then bind_shared_parameter.");
         }
     }
 }

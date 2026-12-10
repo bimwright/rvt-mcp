@@ -140,8 +140,9 @@ namespace RvtMcp.Plugin.Handlers
                         }
                     }
 
-                    if (circuits.Count > limit)
-                        return CommandResult.Fail($"Enclosed plan circuit count ({circuits.Count}) exceeds the specified limit ({limit}). Raise the limit parameter to proceed.");
+                    var limitError = AutoRoomLimit.Check(circuits.Count, limit, dryRun, out var limitWarning);
+                    if (limitError != null)
+                        return CommandResult.Fail(limitError);
 
                     var candidatesList = new List<CandidateInfo>();
                     int candidateIndex = 0;
@@ -161,7 +162,7 @@ namespace RvtMcp.Plugin.Handlers
                     if (dryRun)
                     {
                         int dryRunIndex = 0;
-                        foreach (var cand in candidatesList)
+                        foreach (var cand in candidatesList.Take(limit))
                         {
                             candidatesDto.Add(new
                             {
@@ -174,6 +175,8 @@ namespace RvtMcp.Plugin.Handlers
                             });
                         }
                         warnings.Add("Dry-run rolls back topology calculation; candidate order follows Revit plan topology enumeration.");
+                        if (limitWarning != null)
+                            warnings.Add(limitWarning);
 
                         tx.RollBack();
 

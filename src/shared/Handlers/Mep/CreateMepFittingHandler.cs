@@ -173,14 +173,19 @@ namespace RvtMcp.Plugin.Handlers
         /// <summary>Returns a successful CommandResult carrying an error DTO (created=false).</summary>
         private static CommandResult Error(string fittingKind, string message)
         {
-            return CommandResult.Ok(new
+            return new CommandResult
             {
-                created = false,
-                fitting_id = (long?)null,
-                fitting_kind = fittingKind,
-                fitting_category = (string)null,
-                error = message
-            });
+                Success = false,
+                Error = message,
+                Data = new
+                {
+                    created = false,
+                    fitting_id = (long?)null,
+                    fitting_kind = fittingKind,
+                    fitting_category = (string)null,
+                    error = message
+                }
+            };
         }
 
         private static ConnectorManager GetConnectorManager(Element el)

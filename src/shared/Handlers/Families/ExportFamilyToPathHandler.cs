@@ -207,15 +207,20 @@ namespace RvtMcp.Plugin.Handlers
             long fileSize,
             string error)
         {
-            return CommandResult.Ok(new
+            return new CommandResult
             {
-                exported = false,
-                family_id = familyId.HasValue ? familyId.Value.ToString(CultureInfo.InvariantCulture) : null,
-                family_name = familyName ?? string.Empty,
-                output_path = outputPath ?? string.Empty,
-                file_size_bytes = fileSize,
-                error
-            });
+                Success = false,
+                Error = error,
+                Data = new
+                {
+                    exported = false,
+                    family_id = familyId.HasValue ? familyId.Value.ToString(CultureInfo.InvariantCulture) : null,
+                    family_name = familyName ?? string.Empty,
+                    output_path = outputPath ?? string.Empty,
+                    file_size_bytes = fileSize,
+                    error
+                }
+            };
         }
 
         private static string SafeName(Element element)

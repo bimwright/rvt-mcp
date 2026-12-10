@@ -176,6 +176,33 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Export_fbx_waits_600_seconds_by_default()
+        {
+            var sent = await Capture.Send(() => ExportTools.ExportFbx(@"C:\out", "model", 55));
+            Assert.Equal(600, sent.TimeoutSeconds);
+            Assert.Null(sent.Json()["timeout_seconds"]);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(901)]
+        public async Task Export_fbx_rejects_invalid_budget_before_dispatch(int timeout)
+        {
+            var calls = 0;
+            await Capture.WithSendOverride((command, parameters, budget) =>
+            {
+                calls++;
+                return Task.FromResult(new JObject());
+            }, async () =>
+            {
+                var result = await ExportTools.ExportFbx(@"C:\out", "model", 55, timeout);
+                Assert.StartsWith("Error:", result);
+                Assert.Contains("1 and 900", result);
+            });
+            Assert.Equal(0, calls);
+        }
+
+        [Fact]
         public async Task Export_gbxml_sends_folder_and_name()
         {
             var sent = await Capture.Send(() => ExportTools.ExportGbxml(@"C:\out", "energy"));

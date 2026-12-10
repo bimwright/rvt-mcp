@@ -131,13 +131,19 @@ namespace RvtMcp.Plugin.Handlers
             // Verify the .ifc file was actually produced.
             if (!File.Exists(expectedPath))
             {
-                return CommandResult.Ok(new
+                var failure = "Export completed without error but the expected .ifc file was not found: " + expectedPath;
+                return new CommandResult
                 {
-                    exported = false,
-                    output_path = expectedPath,
-                    ifc_version_used = ifcVersionUsed,
-                    error = "Export completed without error but the expected .ifc file was not found: " + expectedPath
-                });
+                    Success = false,
+                    Error = failure,
+                    Data = new
+                    {
+                        exported = false,
+                        output_path = expectedPath,
+                        ifc_version_used = ifcVersionUsed,
+                        error = failure
+                    }
+                };
             }
 
             long fileSize = 0;

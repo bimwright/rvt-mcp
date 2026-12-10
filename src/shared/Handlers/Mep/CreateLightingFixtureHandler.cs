@@ -84,22 +84,28 @@ namespace RvtMcp.Plugin.Handlers
                      placementType == FamilyPlacementType.WorkPlaneBased) &&
                     !hostId.HasValue)
                 {
-                    return CommandResult.Ok(new
+                    var failure = "This lighting fixture family (FamilyPlacementType=" + placementType + ") requires a host element. Provide hostId (a ceiling).";
+                    return new CommandResult
                     {
-                        created = false,
-                        instance_id = (long?)null,
-                        type_name = symbol.Name,
-                        family_name = symbol.FamilyName,
-                        level = (string)null,
-                        hosted = false,
-                        error = "This lighting fixture family (FamilyPlacementType=" + placementType + ") requires a host element. Provide host_id (a ceiling)."
-                    });
+                        Success = false,
+                        Error = failure,
+                        Data = new
+                        {
+                            created = false,
+                            instance_id = (long?)null,
+                            type_name = symbol.Name,
+                            family_name = symbol.FamilyName,
+                            level = (string)null,
+                            hosted = false,
+                            error = failure
+                        }
+                    };
                 }
 
                 if (hostId.HasValue && placementType == FamilyPlacementType.OneLevelBased)
                 {
                     hostId = null;
-                    placementWarning = "host_id ignored — family is not hosted";
+                    placementWarning = "hostId ignored — family is not hosted";
                 }
             }
             catch

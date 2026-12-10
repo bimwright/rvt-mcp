@@ -603,6 +603,7 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
             var saveViaRootJunction = UserSkillStore.Save("fresh-skill", "Fresh.", "# Body");
             Assert.False(saveViaRootJunction.Ok);
             Assert.Contains("reparse point", saveViaRootJunction.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("every parent folder up to the drive root", saveViaRootJunction.Error);
             Assert.False(Directory.Exists(Path.Combine(skillsRoot, "fresh-skill")));
         }
         finally

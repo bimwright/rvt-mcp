@@ -11,7 +11,7 @@ namespace RvtMcp.Plugin.Handlers
     public class AddScheduleFieldHandler : IRevitCommand
     {
         public string Name => "add_schedule_field";
-        public string Description => "Add one new field to an existing schedule. Supports parameter, formula, or combined-parameter kinds via a discriminated-union spec. Optional insertIndex, columnHeading, hidden, columnWidth (mm).";
+        public string Description => "Add one new field to an existing schedule. Supports parameter or combined-parameter kinds via a discriminated-union spec (formula fields cannot be created through the Revit API). Optional insertIndex, columnHeading, hidden, columnWidth (mm).";
         public string ParametersSchema => @"{""type"":""object"",""properties"":{""scheduleId"":{""type"":""integer""},""scheduleName"":{""type"":""string""},""field"":{""type"":""object""},""insertIndex"":{""type"":""integer""},""columnHeading"":{""type"":""string""},""hidden"":{""type"":""boolean"",""default"":false},""columnWidth"":{""type"":""number""}},""required"":[""field""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
@@ -41,13 +41,9 @@ namespace RvtMcp.Plugin.Handlers
             if (fieldToken == null)
                 return CommandResult.Fail("field is required (object).");
 
-            var fieldKind = fieldToken.Value<string>("type");
-            if (string.IsNullOrEmpty(fieldKind))
-                return CommandResult.Fail("field.type is required: one of 'parameter', 'formula', 'combined'.");
-
-            fieldKind = fieldKind.ToLowerInvariant();
-            if (fieldKind != "parameter" && fieldKind != "formula" && fieldKind != "combined")
-                return CommandResult.Fail($"field.type must be one of 'parameter', 'formula', 'combined'. Got '{fieldKind}'.");
+            var kindError = ScheduleFieldKindInput.Validate(fieldToken.Value<string>("type"), out var fieldKind);
+            if (kindError != null)
+                return CommandResult.Fail(kindError);
 
             // Resolve ViewSchedule by id or name
             ViewSchedule schedule = null;
@@ -103,9 +99,6 @@ namespace RvtMcp.Plugin.Handlers
                     {
                         case "parameter":
                             addedField = AddParameterField(doc, definition, fieldToken);
-                            break;
-                        case "formula":
-                            addedField = AddFormulaField(definition, fieldToken);
                             break;
                         case "combined":
                             addedField = AddCombinedField(doc, definition, fieldToken);
@@ -232,44 +225,6 @@ namespace RvtMcp.Plugin.Handlers
             return definition.AddField(match);
         }
 
-        private static ScheduleField AddFormulaField(ScheduleDefinition definition, JObject spec)
-        {
-            var name = spec.Value<string>("name");
-            if (string.IsNullOrEmpty(name))
-                throw new InvalidOperationException("field.name is required for type 'formula'.");
-
-            var specTypeShort = spec.Value<string>("specType");
-            if (string.IsNullOrEmpty(specTypeShort))
-                throw new InvalidOperationException("field.specType is required for type 'formula' (Length, Area, Volume, Number, Integer, String, Angle, Currency).");
-
-            var formula = spec.Value<string>("formula");
-            if (string.IsNullOrEmpty(formula))
-                throw new InvalidOperationException("field.formula is required for type 'formula'.");
-
-            var specTypeId = ResolveSpecTypeId(specTypeShort);
-
-            ScheduleField field;
-            try
-            {
-                field = AddFormulaField(definition, name, specTypeId);
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException($"AddField(Formula) failed: {ex.Message}");
-            }
-
-            try
-            {
-                SetFormula(field, formula);
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException($"SetFormula failed (invalid formula '{formula}'): {ex.Message}");
-            }
-
-            return field;
-        }
-
         private static ScheduleField AddCombinedField(Document doc, ScheduleDefinition definition, JObject spec)
         {
             var name = spec.Value<string>("name");
@@ -394,44 +349,6 @@ namespace RvtMcp.Plugin.Handlers
 
         // ---- helpers ----
 
-        private static ForgeTypeId ResolveSpecTypeId(string shortName)
-        {
-            switch ((shortName ?? string.Empty).Trim().ToLowerInvariant())
-            {
-                case "length": return SpecTypeId.Length;
-                case "area": return SpecTypeId.Area;
-                case "volume": return SpecTypeId.Volume;
-                case "number": return SpecTypeId.Number;
-                case "integer": return GetIntegerSpecTypeId();
-                case "string": return GetStringSpecTypeId();
-                case "angle": return SpecTypeId.Angle;
-                case "currency": return SpecTypeId.Currency;
-                default:
-                    throw new InvalidOperationException(
-                        $"Unknown specType '{shortName}'. Use one of: Length, Area, Volume, Number, Integer, String, Angle, Currency.");
-            }
-        }
-
-        private static ForgeTypeId GetIntegerSpecTypeId()
-        {
-            var nested = typeof(SpecTypeId).GetNestedType("Int", BindingFlags.Public | BindingFlags.Static);
-            var prop = nested?.GetProperty("Integer", BindingFlags.Public | BindingFlags.Static);
-            var value = prop?.GetValue(null) as ForgeTypeId;
-            if (value == null)
-                throw new InvalidOperationException("SpecTypeId.Int.Integer is unavailable in this Revit API version.");
-            return value;
-        }
-
-        private static ForgeTypeId GetStringSpecTypeId()
-        {
-            var nested = typeof(SpecTypeId).GetNestedType("String", BindingFlags.Public | BindingFlags.Static);
-            var prop = nested?.GetProperty("Text", BindingFlags.Public | BindingFlags.Static);
-            var value = prop?.GetValue(null) as ForgeTypeId;
-            if (value == null)
-                throw new InvalidOperationException("SpecTypeId.String.Text is unavailable in this Revit API version.");
-            return value;
-        }
-
         private static bool HasStringSpec(SchedulableField sf)
         {
             try
@@ -446,44 +363,6 @@ namespace RvtMcp.Plugin.Handlers
                     || tid.IndexOf("text", StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch { return false; }
-        }
-
-        private static ScheduleField AddFormulaField(ScheduleDefinition definition, string name, ForgeTypeId specTypeId)
-        {
-            var method = typeof(ScheduleDefinition).GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                .FirstOrDefault(m =>
-                {
-                    if (m.Name != "AddField") return false;
-                    var ps = m.GetParameters();
-                    return ps.Length == 3
-                        && ps[0].ParameterType == typeof(ScheduleFieldType)
-                        && ps[1].ParameterType == typeof(string)
-                        && ps[2].ParameterType == typeof(ForgeTypeId);
-                });
-
-            if (method == null)
-                throw new InvalidOperationException("This Revit API version does not expose AddField(ScheduleFieldType, string, ForgeTypeId) for formula fields.");
-
-            return (ScheduleField)method.Invoke(definition, new object[] { ScheduleFieldType.Formula, name, specTypeId });
-        }
-
-        private static void SetFormula(ScheduleField field, string formula)
-        {
-            var method = typeof(ScheduleField).GetMethod("SetFormula", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(string) }, null);
-            if (method != null)
-            {
-                method.Invoke(field, new object[] { formula });
-                return;
-            }
-
-            var prop = typeof(ScheduleField).GetProperty("Formula", BindingFlags.Public | BindingFlags.Instance);
-            if (prop != null && prop.CanWrite)
-            {
-                prop.SetValue(field, formula);
-                return;
-            }
-
-            throw new InvalidOperationException("This Revit API version does not expose a formula setter.");
         }
 
         private static void TrySetDoubleMember(object target, string memberName, double value)
