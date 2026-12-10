@@ -620,19 +620,25 @@ namespace RvtMcp.Plugin.Handlers
             List<string> resolvedCategoryNames, List<string> unknownCategories,
             List<string> skippedRules, List<object> ruleResults, string reason)
         {
-            return CommandResult.Ok(new
+            var failure = "Filter rules were requested but could not be applied: " + reason;
+            return new CommandResult
             {
-                created = false,
-                filter_id = (long?)null,
-                name = filterName,
-                category_count = categoryCount,
-                rule_count = 0,
-                categories = resolvedCategoryNames.ToArray(),
-                unknown_categories = unknownCategories.Count > 0 ? unknownCategories.ToArray() : null,
-                skipped_rules = skippedRules.Count > 0 ? skippedRules.ToArray() : null,
-                rules = ruleResults.Count > 0 ? ruleResults.ToArray() : null,
-                error = "Filter rules were requested but could not be applied: " + reason
-            });
+                Success = false,
+                Error = failure,
+                Data = new
+                {
+                    created = false,
+                    filter_id = (long?)null,
+                    name = filterName,
+                    category_count = categoryCount,
+                    rule_count = 0,
+                    categories = resolvedCategoryNames.ToArray(),
+                    unknown_categories = unknownCategories.Count > 0 ? unknownCategories.ToArray() : null,
+                    skipped_rules = skippedRules.Count > 0 ? skippedRules.ToArray() : null,
+                    rules = ruleResults.Count > 0 ? ruleResults.ToArray() : null,
+                    error = failure
+                }
+            };
         }
 
         // ---- Rule construction (fully reflective for cross-version safety) ------------------

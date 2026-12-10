@@ -76,9 +76,9 @@ namespace RvtMcp.Plugin.Handlers
             if (ViewportLayoutMath.NeedsReference(mode))
             {
                 if (!referenceId.HasValue)
-                    return CommandResult.Fail("reference_viewport_id is required for mode '" + modeText + "'.");
+                    return CommandResult.Fail("referenceViewportId is required for mode '" + modeText + "'.");
                 if (!byId.TryGetValue(referenceId.Value, out var referenceViewport))
-                    return CommandResult.Fail("reference_viewport_id " + referenceId.Value + " is not a viewport on sheet " + sheet.SheetNumber + ".");
+                    return CommandResult.Fail("referenceViewportId " + referenceId.Value + " is not a viewport on sheet " + sheet.SheetNumber + ".");
 
                 reference = ViewportSheetSupport.Read(doc, referenceViewport);
                 if (!reference.Used.HasValue)
@@ -86,7 +86,7 @@ namespace RvtMcp.Plugin.Handlers
             }
             else if (referenceId.HasValue)
             {
-                return CommandResult.Fail("reference_viewport_id is not used by mode 'center_on_sheet'.");
+                return CommandResult.Fail("referenceViewportId is not used by mode 'center_on_sheet'.");
             }
 
             // Targets

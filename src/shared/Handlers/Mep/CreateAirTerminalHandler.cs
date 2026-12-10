@@ -68,17 +68,23 @@ namespace RvtMcp.Plugin.Handlers
             var category = symbol.Category;
             if (category == null || (BuiltInCategory)RevitCompat.GetId(category.Id) != BuiltInCategory.OST_DuctTerminal)
             {
-                return CommandResult.Ok(new
+                var failure = $"Family type {typeId} is not an Air Terminal (category OST_DuctTerminal). " +
+                            $"Its category is '{category?.Name ?? "unknown"}'.";
+                return new CommandResult
                 {
-                    created = false,
-                    instance_id = (long?)null,
-                    type_name = symbol.Name,
-                    family_name = symbol.FamilyName,
-                    level = (string)null,
-                    hosted = false,
-                    error = $"Family type {typeId} is not an Air Terminal (category OST_DuctTerminal). " +
-                            $"Its category is '{category?.Name ?? "unknown"}'."
-                });
+                    Success = false,
+                    Error = failure,
+                    Data = new
+                    {
+                        created = false,
+                        instance_id = (long?)null,
+                        type_name = symbol.Name,
+                        family_name = symbol.FamilyName,
+                        level = (string)null,
+                        hosted = false,
+                        error = failure
+                    }
+                };
             }
 
             string placementWarning = null;
@@ -89,22 +95,28 @@ namespace RvtMcp.Plugin.Handlers
                      placementType == FamilyPlacementType.WorkPlaneBased) &&
                     !hostId.HasValue)
                 {
-                    return CommandResult.Ok(new
+                    var failure = "This air terminal family (FamilyPlacementType=" + placementType + ") requires a host element. Provide hostId (a duct or ceiling).";
+                    return new CommandResult
                     {
-                        created = false,
-                        instance_id = (long?)null,
-                        type_name = symbol.Name,
-                        family_name = symbol.FamilyName,
-                        level = (string)null,
-                        hosted = false,
-                        error = "This air terminal family (FamilyPlacementType=" + placementType + ") requires a host element. Provide host_id (a duct or ceiling)."
-                    });
+                        Success = false,
+                        Error = failure,
+                        Data = new
+                        {
+                            created = false,
+                            instance_id = (long?)null,
+                            type_name = symbol.Name,
+                            family_name = symbol.FamilyName,
+                            level = (string)null,
+                            hosted = false,
+                            error = failure
+                        }
+                    };
                 }
 
                 if (hostId.HasValue && placementType == FamilyPlacementType.OneLevelBased)
                 {
                     hostId = null;
-                    placementWarning = "host_id ignored — family is not hosted";
+                    placementWarning = "hostId ignored — family is not hosted";
                 }
             }
             catch

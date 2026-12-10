@@ -178,15 +178,21 @@ namespace RvtMcp.Plugin.Handlers
 
             if (string.IsNullOrEmpty(producedPath))
             {
-                return CommandResult.Ok(new
+                var failure = "Image export produced no file on disk.";
+                return new CommandResult
                 {
-                    exported = false,
-                    output_path = outputPath,
-                    view_id = viewId,
-                    view_name = viewName,
-                    pixel_size = pixelSize,
-                    error = "Image export produced no file on disk."
-                });
+                    Success = false,
+                    Error = failure,
+                    Data = new
+                    {
+                        exported = false,
+                        output_path = outputPath,
+                        view_id = viewId,
+                        view_name = viewName,
+                        pixel_size = pixelSize,
+                        error = failure
+                    }
+                };
             }
 
             return CommandResult.Ok(new
