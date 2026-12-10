@@ -31,6 +31,7 @@ namespace RvtMcp.Plugin.Views.Toast
         public SolidColorBrush ThumbnailBackground { get; }
         public SolidColorBrush HairlineBorder { get; }
         public SolidColorBrush GlassInnerTopHighlight { get; }
+        public Brush GlassInnerBevelBrush { get; }
         public SolidColorBrush MiniPillBackground { get; }
         public SolidColorBrush MiniPillBorder { get; }
         public SolidColorBrush DockTrackBackground { get; }
@@ -79,6 +80,7 @@ namespace RvtMcp.Plugin.Views.Toast
             SolidColorBrush thumbnailBackground,
             SolidColorBrush hairlineBorder,
             SolidColorBrush glassInnerTopHighlight,
+            Brush glassInnerBevelBrush,
             SolidColorBrush miniPillBackground,
             SolidColorBrush miniPillBorder,
             SolidColorBrush dockTrackBackground,
@@ -121,6 +123,7 @@ namespace RvtMcp.Plugin.Views.Toast
             ThumbnailBackground = thumbnailBackground;
             HairlineBorder = hairlineBorder;
             GlassInnerTopHighlight = glassInnerTopHighlight;
+            GlassInnerBevelBrush = glassInnerBevelBrush;
             MiniPillBackground = miniPillBackground;
             MiniPillBorder = miniPillBorder;
             DockTrackBackground = dockTrackBackground;
@@ -147,14 +150,18 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             var bim = Brush("#0C3F76");
             var wright = Brush("#589039");
-            // Cool anodized slate-silver outer rim so Sculpted Light separates cleanly off white Revit 2022 paper.
-            var rim = Linear(new Point(0, 0), new Point(1, 1),
-                new GradientStop(Color.FromArgb(0xF6, 0xFF, 0xFF, 0xFF), 0.00),
-                new GradientStop(Color.FromArgb(0x9A, 0x94, 0xA3, 0xB8), 0.34),
-                new GradientStop(Color.FromArgb(0x8A, 0x64, 0x74, 0x8B), 0.72),
-                new GradientStop(Color.FromArgb(0xB8, 0xCB, 0xD5, 0xE1), 1.00));
+            // Pure vertical overhead rim lighting so top and bottom edges stay uniform across the full capsule
+            // width (a diagonal gradient dimmed the horizontal waist and made the rounded ends look wider).
+            var rim = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0xC2, 0xB6, 0xC4, 0xD6), 0.00),
+                new GradientStop(Color.FromArgb(0xAE, 0x9A, 0xA9, 0xBD), 0.50),
+                new GradientStop(Color.FromArgb(0xD4, 0x7E, 0x90, 0xA6), 1.00));
+            var innerBevel = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF), 0.48),
+                new GradientStop(Color.FromArgb(0x5C, 0xFF, 0xFF, 0xFF), 1.00));
             var meniscus = Linear(new Point(0.5, 0), new Point(0.5, 1),
-                new GradientStop(Color.FromArgb(0xC2, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF), 0.00),
                 new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00));
             var orb = Linear(new Point(0, 0), new Point(1, 1),
                 new GradientStop(Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF), 0.00),
@@ -183,7 +190,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 mutedAccent: Brush("#94A3B8"),
                 thumbnailBackground: Brush("#DDE5EEF7"),
                 hairlineBorder: Brush("#1A0F172A"),
-                glassInnerTopHighlight: Brush("#FCFFFFFF"),
+                glassInnerTopHighlight: Brush("#DCFFFFFF"),
+                glassInnerBevelBrush: innerBevel,
                 miniPillBackground: Brush("#100F172A"),
                 miniPillBorder: Brush("#1C0F172A"),
                 dockTrackBackground: Brush("#0F0F172A"),
@@ -211,14 +219,18 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             var bim = Brush("#60A5FA");
             var wright = Brush("#86EFAC");
-            // High-contrast specular silver rim around smoked obsidian glass.
-            var rim = Linear(new Point(0, 0), new Point(1, 1),
-                new GradientStop(Color.FromArgb(0x6E, 0xFF, 0xFF, 0xFF), 0.00),
-                new GradientStop(Color.FromArgb(0x2E, 0xCB, 0xD5, 0xE1), 0.42),
-                new GradientStop(Color.FromArgb(0x1E, 0x94, 0xA3, 0xB8), 0.78),
-                new GradientStop(Color.FromArgb(0x4A, 0xFF, 0xFF, 0xFF), 1.00));
+            // Pure vertical overhead rim lighting around smoked obsidian glass: uniform contrast along the entire
+            // straight top and bottom edges so the waist never recedes into the background.
+            var rim = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0x58, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x32, 0xCB, 0xD5, 0xE1), 0.50),
+                new GradientStop(Color.FromArgb(0x42, 0xE2, 0xE8, 0xF0), 1.00));
+            var innerBevel = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0x32, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF), 0.48),
+                new GradientStop(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF), 1.00));
             var meniscus = Linear(new Point(0.5, 0), new Point(0.5, 1),
-                new GradientStop(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF), 0.00),
                 new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00));
             var orb = Linear(new Point(0, 0), new Point(1, 1),
                 new GradientStop(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF), 0.00),
@@ -247,7 +259,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 mutedAccent: Brush("#64748B"),
                 thumbnailBackground: Brush("#0F131B"),
                 hairlineBorder: Brush("#1AFFFFFF"),
-                glassInnerTopHighlight: Brush("#3DFFFFFF"),
+                glassInnerTopHighlight: Brush("#32FFFFFF"),
+                glassInnerBevelBrush: innerBevel,
                 miniPillBackground: Brush("#18FFFFFF"),
                 miniPillBorder: Brush("#24FFFFFF"),
                 dockTrackBackground: Brush("#52000000"),
@@ -284,7 +297,7 @@ namespace RvtMcp.Plugin.Views.Toast
             return gradient;
         }
 
-        private static Color Lighten(Color color, double amount)
+        internal static Color Lighten(Color color, double amount)
         {
             amount = Math.Max(0, Math.Min(1, amount));
             return Color.FromArgb(
@@ -304,7 +317,7 @@ namespace RvtMcp.Plugin.Views.Toast
         }
     }
 
-    /// <summary>What a counted result was, for its rim light colour. Matches the dock columns (success, failed, capture, report).</summary>
+    /// <summary>What a counted result was, for its status wave colour. Matches the dock columns (success, failed, capture, report).</summary>
     internal enum ToastEventKind { Success, Error, Capture, Report }
 
     /// <summary>
@@ -313,8 +326,9 @@ namespace RvtMcp.Plugin.Views.Toast
     /// </summary>
     internal static class McpToastTheme
     {
-        public const double RestingOuterCornerRadius = 22.0;
-        public const double RestingInnerCornerRadius = 20.5;
+        // Exact half-height stadium caps on the 50 DIP resting pill so the curved ends join the straight edges seamlessly.
+        public const double RestingOuterCornerRadius = 25.0;
+        public const double RestingInnerCornerRadius = 23.5;
         public const double ExpandedOuterCornerRadius = 18.0;
         public const double ExpandedInnerCornerRadius = 16.5;
         public const double OuterCornerRadius = RestingOuterCornerRadius;
@@ -423,10 +437,10 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// Rim light colour for a result, taken from the palette's status dots so the light matches the counters:
+        /// Status colour for a counted result, taken from the palette's status dots so waves match the counters:
         /// success green, failure red, capture blue, report violet (Light and Dark variants come from the palette).
         /// </summary>
-        internal static Color EventRimColor(ToastPalette palette, ToastEventKind kind)
+        internal static Color EventStatusColor(ToastPalette palette, ToastEventKind kind)
         {
             var brush = kind == ToastEventKind.Error ? palette.DotError
                 : kind == ToastEventKind.Report ? palette.DotReport
@@ -435,63 +449,99 @@ namespace RvtMcp.Plugin.Views.Toast
             return brush.Color;
         }
 
-        /// <summary>A frozen copy of <paramref name="color"/> at <paramref name="alpha"/> (one trail segment of the rim light).</summary>
-        internal static SolidColorBrush EventRimTrailBrush(Color color, byte alpha)
+        /// <summary>Softer pastel tint of the status colour used for smooth outward halo waves and orb ripples.</summary>
+        internal static Color EventWaveColor(ToastPalette palette, ToastEventKind kind, double pastelBlend = 0.28)
         {
-            var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
+            var baseColor = EventStatusColor(palette, kind);
+            return ToastPalette.Lighten(baseColor, pastelBlend);
+        }
+
+        /// <summary>Frozen translucent pastel brush for an outward wave ring stroke or soft fill.</summary>
+        internal static SolidColorBrush EventWaveBrush(ToastPalette palette, ToastEventKind kind, byte alpha, double pastelBlend = 0.28)
+        {
+            var tinted = EventWaveColor(palette, kind, pastelBlend);
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, tinted.R, tinted.G, tinted.B));
             brush.Freeze();
             return brush;
         }
 
+        /// <summary>4-colour soft pastel ripple brush for the status orb pulse ring.</summary>
+        internal static SolidColorBrush OrbRippleBrush(ToastPalette palette, ToastEventKind kind)
+        {
+            var alpha = palette.IsDark ? (byte)0x88 : (byte)0x6C;
+            return EventWaveBrush(palette, kind, alpha, pastelBlend: palette.IsDark ? 0.24 : 0.18);
+        }
+
+        /// <summary>Non-frozen soft radial wash that expands smoothly across the inner frosted glass surface.</summary>
+        internal static RadialGradientBrush CreateEventGlassWashBrush(ToastPalette palette, ToastEventKind kind)
+        {
+            var brush = new RadialGradientBrush
+            {
+                MappingMode = BrushMappingMode.RelativeToBoundingBox,
+                Center = new Point(0.5, 0.5),
+                GradientOrigin = new Point(0.5, 0.5),
+                RadiusX = 0.45,
+                RadiusY = 0.90,
+                GradientStops =
+                {
+                    new GradientStop(Colors.Transparent, 0.00),
+                    new GradientStop(Colors.Transparent, 0.62),
+                    new GradientStop(Colors.Transparent, 1.00)
+                }
+            };
+            ApplyEventGlassWashColors(brush, palette, kind);
+            return brush;
+        }
+
+        /// <summary>Updates the three GradientStop.Color DPs in place so WPF's MIL compositor refreshes immediately and preserves running radius clocks.</summary>
+        internal static void ApplyEventGlassWashColors(RadialGradientBrush brush, ToastPalette palette, ToastEventKind kind)
+        {
+            var inner = EventWaveColor(palette, kind, palette.IsDark ? 0.30 : 0.26);
+            var mid = EventWaveColor(palette, kind, palette.IsDark ? 0.44 : 0.40);
+            byte peakAlpha = palette.IsDark ? (byte)0x20 : (byte)0x1A;
+            byte midAlpha = palette.IsDark ? (byte)0x10 : (byte)0x0C;
+            brush.GradientStops[0].Color = Color.FromArgb(peakAlpha, inner.R, inner.G, inner.B);
+            brush.GradientStops[1].Color = Color.FromArgb(midAlpha, mid.R, mid.G, mid.B);
+            brush.GradientStops[2].Color = Color.FromArgb(0x00, mid.R, mid.G, mid.B);
+        }
+
         /// <summary>
         /// Builds the frosted glass inner surface at <paramref name="opacityPercent"/> (70-100%, step 2).
-        /// Scales only the glass background alpha so text, icons and the specular rim stay 100% crisp.
+        /// Uses pure vertical lighting (uniform across X) so the capsule never develops an optical waist pinch,
+        /// and scales alpha linearly with the actual percentage (80% means ~80% alpha, 100% means 255).
         /// </summary>
         public static Brush BuildGlassSurfaceBrush(int opacityPercent, bool isDark = false)
         {
             var pct = PreferenceValues.ToastOpacityPercent(opacityPercent);
             var gradient = new LinearGradientBrush
             {
-                StartPoint = new Point(0.15, 0),
-                EndPoint = new Point(0.85, 1),
+                StartPoint = new Point(0.5, 0),
+                EndPoint = new Point(0.5, 1),
                 MappingMode = BrushMappingMode.RelativeToBoundingBox
             };
             if (isDark)
             {
-                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xEC), 0x1A, 0x20, 0x2D), 0.00));
-                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE2), 0x10, 0x14, 0x1E), 0.55));
-                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE8), 0x16, 0x1B, 0x27), 1.00));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, +6), 0x20, 0x27, 0x36), 0.00));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0), 0x14, 0x19, 0x25), 0.38));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, +6), 0x10, 0x14, 0x1E), 1.00));
             }
             else
             {
                 // Cool alabaster tint separates Sculpted Light cleanly from pure #FFFFFF Revit drawings.
-                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xF2), 0xFA, 0xFC, 0xFF), 0.00));
-                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE4), 0xEE, 0xF3, 0xF9), 0.55));
-                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xEC), 0xF6, 0xF9, 0xFD), 1.00));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, +8), 0xFC, 0xFD, 0xFF), 0.00));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0), 0xF4, 0xF7, 0xFB), 0.38));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, +4), 0xEC, 0xF1, 0xF8), 1.00));
             }
             gradient.Freeze();
             return gradient;
         }
 
-        private static byte ScaleGlassAlpha(int percent, int alphaAtDefault)
+        private static byte ScaleGlassAlpha(int percent, int delta)
         {
             if (percent >= PreferenceValues.MaxToastOpacityPercent)
                 return 0xFF;
-            if (percent == PreferenceValues.DefaultToastOpacityPercent)
-                return (byte)alphaAtDefault;
-            double scaled;
-            if (percent > PreferenceValues.DefaultToastOpacityPercent)
-            {
-                var t = (percent - PreferenceValues.DefaultToastOpacityPercent)
-                    / (double)(PreferenceValues.MaxToastOpacityPercent - PreferenceValues.DefaultToastOpacityPercent);
-                scaled = alphaAtDefault + (255 - alphaAtDefault) * t;
-            }
-            else
-            {
-                scaled = alphaAtDefault * (percent / (double)PreferenceValues.DefaultToastOpacityPercent);
-            }
-            var rounded = (int)Math.Round(scaled);
-            return (byte)(rounded < 0 ? 0 : (rounded > 255 ? 255 : rounded));
+            var scaled = (int)Math.Round(255.0 * percent / 100.0) + delta;
+            return (byte)(scaled < 0 ? 0 : (scaled > 255 ? 255 : scaled));
         }
     }
 }

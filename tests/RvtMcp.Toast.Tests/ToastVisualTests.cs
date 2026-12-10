@@ -25,10 +25,10 @@ internal static class ToastVisualTests
         CheckReducedMotionAndStatus();
         CheckPalette();
         CheckOpticalGlassAndWowEffects();
-        CheckEventRimLight();
-        CheckShadowFitsWindow();
+        CheckEventWave();
+        CheckShadowAndWaveFitWindow();
         CheckReportCounterClickAndFilter();
-        CheckReportRimLight();
+        CheckReportWave();
         CheckGlassOpacityAndPreview();
     }
 
@@ -44,6 +44,7 @@ internal static class ToastVisualTests
             var number = Field<RollingToastNumber>(window, "_successCount");
             var failures = Field<RollingToastNumber>(window, "_failedCount");
             var captured = Field<RollingToastNumber>(window, "_captureCount");
+            var reports = Field<RollingToastNumber>(window, "_reportCount");
             var width = window.ActualWidth;
             var height = window.ActualHeight;
             window.Update(new ActivitySnapshot(1, false, 10, 0, 2, "Capture View", "Saved", true, false));
@@ -72,8 +73,9 @@ internal static class ToastVisualTests
             if (number.Value != int.MaxValue || number.ColumnCount != 10 || number.IsRolling
                 || Math.Abs(window.ActualWidth - width) > .1)
                 throw new Exception("Large counts must fit without widening the card.");
+            window.Update(new ActivitySnapshot(1, false, int.MaxValue, 1, 2, "Agent sent a report", "Done", true, true, reports: 1));
             window.CloseImmediate();
-            if (number.IsRolling)
+            if (number.IsRolling || reports.IsRolling)
                 throw new Exception("Closed window retained counter animation clocks.");
         }
         finally { window.CloseImmediate(); }
@@ -637,8 +639,10 @@ internal static class ToastVisualTests
             var orbPulse = Field<Border>(window, "_orbPulseRing");
             var orbPulseScale = Field<ScaleTransform>(window, "_orbPulseScale");
             var orbScale = Field<ScaleTransform>(window, "_orbScale");
-            var rimTrail = Field<Grid>(window, "_eventRimTrail");
-            var rimHead = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventRimSegments")[0];
+            var waveRings = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings");
+            var wavePrimary = waveRings[0];
+            var glassWash = Field<Border>(window, "_eventGlassWash");
+            var glassWashBrush = Field<RadialGradientBrush>(window, "_eventGlassWashBrush");
 
             void AssertLensMatchesColumn(int column, string context)
             {
@@ -659,7 +663,18 @@ internal static class ToastVisualTests
 
             if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius)
                 || glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
-                throw new Exception("Resting Dynamic Island pill must keep r22 outer / r20.5 inner corners.");
+                throw new Exception("Resting Dynamic Island pill must keep stadium outer/inner corners.");
+            if (glassBody.BorderThickness != new Thickness(1))
+                throw new Exception("Inner glass bevel must be uniform 1 DIP around all four sides to avoid a pinched waist.");
+            foreach (var isDark in new[] { false, true })
+            {
+                var p = ToastPalette.For(isDark);
+                var rimGrad = (LinearGradientBrush)p.OpticalRimBrush;
+                var surfaceGrad = (LinearGradientBrush)McpToastTheme.BuildGlassSurfaceBrush(80, isDark);
+                if (rimGrad.StartPoint != new Point(0.5, 0) || rimGrad.EndPoint != new Point(0.5, 1)
+                    || surfaceGrad.StartPoint != new Point(0.5, 0) || surfaceGrad.EndPoint != new Point(0.5, 1))
+                    throw new Exception($"{(isDark ? "Dark" : "Light")} rim and glass surface must use vertical overhead gradients so horizontal edges stay optically parallel.");
+            }
 
             // Dynamic Island hover morph + cursor-tracking specular rim & caustic reflection
             cursor = new Point(25, 15);
@@ -670,8 +685,7 @@ internal static class ToastVisualTests
                 || Math.Abs(causticBrush.Center.X - 0.75) > 0.02 || rimOverlay.Opacity < 0.99 || causticLayer.Opacity < 0.99)
                 throw new Exception("Pointer hover must track and illuminate the optical rim and caustic reflection.");
             if (identityRow.Height < 15 || dockExpandRow.Height < 40 || miniPill.Opacity > 0.05
-                || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius)
-                || Math.Abs(rimHead.RadiusX - (McpToastTheme.ExpandedOuterCornerRadius - McpToastTheme.RimThickness / 2)) > 0.001)
+                || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius))
                 throw new Exception("Deliberate hover must morph the Dynamic Island open (identity + dock + r18 corners) and fade the mini pill.");
 
             cursor = new Point(120, 120);
@@ -681,7 +695,7 @@ internal static class ToastVisualTests
                 throw new Exception("Pointer leave must fade out the optical rim and caustic reflection.");
             if (identityRow.Height > 0.1 || dockExpandRow.Height > 0.1 || miniPill.Opacity < 0.99
                 || root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
-                throw new Exception("Pointer leave must collapse the Dynamic Island back to the 1-row r22 resting pill.");
+                throw new Exception("Pointer leave must collapse the Dynamic Island back to the 1-row resting stadium pill.");
 
             // WOW #2: unified recessed counter dock slides with elastic GlassLens stretch,
             // GlassSwap blurs->sharpens incoming titles, GlassDraw draws vector icons, and errors NEVER shake.
@@ -691,36 +705,37 @@ internal static class ToastVisualTests
             if (!dockShift.HasAnimatedProperties || !dockScale.HasAnimatedProperties)
                 throw new Exception("Incrementing Failed must animate the elastic GlassLens to column 1.");
             if (toolText.Effect == null || !iconPath.HasAnimatedProperties
-                || !rimHead.HasAnimatedProperties || !rimTrail.HasAnimatedProperties)
-                throw new Exception("Live title & failure updates must trigger GlassSwap blur, GlassDraw stroke, and the rim light lap.");
+                || !wavePrimary.HasAnimatedProperties || !glassWash.HasAnimatedProperties || wavePrimary.Effect == null)
+                throw new Exception("Live title & failure updates must trigger GlassSwap blur, GlassDraw stroke, and the pastel status wave.");
             for (var sample = 0; sample < 3; sample++)
             {
                 Pump(35);
                 if (Math.Abs(slide.X) > 0.01 || Math.Abs(window.Left - leftBeforeError) > 0.01)
                     throw new Exception($"Errors must never shake or shift the toast card (slide.X={slide.X}, left={window.Left}).");
             }
-            Pump(1100);
+            Pump(1050);
             if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
                 || Math.Abs(dockScale.ScaleX - 1.0) > 0.001 || toolText.Effect != null || Math.Abs(toolSwapTransform.Y) > 0.01
                 || iconPath.HasAnimatedProperties || Math.Abs(iconPath.StrokeDashOffset) > 0.01
-                || rimHead.HasAnimatedProperties || rimTrail.HasAnimatedProperties || rimTrail.Opacity > 0.01)
-                throw new Exception("Dock lens, GlassSwap, GlassDraw and rim light did not settle cleanly with zero retained clocks.");
+                || waveRings.Any(r => r.HasAnimatedProperties || r.Opacity > 0.01 || r.Effect != null)
+                || glassWash.HasAnimatedProperties || glassWash.Opacity > 0.01 || glassWashBrush.HasAnimatedProperties)
+                throw new Exception("Dock lens, GlassSwap, GlassDraw and status wave did not settle cleanly with zero retained clocks or blur effects.");
             AssertLensMatchesColumn(1, "en failed col 1");
 
             // Bug 2 regression: no-op Update and deferred-capture Update (same counts) on a card with HasFailure
-            // must NOT trigger a false red ripple or rim light.
+            // must NOT trigger a false red ripple or status wave.
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             Pump(60);
             if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties
-                || rimTrail.Opacity > 0.01 || rimHead.HasAnimatedProperties)
-                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, rim opacity={rimTrail.Opacity}).");
+                || wavePrimary.Opacity > 0.01 || wavePrimary.HasAnimatedProperties || glassWash.Opacity > 0.01)
+                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, wave opacity={wavePrimary.Opacity}).");
 
             var deferredCapture = WritePng("rvtmcp-toast-deferred-capture.png", 120, 80);
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true, imagePath: deferredCapture));
             Pump(60);
             if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties
-                || rimTrail.Opacity > 0.01 || rimHead.HasAnimatedProperties)
-                throw new Exception("Deferred capture tick without counter increase triggered false red ripple or rim light.");
+                || wavePrimary.Opacity > 0.01 || wavePrimary.HasAnimatedProperties || glassWash.Opacity > 0.01)
+                throw new Exception("Deferred capture tick without counter increase triggered false red ripple or status wave.");
 
             window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
             Pump(650);
@@ -747,7 +762,8 @@ internal static class ToastVisualTests
                 || orbPulse.HasAnimatedProperties || orbPulseScale.HasAnimatedProperties || orbScale.HasAnimatedProperties
                 || rimOverlay.HasAnimatedProperties
                 || causticLayer.HasAnimatedProperties || toolText.Effect != null || toolSwapTransform.HasAnimatedProperties
-                || iconPath.HasAnimatedProperties || rimTrail.HasAnimatedProperties || rimHead.HasAnimatedProperties)
+                || iconPath.HasAnimatedProperties || waveRings.Any(r => r.HasAnimatedProperties || r.Effect != null)
+                || glassWash.HasAnimatedProperties || glassWashBrush.HasAnimatedProperties)
                 throw new Exception("Closing the toast retained optical glass animation clocks.");
         }
         finally { window.CloseImmediate(); }
@@ -808,7 +824,7 @@ internal static class ToastVisualTests
                 RvtMcp.Plugin.Localization.StringTable.Build("en", enCatalog, null, null));
         }
 
-        // Reduced motion: dock lens snaps immediately without clocks and no rim light runs.
+        // Reduced motion: dock lens snaps immediately without clocks and no status wave runs.
         var still = Create(motion: false);
         try
         {
@@ -818,16 +834,19 @@ internal static class ToastVisualTests
             var stillGrid = Field<Grid>(still, "_dockGrid");
             var slider = Field<Border>(still, "_dockSlider");
             var shift = Field<TranslateTransform>(still, "_dockSliderShift");
-            var stillRim = Field<Grid>(still, "_eventRimTrail");
+            var stillRings = Field<System.Windows.Shapes.Rectangle[]>(still, "_eventWaveRings");
+            var stillWash = Field<Border>(still, "_eventGlassWash");
             still.Update(new ActivitySnapshot(1, false, 9, 1, 0, "Set Parameter", "Failed", false, true));
             still.UpdateLayout();
             var col1 = stillGrid.ColumnDefinitions[1];
             if (Math.Abs(shift.X - col1.Offset) > 0.5 || Math.Abs(slider.ActualWidth - col1.ActualWidth) > 0.5
-                || shift.HasAnimatedProperties || slider.HasAnimatedProperties || stillRim.Opacity != 0 || stillRim.HasAnimatedProperties)
-                throw new Exception("Reduced motion must snap the dock lens to column bounds and skip the rim light.");
+                || shift.HasAnimatedProperties || slider.HasAnimatedProperties
+                || stillRings.Any(r => r.Opacity != 0 || r.HasAnimatedProperties || r.Effect != null)
+                || stillWash.Opacity != 0 || stillWash.HasAnimatedProperties)
+                throw new Exception("Reduced motion must snap the dock lens to column bounds and skip the status wave.");
         }
         finally { still.CloseImmediate(); }
-        Console.WriteLine("PASS: optical glass r16 rim, cursor refraction, exact-bounds dock lens (en/de/3-digit/mid-slide), no-op feedback guard, calm no-shake errors and clock cleanup");
+        Console.WriteLine("PASS: optical glass vertical balance, cursor refraction, exact-bounds dock lens (en/de/3-digit/mid-slide), no-op feedback guard, calm no-shake errors and clock cleanup");
     }
 
     /// <summary>
@@ -988,10 +1007,10 @@ internal static class ToastVisualTests
         Console.WriteLine("PASS: violet report counter, no card-body click, report rows open their own report, and dock counters filter the list (toggle, empty, live, reset)");
     }
 
-    /// <summary>A report runs a violet lap, takes over a success lap, starts even inside the idle gap, and never covers a failure.</summary>
-    private static void CheckReportRimLight()
+    /// <summary>A report runs a soft violet wave, takes over a success wave, starts even inside the idle gap, and never covers a failure.</summary>
+    private static void CheckReportWave()
     {
-        McpToastWindow.EventRimIdleGapForTests = TimeSpan.FromSeconds(30);
+        McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromSeconds(30);
         var window = new McpToastWindow(
             new ActivitySnapshot(1, false, 1, 0, 0, "List Rooms", "Done", true, false),
             null, null, null, null, null, () => new Point(-999, -999), () => true);
@@ -1000,37 +1019,46 @@ internal static class ToastVisualTests
             window.SetPosition(50, 50);
             window.Show();
             window.UpdateLayout();
-            var head = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventRimSegments")[0];
-            Color HeadColor() => ((SolidColorBrush)head.Stroke).Color;
+            var primary = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings")[0];
+            Color WaveRgb()
+            {
+                var c = ((SolidColorBrush)primary.Stroke).Color;
+                return Color.FromRgb(c.R, c.G, c.B);
+            }
+            Color ExpectedRgb(ToastPalette p, ToastEventKind k)
+            {
+                var c = McpToastTheme.EventWaveColor(p, k, p.IsDark ? 0.28 : 0.22);
+                return Color.FromRgb(c.R, c.G, c.B);
+            }
 
             window.PlayEnterAnimation();
             Pump(40);
-            if (HeadColor() != ToastPalette.Light.DotSuccess.Color)
-                throw new Exception("The first success must run a green lap.");
+            if (WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Success))
+                throw new Exception("The first success must run a soft pastel green wave.");
             window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "Agent sent a report", "Done", true, false, reports: 1));
             Pump(20);
-            if (!head.HasAnimatedProperties || HeadColor() != ToastPalette.Light.DotReport.Color)
-                throw new Exception("A report must take a running success lap over in violet (palette DotReport).");
+            if (!primary.HasAnimatedProperties || WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Report))
+                throw new Exception("A report must take a running success wave over in soft violet.");
             window.Update(new ActivitySnapshot(1, false, 2, 1, 0, "Set Parameter", "Read-only", false, true, reports: 1));
             Pump(20);
-            if (HeadColor() != ToastPalette.Light.DotError.Color)
-                throw new Exception("A failure must take a report lap over in red.");
+            if (WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
+                throw new Exception("A failure must take a report wave over in soft red.");
             window.Update(new ActivitySnapshot(1, false, 3, 1, 0, "Agent sent a report", "Done", true, true, reports: 2));
             Pump(20);
-            if (HeadColor() != ToastPalette.Light.DotError.Color)
-                throw new Exception("A report during a failure lap must keep the red light.");
-            Pump(1100);
+            if (WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
+                throw new Exception("A report during a failure wave must keep the red wave.");
+            Pump(1050);
             window.Update(new ActivitySnapshot(1, false, 4, 1, 0, "Agent sent a report", "Done", true, true, reports: 3));
             Pump(20);
-            if (!head.HasAnimatedProperties || HeadColor() != ToastPalette.Light.DotReport.Color)
-                throw new Exception("A report must always run a violet lap, even inside the idle gap.");
+            if (!primary.HasAnimatedProperties || WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Report))
+                throw new Exception("A report must always run a soft violet wave, even inside the idle gap.");
         }
         finally
         {
             window.CloseImmediate();
-            McpToastWindow.EventRimIdleGapForTests = null;
+            McpToastWindow.EventWaveIdleGapForTests = null;
         }
-        Console.WriteLine("PASS: report rim light is violet, takes over success laps, ignores the idle gap and yields to failures");
+        Console.WriteLine("PASS: report wave is soft violet, takes over success waves, ignores the idle gap and yields to failures");
     }
 
     private static IEnumerable<T> TreeChildren<T>(DependencyObject root) where T : DependencyObject
@@ -1045,47 +1073,87 @@ internal static class ToastVisualTests
     }
 
     /// <summary>
-    /// The toast is a transparent layered window, so anything past its bounds is cut off. The drop shadow must fade
-    /// out inside the window: a non-zero alpha on the outermost pixel ring is a hard, straight shadow edge.
+    /// The toast is a transparent layered window, so anything past its bounds is cut off. Both the resting drop
+    /// shadow and the expanding blurred status waves must stay inside the window margin with zero edge clipping.
     /// </summary>
-    private static void CheckShadowFitsWindow()
+    private static void CheckShadowAndWaveFitWindow()
     {
-        foreach (var dark in new[] { false, true })
+        int MaxEdgeAlpha(McpToastWindow window, out int marginBandPeakAlpha)
         {
-            var window = Create(motion: false);
-            try
-            {
-                window.SetPosition(-3000, -3000);
-                window.Show();
-                window.SetDarkTheme(dark);
-                window.PlayEnterAnimation();
-                window.UpdateLayout();
-                const double scale = 2;
-                var shot = new RenderTargetBitmap((int)Math.Round(window.ActualWidth * scale), (int)Math.Round(window.ActualHeight * scale),
-                    96 * scale, 96 * scale, PixelFormats.Pbgra32);
-                shot.Render(window);
-                int width = shot.PixelWidth, height = shot.PixelHeight;
-                var pixels = new byte[width * height * 4];
-                shot.CopyPixels(pixels, width * 4, 0);
-                int Alpha(int x, int y) => pixels[(y * width + x) * 4 + 3];
-                int top = 0, bottom = 0, left = 0, right = 0;
-                for (var x = 0; x < width; x++) { top = Math.Max(top, Alpha(x, 0)); bottom = Math.Max(bottom, Alpha(x, height - 1)); }
-                for (var y = 0; y < height; y++) { left = Math.Max(left, Alpha(0, y)); right = Math.Max(right, Alpha(width - 1, y)); }
-                if (Math.Max(Math.Max(top, bottom), Math.Max(left, right)) > 1)
-                    throw new Exception($"{(dark ? "Dark" : "Light")} toast shadow is cut by the window edge (edge alpha top={top} bottom={bottom} left={left} right={right}).");
-            }
-            finally { window.CloseImmediate(); }
+            window.UpdateLayout();
+            const double scale = 2;
+            var shot = new RenderTargetBitmap((int)Math.Round(window.ActualWidth * scale), (int)Math.Round(window.ActualHeight * scale),
+                96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            shot.Render(window);
+            int width = shot.PixelWidth, height = shot.PixelHeight;
+            var pixels = new byte[width * height * 4];
+            shot.CopyPixels(pixels, width * 4, 0);
+            int Alpha(int x, int y) => pixels[(y * width + x) * 4 + 3];
+            int top = 0, bottom = 0, left = 0, right = 0;
+            for (var x = 0; x < width; x++) { top = Math.Max(top, Alpha(x, 0)); bottom = Math.Max(bottom, Alpha(x, height - 1)); }
+            for (var y = 0; y < height; y++) { left = Math.Max(left, Alpha(0, y)); right = Math.Max(right, Alpha(width - 1, y)); }
+            // Sample just above the top edge of the visible capsule (inside the transparent margin) to confirm wave emission.
+            marginBandPeakAlpha = 0;
+            var probeY = (int)Math.Round(16 * scale);
+            for (var x = (int)Math.Round(width * 0.25); x < (int)Math.Round(width * 0.75); x++)
+                marginBandPeakAlpha = Math.Max(marginBandPeakAlpha, Alpha(x, probeY));
+            return Math.Max(Math.Max(top, bottom), Math.Max(left, right));
         }
-        Console.WriteLine("PASS: Light and Dark drop shadows fade out inside the toast window (no hard edge)");
+
+        McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            foreach (var dark in new[] { false, true })
+            {
+                var still = Create(motion: false);
+                try
+                {
+                    still.SetPosition(-3000, -3000);
+                    still.Show();
+                    still.SetDarkTheme(dark);
+                    still.PlayEnterAnimation();
+                    var edge = MaxEdgeAlpha(still, out _);
+                    if (edge > 1)
+                        throw new Exception($"{(dark ? "Dark" : "Light")} resting shadow is cut by the window edge (edge alpha={edge}).");
+                }
+                finally { still.CloseImmediate(); }
+
+                var waving = Create(motion: true);
+                try
+                {
+                    waving.SetPosition(-3000, -3000);
+                    waving.Show();
+                    waving.SetDarkTheme(dark);
+                    waving.PlayEnterAnimation();
+                    Pump(1050);
+                    waving.Update(new ActivitySnapshot(1, false, 10, 0, 1, "Capture View", "Saved", true, false));
+                    var seenOuterGlow = false;
+                    foreach (var waitMs in new[] { 120, 180, 220 })
+                    {
+                        Pump(waitMs);
+                        var edge = MaxEdgeAlpha(waving, out var marginPeak);
+                        if (marginPeak > 4) seenOuterGlow = true;
+                        if (edge > 1)
+                            throw new Exception($"{(dark ? "Dark" : "Light")} mid-wave halo was cut by the window edge (edge alpha={edge} after +{waitMs}ms).");
+                    }
+                    if (!seenOuterGlow)
+                        throw new Exception($"{(dark ? "Dark" : "Light")} outward wave produced no visible glow above the capsule.");
+                }
+                finally { waving.CloseImmediate(); }
+            }
+        }
+        finally { McpToastWindow.EventWaveIdleGapForTests = null; }
+        Console.WriteLine("PASS: Light and Dark drop shadows and expanding blurred status waves fade inside the toast window with zero edge clipping");
     }
 
     /// <summary>
-    /// Rim light: one comet travels one lap along the real rim, coloured like the counted result (palette status dots:
-    /// success green, failure red, capture blue); bursts never restart a lap; a failure always shows.
+    /// Concentric pastel wave: two blurred stadium rings expand uniformly on all four sides paired with a soft radial
+    /// glass wash in all four semantic hues (success green, failure red, capture blue, report violet). Bursts coalesce;
+    /// failures always show; theme switches recolour live; clocks and blur effects clear cleanly on settle and close.
     /// </summary>
-    private static void CheckEventRimLight()
+    private static void CheckEventWave()
     {
-        McpToastWindow.EventRimIdleGapForTests = TimeSpan.FromMilliseconds(300);
+        McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromMilliseconds(300);
         var window = new McpToastWindow(
             new ActivitySnapshot(1, false, 1, 0, 0, "List Rooms", "Done", true, false),
             null, null, null, null, null, () => new Point(-999, -999), () => true);
@@ -1094,95 +1162,95 @@ internal static class ToastVisualTests
             window.SetPosition(50, 50);
             window.Show();
             window.UpdateLayout();
-            var trail = Field<Grid>(window, "_eventRimTrail");
-            var segments = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventRimSegments");
-            var head = segments[0];
-            var thickness = McpToastTheme.RimThickness;
-            Color HeadColor() => ((SolidColorBrush)head.Stroke).Color;
-            double PerimeterUnits() => head.StrokeDashArray.Sum();
-            double Lead()
+            var root = Field<Border>(window, "_root");
+            var rings = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings");
+            var primary = rings[0];
+            var echo = rings[1];
+            var wash = Field<Border>(window, "_eventGlassWash");
+            var washBrush = Field<RadialGradientBrush>(window, "_eventGlassWashBrush");
+            var orbPulse = Field<Border>(window, "_orbPulseRing");
+            Color StrokeRgb(System.Windows.Shapes.Rectangle r)
             {
-                var units = PerimeterUnits();
-                var lead = (head.StrokeDashArray[0] - head.StrokeDashOffset) % units;
-                return lead < 0 ? lead + units : lead;
+                var c = ((SolidColorBrush)r.Stroke).Color;
+                return Color.FromRgb(c.R, c.G, c.B);
+            }
+            Color ExpectedRgb(ToastPalette p, ToastEventKind k)
+            {
+                var c = McpToastTheme.EventWaveColor(p, k, p.IsDark ? 0.28 : 0.22);
+                return Color.FromRgb(c.R, c.G, c.B);
             }
 
             window.PlayEnterAnimation();
-            Pump(40);
-            if (!head.HasAnimatedProperties || !trail.HasAnimatedProperties || HeadColor() != ToastPalette.Light.DotSuccess.Color)
-                throw new Exception("A new card's first success must run a green rim light lap (palette DotSuccess).");
+            Pump(90);
+            if (!primary.HasAnimatedProperties || !wash.HasAnimatedProperties || primary.Effect == null
+                || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Success))
+                throw new Exception("A new card's first success must run a soft pastel green concentric wave.");
+            if (primary.ActualWidth <= root.ActualWidth || primary.ActualHeight <= root.ActualHeight)
+                throw new Exception($"Primary wave must expand outward uniformly around the card ({primary.ActualWidth:0.#}x{primary.ActualHeight:0.#} vs {root.ActualWidth:0.#}x{root.ActualHeight:0.#}).");
 
-            // One dash per segment and one gap per lap: the comet follows the real rounded-rectangle centre line.
-            var width = head.ActualWidth - thickness;
-            var height = head.ActualHeight - thickness;
-            var radius = Math.Min(head.RadiusX, Math.Min(width, height) / 2);
-            var perimeter = 2 * (width + height) - (8 - 2 * Math.PI) * radius;
-            if (Math.Abs(PerimeterUnits() * thickness - perimeter) > 0.5
-                || segments.Any(s => Math.Abs(s.StrokeDashArray.Sum() - PerimeterUnits()) > 0.001)
-                || Math.Abs(head.StrokeDashArray[0] * thickness - 16) > 0.001)
-                throw new Exception($"Rim light dashes must span exactly one perimeter ({PerimeterUnits() * thickness:0.##} vs {perimeter:0.##} DIP).");
-            if (segments.Any(s => Math.Abs(s.StrokeDashArray[0] - s.StrokeDashOffset - (head.StrokeDashArray[0] - head.StrokeDashOffset)) > 0.01))
-                throw new Exception("Every trail segment must keep its leading end on the comet head.");
-
-            // A burst result inside the running lap keeps the lap travelling (no jump back, no recolour).
-            Pump(200);
-            var leadBeforeBurst = Lead();
+            // A burst result inside the running wave keeps it expanding without restarting or recolouring.
+            var widthBeforeBurst = primary.ActualWidth;
             window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "List Walls", "Done", true, false));
-            Pump(60);
-            if (Lead() <= leadBeforeBurst || HeadColor() != ToastPalette.Light.DotSuccess.Color)
-                throw new Exception($"A burst result must not restart the running lap (lead {leadBeforeBurst:0.##} -> {Lead():0.##}).");
+            Pump(70);
+            if (primary.ActualWidth <= widthBeforeBurst || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Success))
+                throw new Exception($"A burst result must not restart the running wave (width {widthBeforeBurst:0.##} -> {primary.ActualWidth:0.##}).");
 
-            // A failure takes the running lap over in red and continues from where the comet is.
-            var leadBeforeFailure = Lead();
+            // A failure takes the running wave over in soft pastel red and colours the orb ripple to match.
             window.Update(new ActivitySnapshot(1, false, 2, 1, 0, "Set Parameter", "Read-only", false, true));
-            Pump(20);
-            if (HeadColor() != ToastPalette.Light.DotError.Color || !head.HasAnimatedProperties || Lead() < leadBeforeFailure - 0.5)
-                throw new Exception($"A failure must turn the running lap red without jumping back (lead {leadBeforeFailure:0.##} -> {Lead():0.##}).");
+            Pump(30);
+            if (StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error)
+                || !primary.HasAnimatedProperties
+                || ((SolidColorBrush)orbPulse.BorderBrush).Color != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
+                throw new Exception("A failure must take the running wave and orb ripple over in soft red.");
 
-            // A success during the red lap does not recolour it.
+            // A success during the red wave must not downgrade it.
             window.Update(new ActivitySnapshot(1, false, 3, 1, 0, "List Rooms", "Done", true, true));
             Pump(20);
-            if (HeadColor() != ToastPalette.Light.DotError.Color)
-                throw new Exception("A success during a failure lap must keep the red light.");
+            if (StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
+                throw new Exception("A success during a failure wave must keep the red colour.");
 
-            // Dark theme recolours the running lap from the Dark palette.
+            // Dark theme recolours the running wave and inner wash from the Dark palette without breaking clocks.
             window.SetDarkTheme(true);
-            if (HeadColor() != ToastPalette.Dark.DotError.Color)
-                throw new Exception("Switching to Dark must recolour the rim light from the Dark palette.");
+            if (StrokeRgb(primary) != ExpectedRgb(ToastPalette.Dark, ToastEventKind.Error)
+                || !washBrush.HasAnimatedProperties)
+                throw new Exception("Switching to Dark mid-wave must recolour from the Dark palette while keeping wash clocks.");
             window.SetDarkTheme(false);
 
-            Pump(1100);
-            if (head.HasAnimatedProperties || trail.HasAnimatedProperties || trail.Opacity > 0.01)
-                throw new Exception("The rim light must settle with no retained clocks after one lap.");
+            Pump(1050);
+            if (rings.Any(r => r.HasAnimatedProperties || r.Opacity > 0.01 || r.Effect != null)
+                || wash.HasAnimatedProperties || wash.Opacity > 0.01 || washBrush.HasAnimatedProperties)
+                throw new Exception("The status wave must settle with zero retained clocks and detached BlurEffects.");
 
-            // After an idle gap, a capture runs a blue lap.
+            // After an idle gap, a capture runs a soft blue wave and blue orb ripple.
             window.Update(new ActivitySnapshot(1, false, 4, 1, 1, "Capture View", "Saved", true, true));
-            Pump(20);
-            if (!head.HasAnimatedProperties || HeadColor() != ToastPalette.Light.DotCapture.Color)
-                throw new Exception("A counted capture after an idle gap must run a blue rim light lap (palette DotCapture).");
-            Pump(1100);
+            Pump(40);
+            if (!primary.HasAnimatedProperties || !echo.HasAnimatedProperties
+                || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Capture)
+                || ((SolidColorBrush)orbPulse.BorderBrush).Color != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Capture).Color)
+                throw new Exception("A counted capture after an idle gap must run a soft pastel blue wave and blue orb ripple.");
+            Pump(1050);
 
-            // Inside the idle gap of the previous result no new lap starts, but a failure still shows.
-            McpToastWindow.EventRimIdleGapForTests = TimeSpan.FromSeconds(30);
+            // Inside the idle gap of the previous result no new wave starts, but a failure still shows.
+            McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromSeconds(30);
             window.Update(new ActivitySnapshot(1, false, 5, 1, 1, "List Rooms", "Done", true, true));
-            Pump(20);
-            if (head.HasAnimatedProperties || trail.Opacity > 0.01)
-                throw new Exception("A result within the idle gap of the previous one must not start a new lap.");
+            Pump(30);
+            if (primary.HasAnimatedProperties || primary.Opacity > 0.01 || primary.Effect != null)
+                throw new Exception("A result within the idle gap of the previous one must not start a new wave.");
             window.Update(new ActivitySnapshot(1, false, 5, 2, 1, "Set Parameter", "Failed", false, true));
-            Pump(20);
-            if (!head.HasAnimatedProperties || HeadColor() != ToastPalette.Light.DotError.Color)
-                throw new Exception("A failure must always run a red lap, even inside the idle gap.");
+            Pump(30);
+            if (!primary.HasAnimatedProperties || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
+                throw new Exception("A failure must always run a soft red wave, even inside the idle gap.");
 
             window.CloseImmediate();
-            if (head.HasAnimatedProperties || trail.HasAnimatedProperties || segments.Any(s => s.HasAnimatedProperties))
-                throw new Exception("Closing the toast retained rim light clocks.");
+            if (rings.Any(r => r.HasAnimatedProperties || r.Effect != null) || wash.HasAnimatedProperties || washBrush.HasAnimatedProperties)
+                throw new Exception("Closing the toast retained status wave clocks or blur effects.");
         }
         finally
         {
             window.CloseImmediate();
-            McpToastWindow.EventRimIdleGapForTests = null;
+            McpToastWindow.EventWaveIdleGapForTests = null;
         }
-        Console.WriteLine("PASS: rim light travels one perimeter lap in green/red/blue palette colours, coalesces bursts and always shows failures");
+        Console.WriteLine("PASS: smooth concentric 4-colour pastel waves expand uniformly, coalesce bursts, recolour on theme switch, and clear all clocks/effects");
     }
 
     private static void CheckGlassOpacityAndPreview()
@@ -1210,6 +1278,11 @@ internal static class ToastVisualTests
 
             byte MidAlpha(Border body) => ((LinearGradientBrush)body.Background).GradientStops[1].Color.A;
             var alpha88 = MidAlpha(glassBody);
+            opacity = 80;
+            manager.ApplyGlassOpacity();
+            var alpha80 = MidAlpha(glassBody);
+            if (alpha80 >= alpha88 || Math.Abs(alpha80 - 204) > 2)
+                throw new Exception($"80% glass opacity must scale linearly (~204 alpha) and sit strictly below 88% (got 80%={alpha80}, 88%={alpha88}).");
 
             // Dragging updates both opacity and status body in place (same HWND & CardId, zero flicker).
             opacity = 70;
@@ -1222,8 +1295,8 @@ internal static class ToastVisualTests
             var alpha70 = MidAlpha(glassBody);
             if (!ReferenceEquals(window, sameWindow) || sameWindow.CardId != cardId)
                 throw new Exception("Live opacity preview recreated the toast window instead of updating in place.");
-            if (alpha70 >= alpha88 || root.Opacity != 1 || toolText.Opacity != 1)
-                throw new Exception($"70% glass must lower only background alpha ({alpha70} vs {alpha88}) while keeping text crisp.");
+            if (alpha70 >= alpha80 || alpha80 >= alpha88 || root.Opacity != 1 || toolText.Opacity != 1)
+                throw new Exception($"70% < 80% < 88% glass must lower only background alpha ({alpha70} / {alpha80} / {alpha88}) while keeping text crisp.");
             if (Math.Abs(window.ActualWidth - width) > 0.1 || Math.Abs(window.ActualHeight - height) > 0.1)
                 throw new Exception("Changing glass opacity resized the toast card.");
 

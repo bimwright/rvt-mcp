@@ -164,15 +164,15 @@ internal static class Program
             var window = new McpToastWindow(snapshot, null, null, null, null, null);
             try
             {
-                var root = (Border)window.Content;
+                var root = (Border)typeof(McpToastWindow).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
-                    throw new Exception("Resting Dynamic Island pill must keep r22 outer corners.");
+                    throw new Exception("Resting Dynamic Island pill must keep stadium outer corners.");
                 var rootLayers = (Grid)root.Child;
                 var glassBody = (Border)rootLayers.Children[0];
                 if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
                     throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
                 var glassLayers = (Grid)glassBody.Child;
-                // Content is the top glass layer (meniscus and caustic sit below it).
+                // Content is the top glass layer (event wash and caustic sit below it).
                 var grid = (Grid)glassLayers.Children[glassLayers.Children.Count - 1];
                 if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
                     throw new Exception("Expected the five-row Dynamic Island activity card layout.");
