@@ -33,7 +33,7 @@ namespace RvtMcp.Plugin.Handlers
         }
       }
     },
-    ""renumber_strategy"": { ""type"": ""string"", ""enum"": [""none"", ""prefix"", ""replace""], ""default"": ""none"" },
+    ""renumber_strategy"": { ""type"": ""string"", ""enum"": [""none""], ""default"": ""none"" },
     ""dry_run"": { ""type"": ""boolean"", ""default"": true },
     ""continue_on_error"": { ""type"": ""boolean"", ""default"": false }
   }
@@ -59,9 +59,9 @@ namespace RvtMcp.Plugin.Handlers
             if (sheetsArr == null || sheetsArr.Count == 0)
                 return CommandResult.Fail("'sheets' must be a non-empty array.");
 
-            var renumberStrategy = (request.Value<string>("renumber_strategy") ?? "none").Trim().ToLowerInvariant();
-            if (renumberStrategy != "none" && renumberStrategy != "prefix" && renumberStrategy != "replace")
-                return CommandResult.Fail("renumber_strategy must be one of: none, prefix, replace.");
+            var renumberError = SheetSetInput.RenumberStrategyError(request.Value<string>("renumber_strategy"));
+            if (renumberError != null)
+                return CommandResult.Fail(renumberError);
 
             var dryRun = request.Value<bool?>("dry_run") ?? true;
             var continueOnError = request.Value<bool?>("continue_on_error") ?? false;
