@@ -169,6 +169,7 @@ namespace RvtMcp.Plugin.Handlers
 
                 var valueString = GetValueString(parameter);
                 var raw = GetRawValue(parameter);
+                var builtIn = BuiltInParameterOf(parameter.Definition);
 
                 var dto = new JObject
                 {
@@ -178,7 +179,10 @@ namespace RvtMcp.Plugin.Handlers
                     ["valueString"] = valueString,
                     ["raw"] = raw == null ? JValue.CreateNull() : JToken.FromObject(raw),
                     ["display"] = GetDisplayValue(doc, parameter, valueString),
-                    ["dataType"] = GetDataType(parameter)
+                    ["dataType"] = GetDataType(parameter),
+                    // Two built-ins can share a label (wall type: "Category" twice), as in get_element_parameters.
+                    ["builtInParameterId"] = builtIn.HasValue ? (JToken)(int)builtIn.Value : JValue.CreateNull(),
+                    ["builtInParameter"] = builtIn?.ToString()
                 };
 
                 if (parameter.StorageType == StorageType.Double && raw is double rawDouble)
@@ -297,6 +301,19 @@ namespace RvtMcp.Plugin.Handlers
 
                 // An empty TypeId means the parameter has no spec; ToString() would only give the class name.
                 return string.IsNullOrEmpty(dataType.TypeId) ? null : dataType.TypeId;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static BuiltInParameter? BuiltInParameterOf(Definition definition)
+        {
+            try
+            {
+                var builtIn = (definition as InternalDefinition)?.BuiltInParameter;
+                return builtIn == BuiltInParameter.INVALID ? null : builtIn;
             }
             catch
             {

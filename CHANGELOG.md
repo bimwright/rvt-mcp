@@ -92,6 +92,7 @@ Changes queued since `v2.5.3`.
 - `revit_assign_material_to_element` refuses `allowTypeMutation=true` together with `duplicateTypeName`, which changed the shared type and ignored the name. `revit_link_revit_model` says when the file is already linked and how to reuse that link, also for a relative link, which stores only the file name. `revit_list_linked_models` fills `absolute_path` for relative links; it was empty.
 - Clearer errors: `revit_save_document` explains `SAVE_AS_NOT_ALLOWED`; `revit_create_project_parameter` and `revit_set_structural_load` name Revit years, not R-codes; air terminal, lighting fixture, panel schedule and viewport alignment errors use the MCP parameter names. `REPORT_CAPTURE_UNAVAILABLE` says whether a call ran in another Revit or belongs to another client session, and a user-skill path with a junction names the parent folders as a possible cause.
 - Write receipts list how many earlier models match the lineage (`candidateCount`) instead of every candidate.
+- `revit_get_type_parameters` returns `builtInParameter` and `builtInParameterId` for each parameter, as `revit_get_element_parameters` does, so two parameters with the same label (a wall type lists "Category" twice) can be told apart.
 - Create tools also return the new element's id as `elementId` (`elementIds` for `revit_create_room_separator`), next to their own key (`duct_id`, `sheet_id`, `created_id`, `instance_id`, ...), which stays. 28 tools, also inside `revit_batch_execute`.
 - The toast activity heading reads "1 call" in the singular, in all 15 languages.
 
