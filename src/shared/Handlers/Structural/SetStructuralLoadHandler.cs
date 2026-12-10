@@ -24,7 +24,7 @@ namespace RvtMcp.Plugin.Handlers
                 return CommandResult.Ok(new
                 {
                     status = "not_implemented",
-                    reason = "Load creation deferred to a future wave; spike PointLoad/LineLoad/AreaLoad.Create across R22-R27 first."
+                    reason = "Load creation is not implemented yet; PointLoad/LineLoad/AreaLoad.Create still need checking on Revit 2022-2027. Use action=update on an existing load."
                 });
             }
 
