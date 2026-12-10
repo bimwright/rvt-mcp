@@ -175,6 +175,15 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Project_point_onto_face_without_face_index_leaves_it_out_so_the_nearest_face_is_used()
+        {
+            var sent = await Capture.Send(() => GeometryTools.ProjectPointOntoFace(7, 1.5, 2.5, 3.5));
+
+            Assert.Equal("project_point_onto_face", sent.Command);
+            Assert.Null(sent.Json()["face_index"]);
+        }
+
+        [Fact]
         public async Task Find_overlapping_elements_sends_category_and_limits()
         {
             var sent = await Capture.Send(() => GeometryTools.FindOverlappingElements("Pipes", 5, 200, 40));

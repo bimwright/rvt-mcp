@@ -41,6 +41,9 @@
     <Compile Include="../../src/shared/Handlers/Parameters/ParameterUpdateSummary.cs" Link="Shared/Handlers/Parameters/ParameterUpdateSummary.cs" />
     <Compile Include="../../src/shared/Handlers/Workflows/SheetSetInput.cs" Link="Shared/Handlers/Workflows/SheetSetInput.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleFieldKindInput.cs" Link="Shared/Handlers/Schedules/ScheduleFieldKindInput.cs" />
+    <Compile Include="../../src/shared/Handlers/Export/ExportFileName.cs" Link="Shared/Handlers/Export/ExportFileName.cs" />
+    <Compile Include="../../src/shared/Handlers/Geometry/NearestFace.cs" Link="Shared/Handlers/Geometry/NearestFace.cs" />
+    <Compile Include="../../src/shared/Infrastructure/Responses/CreatedElementId.cs" Link="Shared/Infrastructure/Responses/CreatedElementId.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastActivityLog.cs" Link="Shared/Views/Toast/ToastActivityLog.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastPlacement.cs" Link="Shared/Views/Toast/ToastPlacement.cs" />
     <Compile Include="../../src/shared/Views/Toast/AgentDisplayName.cs" Link="Shared/Views/Toast/AgentDisplayName.cs" />

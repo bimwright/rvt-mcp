@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -124,17 +123,7 @@ namespace RvtMcp.Plugin.Handlers
                             }
                         }
 
-                        try
-                        {
-                            if (Path.IsPathRooted(path))
-                            {
-                                absolutePath = Path.GetFullPath(path);
-                            }
-                        }
-                        catch
-                        {
-                            absolutePath = path;
-                        }
+                        absolutePath = LinkPaths.Absolute(extRef);
                     }
                 }
                 else

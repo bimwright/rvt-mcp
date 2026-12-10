@@ -195,13 +195,16 @@ namespace RvtMcp.Plugin.Handlers
                 };
             }
 
+            var finalPath = ExportFileName.MoveToRequested(producedPath, outputPath, out var nameWarning);
+
             return CommandResult.Ok(new
             {
                 exported = true,
-                output_path = producedPath,
+                output_path = finalPath,
                 view_id = viewId,
                 view_name = viewName,
                 pixel_size = pixelSize,
+                warning = nameWarning,
                 error = (string)null
             });
         }

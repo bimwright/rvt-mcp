@@ -9,6 +9,11 @@ namespace RvtMcp.Plugin.Handlers
             "field.type 'formula' is not supported: the Revit API cannot set a schedule field's formula. " +
             "Add formula fields in Revit (Schedule Properties > Fields > Calculated Value), or use type 'parameter' or 'combined'.";
 
+        // update_schedule_field skips a formula change for the same reason.
+        public const string FormulaNotEditable =
+            "formula cannot be changed: the Revit API cannot set a schedule field's formula. " +
+            "Edit it in Revit (Schedule Properties > Fields > Calculated Value).";
+
         /// <summary>Returns an error, or null with the lower-case kind ('parameter' or 'combined').</summary>
         public static string Validate(string kind, out string normalized)
         {

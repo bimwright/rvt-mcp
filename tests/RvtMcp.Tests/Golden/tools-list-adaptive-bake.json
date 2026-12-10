@@ -101,7 +101,7 @@
             "type": "Nullable`1"
           },
           "field": {
-            "description": "JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}.",
+            "description": "JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}. A combined field needs at least two segments.",
             "type": "String"
           },
           "hidden": {
@@ -2456,7 +2456,7 @@
     },
     {
       "name": "revit_create_schedule",
-      "description_hash": "sha256:f7f36435578d3883d758794f52b80c261930e34ea279258a8bb78a50117a7d83",
+      "description_hash": "sha256:1b84a8a929297a196b8abdd0caa065336d024fb140e48056a2fd9358d53cc87f",
       "inputSchema": {
         "properties": {
           "category": {
@@ -2464,7 +2464,7 @@
             "type": "String"
           },
           "fields": {
-            "description": "JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"parameterName\":\"Level\"}].",
+            "description": "JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}]. A combined field needs at least two segments.",
             "type": "String"
           },
           "filters": {
@@ -6580,7 +6580,7 @@
     },
     {
       "name": "revit_project_point_onto_face",
-      "description_hash": "sha256:24699aaa3cadf040d2cba17b58cefff19d63e5b520913ff1a0bd6e08bce3e18a",
+      "description_hash": "sha256:773282136db55e49f0e1217266ae631df1c08a1bd30fe37df7cfb6408a37f64f",
       "inputSchema": {
         "properties": {
           "detailLevel": {
@@ -6592,8 +6592,8 @@
             "type": "Int64"
           },
           "faceIndex": {
-            "description": "",
-            "type": "Int32"
+            "description": "0-based index among the element's solid faces; omit to use the face nearest to the point.",
+            "type": "Nullable`1"
           },
           "x": {
             "description": "",
@@ -8784,7 +8784,7 @@
     },
     {
       "name": "revit_update_schedule_field",
-      "description_hash": "sha256:5f5b2b743d98daec6632b55e289f60c0b7634bdc33a912afa9a938a1badf3d76",
+      "description_hash": "sha256:e1d36bc1296eaac00df9f2784c1c626aa1f8d2f6dc7ab10c15956394129b018f",
       "inputSchema": {
         "properties": {
           "changes": {
