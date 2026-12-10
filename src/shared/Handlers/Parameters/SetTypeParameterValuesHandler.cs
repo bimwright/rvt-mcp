@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -82,6 +83,13 @@ namespace RvtMcp.Plugin.Handlers
                             updated,
                             failed,
                             errors);
+                    }
+
+                    // Nothing was set: report a failure instead of a committed no-op.
+                    if (updated.Count == 0)
+                    {
+                        tx.RollBack();
+                        return CommandResult.Fail(ParameterUpdateSummary.NoneUpdated("type", orderedTypeIds.Count, errors.Values<string>().ToList()));
                     }
 
                     var status = tx.Commit();
@@ -186,7 +194,7 @@ namespace RvtMcp.Plugin.Handlers
                 }
 
                 result["typeName"] = typeElement.Name;
-                result["familyName"] = (typeElement as FamilySymbol)?.FamilyName;
+                result["familyName"] = GetTypeParametersHandler.FamilyNameOf(typeElement);
                 result["category"] = typeElement.Category?.Name;
 
                 var parameter = FindParameter(typeElement, parameterName);
