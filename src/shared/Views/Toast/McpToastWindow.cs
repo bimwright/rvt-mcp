@@ -212,7 +212,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _showBranding = true;
         private int _glassOpacityPercent = PreferenceValues.DefaultToastOpacityPercent;
         private DockPanel _dragHeader;
-        private bool _dragEnabled;
+        private bool _dragEnabled = true;
         private bool _alignRight;
         private bool _growUp;
         private bool _dragPending;
@@ -359,7 +359,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
             var header = new DockPanel { LastChildFill = true };
             _dragHeader = header;
-            header.PreviewMouseLeftButtonDown += OnHeaderMouseDown;
+            _root.PreviewMouseLeftButtonDown += OnHeaderMouseDown;
             PreviewMouseMove += OnDragMouseMove;
             PreviewMouseLeftButtonUp += OnDragMouseUp;
             LostMouseCapture += OnDragCaptureLost;
@@ -891,7 +891,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _alignRight = alignRight;
             _growUp = growUp;
             _root.RenderTransformOrigin = new Point(alignRight ? 1 : 0, growUp ? 1 : 0);
-            _dragHeader.Cursor = dragEnabled ? Cursors.SizeAll : Cursors.Hand;
+            // Keep the cursor unchanged during hover/drag-move (never switch to Cursors.SizeAll).
             if (!dragEnabled) CancelHeaderDrag();
         }
 
@@ -951,7 +951,12 @@ namespace RvtMcp.Plugin.Views.Toast
         private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
         {
             _suppressNextClick = false;
-            if (!_dragEnabled || _isClosing || IsWithin(e.OriginalSource as DependencyObject, _closeHost)) return;
+            var source = e.OriginalSource as DependencyObject;
+            if (!_dragEnabled || _isClosing
+                || IsWithin(source, _closeHost)
+                || IsWithin(source, _detailsRow)
+                || IsWithin(source, _thumbnailHost))
+                return;
             BeginHeaderDrag(_cursorPosition());
             if (_dragPending) e.Handled = true;
         }
@@ -2450,7 +2455,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 return;
             _handlersDetached = true;
             CancelHeaderDrag();
-            _dragHeader.PreviewMouseLeftButtonDown -= OnHeaderMouseDown;
+            _root.PreviewMouseLeftButtonDown -= OnHeaderMouseDown;
             PreviewMouseMove -= OnDragMouseMove;
             PreviewMouseLeftButtonUp -= OnDragMouseUp;
             LostMouseCapture -= OnDragCaptureLost;

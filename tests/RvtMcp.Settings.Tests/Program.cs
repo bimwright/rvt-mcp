@@ -295,8 +295,8 @@ internal static class Program
             var vertical = Field<ComboBox>(window, "_toastVertical");
             var drag = Field<CheckBox>(window, "_toastDrag");
             var reset = Field<Button>(window, "_toastReset");
-            Expect(horizontal.SelectedIndex == 0 && vertical.SelectedIndex == 0 && drag.IsChecked == false,
-                "position defaults to top-left with dragging off");
+            Expect(horizontal.SelectedIndex == 0 && vertical.SelectedIndex == 0 && drag.IsChecked == true,
+                "position defaults to top-left with flexible drag-move enabled");
             Expect(!reset.IsEnabled, "reset is unavailable until a drag position is saved");
             Expect(System.Windows.Automation.AutomationProperties.GetName(horizontal) == "Horizontal alignment"
                 && System.Windows.Automation.AutomationProperties.GetName(drag) == "Allow dragging the card",
@@ -307,8 +307,10 @@ internal static class Program
                 "horizontal choice applies immediately, not staged");
             vertical.SelectedIndex = 1;
             Expect(settings.ToastPosition.Right && settings.ToastPosition.Bottom, "vertical choice is independent of horizontal");
+            drag.IsChecked = false;
+            Expect(!settings.ToastPosition.DragEnabled && !settings.IsDirty, "turning drag off applies immediately, not staged");
             drag.IsChecked = true;
-            Expect(settings.ToastPosition.DragEnabled && !settings.IsDirty, "drag switch applies immediately, not staged");
+            Expect(settings.ToastPosition.DragEnabled && !settings.IsDirty, "turning drag back on applies immediately, not staged");
 
             settings.StoreDraggedOffset(12, -8);
             Expect(reset.IsEnabled, "reset becomes available after a drag position is saved");

@@ -1115,7 +1115,7 @@ namespace RvtMcp.Plugin
             return new ToastPositionOptions(
                 Is(horizontal, "right"),
                 Is(vertical, "bottom"),
-                drag != null && drag.Type == JTokenType.Boolean && (bool)drag,
+                drag != null && drag.Type == JTokenType.Boolean ? (bool)drag : true,
                 ReadFinite(box?["x"]),
                 ReadFinite(box?["y"]));
         }

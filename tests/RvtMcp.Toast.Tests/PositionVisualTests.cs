@@ -121,14 +121,17 @@ internal static class PositionVisualTests
         try
         {
             window.DragCompleted = _ => saves++;
+            window.SetPositionPreferences(false, false, false);
             window.BeginHeaderDrag(new Point(100, 100));
-            if (window.IsDragging) throw new Exception("Drag must default off.");
+            if (window.IsDragging) throw new Exception("Disabling drag must block header dragging.");
             window.SetPositionPreferences(true, false, false);
+            if (Field<DockPanel>(window, "_dragHeader").Cursor == Cursors.SizeAll || Field<Border>(window, "_root").Cursor == Cursors.SizeAll)
+                throw new Exception("Enabling drag-move must never switch the cursor to Cursors.SizeAll.");
             foreach (var field in new[] { "_closeHost", "_detailsRow", "_thumbnailHost" })
             {
                 Field<FrameworkElement>(window, field).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                     { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
-                if (window.IsDragging) throw new Exception("Only the title row may start dragging; not " + field);
+                if (window.IsDragging) throw new Exception("Interactive regions must not start dragging: " + field);
             }
             window.BeginHeaderDrag(new Point(100, 100));
             if (!window.IsDragging || !window.IsMouseCaptured) throw new Exception("Non-activating mouse capture failed.");
@@ -250,6 +253,9 @@ internal static class PositionVisualTests
         Pump(30);
         try
         {
+            // Drag defaults on, keeps cursor unchanged (never Cursors.SizeAll), and caches work-area during drag.
+            if (Field<DockPanel>(dragWindow, "_dragHeader").Cursor == Cursors.SizeAll || Field<Border>(dragWindow, "_root").Cursor == Cursors.SizeAll)
+                throw new Exception("Drag-move must not change the cursor to Cursors.SizeAll.");
             dragWindow.DragStarted?.Invoke();
             var callsAfterStart = geometryCalls;
             for (var i = 0; i < 20; i++)

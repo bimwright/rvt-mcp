@@ -12,18 +12,22 @@ namespace RvtMcp.Tests
         private string ConfigPath => Path.Combine(_directory, "rvtmcp.config.json");
 
         [Fact]
-        public void Default_is_top_left_without_drag_including_existing_configs()
+        public void Default_is_top_left_with_flexible_drag_enabled_including_existing_configs()
         {
             var fresh = new RvtMcpConfig().ToastPositionOrDefault;
             Assert.False(fresh.Right);
             Assert.False(fresh.Bottom);
-            Assert.False(fresh.DragEnabled);
+            Assert.True(fresh.DragEnabled);
             Assert.False(fresh.HasOffset);
 
             Directory.CreateDirectory(_directory);
             File.WriteAllText(ConfigPath, "{\"enableToast\":true}");
             var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath).ToastPositionOrDefault;
-            Assert.False(loaded.Right || loaded.Bottom || loaded.DragEnabled || loaded.HasOffset);
+            Assert.False(loaded.Right || loaded.Bottom || loaded.HasOffset);
+            Assert.True(loaded.DragEnabled);
+
+            File.WriteAllText(ConfigPath, "{\"toastDragEnabled\":false}");
+            Assert.False(RvtMcpConfig.LoadFromJsonFile(ConfigPath).ToastPositionOrDefault.DragEnabled);
         }
 
         [Theory]
@@ -79,7 +83,7 @@ namespace RvtMcp.Tests
             var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath).ToastPositionOrDefault;
             Assert.False(loaded.Right);
             Assert.False(loaded.Bottom);
-            Assert.False(loaded.DragEnabled);
+            Assert.True(loaded.DragEnabled);
             Assert.False(loaded.HasOffset);
         }
 
