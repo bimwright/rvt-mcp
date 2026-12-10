@@ -16,6 +16,7 @@ After changing server flags or `rvtmcp.config.json`, restart the MCP client conn
 | Toolsets | `--toolsets query,create` | `BIMWRIGHT_TOOLSETS` | `toolsets` |
 | Read-only | `--read-only` | `BIMWRIGHT_READ_ONLY=1` | `readOnly` |
 | `send_code` | `--enable-send-code` / `--disable-send-code` | `BIMWRIGHT_ENABLE_SEND_CODE` | `enableSendCode` |
+| User-saved skills (default on; off stops serving and editing them, files stay on disk) | `--enable-user-skills` / `--disable-user-skills` | `BIMWRIGHT_ENABLE_USER_SKILLS` | `enableUserSkills` |
 | Call log | `--enable-call-log` / `--disable-call-log` | `BIMWRIGHT_ENABLE_CALL_LOG` | `enableCallLog` |
 | Warning policy (default `rollback`) | `--warning-policy rollback\|accept-and-log` | `BIMWRIGHT_WARNING_POLICY` | `warningPolicy` |
 | Failure element index limit (default `200000`, `1`-`5000000`) | `--failure-element-index-limit <n>` | `BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT` | `failureElementIndexLimit` |

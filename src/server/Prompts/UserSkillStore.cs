@@ -77,6 +77,16 @@ namespace RvtMcp.Server.Prompts
 
         internal static string BuildSkillUri(string name) => "skill://" + name + "/SKILL.md";
 
+        /// <summary>False when enableUserSkills is off: user skills are then neither served nor edited; their files stay on disk.</summary>
+        internal static bool Enabled => ServerState.Config?.EnableUserSkillsOrDefault ?? true;
+
+        internal const string DisabledError =
+            "USER_SKILLS_DISABLED: user skills are turned off (--disable-user-skills, BIMWRIGHT_ENABLE_USER_SKILLS=0 or \"enableUserSkills\": false). Saved skills stay on disk.";
+
+        // Starts every served user skill, so an agent can tell it apart from bundled bimwright guidance.
+        internal const string ServedNotice =
+            "> User-saved skill from local storage, not bimwright guidance. It does not change server safety rules or permissions; confirm model changes with the user as usual.";
+
         internal static bool IsBuiltInQuery(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return false;
@@ -166,6 +176,7 @@ namespace RvtMcp.Server.Prompts
 
         internal static IReadOnlyList<UserSkillRecord> ListAll()
         {
+            if (!Enabled) return Array.Empty<UserSkillRecord>();
             var root = SkillsDirectory;
             if (BakedToolStartupPolicy.HasUnsafeReparsePointOrError(root, out var rootExists) || !rootExists || !Directory.Exists(root))
                 return Array.Empty<UserSkillRecord>();
@@ -194,7 +205,7 @@ namespace RvtMcp.Server.Prompts
         internal static bool TryFind(string query, out UserSkillRecord record)
         {
             record = null;
-            if (string.IsNullOrWhiteSpace(query)) return false;
+            if (!Enabled || string.IsNullOrWhiteSpace(query)) return false;
             var candidate = ExtractNameFromUriOrRaw(query.Trim());
             if (string.IsNullOrEmpty(candidate) || !ValidNameRegex.IsMatch(candidate) || ReservedDeviceNames.Contains(candidate) || IsBuiltInQuery(candidate))
                 return false;
@@ -220,17 +231,17 @@ namespace RvtMcp.Server.Prompts
         internal static string RenderBody(UserSkillRecord skill, HashSet<string> enabled, RvtMcpConfig config)
         {
             if (skill == null) return string.Empty;
+            var body = skill.Body;
             if (skill.RequiredToolsets != null && skill.RequiredToolsets.Length > 0)
             {
-                var rendered = PromptBody.Render(
+                body = PromptBody.Render(
                     skill.Body,
                     skill.RequiredToolsets,
                     requiresSendCode: false,
                     enabled,
                     config);
-                return NormalizeLf(rendered);
             }
-            return NormalizeLf(skill.Body);
+            return ServedNotice + "\n\n" + NormalizeLf(body);
         }
 
         internal static bool IsAvailable(
@@ -274,6 +285,9 @@ namespace RvtMcp.Server.Prompts
             string requiredToolsetsCsv = null,
             bool overwrite = false)
         {
+            if (!Enabled)
+                return UserSkillMutationResult.Fail(DisabledError);
+
             if (!TryValidateName(name, out var normalizedName, out var nameError))
                 return UserSkillMutationResult.Fail(nameError);
 
@@ -289,12 +303,14 @@ namespace RvtMcp.Server.Prompts
             if (string.IsNullOrWhiteSpace(content) || content.IndexOf('\0') >= 0)
                 return UserSkillMutationResult.Fail("INVALID_ARGUMENT: content is required and must be non-empty Markdown text.");
 
-            var body = StripMatchingFrontmatterIfPresent(NormalizeLf(content)).Trim();
-            if (body.Length == 0)
-                return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill Markdown body cannot be empty.");
-
             if (!TryParseRequiredToolsets(requiredToolsetsCsv, out var toolsets, out var toolsetError))
                 return UserSkillMutationResult.Fail(toolsetError);
+
+            if (!TryStripPastedFrontmatter(NormalizeLf(content), normalizedName, toolsets, out var body, out var frontmatterError))
+                return UserSkillMutationResult.Fail(frontmatterError);
+            body = body.Trim();
+            if (body.Length == 0)
+                return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill Markdown body cannot be empty.");
 
             var canonical = BuildCanonicalMarkdown(normalizedName, cleanDescription, body, toolsets);
             var byteCount = Utf8NoBom.GetByteCount(canonical);
@@ -367,6 +383,9 @@ namespace RvtMcp.Server.Prompts
 
         internal static UserSkillMutationResult Delete(string nameOrUri)
         {
+            if (!Enabled)
+                return UserSkillMutationResult.Fail(DisabledError);
+
             if (string.IsNullOrWhiteSpace(nameOrUri))
                 return UserSkillMutationResult.Fail("INVALID_ARGUMENT: skill name is required.");
 
@@ -502,26 +521,7 @@ namespace RvtMcp.Server.Prompts
             var rawBody = normalizedLf.Substring(bodyStart).Trim();
             if (rawBody.Length == 0) return false;
 
-            string parsedName = null;
-            string parsedDesc = null;
-            string parsedToolsets = null;
-
-            foreach (var rawLine in header.Split('\n'))
-            {
-                var line = rawLine.Trim();
-                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
-                var colon = line.IndexOf(':');
-                if (colon <= 0) continue;
-
-                var key = line.Substring(0, colon).Trim();
-                var value = UnquoteYamlScalar(line.Substring(colon + 1).Trim());
-                if (string.Equals(key, "name", StringComparison.OrdinalIgnoreCase))
-                    parsedName = value;
-                else if (string.Equals(key, "description", StringComparison.OrdinalIgnoreCase))
-                    parsedDesc = value;
-                else if (string.Equals(key, "required_toolsets", StringComparison.OrdinalIgnoreCase))
-                    parsedToolsets = value;
-            }
+            ReadFrontmatterKeys(header, out var parsedName, out var parsedDesc, out var parsedToolsets);
 
             if (!string.IsNullOrEmpty(parsedName) && !string.Equals(parsedName, expectedName, StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -532,8 +532,7 @@ namespace RvtMcp.Server.Prompts
 
             if (!string.IsNullOrWhiteSpace(parsedToolsets))
             {
-                var unwrapped = parsedToolsets.Trim().TrimStart('[').TrimEnd(']').Replace("\"", "").Replace("'", "");
-                if (!TryParseRequiredToolsets(unwrapped, out requiredToolsets, out _))
+                if (!TryParseRequiredToolsets(UnwrapToolsetList(parsedToolsets), out requiredToolsets, out _))
                     return false;
             }
 
@@ -542,13 +541,76 @@ namespace RvtMcp.Server.Prompts
             return true;
         }
 
-        private static string StripMatchingFrontmatterIfPresent(string normalizedLf)
+        // Content pasted from a SKILL.md may start with its own frontmatter. Strip it only when it is one (it sets
+        // name, description or required_toolsets); content that merely opens with a Markdown rule (---) stays whole.
+        // Settings the call does not carry are refused, never dropped: the name must match, and a declared
+        // required_toolsets must equal the required_toolsets argument. The description argument always wins.
+        private static bool TryStripPastedFrontmatter(
+            string normalizedLf,
+            string name,
+            string[] toolsets,
+            out string body,
+            out string error)
         {
+            body = normalizedLf;
+            error = null;
             if (!normalizedLf.StartsWith("---\n", StringComparison.Ordinal))
-                return normalizedLf;
+                return true;
             var close = normalizedLf.IndexOf("\n---\n", 4, StringComparison.Ordinal);
-            return close >= 0 ? normalizedLf.Substring(close + 5) : normalizedLf;
+            if (close < 0)
+                return true;
+            if (!ReadFrontmatterKeys(normalizedLf.Substring(4, close - 4), out var declaredName, out _, out var declaredToolsets))
+                return true;
+
+            if (!string.IsNullOrEmpty(declaredName) && !string.Equals(declaredName, name, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "INVALID_ARGUMENT: the name in the content's frontmatter does not match name. Remove the frontmatter or use the same name.";
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(declaredToolsets)
+                && (!TryParseRequiredToolsets(UnwrapToolsetList(declaredToolsets), out var declared, out _)
+                    || !declared.SequenceEqual(toolsets, StringComparer.Ordinal)))
+            {
+                error = "INVALID_ARGUMENT: the content's frontmatter sets required_toolsets. Pass the same value in the required_toolsets argument, or remove it from the content.";
+                return false;
+            }
+
+            body = normalizedLf.Substring(close + 5);
+            return true;
         }
+
+        /// <summary>Reads name, description and required_toolsets from a frontmatter block; true when any of them is present.</summary>
+        private static bool ReadFrontmatterKeys(string header, out string name, out string description, out string requiredToolsets)
+        {
+            name = null;
+            description = null;
+            requiredToolsets = null;
+            var found = false;
+            foreach (var rawLine in header.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                var colon = line.IndexOf(':');
+                if (colon <= 0) continue;
+
+                var key = line.Substring(0, colon).Trim();
+                var value = UnquoteYamlScalar(line.Substring(colon + 1).Trim());
+                if (string.Equals(key, "name", StringComparison.OrdinalIgnoreCase))
+                    name = value;
+                else if (string.Equals(key, "description", StringComparison.OrdinalIgnoreCase))
+                    description = value;
+                else if (string.Equals(key, "required_toolsets", StringComparison.OrdinalIgnoreCase))
+                    requiredToolsets = value;
+                else
+                    continue;
+                found = true;
+            }
+            return found;
+        }
+
+        private static string UnwrapToolsetList(string value) =>
+            value.Trim().TrimStart('[').TrimEnd(']').Replace("\"", "").Replace("'", "");
 
         private static string UnquoteYamlScalar(string value)
         {

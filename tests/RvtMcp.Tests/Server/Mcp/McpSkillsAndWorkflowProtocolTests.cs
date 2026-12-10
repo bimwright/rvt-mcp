@@ -646,6 +646,88 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         Assert.True(UserSkillStore.TryFind("existing-bep", out _));
     }
 
+    [Fact]
+    public void Served_user_skills_start_with_the_user_saved_notice_and_built_in_workflows_do_not()
+    {
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+        var saved = JObject.Parse(WorkflowGuideTools.SaveSkill("company-bep", "Company checklist.", "# Company BEP\n\n1. Check view naming."));
+        Assert.True(saved.Value<bool>("ok"));
+
+        var viaTool = WorkflowGuideTools.GetWorkflow("company-bep");
+        Assert.StartsWith(UserSkillStore.ServedNotice + "\n\n# Company BEP", viaTool, StringComparison.Ordinal);
+
+        Assert.True(UserSkillStore.TryFind("company-bep", out var record));
+        var enabled = ToolsetFilter.Resolve(ServerState.Config);
+        var (_, _, servedBody) = ParseMarkdownSkill(UserSkillStore.BuildServedSkillMarkdown(record, enabled, ServerState.Config));
+        Assert.StartsWith(UserSkillStore.ServedNotice, servedBody.TrimStart(), StringComparison.Ordinal);
+
+        // The stored file keeps only what the user saved.
+        Assert.DoesNotContain(UserSkillStore.ServedNotice, File.ReadAllText(record.FilePath), StringComparison.Ordinal);
+        Assert.DoesNotContain(UserSkillStore.ServedNotice, WorkflowGuideTools.GetWorkflow("change"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Save_skill_keeps_content_that_opens_with_a_markdown_rule_and_refuses_frontmatter_settings_it_would_drop()
+    {
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+
+        // A leading Markdown rule is not frontmatter: nothing is cut.
+        Assert.True(JObject.Parse(WorkflowGuideTools.SaveSkill("rule-first", "d", "---\nStep A\n---\nStep B")).Value<bool>("ok"));
+        Assert.True(UserSkillStore.TryFind("rule-first", out var ruleFirst));
+        Assert.Equal("---\nStep A\n---\nStep B", ruleFirst.Body);
+
+        // Real frontmatter from a pasted SKILL.md is stripped; the description argument wins.
+        Assert.True(JObject.Parse(WorkflowGuideTools.SaveSkill("pasted", "From argument", "---\nname: pasted\ndescription: \"From file\"\n---\n# Body")).Value<bool>("ok"));
+        Assert.True(UserSkillStore.TryFind("pasted", out var pasted));
+        Assert.Equal("# Body", pasted.Body);
+        Assert.Equal("From argument", pasted.Description);
+
+        // A required_toolsets gate in the content is refused unless the argument carries the same gate.
+        var dropped = JObject.Parse(WorkflowGuideTools.SaveSkill("gated", "d", "---\nrequired_toolsets: sheets\n---\n# Body"));
+        Assert.False(dropped.Value<bool>("ok"));
+        Assert.Contains("required_toolsets", dropped.Value<string>("error"), StringComparison.Ordinal);
+        Assert.False(UserSkillStore.TryFind("gated", out _));
+
+        Assert.True(JObject.Parse(WorkflowGuideTools.SaveSkill("gated", "d", "---\nrequired_toolsets: sheets\n---\n# Body", required_toolsets: "sheets")).Value<bool>("ok"));
+        Assert.True(UserSkillStore.TryFind("gated", out var gated));
+        Assert.Equal(new[] { "sheets" }, gated.RequiredToolsets);
+
+        // A frontmatter name for another skill is refused.
+        var otherName = JObject.Parse(WorkflowGuideTools.SaveSkill("mine", "d", "---\nname: someone-else\n---\n# Body"));
+        Assert.False(otherName.Value<bool>("ok"));
+        Assert.Contains("INVALID_ARGUMENT:", otherName.Value<string>("error"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Disabled_user_skills_are_neither_listed_served_saved_nor_deleted_and_their_files_stay()
+    {
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+        var saved = JObject.Parse(WorkflowGuideTools.SaveSkill("company-bep", "Company checklist.", "# Company BEP"));
+        Assert.True(saved.Value<bool>("ok"));
+        var path = saved.Value<string>("path")!;
+
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableUserSkills = false };
+
+        var list = JObject.Parse(WorkflowGuideTools.GetWorkflow());
+        Assert.DoesNotContain(list["workflows"]!, w => w.Value<string>("source") == "user");
+        Assert.False(JObject.Parse(WorkflowGuideTools.GetWorkflow("company-bep")).Value<bool>("ok"));
+        Assert.Empty(UserSkillStore.ListAll());
+        Assert.False(UserSkillStore.TryFindBySkillUri("skill://company-bep/SKILL.md", out _));
+
+        var save = JObject.Parse(WorkflowGuideTools.SaveSkill("another", "d", "# Body"));
+        Assert.False(save.Value<bool>("ok"));
+        Assert.StartsWith("USER_SKILLS_DISABLED:", save.Value<string>("error"), StringComparison.Ordinal);
+
+        var delete = JObject.Parse(WorkflowGuideTools.DeleteSkill("company-bep"));
+        Assert.False(delete.Value<bool>("ok"));
+        Assert.StartsWith("USER_SKILLS_DISABLED:", delete.Value<string>("error"), StringComparison.Ordinal);
+        Assert.True(File.Exists(path));
+
+        // Turning them back on serves the untouched file again.
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+        Assert.True(UserSkillStore.TryFind("company-bep", out _));
+    }
+
     private static void CreateDirectoryJunction(string linkPath, string targetPath)
     {
         using var proc = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{targetPath}\"")

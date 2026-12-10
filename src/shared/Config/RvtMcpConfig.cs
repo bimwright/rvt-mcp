@@ -35,6 +35,7 @@ namespace RvtMcp.Plugin
         public const string EnvUiLanguage                = "BIMWRIGHT_UI_LANGUAGE";
         public const string EnvCaptureRoots              = "BIMWRIGHT_CAPTURE_ROOTS";
         public const string EnvEnableSendCode = "BIMWRIGHT_ENABLE_SEND_CODE";
+        public const string EnvEnableUserSkills = "BIMWRIGHT_ENABLE_USER_SKILLS";
         public const string EnvEnableCallLog = "BIMWRIGHT_ENABLE_CALL_LOG";
         public const string EnvEnableChangeHistory = "BIMWRIGHT_ENABLE_CHANGE_HISTORY";
         public const string EnvEnableResponseGuard = "BIMWRIGHT_ENABLE_RESPONSE_GUARD";
@@ -78,6 +79,10 @@ namespace RvtMcp.Plugin
 
         [JsonProperty("enableSendCode")]
         public bool? EnableSendCode { get; set; }
+
+        // Server only: serve and edit user-saved skills (default on). Not sent to the add-in.
+        [JsonProperty("enableUserSkills")]
+        public bool? EnableUserSkills { get; set; }
 
         [JsonProperty("enableCallLog")]
         public bool? EnableCallLog { get; set; }
@@ -274,6 +279,7 @@ namespace RvtMcp.Plugin
 
         public bool ReadOnlyOrDefault              => ReadOnly           ?? DefaultReadOnly;
         public bool EnableSendCodeOrDefault => !ReadOnlyOrDefault && (EnableSendCode ?? true);
+        public bool EnableUserSkillsOrDefault => EnableUserSkills ?? true;
         public bool EnableCallLogOrDefault => EnableCallLog ?? false;
         public bool EnableChangeHistoryOrDefault => EnableChangeHistory ?? true;
         public bool EnableResponseGuardOrDefault => EnableResponseGuard ?? true;
@@ -718,6 +724,7 @@ namespace RvtMcp.Plugin
             if (readOnly.HasValue) config.ReadOnly = readOnly;
 
             config.EnableSendCode = ParseBool(lookup(EnvEnableSendCode)) ?? config.EnableSendCode;
+            config.EnableUserSkills = ParseBool(lookup(EnvEnableUserSkills)) ?? config.EnableUserSkills;
             config.EnableCallLog = ParseBool(lookup(EnvEnableCallLog)) ?? config.EnableCallLog;
             config.EnableChangeHistory = ParseBool(lookup(EnvEnableChangeHistory)) ?? config.EnableChangeHistory;
             config.EnableResponseGuard = ParseBool(lookup(EnvEnableResponseGuard)) ?? config.EnableResponseGuard;
@@ -827,6 +834,8 @@ namespace RvtMcp.Plugin
                         break;
                     case "--enable-send-code": config.EnableSendCode = true; break;
                     case "--disable-send-code": config.EnableSendCode = false; break;
+                    case "--enable-user-skills": config.EnableUserSkills = true; break;
+                    case "--disable-user-skills": config.EnableUserSkills = false; break;
                     case "--enable-call-log": config.EnableCallLog = true; break;
                     case "--disable-call-log": config.EnableCallLog = false; break;
                     case "--enable-change-history": config.EnableChangeHistory = true; break;

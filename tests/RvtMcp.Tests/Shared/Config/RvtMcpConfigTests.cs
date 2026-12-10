@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using Newtonsoft.Json;
 using RvtMcp.Plugin;
 using Xunit;
 
@@ -91,6 +92,25 @@ namespace RvtMcp.Tests
             Assert.True(config.EnableToolbaker);
             Assert.True(config.EnableAdaptiveBake);
             Assert.True(config.CacheSendCodeBodies);
+        }
+
+        [Fact]
+        public void User_skills_default_on_and_turn_off_from_cli_env_or_json()
+        {
+            Assert.True(new RvtMcpConfig().EnableUserSkillsOrDefault);
+
+            var cli = new RvtMcpConfig();
+            RvtMcpConfig.ApplyCliArgs(cli, new[] { "--disable-user-skills" });
+            Assert.False(cli.EnableUserSkillsOrDefault);
+            RvtMcpConfig.ApplyCliArgs(cli, new[] { "--enable-user-skills" });
+            Assert.True(cli.EnableUserSkillsOrDefault);
+
+            var env = new RvtMcpConfig();
+            RvtMcpConfig.ApplyEnvVars(env, name => name == RvtMcpConfig.EnvEnableUserSkills ? "0" : null, null, allowPersistenceWriteBack: false);
+            Assert.False(env.EnableUserSkillsOrDefault);
+
+            var json = JsonConvert.DeserializeObject<RvtMcpConfig>("{\"enableUserSkills\": false}")!;
+            Assert.False(json.EnableUserSkillsOrDefault);
         }
 
         [Fact]
