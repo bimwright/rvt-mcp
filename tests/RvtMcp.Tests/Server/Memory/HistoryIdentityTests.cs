@@ -51,6 +51,20 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void Write_receipt_counts_lineage_candidates_without_listing_other_models()
+        {
+            var store = Store; store.Ingest(Capture(@"C:\fixture\one.rvt", "physical-one"));
+            var copy = Capture(@"C:\fixture\two.rvt", "physical-two");
+            var receipt = store.Ingest(copy)["models"][0]["identity"];
+            Assert.Equal("needs_choice", receipt.Value<string>("status"));
+            Assert.Equal(1, receipt.Value<int>("candidateCount"));
+            Assert.Null(receipt["candidates"]);
+            Assert.Contains("revit_get_change_records", receipt.Value<string>("note"));
+            var listed = store.Query(Key(copy), model: Model(copy))["identity"]["candidates"];
+            Assert.Single(listed);
+        }
+
+        [Fact]
         public void Empty_history_read_does_not_create_the_catalog()
         {
             var payload = Capture(@"C:\fixture\new.rvt", "new-file");

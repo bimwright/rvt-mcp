@@ -175,7 +175,7 @@ ON CONFLICT(model_key) DO UPDATE SET metadata_json=$json,last_seen=$at;",
                 tx.Commit();
                 _identities.Observe(model, at);
                 models.Add(new JObject { ["modelKey"] = key, ["title"] = Text(model["title"]), ["complete"] = complete,
-                    ["elementCount"] = elements.Count, ["identity"] = _identities.Resolve(model) });
+                    ["elementCount"] = elements.Count, ["identity"] = WriteReceiptIdentity(_identities.Resolve(model)) });
             }
             var active = payload["activeModel"] as JObject;
             return new JObject
@@ -190,6 +190,19 @@ ON CONFLICT(model_key) DO UPDATE SET metadata_json=$json,last_seen=$at;",
                 ["note"] = unresolved > 0 ? "Some changed documents have no stable model identity and were skipped. Do not replay the model operation."
                     : "History records observed MCP changes, not Save/Sync or later manual Undo."
             };
+        }
+
+        // Every write carries this receipt: keep it small. The candidate list (keys and titles of other
+        // local models) stays with revit_get_change_records, where the owner makes the choice.
+        internal static JObject WriteReceiptIdentity(JObject identity)
+        {
+            var compact = (JObject)identity.DeepClone();
+            var candidates = compact["candidates"] as JArray;
+            compact.Remove("candidates");
+            compact["candidateCount"] = candidates?.Count ?? 0;
+            if (compact.Value<string>("status") == "needs_choice")
+                compact["note"] = "Matching lineage is not proof of the same model. List the candidates with revit_get_change_records, ask the owner to continue or keep an independent history, then use revit_resolve_history_identity.";
+            return compact;
         }
 
         public JObject Record(string modelKey, string[] callIds, JObject context)
