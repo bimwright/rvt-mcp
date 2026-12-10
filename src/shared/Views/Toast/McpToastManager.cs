@@ -20,6 +20,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly ActivityAggregator _aggregator;
         private readonly Func<bool> _isFrameUsable;
         private readonly Action<string> _onOpenReport;
+        private readonly Action _onOpenSettings;
         private readonly Func<bool> _showBranding;
         private readonly Func<int> _glassOpacity;
         private readonly Func<bool> _darkTheme;
@@ -70,12 +71,14 @@ namespace RvtMcp.Plugin.Views.Toast
             Func<bool> isPaused = null,
             Func<bool, bool> setPaused = null,
             Func<int> glassOpacity = null,
-            Func<bool> darkTheme = null)
+            Func<bool> darkTheme = null,
+            Action onOpenSettings = null)
         {
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
             _isFrameUsable = isFrameUsable ?? (() => true);
             _onOpenReport = onOpenReport;
+            _onOpenSettings = onOpenSettings;
             _showBranding = showBranding ?? (() => true);
             _glassOpacity = glassOpacity ?? (() => PreferenceValues.DefaultToastOpacityPercent);
             _darkTheme = darkTheme ?? (() => false);
@@ -281,7 +284,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 cursorPosition: _cursorPosition,
                 instanceIdentity: _instanceIdentity(),
                 isPaused: _isPaused,
-                setPaused: _setPaused);
+                setPaused: _setPaused,
+                onOpenSettings: _onOpenSettings != null ? (Action)OnSettingsClicked : null);
 
             _window = window;
             window.SetShowBranding(_showBranding());
@@ -404,6 +408,16 @@ namespace RvtMcp.Plugin.Views.Toast
             if (_window == null || string.IsNullOrEmpty(reportId))
                 return;
             try { _onOpenReport?.Invoke(reportId); }
+            catch { }
+        }
+
+        /// <summary>The Settings button of the expanded card was clicked. The host opens Settings on the Toast tab; the card stays open.</summary>
+        private void OnSettingsClicked()
+        {
+            EnsureDispatcher();
+            if (_window == null)
+                return;
+            try { _onOpenSettings?.Invoke(); }
             catch { }
         }
 

@@ -65,6 +65,8 @@ internal static class Program
             {
                 CheckSingleActivityCard();
                 CheckStatusAndClickLifecycle();
+                CheckPauseKeepsTheCard();
+                CheckSettingsKeepsTheCard();
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--activity")
@@ -97,6 +99,7 @@ internal static class Program
             CheckSingleActivityCard();
             CheckStatusAndClickLifecycle();
             CheckPauseKeepsTheCard();
+            CheckSettingsKeepsTheCard();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
             return 0;
         }
@@ -600,6 +603,47 @@ internal static class Program
         }
         finally { manager.DismissAllImmediate(); }
         Console.WriteLine("PASS: the pause button keeps the open card and turns into Resume");
+    }
+
+    /// <summary>
+    /// Through the manager: clicking the Settings gear icon calls the host callback while keeping the card open.
+    /// </summary>
+    private static void CheckSettingsKeepsTheCard()
+    {
+        var aggregator = new ActivityAggregator();
+        var opened = 0;
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator, motionEnabled: () => false,
+            onOpenSettings: () => opened++);
+        try
+        {
+            if (aggregator.RecordResult("List Rooms", "Done", true, null, true)) manager.Render();
+            Pump();
+            var window = Current(manager);
+            var settings = (Border)typeof(McpToastWindow).GetField("_settingsButton", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            if (window == null || settings.Visibility != Visibility.Visible)
+                throw new Exception("A manager given a settings action must offer the settings icon button.");
+            var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent };
+            settings.RaiseEvent(click);
+            Pump();
+            if (!click.Handled || opened != 1 || !ReferenceEquals(Current(manager), window) || !window.IsVisible)
+                throw new Exception("Opening Settings from the expanded card must invoke the callback once and keep the card open.");
+        }
+        finally { manager.DismissAllImmediate(); }
+
+        var plainAggregator = new ActivityAggregator();
+        var plainManager = new McpToastManager(Dispatcher.CurrentDispatcher, plainAggregator, motionEnabled: () => false);
+        try
+        {
+            if (plainAggregator.RecordResult("List Rooms", "Done", true, null, true)) plainManager.Render();
+            Pump();
+            var window = Current(plainManager);
+            var settings = (Border)typeof(McpToastWindow).GetField("_settingsButton", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            if (window == null || settings.Visibility != Visibility.Collapsed)
+                throw new Exception("A manager without a settings action must hide the settings icon button.");
+        }
+        finally { plainManager.DismissAllImmediate(); }
+        Console.WriteLine("PASS: the settings icon invokes the host callback and keeps the open card");
     }
 
     private static McpToastWindow Current(McpToastManager manager)

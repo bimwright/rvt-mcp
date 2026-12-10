@@ -34,6 +34,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private Application _toastApplication;
         private Func<bool> _frameUsable = () => true;
         private Action<string> _openReport = _ => { };
+        private volatile Action _openSettings;
         private volatile bool _showBranding;
         private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
         private volatile string _toastTheme = PreferenceValues.DefaultToastTheme;
@@ -163,6 +164,11 @@ namespace RvtMcp.Plugin.Views.Toast
             _openReport = handler ?? (_ => { });
         }
 
+        internal void SetSettingsOpenHandler(Action handler)
+        {
+            _openSettings = handler;
+        }
+
         public void SetHostDispatcher(Dispatcher dispatcher)
         {
             if (dispatcher == null)
@@ -196,7 +202,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         isPaused: () => _isPaused?.Invoke() ?? false,
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,
                         glassOpacity: () => _glassOpacity,
-                        darkTheme: ResolveDarkTheme);
+                        darkTheme: ResolveDarkTheme,
+                        onOpenSettings: () => _openSettings?.Invoke());
                     if (_ownerHandle != IntPtr.Zero)
                         _manager.SetOwnerHandle(_ownerHandle);
                     _usesDedicatedThread = false;
@@ -225,7 +232,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         isPaused: () => _isPaused?.Invoke() ?? false,
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,
                         glassOpacity: () => _glassOpacity,
-                        darkTheme: ResolveDarkTheme);
+                        darkTheme: ResolveDarkTheme,
+                        onOpenSettings: () => _openSettings?.Invoke());
                         if (_ownerHandle != IntPtr.Zero)
                             _manager.SetOwnerHandle(_ownerHandle);
                     }
