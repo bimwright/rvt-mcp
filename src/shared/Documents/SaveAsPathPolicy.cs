@@ -9,12 +9,17 @@ namespace RvtMcp.Plugin.Documents
     /// </summary>
     public static class SaveAsPathPolicy
     {
+        // The bare code gave no hint why a saved model was refused (live Revit 2022, 2026-12-10).
+        public const string SaveAsNotAllowed =
+            "SAVE_AS_NOT_ALLOWED: save_as_path is only for a document with no project file yet (unsaved, or a template opened for editing). " +
+            "This document already has its file: save it without save_as_path, or keep a copy with revit_save_checkpoint.";
+
         /// <summary>
         /// Only a document without its own project file may be saved to a new path. A saved model
         /// already has a working file; copies of it are checkpoints.
         /// </summary>
         public static string CheckMode(string mode)
-            => mode == "unsaved" || mode == "template" ? null : "SAVE_AS_NOT_ALLOWED";
+            => mode == "unsaved" || mode == "template" ? null : SaveAsNotAllowed;
 
         /// <summary>
         /// Null when <paramref name="target"/> is an absolute .rvt path on a local drive; otherwise the

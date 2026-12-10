@@ -142,6 +142,10 @@ namespace RvtMcp.Plugin.Handlers
                 warnings.Add("Survey point does not support angle parameter modification; angle change will be ignored.");
             }
 
+            var farMove = BasePointMoveCheck.FarMoveWarning(beforeEw * FeetToMm, beforeNs * FeetToMm, eastWest, northSouth);
+            if (farMove != null)
+                warnings.Add(farMove);
+
             if (dryRun)
             {
                 return CommandResult.Ok(new

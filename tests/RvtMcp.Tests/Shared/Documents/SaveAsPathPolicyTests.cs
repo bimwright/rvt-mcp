@@ -26,7 +26,10 @@ namespace RvtMcp.Tests.Shared.Documents
         [InlineData(null)]
         public void Saved_or_unsupported_documents_may_not_save_as(string mode)
         {
-            Assert.Equal("SAVE_AS_NOT_ALLOWED", SaveAsPathPolicy.CheckMode(mode));
+            var error = SaveAsPathPolicy.CheckMode(mode);
+            Assert.Equal(SaveAsPathPolicy.SaveAsNotAllowed, error);
+            Assert.StartsWith("SAVE_AS_NOT_ALLOWED: ", error);
+            Assert.Contains("without save_as_path", error);
         }
 
         [Theory]
