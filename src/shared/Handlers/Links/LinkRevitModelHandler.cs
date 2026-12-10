@@ -107,24 +107,30 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     var modelPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(canonicalPath);
 
-                    if (reuseExistingType)
-                    {
-                        var existingTypes = new FilteredElementCollector(doc)
-                            .OfClass(typeof(RevitLinkType))
-                            .Cast<RevitLinkType>();
+                    // Look for a link type of this file either way: without reuse, Revit refuses a second type
+                    // with only "already contains a linked model at path path. Parameter name: path"
+                    // (live Revit 2027, 2026-12-10).
+                    var existingTypes = new FilteredElementCollector(doc)
+                        .OfClass(typeof(RevitLinkType))
+                        .Cast<RevitLinkType>();
 
-                        foreach (var type in existingTypes)
+                    foreach (var type in existingTypes)
+                    {
+                        var extRef = ExternalFileUtils.GetExternalFileReference(doc, type.Id);
+                        if (extRef != null)
                         {
-                            var extRef = ExternalFileUtils.GetExternalFileReference(doc, type.Id);
-                            if (extRef != null)
+                            var existingPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(extRef.GetPath());
+                            if (existingPath.Equals(canonicalPath, StringComparison.OrdinalIgnoreCase))
                             {
-                                var existingPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(extRef.GetPath());
-                                if (existingPath.Equals(canonicalPath, StringComparison.OrdinalIgnoreCase))
+                                if (!reuseExistingType)
                                 {
-                                    typeId = type.Id;
-                                    reusedType = true;
-                                    break;
+                                    tx.RollBack();
+                                    return CommandResult.Fail($"This file is already linked (link type {RevitCompat.GetId(type.Id)}). " +
+                                        "Pass reuseExistingType=true to place another instance of it, or use revit_reload_link to refresh it.");
                                 }
+                                typeId = type.Id;
+                                reusedType = true;
+                                break;
                             }
                         }
                     }
