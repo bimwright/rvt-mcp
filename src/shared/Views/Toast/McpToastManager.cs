@@ -21,6 +21,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly Func<bool> _isFrameUsable;
         private readonly Action<long> _onClick;
         private readonly Func<bool> _showBranding;
+        private readonly Func<int> _glassOpacity;
         private readonly Func<string> _instanceIdentity;
         private readonly Func<bool> _motionEnabled;
         private readonly DispatcherTimer _timer;
@@ -65,13 +66,15 @@ namespace RvtMcp.Plugin.Views.Toast
             Func<Tuple<ToastBounds, ToastBounds>> geometry = null,
             Func<Point> cursorPosition = null,
             Func<bool> isPaused = null,
-            Func<bool, bool> setPaused = null)
+            Func<bool, bool> setPaused = null,
+            Func<int> glassOpacity = null)
         {
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
             _isFrameUsable = isFrameUsable ?? (() => true);
             _onClick = onClick;
             _showBranding = showBranding ?? (() => true);
+            _glassOpacity = glassOpacity ?? (() => PreferenceValues.DefaultToastOpacityPercent);
             _instanceIdentity = instanceIdentity ?? (() => null);
             _motionEnabled = motionEnabled;
             _positionOptions = positionOptions ?? (() => new ToastPositionOptions());
@@ -100,6 +103,13 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             EnsureDispatcher();
             _window?.SetShowBranding(_showBranding());
+        }
+
+        /// <summary>Apply the current glass background opacity to the open card, if any.</summary>
+        public void ApplyGlassOpacity()
+        {
+            EnsureDispatcher();
+            _window?.SetGlassOpacity(_glassOpacity());
         }
 
         /// <summary>Re-anchor the open card after the corner, drag or offset preference changed.</summary>
@@ -260,6 +270,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
             _window = window;
             window.SetShowBranding(_showBranding());
+            window.SetGlassOpacity(_glassOpacity());
             var surface = (FrameworkElement)window.Content;
             surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             _compactHeight = surface.DesiredSize.Height;

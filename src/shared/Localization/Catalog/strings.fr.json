@@ -290,6 +290,8 @@
   "settings.toast.idle.help": "Hides the card when no new results arrive. Hover to keep it open. Applies from the next activity.",
   "settings.toast.brand": "Afficher la marque",
   "settings.toast.brand.help": "Apparaît quand le pointeur est sur la carte d'activité. Effet immédiat ; le réglage est conservé après le redémarrage de Revit.",
+  "settings.toast.opacity": "Opacité du verre",
+  "settings.toast.opacity.help": "Ajuste l'opacité du fond dépoli tout en gardant le texte net. Aperçu en direct sur la carte et enregistrement au relâchement.",
   "settings.toast.snooze": "Suspendre pour aujourd'hui",
   "settings.toast.snooze.help": "Masque les notifications d'activité dans tous les Revit de cet ordinateur jusqu'à minuit. Désactivez pour les réafficher immédiatement.",
   "toast.snooze.today": "Suspendre pour aujourd'hui",

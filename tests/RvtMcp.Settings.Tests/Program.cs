@@ -226,6 +226,28 @@ internal static class Program
             settings.SetImmediateWarning("showBranding", "showBranding: could not be saved");
             Expect(errors["showBranding"].Visibility == Visibility.Visible, "branding save warning renders under its own switch");
             Expect(errors["enableToast"].Visibility == Visibility.Collapsed, "previous immediate warning is cleared");
+            settings.SetImmediateWarning("toastOpacity", "toastOpacity: could not be saved");
+            Expect(errors["toastOpacity"].Visibility == Visibility.Visible, "opacity save warning renders under the slider row");
+            Expect(errors["showBranding"].Visibility == Visibility.Collapsed, "previous branding warning is cleared");
+
+            var opacitySlider = Field<Slider>(window, "_toastOpacity");
+            var opacityValue = Field<TextBlock>(window, "_toastOpacityValue");
+            Expect(opacitySlider.Minimum == 70 && opacitySlider.Maximum == 100 && opacitySlider.TickFrequency == 2
+                && opacitySlider.IsSnapToTickEnabled && opacityValue.Text == "88%",
+                "opacity slider spans 70-100% in 2% steps and formats its percentage readout");
+            opacitySlider.Value = 76;
+            Pump();
+            Expect(settings.ToastOpacity == 76 && opacityValue.Text == "76%" && settings.OpacityPreviews == 1 && settings.OpacityCommits == 0,
+                "moving slider updates readout and live preview without committing yet");
+            opacitySlider.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            Expect(settings.OpacityCommits == 1 && settings.SavedToastOpacity == 76, "drag completion commits opacity once");
+            Field<CheckBox>(window, "_toastEnabled").IsChecked = false;
+            Pump();
+            Expect(!opacitySlider.IsEnabled, "disabling toasts disables the glass opacity slider");
+            Field<CheckBox>(window, "_toastEnabled").IsChecked = true;
+            Pump();
+            Expect(opacitySlider.IsEnabled, "re-enabling toasts re-enables the glass opacity slider");
+
             settings.SetImmediateWarning("unknownKey", "Something else failed");
             Expect(Field<TextBlock>(window, "_footerText").Text == "Something else failed", "warning without a row falls back to the footer");
         });

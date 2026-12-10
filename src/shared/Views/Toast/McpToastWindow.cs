@@ -168,6 +168,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _closedCallbackRaised;
         private bool _handlersDetached;
         private bool _showBranding = true;
+        private int _glassOpacityPercent = PreferenceValues.DefaultToastOpacityPercent;
         private DockPanel _dragHeader;
         private bool _dragEnabled;
         private bool _alignRight;
@@ -899,6 +900,19 @@ namespace RvtMcp.Plugin.Views.Toast
                 ParkBrandRow();
             if (_brandPointerOver && _brandPointerMoved)
                 ScheduleBrandReveal();
+        }
+
+        /// <summary>
+        /// Updates only the frosted glass background alpha (70-100%, step 2) in place so
+        /// text, icons and the optical rim stay crisp with zero flicker or relayout.
+        /// </summary>
+        public void SetGlassOpacity(int opacityPercent)
+        {
+            var normalized = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            if (_glassOpacityPercent == normalized || _closedCallbackRaised)
+                return;
+            _glassOpacityPercent = normalized;
+            _glassBody.Background = McpToastTheme.BuildGlassSurfaceBrush(normalized);
         }
 
         /// <summary>

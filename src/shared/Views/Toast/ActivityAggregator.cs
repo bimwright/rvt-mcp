@@ -148,6 +148,18 @@ namespace RvtMcp.Plugin.Views.Toast
             get { lock (_gate) return _phase == Phase.Pending; }
         }
 
+        /// <summary>True while any card (activity or status) is currently visible.</summary>
+        public bool HasVisibleCard
+        {
+            get { lock (_gate) return _phase == Phase.Visible; }
+        }
+
+        /// <summary>True while a status card is currently visible.</summary>
+        public bool IsShowingStatus
+        {
+            get { lock (_gate) return _phase == Phase.Visible && _isStatus; }
+        }
+
         /// <summary>Id of the current or last card; a click on the card reports the same id.</summary>
         public long CurrentCardId
         {
@@ -212,6 +224,35 @@ namespace RvtMcp.Plugin.Views.Toast
                 _latestSuccess = true;
                 Rearm();
                 return RequestRender();
+            }
+        }
+
+        /// <summary>Updates an already-visible status card in place (same CardId) and re-arms its timer.</summary>
+        public bool UpdateVisibleStatus(string title, string body, int seconds,
+            Func<ActivityStatusText> statusTextProvider = null)
+        {
+            lock (_gate)
+            {
+                if (_phase != Phase.Visible || !_isStatus)
+                    return false;
+                _statusSeconds = seconds > 0 ? seconds : DefaultIdleSeconds;
+                _title = title;
+                _body = body;
+                _statusTextProvider = statusTextProvider;
+                _latestSuccess = true;
+                Rearm();
+                return RequestRender();
+            }
+        }
+
+        /// <summary>Keeps an already-visible card open while the user adjusts live visual settings.</summary>
+        public void RearmVisible()
+        {
+            lock (_gate)
+            {
+                if (_phase != Phase.Visible)
+                    return;
+                Rearm();
             }
         }
 

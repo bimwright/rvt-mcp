@@ -78,6 +78,7 @@ namespace RvtMcp.Plugin.Infrastructure.UI
                 },
                 SelectedLanguage = language, ToastEnabled = _app.ToastEnabled,
                 ShowBranding = _app.ToastNotifier?.ShowBranding ?? _snapshot.ShowBrandingOrDefault,
+                ToastOpacity = _app.ToastNotifier?.GlassOpacity ?? _snapshot.ToastOpacityOrDefault,
                 ToastSnoozed = Views.Toast.ToastSnooze.IsActive(_snapshot),
                 ToastPosition = ToastPosition ?? _snapshot.ToastPositionOrDefault,
                 ToastIdleSeconds = _snapshot.ToastIdleSecondsOrDefault,
@@ -176,6 +177,23 @@ namespace RvtMcp.Plugin.Infrastructure.UI
             string error;
             var saved = RvtMcpConfig.TrySaveShowBranding(show, out error);
             if (!saved) App.DebugLog("Settings save showBranding failed: " + error);
+            return saved;
+        }
+
+        public void PreviewToastOpacity(int opacityPercent)
+        {
+            var normalized = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            _app.ToastNotifier?.SetGlassOpacity(normalized, showPreview: true);
+        }
+
+        public bool SetToastOpacity(int opacityPercent)
+        {
+            var normalized = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            if (_app.Config != null) _app.Config.ToastOpacity = normalized;
+            _app.ToastNotifier?.SetGlassOpacity(normalized, showPreview: true);
+            string error;
+            var saved = RvtMcpConfig.TrySaveToastOpacity(normalized, out error);
+            if (!saved) App.DebugLog("Settings save toastOpacity failed: " + error);
             return saved;
         }
 

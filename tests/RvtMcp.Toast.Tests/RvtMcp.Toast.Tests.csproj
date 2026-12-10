@@ -28,6 +28,7 @@
     <Compile Include="../../src/shared/Infrastructure/ToolReadPolicy.cs" Link="ToolReadPolicy.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToolNameFormatter.cs" Link="ToolNameFormatter.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastPlacement.cs" Link="ToastPlacement.cs" />
+    <Compile Include="../../src/shared/Config/PreferenceValues.cs" Link="PreferenceValues.cs" />
     <Compile Include="../../src/shared/Config/ToastPositionOptions.cs" Link="ToastPositionOptions.cs" />
     <Compile Include="../../src/shared/Security/PathAllowlist.cs" Link="PathAllowlist.cs" />
     <Compile Include="../../src/shared/Views/BrandAssets.cs" Link="BrandAssets.cs" />

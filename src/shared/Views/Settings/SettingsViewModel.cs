@@ -16,6 +16,8 @@ namespace RvtMcp.Plugin.Views.Settings
         private readonly ISettingsRuntime _runtime;
         private bool _toastEnabled;
         private bool _showBranding;
+        private int _toastOpacity = PreferenceValues.DefaultToastOpacityPercent;
+        private int _savedToastOpacity = PreferenceValues.DefaultToastOpacityPercent;
         private bool _toastSnoozed;
         private ToastPositionOptions _toastPosition = new ToastPositionOptions();
         private int _toastIdleSeconds;
@@ -64,6 +66,18 @@ namespace RvtMcp.Plugin.Views.Settings
         public bool IsLanguageWriteDisabled => HasEnvironmentLanguageOverride;
         public bool ToastEnabled { get => _toastEnabled; set { if (value != _toastEnabled) SetToastEnabled(value); } }
         public bool ShowBranding { get => _showBranding; set { if (value != _showBranding) SetShowBranding(value); } }
+        public int ToastOpacity
+        {
+            get => _toastOpacity;
+            set
+            {
+                var normalized = PreferenceValues.ToastOpacityPercent(value);
+                if (normalized == _toastOpacity) return;
+                _toastOpacity = normalized;
+                _runtime.PreviewToastOpacity(normalized);
+                OnPropertyChanged(nameof(ToastOpacity));
+            }
+        }
         public bool ToastSnoozed { get => _toastSnoozed; set { if (value != _toastSnoozed) SetToastSnoozed(value); } }
         public ToastPositionOptions ToastPosition => _toastPosition;
         public bool ToastRight { get => ToastPosition.Right; set { if (value != ToastRight) SetToastPosition(ToastPosition.WithCorner(value, ToastBottom)); } }
@@ -130,6 +144,7 @@ namespace RvtMcp.Plugin.Views.Settings
             Snapshot = values.Snapshot;
             _toastEnabled = values.ToastEnabled;
             _showBranding = values.ShowBranding;
+            _toastOpacity = _savedToastOpacity = PreferenceValues.ToastOpacityPercent(values.ToastOpacity > 0 ? (int?)values.ToastOpacity : null);
             _toastSnoozed = values.ToastSnoozed;
             _toastPosition = values.ToastPosition;
             _toastIdleSeconds = _baselineToastIdleSeconds = values.ToastIdleSeconds;
@@ -224,6 +239,17 @@ namespace RvtMcp.Plugin.Views.Settings
             var persisted = _runtime.SetShowBranding(show);
             SetImmediateResult("showBranding", persisted);
             OnPropertyChanged(nameof(ShowBranding));
+            OnPropertyChanged(nameof(ImmediateWarning));
+        }
+
+        public void CommitToastOpacity()
+        {
+            if (_disposed || _toastOpacity == _savedToastOpacity)
+                return;
+            var persisted = _runtime.SetToastOpacity(_toastOpacity);
+            if (persisted)
+                _savedToastOpacity = _toastOpacity;
+            SetImmediateResult("toastOpacity", persisted);
             OnPropertyChanged(nameof(ImmediateWarning));
         }
 

@@ -51,6 +51,41 @@ namespace RvtMcp.Plugin.Views.Toast
 
         public void SetShowBranding(bool show) => _host.SetShowBranding(show);
 
+        /// <summary>Current frosted glass background opacity percentage (70-100, step 2).</summary>
+        public int GlassOpacity => _host.GlassOpacity;
+
+        /// <summary>
+        /// Applies <paramref name="opacityPercent"/> immediately. When <paramref name="showPreview"/> is true,
+        /// either updates an already-visible card in place (re-arming its timer) or opens a short preview toast
+        /// so the user can judge the translucency live over Revit while adjusting the Settings slider.
+        /// </summary>
+        public void SetGlassOpacity(int opacityPercent, bool showPreview = false)
+        {
+            var normalized = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            _host.SetGlassOpacity(normalized);
+            if (!showPreview)
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(
+                StatusText("settings.toast.opacity", "Glass opacity"),
+                _host.GlassOpacity + "%");
+
+            if (_activity.IsShowingStatus)
+            {
+                var copy = localize();
+                if (_activity.UpdateVisibleStatus(copy.Title, copy.Body, 4, localize))
+                    _host.Post(manager => manager.Render());
+                return;
+            }
+            if (_activity.HasVisibleCard)
+            {
+                _activity.RearmVisible();
+                return;
+            }
+            var initial = localize();
+            ShowStatus(initial.Title, initial.Body, 4, allowWhenDisabled: true, statusTextProvider: localize);
+        }
+
         /// <summary>Current corner, drag and offset preferences. See <see cref="McpToastHost.PositionOptions"/>.</summary>
         public ToastPositionOptions PositionOptions => _host.PositionOptions;
 

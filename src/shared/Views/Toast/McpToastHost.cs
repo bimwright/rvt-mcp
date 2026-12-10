@@ -33,6 +33,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private Func<bool> _frameUsable = () => true;
         private Action<long> _activityClick = _ => { };
         private volatile bool _showBranding;
+        private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
         private volatile ToastPositionOptions _positionOptions = new ToastPositionOptions();
         private volatile string _instanceIdentity;
         private volatile string _agentName;
@@ -71,6 +72,15 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             _showBranding = show;
             PostToManager(manager => manager.ApplyShowBranding());
+        }
+
+        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 88).</summary>
+        public int GlassOpacity => _glassOpacity;
+
+        public void SetGlassOpacity(int opacityPercent)
+        {
+            _glassOpacity = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            PostToManager(manager => manager.ApplyGlassOpacity());
         }
 
         /// <summary>
@@ -147,7 +157,8 @@ namespace RvtMcp.Plugin.Views.Toast
                     _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _activityClick(id), () => _showBranding, IdentityTitle,
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
-                        setPaused: paused => _setPaused?.Invoke(paused) ?? false);
+                        setPaused: paused => _setPaused?.Invoke(paused) ?? false,
+                        glassOpacity: () => _glassOpacity);
                     if (_ownerHandle != IntPtr.Zero)
                         _manager.SetOwnerHandle(_ownerHandle);
                     _usesDedicatedThread = false;
@@ -174,7 +185,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _activityClick(id), () => _showBranding, IdentityTitle,
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
-                        setPaused: paused => _setPaused?.Invoke(paused) ?? false);
+                        setPaused: paused => _setPaused?.Invoke(paused) ?? false,
+                        glassOpacity: () => _glassOpacity);
                         if (_ownerHandle != IntPtr.Zero)
                             _manager.SetOwnerHandle(_ownerHandle);
                     }

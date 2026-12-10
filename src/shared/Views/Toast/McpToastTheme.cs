@@ -61,8 +61,8 @@ namespace RvtMcp.Plugin.Views.Toast
         /// <summary>Neutral white/silver outer optical glass bevel (zero coloured wash).</summary>
         public static readonly Brush OpticalRimBrush = BuildOpticalRimBrush();
 
-        /// <summary>Frosted semi-transparent inner glass surface (86-91% alpha for readability over busy CAD lines).</summary>
-        public static readonly Brush GlassSurfaceBrush = BuildGlassSurfaceBrush();
+        /// <summary>Frosted semi-transparent inner glass surface at the default 88% opacity.</summary>
+        public static readonly Brush GlassSurfaceBrush = BuildGlassSurfaceBrush(PreferenceValues.DefaultToastOpacityPercent);
 
         /// <summary>Soft curved top optical meniscus reflection inside the glass body.</summary>
         public static readonly Brush GlassMeniscusBrush = BuildGlassMeniscusBrush();
@@ -166,19 +166,45 @@ namespace RvtMcp.Plugin.Views.Toast
             return gradient;
         }
 
-        private static Brush BuildGlassSurfaceBrush()
+        /// <summary>
+        /// Builds the frosted glass inner surface at <paramref name="opacityPercent"/> (70-100%, step 2).
+        /// Scales only the glass background alpha so text, icons and the specular rim stay 100% crisp.
+        /// </summary>
+        public static Brush BuildGlassSurfaceBrush(int opacityPercent)
         {
+            var pct = PreferenceValues.ToastOpacityPercent(opacityPercent);
             var gradient = new LinearGradientBrush
             {
                 StartPoint = new Point(0.15, 0),
                 EndPoint = new Point(0.85, 1),
                 MappingMode = BrushMappingMode.RelativeToBoundingBox
             };
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xEA, 0xFF, 0xFF, 0xFF), 0.00));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xDE, 0xF6, 0xF8, 0xFB), 0.55));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xE6, 0xFC, 0xFD, 0xFF), 1.00));
+            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xEA), 0xFF, 0xFF, 0xFF), 0.00));
+            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xDE), 0xF6, 0xF8, 0xFB), 0.55));
+            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE6), 0xFC, 0xFD, 0xFF), 1.00));
             gradient.Freeze();
             return gradient;
+        }
+
+        private static byte ScaleGlassAlpha(int percent, int alphaAtDefault)
+        {
+            if (percent >= PreferenceValues.MaxToastOpacityPercent)
+                return 0xFF;
+            if (percent == PreferenceValues.DefaultToastOpacityPercent)
+                return (byte)alphaAtDefault;
+            double scaled;
+            if (percent > PreferenceValues.DefaultToastOpacityPercent)
+            {
+                var t = (percent - PreferenceValues.DefaultToastOpacityPercent)
+                    / (double)(PreferenceValues.MaxToastOpacityPercent - PreferenceValues.DefaultToastOpacityPercent);
+                scaled = alphaAtDefault + (255 - alphaAtDefault) * t;
+            }
+            else
+            {
+                scaled = alphaAtDefault * (percent / (double)PreferenceValues.DefaultToastOpacityPercent);
+            }
+            var rounded = (int)Math.Round(scaled);
+            return (byte)(rounded < 0 ? 0 : (rounded > 255 ? 255 : rounded));
         }
 
         private static Brush BuildGlassMeniscusBrush()

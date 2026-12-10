@@ -25,6 +25,7 @@ internal static class ToastVisualTests
         CheckReducedMotionAndStatus();
         CheckPalette();
         CheckOpticalGlassAndWowEffects();
+        CheckGlassOpacityAndPreview();
     }
 
     private static void CheckRollingNumbers()
@@ -797,6 +798,72 @@ internal static class ToastVisualTests
         }
         finally { still.CloseImmediate(); }
         Console.WriteLine("PASS: optical glass r16 rim, cursor refraction, exact-bounds dock lens (en/de/3-digit/mid-slide), no-op feedback guard, calm no-shake errors and clock cleanup");
+    }
+
+    private static void CheckGlassOpacityAndPreview()
+    {
+        var opacity = 88;
+        var activity = new ActivityAggregator(() => 60);
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false,
+            glassOpacity: () => opacity);
+        try
+        {
+            // Open a preview status card (same path as adjusting the slider with no toast open).
+            activity.ShowStatus("Glass opacity", "88%", 4);
+            manager.Render();
+            Pump(40);
+            var window = Field<McpToastWindow>(manager, "_window");
+            if (window == null)
+                throw new Exception("Preview status card was not created.");
+            var cardId = window.CardId;
+            var width = window.ActualWidth;
+            var height = window.ActualHeight;
+            var glassBody = Field<Border>(window, "_glassBody");
+            var root = Field<Border>(window, "_root");
+            var toolText = Field<TextBlock>(window, "_toolText");
+
+            byte MidAlpha(Border body) => ((LinearGradientBrush)body.Background).GradientStops[1].Color.A;
+            var alpha88 = MidAlpha(glassBody);
+
+            // Dragging updates both opacity and status body in place (same HWND & CardId, zero flicker).
+            opacity = 70;
+            manager.ApplyGlassOpacity();
+            if (!activity.UpdateVisibleStatus("Glass opacity", "70%", 4))
+                throw new Exception("UpdateVisibleStatus did not update the visible preview card.");
+            manager.Render();
+            Pump(40);
+            var sameWindow = Field<McpToastWindow>(manager, "_window");
+            var alpha70 = MidAlpha(glassBody);
+            if (!ReferenceEquals(window, sameWindow) || sameWindow.CardId != cardId)
+                throw new Exception("Live opacity preview recreated the toast window instead of updating in place.");
+            if (alpha70 >= alpha88 || root.Opacity != 1 || toolText.Opacity != 1)
+                throw new Exception($"70% glass must lower only background alpha ({alpha70} vs {alpha88}) while keeping text crisp.");
+            if (Math.Abs(window.ActualWidth - width) > 0.1 || Math.Abs(window.ActualHeight - height) > 0.1)
+                throw new Exception("Changing glass opacity resized the toast card.");
+
+            opacity = 100;
+            manager.ApplyGlassOpacity();
+            var alpha100 = MidAlpha(glassBody);
+            if (alpha100 != 255)
+                throw new Exception($"100% opacity must render fully opaque glass (got alpha {alpha100}).");
+
+            // Switching to an activity card must not be overwritten by UpdateVisibleStatus; RearmVisible keeps it open.
+            manager.DismissAllImmediate();
+            activity.RecordResult("List Rooms", "Done", true, null, true);
+            manager.Render();
+            Pump(40);
+            var activityWindow = Field<McpToastWindow>(manager, "_window");
+            var activityGlass = Field<Border>(activityWindow, "_glassBody");
+            if (activity.UpdateVisibleStatus("Glass opacity", "76%", 4))
+                throw new Exception("UpdateVisibleStatus must never overwrite an open activity card.");
+            activity.RearmVisible();
+            opacity = 76;
+            manager.ApplyGlassOpacity();
+            if (!ReferenceEquals(activityWindow, Field<McpToastWindow>(manager, "_window")) || MidAlpha(activityGlass) >= alpha88)
+                throw new Exception("Live opacity change on an open activity card must update its glass background in place.");
+        }
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        Console.WriteLine("PASS: 70-100% glass opacity scales only background alpha, previews live in place without flicker, and preserves activity cards");
     }
 
     private static void RaisePointer(McpToastWindow window, RoutedEvent kind)

@@ -233,6 +233,53 @@ namespace RvtMcp.Plugin.Views.Settings
       <Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter Property='Background' Value='#DBEDFA'/></Trigger>
     </Style.Triggers>
   </Style>
+  <Style TargetType='Slider'>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRing}'/>
+    <Setter Property='Template'><Setter.Value>
+      <ControlTemplate TargetType='Slider'>
+        <Grid VerticalAlignment='Center' Height='22'>
+          <Border Height='4' CornerRadius='2' Background='#CBD5E1' VerticalAlignment='Center'/>
+          <Track x:Name='PART_Track' VerticalAlignment='Center'>
+            <Track.DecreaseRepeatButton>
+              <RepeatButton Command='Slider.DecreaseLarge' Focusable='False'>
+                <RepeatButton.Template>
+                  <ControlTemplate TargetType='RepeatButton'>
+                    <Border Height='4' CornerRadius='2' Background='#007ACC' VerticalAlignment='Center'/>
+                  </ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.DecreaseRepeatButton>
+            <Track.IncreaseRepeatButton>
+              <RepeatButton Command='Slider.IncreaseLarge' Focusable='False'>
+                <RepeatButton.Template>
+                  <ControlTemplate TargetType='RepeatButton'>
+                    <Border Height='16' Background='Transparent'/>
+                  </ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.IncreaseRepeatButton>
+            <Track.Thumb>
+              <Thumb Width='16' Height='16' Focusable='False'>
+                <Thumb.Template>
+                  <ControlTemplate TargetType='Thumb'>
+                    <Ellipse x:Name='Knob' Fill='White' Stroke='#007ACC' StrokeThickness='2'/>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Knob' Property='Fill' Value='#F0F9FF'/></Trigger>
+                      <Trigger Property='IsDragging' Value='True'><Setter TargetName='Knob' Property='Fill' Value='#E0F2FE'/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
 </ResourceDictionary>";
     }
 }

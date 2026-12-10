@@ -56,6 +56,7 @@ namespace RvtMcp.Plugin
         public const bool DefaultShowBranding              = false;
         public const bool DefaultPersistSendCodeBodies     = false;
         public const int DefaultToastIdleSeconds           = PreferenceValues.DefaultToastIdleSeconds;
+        public const int DefaultToastOpacity               = PreferenceValues.DefaultToastOpacityPercent;
         public const int DefaultPersistSendCodeBodiesHours = PreferenceValues.DefaultJournalHours;
         public const int DefaultReportRetentionDays        = 30;
         public const int MaxReportRetentionDays            = 3650;
@@ -225,6 +226,10 @@ namespace RvtMcp.Plugin
         /// <summary>Idle duration for the single activity toast. Settings accepts 10, 20, 30, or 60 seconds.</summary>
         [JsonProperty("toastIdleSeconds")]
         public int? ToastIdleSeconds { get; set; }
+
+        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 88).</summary>
+        [JsonProperty("toastOpacity")]
+        public int? ToastOpacity { get; set; }
 
         [JsonProperty("persistSendCodeBodies")]
         public bool? PersistSendCodeBodies { get; set; }
@@ -402,9 +407,11 @@ namespace RvtMcp.Plugin
         [JsonIgnore]
         public ReportsWindowState ReportsWindowOrDefault => ReadReportsWindow(ReportsWindow);
         public int ToastIdleSecondsOrDefault      => NormalizeToastIdleSeconds(ToastIdleSeconds);
+        public int ToastOpacityOrDefault          => NormalizeToastOpacity(ToastOpacity);
         public int PersistSendCodeBodiesHoursOrDefault => NormalizePersistSendCodeBodiesHours(PersistSendCodeBodiesHours);
 
         public static int NormalizeToastIdleSeconds(int? seconds) => PreferenceValues.ToastIdleSeconds(seconds);
+        public static int NormalizeToastOpacity(int? percent) => PreferenceValues.ToastOpacityPercent(percent);
 
         public static int NormalizePersistSendCodeBodiesHours(int? hours) => PreferenceValues.JournalHours(hours);
 
@@ -1065,6 +1072,12 @@ namespace RvtMcp.Plugin
         public static bool TrySaveShowBranding(bool show, out string error, string configFilePath = null)
         {
             return TryUpdateConfig(configFilePath, root => root["showBranding"] = show, out error);
+        }
+
+        public static bool TrySaveToastOpacity(int percent, out string error, string configFilePath = null)
+        {
+            var normalized = NormalizeToastOpacity(percent);
+            return TryUpdateConfig(configFilePath, root => root["toastOpacity"] = normalized, out error);
         }
 
         /// <summary>Saves the pause date, or removes the key when <paramref name="date"/> is null.</summary>

@@ -83,6 +83,38 @@ namespace RvtMcp.Tests
             Assert.False(loaded.HasOffset);
         }
 
+        [Theory]
+        [InlineData(null, 88)]
+        [InlineData(0, 70)]
+        [InlineData(50, 70)]
+        [InlineData(70, 70)]
+        [InlineData(71, 72)]
+        [InlineData(88, 88)]
+        [InlineData(99, 100)]
+        [InlineData(100, 100)]
+        [InlineData(150, 100)]
+        public void Toast_opacity_clamps_and_snaps_to_2_percent_steps(int? raw, int expected)
+        {
+            Assert.Equal(expected, PreferenceValues.ToastOpacityPercent(raw));
+            Assert.Equal(expected, RvtMcpConfig.NormalizeToastOpacity(raw));
+        }
+
+        [Fact]
+        public void Saved_toast_opacity_round_trips_and_preserves_other_preferences()
+        {
+            Directory.CreateDirectory(_directory);
+            File.WriteAllText(ConfigPath, "{\"enableToast\":true,\"showBranding\":true,\"custom\":7}");
+
+            Assert.True(RvtMcpConfig.TrySaveToastOpacity(76, out var error, ConfigPath), error);
+            var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath);
+            Assert.Equal(76, loaded.ToastOpacityOrDefault);
+            Assert.True(loaded.ShowBrandingOrDefault);
+
+            var raw = JObject.Parse(File.ReadAllText(ConfigPath));
+            Assert.Equal(76, raw.Value<int>("toastOpacity"));
+            Assert.Equal(7, raw.Value<int>("custom"));
+        }
+
         [Fact]
         public void Saving_reports_invalid_config_without_overwriting_it()
         {
