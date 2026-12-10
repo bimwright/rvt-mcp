@@ -36,6 +36,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly Func<bool, bool> _setPaused;
         private double _compactHeight;
         private bool _growUp;
+        private ToastBounds? _dragWorkArea;
 
         /// <param name="isFrameUsable">
         /// Returns whether the owner frame can display an activity card. The callback is
@@ -189,6 +190,7 @@ namespace RvtMcp.Plugin.Views.Toast
             EnsureDispatcher();
 
             _timer.Stop();
+            _dragWorkArea = null;
             var window = _window;
             _window = null; // Ignore the close callback from this forced close.
 
@@ -290,6 +292,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _compactHeight = surface.DesiredSize.Height;
             _growUp = _positionOptions().Bottom;
             window.PrepareExpansion = extra => PrepareExpansion(window, extra);
+            window.DragStarted = () => _dragWorkArea = GetGeometry().Item2;
             window.ConstrainDrag = point => ConstrainDrag(window, point);
             window.DragCompleted = point => SaveDrag(window, point);
             window.SizeChanged += OnWindowSizeChanged;
@@ -350,6 +353,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 return;
 
             window.SizeChanged -= OnWindowSizeChanged;
+            _dragWorkArea = null;
             _window = null;
             _aggregator.CardClosed(cardId);
             StopTimerIfNoWindow();
@@ -386,6 +390,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 return;
 
             _window = null;
+            _dragWorkArea = null;
             window.SizeChanged -= OnWindowSizeChanged;
             try { window.CloseImmediate(); }
             catch { }
@@ -398,13 +403,10 @@ namespace RvtMcp.Plugin.Views.Toast
             if (_window == null || _window.CardId != cardId)
                 return;
 
-            // Opening History is intentionally supplied by the host, because App.Instance
-            // lives in each Revit-year shell and is absent from the WPF harness.
+            // Opening History/Reports is supplied by the host; clicking keeps the card open
+            // so accidental clicks near the drag zone never hide live progress (only × or idle dismisses).
             try { _onClick?.Invoke(cardId); }
             catch { }
-
-            if (_aggregator.Dismiss(cardId))
-                Render();
         }
 
         private void EnsureTimer()
@@ -511,12 +513,14 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private Point ConstrainDrag(McpToastWindow window, Point point)
         {
-            var bounds = ToastPlacement.Clamp(new ToastBounds(point.X, point.Y, WindowWidth(window), WindowHeight(window)), GetGeometry().Item2);
+            var work = _dragWorkArea ?? GetGeometry().Item2;
+            var bounds = ToastPlacement.Clamp(new ToastBounds(point.X, point.Y, WindowWidth(window), WindowHeight(window)), work);
             return new Point(bounds.Left, bounds.Top);
         }
 
         private void SaveDrag(McpToastWindow window, Point point)
         {
+            _dragWorkArea = null;
             if (!ReferenceEquals(window, _window))
                 return;
             var options = _positionOptions();

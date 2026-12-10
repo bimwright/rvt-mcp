@@ -22,6 +22,8 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         private readonly object _lock = new object();
+        private readonly object _positionSaveLock = new object();
+        private int _positionSaveGeneration;
         private Thread _thread;
         private volatile Dispatcher _dispatcher;
         private volatile McpToastManager _manager;
@@ -57,11 +59,21 @@ namespace RvtMcp.Plugin.Views.Toast
         private void SaveDraggedPosition(ToastPositionOptions options)
         {
             _positionOptions = options;
-            string error;
-            var saved = RvtMcpConfig.TrySaveToastPosition(options, out error);
-            if (!saved)
-                App.DebugLog("Toast position save failed: " + error);
-            PositionSaved?.Invoke(saved);
+            var generation = Interlocked.Increment(ref _positionSaveGeneration);
+            // Persist off the WPF dispatcher thread so dropping the card never stalls hover/glass animations.
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                lock (_positionSaveLock)
+                {
+                    if (generation != Volatile.Read(ref _positionSaveGeneration))
+                        return;
+                    string error;
+                    var saved = RvtMcpConfig.TrySaveToastPosition(options, out error);
+                    if (!saved)
+                        App.DebugLog("Toast position save failed: " + error);
+                    PositionSaved?.Invoke(saved);
+                }
+            });
         }
 
         /// <summary>

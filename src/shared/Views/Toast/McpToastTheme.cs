@@ -310,6 +310,7 @@ namespace RvtMcp.Plugin.Views.Toast
         public const double OuterCornerRadius = RestingOuterCornerRadius;
         public const double InnerCornerRadius = RestingInnerCornerRadius;
         public const double RimThickness = 1.5;
+        public const double MiniPillCornerRadius = 10.0;
         public const double DockCornerRadius = 10.0;
         public const double DockLensCornerRadius = 7.5;
         public const double SectionCornerRadius = 10.0;

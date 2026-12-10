@@ -58,6 +58,9 @@ namespace RvtMcp.Plugin.Views.Toast
         private const int GwlExStyle = -20;
         private const long WsExNoActivate = 0x08000000L;
         private const long WsExToolWindow = 0x00000080L;
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoZOrder = 0x0004;
+        private const uint SwpNoActivate = 0x0010;
 
         private static readonly Geometry SuccessIconGeometry = ParseFrozenGeometry("M 2.4,7.3 L 5.8,10.6 L 11.8,3.6");
         private static readonly Geometry FailureIconGeometry = ParseFrozenGeometry("M 3.2,3.2 L 10.8,10.8 M 10.8,3.2 L 3.2,10.8");
@@ -214,6 +217,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _growUp;
         private bool _dragPending;
         private bool _dragStarted;
+        private bool _suppressNextClick;
         private Point _dragPointerStart;
         private Point _dragWindowStart;
         private int _positionGeneration;
@@ -221,6 +225,7 @@ namespace RvtMcp.Plugin.Views.Toast
         internal bool HasExpandedRows => _islandExpanded || _detailsRevealed || _thumbnailShown;
         internal bool IsPositionAnimating { get; private set; }
         internal Action<double> PrepareExpansion { get; set; }
+        internal Action DragStarted { get; set; }
         internal Func<Point, Point> ConstrainDrag { get; set; }
         internal Action<Point> DragCompleted { get; set; }
 
@@ -466,29 +471,28 @@ namespace RvtMcp.Plugin.Views.Toast
             DockPanel.SetDock(closeHost, Dock.Right);
             header.Children.Add(closeHost);
 
-            // Resting live compact count pill (fades out cleanly as the 3-column dock opens on hover).
+            // Resting compact 3-dot count chip (green / red / blue) with explicit radius <= height/2
+            // so WPF draws a flat-edged stadium pill rather than an ellipse.
             _miniSuccessDot = CreateMiniDot(_palette.DotSuccess);
             _miniSuccessText = CreateMiniCountText(_palette.Text);
             _miniFailDot = CreateMiniDot(_palette.DotError);
-            _miniFailText = CreateMiniCountText(_palette.Error);
+            _miniFailText = CreateMiniCountText(_palette.TextSecondary);
             _miniFailGroup = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed
+                VerticalAlignment = VerticalAlignment.Center
             };
             _miniFailGroup.Children.Add(_miniFailDot);
             _miniFailGroup.Children.Add(_miniFailText);
 
             _miniCaptureDot = CreateMiniDot(_palette.DotCapture);
-            _miniCaptureText = CreateMiniCountText(_palette.Text);
+            _miniCaptureText = CreateMiniCountText(_palette.TextSecondary);
             _miniCaptureGroup = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed
+                VerticalAlignment = VerticalAlignment.Center
             };
             _miniCaptureGroup.Children.Add(_miniCaptureDot);
             _miniCaptureGroup.Children.Add(_miniCaptureText);
@@ -505,9 +509,10 @@ namespace RvtMcp.Plugin.Views.Toast
 
             _miniPill = new Border
             {
+                Height = 20,
                 Margin = new Thickness(6, 0, 5, 0),
-                Padding = new Thickness(7, 2.5, 7, 2.5),
-                CornerRadius = new CornerRadius(999),
+                Padding = new Thickness(7, 0, 7, 0),
+                CornerRadius = new CornerRadius(McpToastTheme.MiniPillCornerRadius),
                 Background = _palette.MiniPillBackground,
                 BorderBrush = _palette.MiniPillBorder,
                 BorderThickness = new Thickness(1),
@@ -531,9 +536,10 @@ namespace RvtMcp.Plugin.Views.Toast
             Typography.SetNumeralAlignment(_bodyText, FontNumeralAlignment.Tabular);
             _miniStatusPill = new Border
             {
+                Height = 20,
                 Margin = new Thickness(6, 0, 5, 0),
-                Padding = new Thickness(8, 2.5, 8, 2.5),
-                CornerRadius = new CornerRadius(999),
+                Padding = new Thickness(8, 0, 8, 0),
+                CornerRadius = new CornerRadius(McpToastTheme.MiniPillCornerRadius),
                 Background = _palette.MiniPillBackground,
                 BorderBrush = _palette.MiniPillBorder,
                 BorderThickness = new Thickness(1),
@@ -796,7 +802,7 @@ namespace RvtMcp.Plugin.Views.Toast
             // real movement while the pointer remains inside is the hover.
             _mouseMoveHandler = (_, e) =>
             {
-                if (!_brandPointerOver)
+                if (_dragPending || !_brandPointerOver)
                     return;
                 if (_brandPointerMoved)
                     UpdateCursorSpotlight(e.GetPosition(_root));
@@ -826,6 +832,12 @@ namespace RvtMcp.Plugin.Views.Toast
             {
                 if (e.Handled)
                     return;
+                if (_suppressNextClick)
+                {
+                    _suppressNextClick = false;
+                    e.Handled = true;
+                    return;
+                }
                 if (e.OriginalSource is Border activityCloseBorder && activityCloseBorder == closeHost)
                     return;
                 if (_isClosing)
@@ -903,15 +915,42 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             if (double.IsNaN(top) || double.IsInfinity(top) || double.IsNaN(left) || double.IsInfinity(left)) return;
             ++_positionGeneration;
-            IsPositionAnimating = false;
-            BeginAnimation(TopProperty, null);
-            BeginAnimation(LeftProperty, null);
+            if (IsPositionAnimating || HasAnimatedProperties)
+            {
+                IsPositionAnimating = false;
+                BeginAnimation(TopProperty, null);
+                BeginAnimation(LeftProperty, null);
+            }
+            Top = top;
+            Left = left;
+        }
+
+        /// <summary>
+        /// Moves the layered HWND in one atomic Win32 SetWindowPos call during dragging (skipping sub-pixel jitter)
+        /// so 1000 Hz mouse packets do not trigger dual Top+Left relayouts or stutter glass effects.
+        /// </summary>
+        private void MoveWindowDuringDrag(double top, double left)
+        {
+            if (double.IsNaN(top) || double.IsInfinity(top) || double.IsNaN(left) || double.IsInfinity(left))
+                return;
+            if (Math.Abs(Top - top) < 0.5 && Math.Abs(Left - left) < 0.5)
+                return;
+            var hwnd = new WindowInteropHelper(this).Handle;
+            var source = hwnd != IntPtr.Zero ? PresentationSource.FromVisual(this) : null;
+            if (hwnd != IntPtr.Zero && source?.CompositionTarget != null)
+            {
+                var device = source.CompositionTarget.TransformToDevice.Transform(new Point(left, top));
+                if (SetWindowPos(hwnd, IntPtr.Zero, (int)Math.Round(device.X), (int)Math.Round(device.Y), 0, 0,
+                    SwpNoSize | SwpNoZOrder | SwpNoActivate))
+                    return;
+            }
             Top = top;
             Left = left;
         }
 
         private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
         {
+            _suppressNextClick = false;
             if (!_dragEnabled || _isClosing || IsWithin(e.OriginalSource as DependencyObject, _closeHost)) return;
             BeginHeaderDrag(_cursorPosition());
             if (_dragPending) e.Handled = true;
@@ -936,8 +975,11 @@ namespace RvtMcp.Plugin.Views.Toast
             if (!CaptureMouse()) return;
             _dragPending = true;
             _dragStarted = false;
+            _suppressNextClick = false;
+            SetSpotlightVisible(false);
             CancelDetailsRevealTimer();
             CancelDetailsHideTimer();
+            DragStarted?.Invoke();
             _activityPointerEntered?.Invoke(CardId);
         }
 
@@ -957,14 +999,19 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (!ToastPlacement.DragThreshold(delta.X, delta.Y,
                     SystemParameters.MinimumHorizontalDragDistance, SystemParameters.MinimumVerticalDragDistance)) return;
                 _dragStarted = true;
+                _suppressNextClick = true;
+                var beforeHeight = ActualHeight;
                 HideDetails(immediate: true);
                 HideBrand(immediate: true);
                 HidePid(immediate: true);
                 UpdateLayout();
+                // Keep a bottom-anchored Dynamic Island glued under the pointer when its expanded rows collapse.
+                if (_growUp && beforeHeight > 0 && ActualHeight > 0 && Math.Abs(beforeHeight - ActualHeight) > 0.5)
+                    _dragWindowStart = new Point(_dragWindowStart.X, _dragWindowStart.Y + (beforeHeight - ActualHeight));
             }
             var point = new Point(_dragWindowStart.X + delta.X, _dragWindowStart.Y + delta.Y);
             if (ConstrainDrag != null) point = ConstrainDrag(point);
-            SetPosition(point.Y, point.X);
+            MoveWindowDuringDrag(point.Y, point.X);
         }
 
         private void OnDragMouseMove(object sender, MouseEventArgs e)
@@ -980,6 +1027,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (!_dragPending) return false;
             var dragged = _dragStarted;
             _dragPending = _dragStarted = false;
+            if (dragged) _suppressNextClick = true;
             if (IsMouseCaptured) ReleaseMouseCapture();
             if (dragged) DragCompleted?.Invoke(new Point(Left, Top));
             ReconcileDragPointer();
@@ -994,6 +1042,7 @@ namespace RvtMcp.Plugin.Views.Toast
         internal void CancelHeaderDrag()
         {
             if (!_dragPending) return;
+            if (_dragStarted) _suppressNextClick = true;
             _dragPending = _dragStarted = false;
             if (IsMouseCaptured) ReleaseMouseCapture();
             ReconcileDragPointer();
@@ -1106,11 +1155,11 @@ namespace RvtMcp.Plugin.Views.Toast
             _miniPill.Background = p.MiniPillBackground;
             _miniPill.BorderBrush = p.MiniPillBorder;
             _miniSuccessDot.Background = p.DotSuccess;
-            _miniSuccessText.Foreground = p.Text;
+            _miniSuccessText.Foreground = _card.Succeeded > 0 ? p.Text : p.TextSecondary;
             _miniFailDot.Background = p.DotError;
-            _miniFailText.Foreground = p.Error;
+            _miniFailText.Foreground = _card.Failed > 0 ? p.Error : p.TextSecondary;
             _miniCaptureDot.Background = p.DotCapture;
-            _miniCaptureText.Foreground = p.Text;
+            _miniCaptureText.Foreground = _card.Images > 0 ? p.Text : p.TextSecondary;
             _miniStatusPill.Background = p.MiniPillBackground;
             _miniStatusPill.BorderBrush = p.MiniPillBorder;
 
@@ -2108,10 +2157,11 @@ namespace RvtMcp.Plugin.Views.Toast
             else
             {
                 _miniSuccessText.Text = _card.Succeeded.ToString();
+                _miniSuccessText.Foreground = _card.Succeeded > 0 ? _palette.Text : _palette.TextSecondary;
                 _miniFailText.Text = _card.Failed.ToString();
-                _miniFailGroup.Visibility = _card.Failed > 0 ? Visibility.Visible : Visibility.Collapsed;
+                _miniFailText.Foreground = _card.Failed > 0 ? _palette.Error : _palette.TextSecondary;
                 _miniCaptureText.Text = _card.Images.ToString();
-                _miniCaptureGroup.Visibility = _card.Images > 0 && _card.Failed == 0 ? Visibility.Visible : Visibility.Collapsed;
+                _miniCaptureText.Foreground = _card.Images > 0 ? _palette.Text : _palette.TextSecondary;
 
                 var targetColumn = _activeDockColumn;
                 if (!_hasRenderedSnapshot)
@@ -2405,6 +2455,7 @@ namespace RvtMcp.Plugin.Views.Toast
             PreviewMouseLeftButtonUp -= OnDragMouseUp;
             LostMouseCapture -= OnDragCaptureLost;
             PrepareExpansion = null;
+            DragStarted = null;
             ConstrainDrag = null;
             DragCompleted = null;
             BeginAnimation(TopProperty, null);
@@ -2532,6 +2583,9 @@ namespace RvtMcp.Plugin.Views.Toast
 
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT point);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT

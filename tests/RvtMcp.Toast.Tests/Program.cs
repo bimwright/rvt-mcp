@@ -188,6 +188,14 @@ internal static class Program
                     throw new Exception("The primary line must name the latest tool.");
                 if (identityRow.Height != 0 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
                     throw new Exception("Resting Dynamic Island must stay a 1-row pill with mini count badge until hover.");
+                if (miniPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
+                    || miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
+                    || miniPill.CornerRadius.TopLeft > miniPill.Height / 2.0 + 0.01)
+                    throw new Exception("Mini count pills must use radius <= height/2 (flat-edged stadium pill, never CornerRadius 999 oval).");
+                var miniFailGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniFailGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var miniCaptureGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniCaptureGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                if (miniFailGroup.Visibility != Visibility.Visible || miniCaptureGroup.Visibility != Visibility.Visible)
+                    throw new Exception("Compact mini count pill must show all three green/red/blue status dots together.");
                 if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null)
                     throw new Exception("Activity counter dock must stay laid out for hover expansion without tooltips.");
                 var thumbnail = (Border)grid.Children[3];
@@ -488,7 +496,7 @@ internal static class Program
             window.Show();
             window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
             Pump();
-            if (BrandRow(window).Visibility != Visibility.Hidden)
+            if (BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("A stationary pointer must not reveal the wordmark.");
         }
         finally { window.CloseImmediate(); }
@@ -543,10 +551,10 @@ internal static class Program
 
             if (clicked != cardId)
                 throw new Exception("Clicking the card did not reach the host callback.");
-            if (Current(manager) != null)
-                throw new Exception("Clicking the card did not dismiss it.");
+            if (!ReferenceEquals(Current(manager), window))
+                throw new Exception("Clicking the card must keep the toast open (only × or idle dismisses it).");
 
-            Console.WriteLine("PASS: status card uses the shared slot and card click reaches the host callback");
+            Console.WriteLine("PASS: status card uses the shared slot, × dismisses, and card click reaches the host callback without hiding the toast");
         }
         finally
         {

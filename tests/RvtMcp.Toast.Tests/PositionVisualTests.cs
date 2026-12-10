@@ -226,10 +226,48 @@ internal static class PositionVisualTests
             for (var i = 0; i < 8 && slide.X <= 0; i++) Pump(20);
             if (slide.X <= 0) throw new Exception("Right-aligned toast must exit to right.");
             manager.DismissAllImmediate();
-            if (window.IsPositionAnimating || window.PrepareExpansion != null || window.ConstrainDrag != null)
+            if (window.IsPositionAnimating || window.PrepareExpansion != null || window.DragStarted != null
+                || window.ConstrainDrag != null)
                 throw new Exception("Forced close retained positioning callbacks/clocks.");
         }
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
+
+        // Regression: cached drag work-area avoids calling geometry on every MouseMove, and losing
+        // capture mid-drag suppresses the subsequent MouseLeftButtonUp so it never triggers ClickCommand.
+        var geometryCalls = 0;
+        var dragClicks = 0;
+        var dragActivity = Activity();
+        var dragManager = new McpToastManager(Dispatcher.CurrentDispatcher, dragActivity,
+            onClick: _ => dragClicks++, motionEnabled: () => false,
+            positionOptions: () => new ToastPositionOptions(dragEnabled: true),
+            geometry: () =>
+            {
+                geometryCalls++;
+                return Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800));
+            });
+        dragManager.Render();
+        var dragWindow = Window(dragManager);
+        Pump(30);
+        try
+        {
+            dragWindow.DragStarted?.Invoke();
+            var callsAfterStart = geometryCalls;
+            for (var i = 0; i < 20; i++)
+                dragWindow.ConstrainDrag?.Invoke(new Point(150 + i * 5, 150 + i * 3));
+            if (geometryCalls != callsAfterStart)
+                throw new Exception($"ConstrainDrag must use cached monitor work-area during drag (expected 0 extra geometry calls, got {geometryCalls - callsAfterStart}).");
+
+            // Simulate an active drag cancelled by LostMouseCapture: the next MouseLeftButtonUp must NOT fire ClickCommand.
+            var t = typeof(McpToastWindow);
+            t.GetField("_dragPending", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dragWindow, true);
+            t.GetField("_dragStarted", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dragWindow, true);
+            dragWindow.CancelHeaderDrag();
+            dragWindow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+            if (dragClicks != 0)
+                throw new Exception("Cancelled drag leaked into ClickCommand on MouseLeftButtonUp.");
+        }
+        finally { dragManager.DismissAllImmediate(); dragManager.Dispose(); }
     }
 
     private static ActivityAggregator Activity()
