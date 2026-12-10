@@ -217,7 +217,7 @@ namespace RvtMcp.Plugin
         [JsonProperty("toastVerticalAlign")]
         public JToken ToastVerticalAlign { get; set; }
 
-        /// <summary>Allow dragging the card by its title row. Off by default.</summary>
+        /// <summary>Allow dragging the card by its title row. On by default.</summary>
         [JsonProperty("toastDragEnabled")]
         public JToken ToastDragEnabled { get; set; }
 
