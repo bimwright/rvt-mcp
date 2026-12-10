@@ -646,6 +646,56 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         Assert.True(UserSkillStore.TryFind("existing-bep", out _));
     }
 
+    [Fact]
+    public void Served_user_skills_start_with_the_user_saved_notice_and_built_in_workflows_do_not()
+    {
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+        var saved = JObject.Parse(WorkflowGuideTools.SaveSkill("company-bep", "Company checklist.", "# Company BEP\n\n1. Check view naming."));
+        Assert.True(saved.Value<bool>("ok"));
+
+        var viaTool = WorkflowGuideTools.GetWorkflow("company-bep");
+        Assert.StartsWith(UserSkillStore.ServedNotice + "\n\n# Company BEP", viaTool, StringComparison.Ordinal);
+
+        Assert.True(UserSkillStore.TryFind("company-bep", out var record));
+        var enabled = ToolsetFilter.Resolve(ServerState.Config);
+        var (_, _, servedBody) = ParseMarkdownSkill(UserSkillStore.BuildServedSkillMarkdown(record, enabled, ServerState.Config));
+        Assert.StartsWith(UserSkillStore.ServedNotice, servedBody.TrimStart(), StringComparison.Ordinal);
+
+        // The stored file keeps only what the user saved.
+        Assert.DoesNotContain(UserSkillStore.ServedNotice, File.ReadAllText(record.FilePath), StringComparison.Ordinal);
+        Assert.DoesNotContain(UserSkillStore.ServedNotice, WorkflowGuideTools.GetWorkflow("change"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Disabled_user_skills_are_neither_listed_served_saved_nor_deleted_and_their_files_stay()
+    {
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+        var saved = JObject.Parse(WorkflowGuideTools.SaveSkill("company-bep", "Company checklist.", "# Company BEP"));
+        Assert.True(saved.Value<bool>("ok"));
+        var path = saved.Value<string>("path")!;
+
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableUserSkills = false };
+
+        var list = JObject.Parse(WorkflowGuideTools.GetWorkflow());
+        Assert.DoesNotContain(list["workflows"]!, w => w.Value<string>("source") == "user");
+        Assert.False(JObject.Parse(WorkflowGuideTools.GetWorkflow("company-bep")).Value<bool>("ok"));
+        Assert.Empty(UserSkillStore.ListAll());
+        Assert.False(UserSkillStore.TryFindBySkillUri("skill://company-bep/SKILL.md", out _));
+
+        var save = JObject.Parse(WorkflowGuideTools.SaveSkill("another", "d", "# Body"));
+        Assert.False(save.Value<bool>("ok"));
+        Assert.StartsWith("USER_SKILLS_DISABLED:", save.Value<string>("error"), StringComparison.Ordinal);
+
+        var delete = JObject.Parse(WorkflowGuideTools.DeleteSkill("company-bep"));
+        Assert.False(delete.Value<bool>("ok"));
+        Assert.StartsWith("USER_SKILLS_DISABLED:", delete.Value<string>("error"), StringComparison.Ordinal);
+        Assert.True(File.Exists(path));
+
+        // Turning them back on serves the untouched file again.
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+        Assert.True(UserSkillStore.TryFind("company-bep", out _));
+    }
+
     private static void CreateDirectoryJunction(string linkPath, string targetPath)
     {
         using var proc = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{targetPath}\"")
