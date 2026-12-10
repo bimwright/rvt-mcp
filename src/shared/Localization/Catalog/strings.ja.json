@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "実行履歴 · {count:n} 回",
+  "toast.activity.recent.one": "実行履歴 · 1 回",
   "toast.generic.fields": "フィールド: {count:n}",
   "toast.survey.partial": "調査: 未確認の範囲あり",
   "toast.survey.complete": "調査: 対応する確認を完了",

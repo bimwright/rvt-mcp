@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "Atividade · {count:n} chamadas",
+  "toast.activity.recent.one": "Atividade · 1 chamada",
   "toast.generic.fields": "Campos: {count:n}",
   "toast.survey.partial": "Análise: cobertura incompleta",
   "toast.survey.complete": "Análise: verificações compatíveis concluídas",

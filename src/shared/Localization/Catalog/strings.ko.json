@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "활동 · {count:n}회 호출",
+  "toast.activity.recent.one": "활동 · 1회 호출",
   "toast.generic.fields": "필드: {count:n}",
   "toast.survey.partial": "조사: 확인 범위 불완전",
   "toast.survey.complete": "조사: 지원되는 확인 완료",

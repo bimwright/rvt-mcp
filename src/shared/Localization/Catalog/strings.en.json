@@ -46,6 +46,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "Activity · {count:n} calls",
+  "toast.activity.recent.one": "Activity · 1 call",
   "toast.generic.fields": "Fields: {count:n}",
   "toast.survey.partial": "Survey: coverage incomplete",
   "toast.survey.complete": "Survey: supported checks complete",

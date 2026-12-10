@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "Aktivita · {count:n} volání",
+  "toast.activity.recent.one": "Aktivita · 1 volání",
   "toast.generic.fields": "Pole: {count:n}",
   "toast.survey.partial": "Průzkum: neúplné pokrytí",
   "toast.survey.complete": "Průzkum: podporované kontroly dokončeny",

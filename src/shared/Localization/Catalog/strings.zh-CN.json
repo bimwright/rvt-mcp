@@ -45,6 +45,7 @@
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",
   "toast.activity.recent": "活动 · {count:n} 次调用",
+  "toast.activity.recent.one": "活动 · 1 次调用",
   "toast.generic.fields": "字段：{count:n}",
   "toast.survey.partial": "调查：覆盖范围不完整",
   "toast.survey.complete": "调查：支持的检查已完成",
