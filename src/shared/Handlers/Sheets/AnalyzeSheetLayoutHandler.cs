@@ -181,6 +181,8 @@ namespace RvtMcp.Plugin.Handlers
                     overlapWidthMm = o.OverlapWidthMm,
                     overlapHeightMm = o.OverlapHeightMm
                 }).ToList(),
+                box_overlap_count = diagnostics.BoxOverlapCount,
+                box_overlaps_truncated = diagnostics.BoxOverlapsTruncated,
                 outside_titleblock = diagnostics.OutsideTitleBlock.Select(o => new
                 {
                     vpId = o.VpId,

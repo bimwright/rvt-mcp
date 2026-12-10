@@ -38,6 +38,9 @@ namespace RvtMcp.Plugin.Handlers
     public sealed class SheetLayoutDiagnosticsResult
     {
         public List<SheetBoxOverlap> BoxOverlaps { get; set; } = new List<SheetBoxOverlap>();
+        /// <summary>Every overlapping pair found; BoxOverlaps lists at most <see cref="SheetLayoutDiagnostics.MaxBoxOverlaps"/>.</summary>
+        public int BoxOverlapCount { get; set; }
+        public bool BoxOverlapsTruncated => BoxOverlapCount > BoxOverlaps.Count;
         public List<SheetOutsideTitleBlock> OutsideTitleBlock { get; set; } = new List<SheetOutsideTitleBlock>();
     }
 
@@ -48,6 +51,10 @@ namespace RvtMcp.Plugin.Handlers
     public static class SheetLayoutDiagnostics
     {
         public const double DefaultToleranceMm = 1.0;
+
+        // Pairs grow as n^2: 50 stacked viewports give 1,225 entries, enough to push one read past the
+        // response warning tiers. Count them all, list the first ones.
+        public const int MaxBoxOverlaps = 200;
 
         public static SheetLayoutDiagnosticsResult Analyze(
             SheetRect? titleBlockMm,
@@ -102,7 +109,7 @@ namespace RvtMcp.Plugin.Handlers
                     {
                         var roundedW = Math.Round(overlapW, 2);
                         var roundedH = Math.Round(overlapH, 2);
-                        if (roundedW > 0.0 && roundedH > 0.0)
+                        if (roundedW > 0.0 && roundedH > 0.0 && ++result.BoxOverlapCount <= MaxBoxOverlaps)
                         {
                             result.BoxOverlaps.Add(new SheetBoxOverlap
                             {
