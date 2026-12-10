@@ -35,6 +35,7 @@
     <Compile Include="../../src/shared/Infrastructure/HostHealthSnapshot.cs" Link="Shared/Infrastructure/HostHealthSnapshot.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleSortInput.cs" Link="Shared/Handlers/Schedules/ScheduleSortInput.cs" />
     <Compile Include="../../src/shared/Handlers/Workflows/CategoryCountSummary.cs" Link="Shared/Handlers/Workflows/CategoryCountSummary.cs" />
+    <Compile Include="../../src/shared/Handlers/Rooms/AutoRoomLimit.cs" Link="Shared/Handlers/Rooms/AutoRoomLimit.cs" />
     <Compile Include="../../src/shared/Handlers/Materials/MaterialAssignmentInput.cs" Link="Shared/Handlers/Materials/MaterialAssignmentInput.cs" />
     <Compile Include="../../src/shared/Handlers/Parameters/ParameterUpdateSummary.cs" Link="Shared/Handlers/Parameters/ParameterUpdateSummary.cs" />
     <Compile Include="../../src/shared/Handlers/Workflows/SheetSetInput.cs" Link="Shared/Handlers/Workflows/SheetSetInput.cs" />
