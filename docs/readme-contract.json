@@ -33,6 +33,7 @@
     "Tools",
     "Safety and Permissions",
     "Documentation",
+    "Feedback",
     "The bimwright Family",
     "License"
   ],
@@ -52,10 +53,10 @@
     "ipt-mcp",
     "bim-wiki"
   ],
-  "expectedTotalTools": 260,
-  "expectedStandardAllTools": 257,
-  "expectedDefaultTools": 63,
-  "expectedReadOnlyAllTools": 105,
+  "expectedTotalTools": 263,
+  "expectedStandardAllTools": 260,
+  "expectedDefaultTools": 66,
+  "expectedReadOnlyAllTools": 106,
   "serverCsproj": "src/server/RvtMcp.Server.csproj",
   "serverJson": "server.json",
   "serverInstructionsFile": "src/server/ServerInstructions.cs",

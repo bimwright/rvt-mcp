@@ -11,9 +11,9 @@
 
 Every tool except `revit_send_code_to_revit` declares explicit MCP permission hints. Transient selection, active-view, and zoom changes count as read-only; tools that can write files are excluded from read-only mode even when their default output is inline (agent reports are allowed because they only write per-user report data).
 
-- Full standard catalog (`--toolsets all`): **257 tools** (**260** with `--enable-adaptive-bake`).
-- Bare default (`query,create,view,meta`): **63 tools** (**37** read-only).
-- Full read-only mode (`--toolsets all --read-only`): **105 read-only tools** listed below.
+- Full standard catalog (`--toolsets all`): **260 tools** (**263** with `--enable-adaptive-bake`).
+- Bare default (`query,create,view,meta`): **66 tools** (**38** read-only).
+- Full read-only mode (`--toolsets all --read-only`): **106 read-only tools** listed below.
 
 `revit_send_code_to_revit`, `revit_run_baked_tool`, and `revit_report_task_result` must be called directly; `revit_batch_execute` rejects them. `revit_send_code_to_revit` carries no read-only annotations: keep it out of automatic approvals and confirm each arbitrary-code call.
 
@@ -85,6 +85,7 @@ Never approve the broad `mcp__rvt-mcp__*` wildcard because it permits model edit
       "mcp__rvt-mcp__revit_get_type_parameters",
       "mcp__rvt-mcp__revit_get_view_visibility",
       "mcp__rvt-mcp__revit_get_viewport_geometry",
+      "mcp__rvt-mcp__revit_get_workflow",
       "mcp__rvt-mcp__revit_health",
       "mcp__rvt-mcp__revit_list_areas",
       "mcp__rvt-mcp__revit_list_assemblies",

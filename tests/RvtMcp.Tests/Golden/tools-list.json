@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 257,
+  "tool_count": 260,
   "tools": [
     {
       "name": "revit_acquire_coordinates_from_link",
@@ -878,7 +878,7 @@
     },
     {
       "name": "revit_clash_detection",
-      "description_hash": "sha256:4e489c9b1f115d05828589b3e6f048d796b3bc8c33347e18b8308b9b0d0bae9c",
+      "description_hash": "sha256:97d94f70a0b2aadee394d4b2eb34bec85f33e410837811c46ec4d51f75999d0b",
       "inputSchema": {
         "properties": {
           "categoriesA": {
@@ -890,11 +890,11 @@
             "type": "String[]"
           },
           "maxPairs": {
-            "description": "",
+            "description": "Maximum element pairs to test (1-10000, default 1000; hard max 10000). Scope by viewId if total pairs exceed 10000.",
             "type": "Int32"
           },
           "maxResults": {
-            "description": "",
+            "description": "Maximum clash results to return (1-500, default 100; hard max 500).",
             "type": "Int32"
           },
           "strategy": {
@@ -3065,6 +3065,28 @@
       }
     },
     {
+      "name": "revit_delete_skill",
+      "description_hash": "sha256:07889cf33715060924f839f47bcc8d69b79be73b4a69cca0769f2825a106b959",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "description": "User skill name (e.g. company-bep) or skill URI (skill://company-bep/SKILL.md).",
+            "type": "String"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "revit_delete_view_template",
       "description_hash": "sha256:4013e3439fe6d9709357539f23cfebf6869d00a697f84b28ce15e46711adc3cd",
       "inputSchema": {
@@ -3818,7 +3840,7 @@
     },
     {
       "name": "revit_find_overlapping_elements",
-      "description_hash": "sha256:ddd551414122dbb76e4811c2dc1fd67e88b3be7e6b93e019cabd107d9eecadf2",
+      "description_hash": "sha256:4c5168fd50b4bfef3ec3341421d1928e40d33a295896e46c104203993e977d6b",
       "inputSchema": {
         "properties": {
           "category": {
@@ -3826,11 +3848,11 @@
             "type": "String"
           },
           "maxPairs": {
-            "description": "",
+            "description": "Maximum element pairs to test (1-10000, default 1000; hard max 10000). Scope by viewId on large models.",
             "type": "Int32"
           },
           "maxResults": {
-            "description": "",
+            "description": "Maximum overlapping results to return (1-500, default 100; hard max 500).",
             "type": "Int32"
           },
           "viewId": {
@@ -5087,6 +5109,26 @@
           "viewportIds": {
             "description": "",
             "type": "Int64[]"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "revit_get_workflow",
+      "description_hash": "sha256:405e9d33a56bfb6bbe41146708a2bad66ca68814a95af372e8c1acfe137c0255",
+      "inputSchema": {
+        "properties": {
+          "name": {
+            "description": "Workflow or user skill name (e.g. change, getting_started, company-bep, or skill://<name>/SKILL.md), or omit to list all.",
+            "type": "String"
           }
         },
         "required": [],
@@ -7144,6 +7186,46 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "revit_save_skill",
+      "description_hash": "sha256:abcc6fe3ba9cf403fc40cedef6359123598e6208c0e919734a61067979445472",
+      "inputSchema": {
+        "properties": {
+          "content": {
+            "description": "Markdown procedure body (<=96 KiB UTF-8). Declarative guidance only; server safety gates still apply.",
+            "type": "String"
+          },
+          "description": {
+            "description": "Short single-line description (<=500 chars) shown in skills/list and revit_get_workflow.",
+            "type": "String"
+          },
+          "name": {
+            "description": "Lowercase kebab-case skill name (1-64 chars, e.g. company-bep). Cannot match a built-in skill.",
+            "type": "String"
+          },
+          "overwrite": {
+            "description": "Set true to update an existing user skill; default false refuses overwriting an existing skill.",
+            "type": "Boolean"
+          },
+          "required_toolsets": {
+            "description": "Optional comma-separated required toolsets (e.g. 'sheets,annotation'). Omit if no extra toolsets are required.",
+            "type": "String"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "content"
         ],
         "type": "object"
       },

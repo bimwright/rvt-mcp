@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-versions"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-257%20tools-6C47FF" alt="MCP 257 tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,9 +32,9 @@
 | Host application | Autodesk Revit 2022-2027 (Windows desktop; mm at tool boundary) |
 | Architecture | .NET 10 MCP stdio server + in-process per-year Revit add-in |
 | Local transport | Loopback TCP (2022-2024) and Named Pipe (2025-2027), token-authenticated |
-| Tool surface | 257 typed tools across 24 toolsets (260 with adaptive bake, 63 bare default) |
-| Safety controls | `--read-only` (105 tools), PID/document pinning, rollback-on-warning, atomic batching |
-| MCP protocol | MCP stdio (Tools, Prompts, Resources, permission hints, response budgets) |
+| Tool surface | 260 typed tools across 24 toolsets (263 with adaptive bake, 66 bare default) |
+| Safety controls | `--read-only` (106 tools), PID/document pinning, rollback-on-warning, atomic batching |
+| MCP protocol | MCP 2026-07-28 stdio (Tools, Tasks, Skills, Prompts, Resources, permission hints, response budgets) |
 | License | Apache-2.0 |
 
 ## Capabilities
@@ -133,7 +133,7 @@ Full Revit desktop only (Revit Viewer is not supported). Release Setup ZIPs pack
 | `query` | Yes | 17 | 17 | `revit_get_current_view_info`, `revit_ai_element_filter`, `revit_survey_change_impact` |
 | `create` | Yes | 0 | 7 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | Yes | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
-| `meta` | Yes | 17 | 28 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
+| `meta` | Yes | 18 | 31 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
 | `documents` | Optional | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | Optional | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | Optional | 0 | 1 | `revit_delete_element` |
@@ -155,16 +155,16 @@ Full Revit desktop only (Revit Viewer is not supported). Release Setup ZIPs pack
 | `structural` | Optional | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | Optional | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool` (+3 adaptive bake tools) |
 
-Bare startup registers **63** tools (37 read-only). `install.ps1` seeds `"toolsets": ["all"]` for **257** standard tools (105 read-only), or **260** with `--enable-adaptive-bake` (+3 suggestion tools). Complete catalog: [docs/tools.md](docs/tools.md) | Prompts and workflows: [docs/workflows.md](docs/workflows.md).
+Bare startup registers **66** tools (38 read-only). `install.ps1` seeds `"toolsets": ["all"]` for **260** standard tools (106 read-only), or **263** with `--enable-adaptive-bake` (+3 suggestion tools). Complete catalog: [docs/tools.md](docs/tools.md) | Prompts and workflows: [docs/workflows.md](docs/workflows.md).
 
 ## Safety and Permissions
 
 - Local-only loopback transport authenticated by a per-session random token.
 - Explicit PID and active-document confirmation required before writes (`revit_switch_target`).
 - Unapproved Revit warnings and errors roll back by default and log to the local failure ledger ([docs/controlled-failures.md](docs/controlled-failures.md)).
-- `--read-only` strips all write, file-export, and code-execution tools at registration time (105 read-only tools across all toolsets).
+- `--read-only` strips all write, file-export, and code-execution tools at registration time (106 read-only tools across all toolsets).
 - `revit_send_code_to_revit` runs full-trust C# inside Revit; disable with `--disable-send-code` or `--read-only` when not needed.
-- Never approve broad `mcp__rvt-mcp__*` wildcards; use the test-verified 105-tool read-only allowlist in [docs/safety.md](docs/safety.md).
+- Never approve broad `mcp__rvt-mcp__*` wildcards; use the test-verified 106-tool read-only allowlist in [docs/safety.md](docs/safety.md).
 - Detailed security, multi-instance targeting, response budgets, and opt-in logging: [docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md).
 
 ## Documentation
@@ -175,14 +175,18 @@ Bare startup registers **63** tools (37 read-only). `install.ps1` seeds `"toolse
 | [AGENTS.md](AGENTS.md) | Agent installation and operating instructions |
 | [docs/install.md](docs/install.md) | Setup ZIP, upgrades, uninstall, NuGet, Claude Desktop MCPB, build from source |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Configuration for Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Full reference for all 260 built-in MCP tools across 24 toolsets |
+| [docs/tools.md](docs/tools.md) | Full reference for all 263 built-in MCP tools across 24 toolsets |
 | [docs/configuration.md](docs/configuration.md) | CLI flags, environment variables, JSON config, response budgets, log retention |
-| [docs/safety.md](docs/safety.md) | Target/document pinning, 105-tool read-only allowlist, permissions, C# scripting, health |
+| [docs/safety.md](docs/safety.md) | Target/document pinning, 106-tool read-only allowlist, permissions, C# scripting, health |
 | [docs/host-ui.md](docs/host-ui.md) | Ribbon controls, activity toasts, History, Issues, Reports window, 15 UI languages |
 | [docs/workflows.md](docs/workflows.md) | Built-in MCP prompts, safe edit loop, domain guides, and smoke checklist |
 | [docs/controlled-failures.md](docs/controlled-failures.md) | Warning policy, advisory Issues, native dialog decisions, pending-operation recovery |
 | [docs/send-code.md](docs/send-code.md) | `revit_send_code_to_revit` structured inputs, helper modules, failure handling |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
+
+## Feedback
+
+Problems or feedback: https://bimwright.dev/feedback
 
 ## The bimwright Family
 
