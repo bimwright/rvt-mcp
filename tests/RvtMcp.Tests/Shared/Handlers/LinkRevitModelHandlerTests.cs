@@ -10,7 +10,7 @@ namespace RvtMcp.Tests;
 public class LinkRevitModelHandlerTests : IDisposable
 {
     private static readonly Lazy<Func<string, JObject>> Probe = new(() => HandlerProbe.Compile(Seam,
-        new[] { "src/shared/Handlers/Links/LinkRevitModelHandler.cs", "src/shared/Infrastructure/RevitCompat.cs" }));
+        new[] { "src/shared/Handlers/Links/LinkRevitModelHandler.cs", "src/shared/Handlers/Links/LinkPaths.cs", "src/shared/Infrastructure/RevitCompat.cs" }));
 
     private readonly string _file = Path.Combine(Path.GetTempPath(), "rvtmcp-link-" + Guid.NewGuid().ToString("N") + ".rvt");
 
@@ -28,6 +28,22 @@ public class LinkRevitModelHandlerTests : IDisposable
         Assert.Equal(0, result.Value<int>("instancesCreated"));
     }
 
+    // Live Revit 2027 (2026-12-10): the Snowdon samples link each other relatively, so the stored path is only the
+    // file name and the old comparison never matched; Revit's bare error came back again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Relative_link_of_the_file_is_found_through_its_absolute_path(bool reuse)
+    {
+        var result = Probe.Value(new JObject { ["path"] = _file, ["reuse"] = reuse, ["relative"] = true }.ToString());
+        Assert.Equal(reuse, result.Value<bool>("success"));
+        Assert.Equal(0, result.Value<int>("typesCreated"));
+        if (reuse)
+            Assert.Equal(40, result["data"]!.Value<long>("link_type_id"));
+        else
+            Assert.StartsWith("This file is already linked (link type 40).", result.Value<string>("error"));
+    }
+
     [Fact]
     public void Reuse_places_another_instance_of_the_existing_type()
     {
@@ -38,7 +54,8 @@ public class LinkRevitModelHandlerTests : IDisposable
         Assert.Equal(1, result.Value<int>("instancesCreated"));
     }
 
-    // The document holds one link type (40) whose external reference is the requested file.
+    // The document holds one link type (40) whose external reference is the requested file, stored as the full
+    // path or, with "relative", as the file name only (GetAbsolutePath still answers the full path).
     private const string Seam = """
 using System;
 using System.Collections;
@@ -55,9 +72,10 @@ namespace Autodesk.Revit.DB {
  public class Element { public ElementId Id; }
  public class ModelPath { public string Path; }
  public static class ModelPathUtils { public static ModelPath ConvertUserVisiblePathToModelPath(string p)=>new ModelPath{Path=p}; public static string ConvertModelPathToUserVisiblePath(ModelPath m)=>m.Path; }
- public class ExternalFileReference { public ModelPath P; public ModelPath GetPath()=>P; }
+ public class ExternalFileReference { public ModelPath P, A; public ModelPath GetPath()=>P; public ModelPath GetAbsolutePath()=>A; }
  public static class ExternalFileUtils { public static Dictionary<int,string> Paths=new Dictionary<int,string>();
-  public static ExternalFileReference GetExternalFileReference(Document d, ElementId id)=>Paths.TryGetValue(id.IntegerValue,out var p)?new ExternalFileReference{P=new ModelPath{Path=p}}:null; }
+  public static Dictionary<int,string> AbsolutePaths=new Dictionary<int,string>();
+  public static ExternalFileReference GetExternalFileReference(Document d, ElementId id)=>Paths.TryGetValue(id.IntegerValue,out var p)?new ExternalFileReference{P=new ModelPath{Path=p},A=new ModelPath{Path=AbsolutePaths[id.IntegerValue]}}:null; }
  public class RevitLinkOptions { public RevitLinkOptions(bool relative){} }
  public class LinkLoadResult { public ElementId ElementId; }
  public class RevitLinkType : Element { public static int Created; public static LinkLoadResult Create(Document d, ModelPath p, RevitLinkOptions o){Created++;return new LinkLoadResult{ElementId=new ElementId(41)};} }
@@ -80,7 +98,8 @@ public static class Probe {
  public static string Run(string scenario){
   var input=JObject.Parse(scenario); var path=System.IO.Path.GetFullPath(input.Value<string>("path"));
   RevitLinkType.Created=0; RevitLinkInstance.Created=0;
-  var doc=new Document(); doc.Elements.Add(new RevitLinkType{Id=new ElementId(40)}); ExternalFileUtils.Paths[40]=path;
+  var doc=new Document(); doc.Elements.Add(new RevitLinkType{Id=new ElementId(40)});
+  ExternalFileUtils.Paths[40]=input.Value<bool>("relative")?System.IO.Path.GetFileName(path):path; ExternalFileUtils.AbsolutePaths[40]=path;
   var request=new JObject{["path"]=path,["reuse_existing_type"]=input.Value<bool>("reuse")};
   var result=new RvtMcp.Plugin.Handlers.LinkRevitModelHandler().Execute(new UIApplication{ActiveUIDocument=new UIDocument{Document=doc}},request.ToString());
   return JsonConvert.SerializeObject(new{success=result.Success,error=result.Error,data=result.Data,typesCreated=RevitLinkType.Created,instancesCreated=RevitLinkInstance.Created});

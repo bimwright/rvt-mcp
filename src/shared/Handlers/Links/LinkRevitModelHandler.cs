@@ -119,8 +119,7 @@ namespace RvtMcp.Plugin.Handlers
                         var extRef = ExternalFileUtils.GetExternalFileReference(doc, type.Id);
                         if (extRef != null)
                         {
-                            var existingPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(extRef.GetPath());
-                            if (existingPath.Equals(canonicalPath, StringComparison.OrdinalIgnoreCase))
+                            if (LinkPaths.Absolute(extRef).Equals(canonicalPath, StringComparison.OrdinalIgnoreCase))
                             {
                                 if (!reuseExistingType)
                                 {
