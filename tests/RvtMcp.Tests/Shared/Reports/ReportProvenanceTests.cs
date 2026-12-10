@@ -66,6 +66,15 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Throws<ReportCaptureException>(() => Submit(A, "bad", own, bad));
             Assert.Equal(new long[] { 1 }, Added(Submit(A, "valid", own)));
         }
+        [Fact] public void Unavailable_call_says_whether_it_is_unknown_here_or_from_another_session()
+        {
+            var own = Push(A, 1); var foreign = Push(B, 2); var elsewhere = Guid.NewGuid().ToString("N");
+            var unknown = Assert.Throws<ReportCaptureException>(() => Submit(A, "x", own, elsewhere)).Message;
+            Assert.StartsWith("REPORT_CAPTURE_UNAVAILABLE: Call " + elsewhere + " is not pending in this Revit", unknown);
+            Assert.Contains("Report each Revit's calls to that Revit.", unknown);
+            var other = Assert.Throws<ReportCaptureException>(() => Submit(A, "x", own, foreign)).Message;
+            Assert.Equal("REPORT_CAPTURE_UNAVAILABLE: Call " + foreign + " was made by another MCP client session; report only this session's calls.", other);
+        }
         [Fact] public void Native_sequence_controls_net_changes_and_rejects_late_older_calls()
         {
             var add = Push(A, 1); var delete = Push(A, 1, "deleted");
