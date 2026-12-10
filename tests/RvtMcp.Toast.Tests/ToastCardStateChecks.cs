@@ -8,11 +8,12 @@ internal static class ToastCardStateChecks
 {
     internal static void Run()
     {
-        var calls = 0; long clicked = 0, dismissed = 0;
+        const string reportId = "0123456789abcdef0123456789abcdef";
+        var calls = 0; long dismissed = 0; string opened = null;
         var aggregator = new ActivityAggregator(now: () => TimeSpan.Zero);
         aggregator.RecordResult("Read View", "password=private C:\\Users\\fixture\\model.rvt", true, null, true);
         var snapshot = aggregator.TakeRender().Card;
-        var vm = new ToastCardViewModel(snapshot, "rvt-mcp 2027", id => dismissed = id, id => clicked = id);
+        var vm = new ToastCardViewModel(snapshot, "rvt-mcp 2027", id => dismissed = id, id => opened = id);
         vm.PropertyChanged += (s, e) => calls++;
         Expect(vm.Succeeded == 1 && vm.Failed == 0 && vm.Title == "Read View" && vm.ShowCounters && vm.ThumbnailPath == null, "initial activity projection");
         Expect(!vm.RecentEntries[0].Body.Contains("private") && !vm.ToolTip.Contains("model.rvt"), "recent activity retains redaction");
@@ -22,11 +23,12 @@ internal static class ToastCardStateChecks
         var card = vm.CardId;
         vm.Apply(new ActivitySnapshot(card + 1, false, 90, 0, 0, "wrong card", "", true, false));
         Expect(calls == 1 && vm.Title == "Edit View", "old slot cannot accept replacement identity");
-        vm.ClickCommand.Execute(null); vm.DismissCommand.Execute(null);
-        Expect(clicked == card && dismissed == card, "commands preserve immutable card attribution");
+        vm.OpenReport(reportId); vm.DismissCommand.Execute(null);
+        Expect(opened == reportId && dismissed == card, "dismiss keeps card attribution and a report opens by its own id");
         vm.Dispose(); vm.Dispose(); vm.Apply(snapshot); vm.RefreshLocalization();
-        clicked = dismissed = 0; vm.ClickCommand.Execute(null); vm.DismissCommand.Execute(null);
-        Expect(calls == 1 && clicked == 0 && dismissed == 0 && !vm.ClickCommand.CanExecute(null), "disposed card rejects callbacks and late snapshots");
+        opened = null; dismissed = 0; vm.OpenReport(reportId); vm.DismissCommand.Execute(null);
+        Expect(calls == 1 && opened == null && dismissed == 0 && !vm.CanOpenReport && !vm.DismissCommand.CanExecute(null),
+            "disposed card rejects callbacks and late snapshots");
 
         var translated = "connected";
         var fail = false;
@@ -44,7 +46,7 @@ internal static class ToastCardStateChecks
 
         using var bindings = new WpfBindingErrors();
         var closed = 0;
-        var window = new McpToastWindow(snapshot, (w, id) => closed++, null, id => clicked = id, null, null, motionEnabled: () => false);
+        var window = new McpToastWindow(snapshot, (w, id) => closed++, null, id => opened = id, null, null, motionEnabled: () => false);
         var bound = (ToastCardViewModel)window.DataContext;
         try
         {
@@ -56,8 +58,9 @@ internal static class ToastCardStateChecks
             Expect(ReferenceEquals(bound, window.DataContext) && tool.Text == "Latest View" && window.Opacity == 1, "same VM/window updates data without replaying enter");
         }
         finally { window.CloseImmediate(); Pump(); }
-        window.Update(snapshot); window.RefreshLocalization(); bound.ClickCommand.Execute(null);
-        Expect(closed == 1 && window.DataContext == null && !bound.ClickCommand.CanExecute(null), "close clears bindings and deactivates commands");
+        opened = null;
+        window.Update(snapshot); window.RefreshLocalization(); bound.OpenReport(reportId);
+        Expect(closed == 1 && window.DataContext == null && opened == null && !bound.CanOpenReport, "close clears bindings and deactivates commands");
         bindings.AssertClean();
         Console.WriteLine("PASS: Toast card projection, privacy, identity, commands, localization, real bindings and closed-card cleanup");
     }

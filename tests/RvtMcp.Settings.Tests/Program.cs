@@ -226,6 +226,38 @@ internal static class Program
             settings.SetImmediateWarning("showBranding", "showBranding: could not be saved");
             Expect(errors["showBranding"].Visibility == Visibility.Visible, "branding save warning renders under its own switch");
             Expect(errors["enableToast"].Visibility == Visibility.Collapsed, "previous immediate warning is cleared");
+            settings.SetImmediateWarning("toastOpacity", "toastOpacity: could not be saved");
+            Expect(errors["toastOpacity"].Visibility == Visibility.Visible, "opacity save warning renders under the slider row");
+            Expect(errors["showBranding"].Visibility == Visibility.Collapsed, "previous branding warning is cleared");
+
+            var opacitySlider = Field<Slider>(window, "_toastOpacity");
+            var opacityValue = Field<TextBlock>(window, "_toastOpacityValue");
+            var themeChoice = Field<ComboBox>(window, "_toastTheme");
+            Expect(themeChoice.Items.Count == 3 && Equals(themeChoice.SelectedValue, RvtMcp.Plugin.PreferenceValues.ToastThemeAuto),
+                "toast appearance defaults to auto with 3 choices (auto/light/dark)");
+            themeChoice.SelectedValue = RvtMcp.Plugin.PreferenceValues.ToastThemeDark;
+            Pump();
+            Expect(settings.ToastTheme == RvtMcp.Plugin.PreferenceValues.ToastThemeDark && settings.ThemeChanges == 1 && !settings.IsDirty,
+                "changing appearance applies immediately without staging");
+            settings.SetImmediateWarning("toastTheme", "toastTheme: could not be saved");
+            Expect(errors["toastTheme"].Visibility == Visibility.Visible, "theme save warning renders under the appearance row");
+
+            Expect(opacitySlider.Minimum == 70 && opacitySlider.Maximum == 100 && opacitySlider.TickFrequency == 2
+                && opacitySlider.IsSnapToTickEnabled && opacityValue.Text == "80%",
+                "opacity slider spans 70-100% in 2% steps and formats its percentage readout");
+            opacitySlider.Value = 76;
+            Pump();
+            Expect(settings.ToastOpacity == 76 && opacityValue.Text == "76%" && settings.OpacityPreviews == 1 && settings.OpacityCommits == 0,
+                "moving slider updates readout and live preview without committing yet");
+            opacitySlider.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            Expect(settings.OpacityCommits == 1 && settings.SavedToastOpacity == 76, "drag completion commits opacity once");
+            Field<CheckBox>(window, "_toastEnabled").IsChecked = false;
+            Pump();
+            Expect(!opacitySlider.IsEnabled && !themeChoice.IsEnabled, "disabling toasts disables appearance and glass opacity controls");
+            Field<CheckBox>(window, "_toastEnabled").IsChecked = true;
+            Pump();
+            Expect(opacitySlider.IsEnabled && themeChoice.IsEnabled, "re-enabling toasts re-enables appearance and glass opacity controls");
+
             settings.SetImmediateWarning("unknownKey", "Something else failed");
             Expect(Field<TextBlock>(window, "_footerText").Text == "Something else failed", "warning without a row falls back to the footer");
         });
@@ -263,8 +295,8 @@ internal static class Program
             var vertical = Field<ComboBox>(window, "_toastVertical");
             var drag = Field<CheckBox>(window, "_toastDrag");
             var reset = Field<Button>(window, "_toastReset");
-            Expect(horizontal.SelectedIndex == 0 && vertical.SelectedIndex == 0 && drag.IsChecked == false,
-                "position defaults to top-left with dragging off");
+            Expect(horizontal.SelectedIndex == 0 && vertical.SelectedIndex == 0 && drag.IsChecked == true,
+                "position defaults to top-left with flexible drag-move enabled");
             Expect(!reset.IsEnabled, "reset is unavailable until a drag position is saved");
             Expect(System.Windows.Automation.AutomationProperties.GetName(horizontal) == "Horizontal alignment"
                 && System.Windows.Automation.AutomationProperties.GetName(drag) == "Allow dragging the card",
@@ -275,8 +307,10 @@ internal static class Program
                 "horizontal choice applies immediately, not staged");
             vertical.SelectedIndex = 1;
             Expect(settings.ToastPosition.Right && settings.ToastPosition.Bottom, "vertical choice is independent of horizontal");
+            drag.IsChecked = false;
+            Expect(!settings.ToastPosition.DragEnabled && !settings.IsDirty, "turning drag off applies immediately, not staged");
             drag.IsChecked = true;
-            Expect(settings.ToastPosition.DragEnabled && !settings.IsDirty, "drag switch applies immediately, not staged");
+            Expect(settings.ToastPosition.DragEnabled && !settings.IsDirty, "turning drag back on applies immediately, not staged");
 
             settings.StoreDraggedOffset(12, -8);
             Expect(reset.IsEnabled, "reset becomes available after a drag position is saved");

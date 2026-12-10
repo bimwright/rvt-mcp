@@ -104,12 +104,17 @@ namespace RvtMcp.Tests.Shared.Reports
     internal sealed class FakeNavigation : INavigationService
     {
         private EventHandler<ReportNavigationResult> _completed;
+        private EventHandler<ReportQuickPreviewResult> _previewChanged;
         public event EventHandler<ReportNavigationRequest> Started;
         public int StartedSubscriberCount => Started?.GetInvocationList().Length ?? 0;
         public ReportNavigationRequest LastRequest { get; set; }
+        public ReportQuickPreviewRequest LastPreviewRequest { get; set; }
         public event EventHandler<ReportNavigationResult> Completed { add { _completed += value; } remove { _completed -= value; } }
+        public event EventHandler<ReportQuickPreviewResult> QuickPreviewChanged { add { _previewChanged += value; } remove { _previewChanged -= value; } }
         public int SubscriberCount => _completed?.GetInvocationList().Length ?? 0;
         public void Navigate(ReportNavigationRequest request) { LastRequest = request; Started?.Invoke(this, request); }
         public void Complete(ReportNavigationResult result) { _completed?.Invoke(this, result); }
+        public void ToggleQuickPreview(ReportQuickPreviewRequest request) { LastPreviewRequest = request; }
+        public void CompletePreview(ReportQuickPreviewResult result) { _previewChanged?.Invoke(this, result); }
     }
 }

@@ -54,6 +54,13 @@ namespace RvtMcp.Plugin.Views.Settings
         private ComboBox _journalHours;
         private CheckBox _toastEnabled;
         private CheckBox _showBranding;
+        private Slider _toastOpacity;
+        private TextBlock _toastOpacityValue;
+        private ComboBox _toastTheme;
+        private System.Windows.Controls.Primitives.DragCompletedEventHandler _opacityDragCompletedHandler;
+        private System.Windows.Input.MouseButtonEventHandler _opacityMouseUpHandler;
+        private System.Windows.Input.KeyEventHandler _opacityKeyUpHandler;
+        private System.Windows.Input.KeyboardFocusChangedEventHandler _opacityLostFocusHandler;
         private CheckBox _toastSnoozed;
         private ComboBox _toastHorizontal;
         private ComboBox _toastVertical;
@@ -139,15 +146,25 @@ namespace RvtMcp.Plugin.Views.Settings
             Bind(_toastDrag, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, nameof(ISettingsPresentation.ToastDragEnabled), BindingMode.TwoWay);
             _language.SelectedValuePath = "Tag";
             _warningPolicy.SelectedValuePath = "Tag";
+            _toastTheme.SelectedValuePath = "Tag";
             Bind(_language, System.Windows.Controls.Primitives.Selector.SelectedValueProperty, nameof(ISettingsPresentation.SelectedLanguage), BindingMode.TwoWay, new SelectionValueConverter());
             Bind(_warningPolicy, System.Windows.Controls.Primitives.Selector.SelectedValueProperty, nameof(ISettingsPresentation.WarningPolicy), BindingMode.TwoWay, new SelectionValueConverter());
+            Bind(_toastTheme, System.Windows.Controls.Primitives.Selector.SelectedValueProperty, nameof(ISettingsPresentation.ToastTheme), BindingMode.TwoWay, new SelectionValueConverter());
             Bind(_toastIdle, System.Windows.Controls.Primitives.Selector.SelectedItemProperty, nameof(ISettingsPresentation.ToastIdleSeconds), BindingMode.TwoWay, new SelectionValueConverter());
             Bind(_journalHours, System.Windows.Controls.Primitives.Selector.SelectedItemProperty, nameof(ISettingsPresentation.PersistSendCodeBodiesHours), BindingMode.TwoWay, new SelectionValueConverter());
             Bind(_toastHorizontal, System.Windows.Controls.Primitives.Selector.SelectedIndexProperty, nameof(ISettingsPresentation.ToastRight), BindingMode.TwoWay, new CornerIndexConverter());
             Bind(_toastVertical, System.Windows.Controls.Primitives.Selector.SelectedIndexProperty, nameof(ISettingsPresentation.ToastBottom), BindingMode.TwoWay, new CornerIndexConverter());
+            Bind(_toastOpacity, System.Windows.Controls.Primitives.RangeBase.ValueProperty, nameof(ISettingsPresentation.ToastOpacity), BindingMode.TwoWay, new IntDoubleConverter());
+            _boundControls.Add(_toastOpacityValue);
+            _toastOpacityValue.SetBinding(TextBlock.TextProperty, new Binding(nameof(ISettingsPresentation.ToastOpacity))
+            {
+                Source = _viewModel,
+                Mode = BindingMode.OneWay,
+                StringFormat = "{0}%"
+            });
             Bind(_language, IsEnabledProperty, nameof(ISettingsPresentation.IsLanguageWriteDisabled), BindingMode.OneWay, new InverseBooleanConverter());
             Bind(_warningPolicy, IsEnabledProperty, nameof(ISettingsPresentation.IsWarningPolicyWriteDisabled), BindingMode.OneWay, new InverseBooleanConverter());
-            foreach (var control in new FrameworkElement[] { _toastSnoozed, _showBranding, _toastHorizontal, _toastVertical, _toastDrag, _toastIdle })
+            foreach (var control in new FrameworkElement[] { _toastSnoozed, _showBranding, _toastTheme, _toastOpacity, _toastHorizontal, _toastVertical, _toastDrag, _toastIdle })
                 Bind(control, IsEnabledProperty, nameof(ISettingsPresentation.ToastEnabled));
             Bind(_apply, Button.CommandProperty, nameof(ISettingsPresentation.ApplyCommand));
             Bind(_discard, Button.CommandProperty, nameof(ISettingsPresentation.DiscardCommand));
@@ -174,6 +191,13 @@ namespace RvtMcp.Plugin.Views.Settings
             public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture) => Equals(value, true) ? 1 : 0;
             public object ConvertBack(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
                 value is int index && (index == 0 || index == 1) ? (object)(index == 1) : Binding.DoNothing;
+        }
+        private sealed class IntDoubleConverter : IValueConverter
+        {
+            public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
+                value is int i ? (double)i : (double)PreferenceValues.DefaultToastOpacityPercent;
+            public object ConvertBack(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
+                value is double d ? (object)PreferenceValues.ToastOpacityPercent((int)Math.Round(d)) : Binding.DoNothing;
         }
         private sealed class InverseBooleanConverter : IValueConverter
         {
@@ -347,6 +371,47 @@ namespace RvtMcp.Plugin.Views.Settings
             _toastSnoozed = Switch(snoozeLabel);
             var brandLabel = RowLabel("settings.toast.brand", "Show branding");
             _showBranding = Switch(brandLabel);
+            var themeLabel = RowLabel("settings.toast.theme", "Appearance");
+            _toastTheme = ThemeChoice(themeLabel);
+            var opacityLabel = RowLabel("settings.toast.opacity", "Glass opacity");
+            _toastOpacity = new Slider
+            {
+                Minimum = PreferenceValues.MinToastOpacityPercent,
+                Maximum = PreferenceValues.MaxToastOpacityPercent,
+                TickFrequency = PreferenceValues.ToastOpacityStepPercent,
+                SmallChange = PreferenceValues.ToastOpacityStepPercent,
+                LargeChange = 10,
+                IsSnapToTickEnabled = true,
+                IsMoveToPointEnabled = true,
+                Width = 140,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            NameFromLabel(_toastOpacity, opacityLabel);
+            _opacityDragCompletedHandler = (_, __) => _viewModel.CommitToastOpacity();
+            _opacityMouseUpHandler = (_, __) => _viewModel.CommitToastOpacity();
+            _opacityKeyUpHandler = (_, __) => _viewModel.CommitToastOpacity();
+            _opacityLostFocusHandler = (_, __) => _viewModel.CommitToastOpacity();
+            _toastOpacity.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, _opacityDragCompletedHandler);
+            _toastOpacity.PreviewMouseLeftButtonUp += _opacityMouseUpHandler;
+            _toastOpacity.KeyUp += _opacityKeyUpHandler;
+            _toastOpacity.LostKeyboardFocus += _opacityLostFocusHandler;
+            _toastOpacityValue = new TextBlock
+            {
+                Width = 38,
+                TextAlignment = TextAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0),
+                FontSize = 12,
+                Foreground = SettingsStyles.Secondary
+            };
+            Typography.SetNumeralAlignment(_toastOpacityValue, FontNumeralAlignment.Tabular);
+            var opacityControl = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            opacityControl.Children.Add(_toastOpacity);
+            opacityControl.Children.Add(_toastOpacityValue);
             var horizontalLabel = RowLabel("settings.toast.horizontal", "Horizontal alignment");
             _toastHorizontal = PositionChoice(horizontalLabel, "settings.toast.left", "Left", "settings.toast.right", "Right");
             var verticalLabel = RowLabel("settings.toast.vertical", "Vertical alignment");
@@ -362,6 +427,8 @@ namespace RvtMcp.Plugin.Views.Settings
                 Row(enabledLabel, RowCaption("settings.toast.enabled.help", "Takes effect immediately."), _toastEnabled, "enableToast"),
                 Row(snoozeLabel, RowCaption("settings.toast.snooze.help", "Hides activity notifications in every Revit on this computer until midnight. Turn off to show them again now."), _toastSnoozed, "toastSnoozedDate"),
                 Row(brandLabel, RowCaption("settings.toast.brand.help", "Appears when you point at the activity card. Applies immediately and is remembered after Revit restarts."), _showBranding, "showBranding"),
+                Row(themeLabel, RowCaption("settings.toast.theme.help", "Follows Revit's theme by default, or pins Dark Smoked / Sculpted Light glass. Previews live on the card and saves immediately."), _toastTheme, "toastTheme"),
+                Row(opacityLabel, RowCaption("settings.toast.opacity.help", "Adjusts the frosted glass background while keeping text crisp. Previews live on the card and saves on release."), opacityControl, "toastOpacity"),
                 Row(horizontalLabel,
                     RowCaption("settings.toast.position.help", "Applies and saves immediately. Changing a corner clears the saved drag position."),
                     _toastHorizontal, "toastPosition"),
@@ -374,6 +441,25 @@ namespace RvtMcp.Plugin.Views.Settings
                     RowCaption("settings.toast.idle.help", "Hides the card when no new results arrive. Hover to keep it open. Applies from the next activity."),
                     _toastIdle, "toastIdleSeconds")));
             return page;
+        }
+
+        private ComboBox ThemeChoice(TextBlock label)
+        {
+            var auto = new ComboBoxItem { Tag = PreferenceValues.ToastThemeAuto };
+            var light = new ComboBoxItem { Tag = PreferenceValues.ToastThemeLight };
+            var dark = new ComboBoxItem { Tag = PreferenceValues.ToastThemeDark };
+            var choice = new ComboBox { Width = 176 };
+            choice.Items.Add(auto);
+            choice.Items.Add(light);
+            choice.Items.Add(dark);
+            NameFromLabel(choice, label);
+            _localizedText.Add(() =>
+            {
+                auto.Content = SettingsText.Text("settings.toast.theme.auto", "Auto (follow Revit)");
+                light.Content = SettingsText.Text("settings.toast.theme.light", "Light");
+                dark.Content = SettingsText.Text("settings.toast.theme.dark", "Dark");
+            });
+            return choice;
         }
 
         /// <summary>Two-way choice (first/second) whose captions follow the UI language.</summary>
@@ -904,6 +990,7 @@ namespace RvtMcp.Plugin.Views.Settings
 
         private void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            _viewModel.CommitToastOpacity();
             if (_closing || !_viewModel.IsDirty) return;
             var answer = MessageBox.Show(this,
                 SettingsText.Text("settings.footer.discardPrompt", "You have unapplied changes. Close without applying them?"),
@@ -922,6 +1009,14 @@ namespace RvtMcp.Plugin.Views.Settings
         private void OnClosed(object sender, EventArgs e)
         {
             _copiedTimer?.Stop();
+            if (_toastOpacity != null)
+            {
+                if (_opacityDragCompletedHandler != null)
+                    _toastOpacity.RemoveHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, _opacityDragCompletedHandler);
+                if (_opacityMouseUpHandler != null) _toastOpacity.PreviewMouseLeftButtonUp -= _opacityMouseUpHandler;
+                if (_opacityKeyUpHandler != null) _toastOpacity.KeyUp -= _opacityKeyUpHandler;
+                if (_opacityLostFocusHandler != null) _toastOpacity.LostKeyboardFocus -= _opacityLostFocusHandler;
+            }
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.LanguageChanged -= OnViewModelLanguageChanged;
             _toolsViewModel.PropertyChanged -= OnToolsPropertyChanged;

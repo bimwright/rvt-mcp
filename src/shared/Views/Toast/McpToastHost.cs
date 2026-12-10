@@ -22,6 +22,8 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         private readonly object _lock = new object();
+        private readonly object _positionSaveLock = new object();
+        private int _positionSaveGeneration;
         private Thread _thread;
         private volatile Dispatcher _dispatcher;
         private volatile McpToastManager _manager;
@@ -31,8 +33,11 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _usesDedicatedThread;
         private Application _toastApplication;
         private Func<bool> _frameUsable = () => true;
-        private Action<long> _activityClick = _ => { };
+        private Action<string> _openReport = _ => { };
         private volatile bool _showBranding;
+        private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
+        private volatile string _toastTheme = PreferenceValues.DefaultToastTheme;
+        private volatile Func<bool> _hostDarkTheme = () => false;
         private volatile ToastPositionOptions _positionOptions = new ToastPositionOptions();
         private volatile string _instanceIdentity;
         private volatile string _agentName;
@@ -54,11 +59,21 @@ namespace RvtMcp.Plugin.Views.Toast
         private void SaveDraggedPosition(ToastPositionOptions options)
         {
             _positionOptions = options;
-            string error;
-            var saved = RvtMcpConfig.TrySaveToastPosition(options, out error);
-            if (!saved)
-                App.DebugLog("Toast position save failed: " + error);
-            PositionSaved?.Invoke(saved);
+            var generation = Interlocked.Increment(ref _positionSaveGeneration);
+            // Persist off the WPF dispatcher thread so dropping the card never stalls hover/glass animations.
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                lock (_positionSaveLock)
+                {
+                    if (generation != Volatile.Read(ref _positionSaveGeneration))
+                        return;
+                    string error;
+                    var saved = RvtMcpConfig.TrySaveToastPosition(options, out error);
+                    if (!saved)
+                        App.DebugLog("Toast position save failed: " + error);
+                    PositionSaved?.Invoke(saved);
+                }
+            });
         }
 
         /// <summary>
@@ -71,6 +86,38 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             _showBranding = show;
             PostToManager(manager => manager.ApplyShowBranding());
+        }
+
+        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 88).</summary>
+        public int GlassOpacity => _glassOpacity;
+
+        public void SetGlassOpacity(int opacityPercent)
+        {
+            _glassOpacity = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            PostToManager(manager => manager.ApplyGlassOpacity());
+        }
+
+        /// <summary>Toast glass appearance: "auto" (follows Revit UI theme), "light", or "dark".</summary>
+        public string ToastTheme => _toastTheme;
+
+        public void SetToastTheme(string theme)
+        {
+            _toastTheme = PreferenceValues.ToastTheme(theme);
+            PostToManager(manager => manager.ApplyDarkTheme());
+        }
+
+        public void SetHostDarkThemeProvider(Func<bool> hostDarkTheme)
+        {
+            _hostDarkTheme = hostDarkTheme ?? (() => false);
+            PostToManager(manager => manager.ApplyDarkTheme());
+        }
+
+        private bool ResolveDarkTheme()
+        {
+            var hostDark = false;
+            try { hostDark = _hostDarkTheme?.Invoke() ?? false; }
+            catch { hostDark = false; }
+            return PreferenceValues.ResolveToastDark(_toastTheme, hostDark);
         }
 
         /// <summary>
@@ -111,9 +158,9 @@ namespace RvtMcp.Plugin.Views.Toast
             _frameUsable = provider ?? (() => true);
         }
 
-        internal void SetActivityClickHandler(Action<long> handler)
+        internal void SetReportOpenHandler(Action<string> handler)
         {
-            _activityClick = handler ?? (_ => { });
+            _openReport = handler ?? (_ => { });
         }
 
         public void SetHostDispatcher(Dispatcher dispatcher)
@@ -144,10 +191,12 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (hostDispatcher != null)
                 {
                     _dispatcher = hostDispatcher;
-                    _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _activityClick(id), () => _showBranding, IdentityTitle,
+                    _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _openReport(id), () => _showBranding, IdentityTitle,
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
-                        setPaused: paused => _setPaused?.Invoke(paused) ?? false);
+                        setPaused: paused => _setPaused?.Invoke(paused) ?? false,
+                        glassOpacity: () => _glassOpacity,
+                        darkTheme: ResolveDarkTheme);
                     if (_ownerHandle != IntPtr.Zero)
                         _manager.SetOwnerHandle(_ownerHandle);
                     _usesDedicatedThread = false;
@@ -171,10 +220,12 @@ namespace RvtMcp.Plugin.Views.Toast
                         }
 
                         _dispatcher = Dispatcher.CurrentDispatcher;
-                        _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _activityClick(id), () => _showBranding, IdentityTitle,
+                        _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _openReport(id), () => _showBranding, IdentityTitle,
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
-                        setPaused: paused => _setPaused?.Invoke(paused) ?? false);
+                        setPaused: paused => _setPaused?.Invoke(paused) ?? false,
+                        glassOpacity: () => _glassOpacity,
+                        darkTheme: ResolveDarkTheme);
                         if (_ownerHandle != IntPtr.Zero)
                             _manager.SetOwnerHandle(_ownerHandle);
                     }

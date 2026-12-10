@@ -332,7 +332,8 @@ internal static class RecentActivityVisualTests
                 var viewer = Field<ScrollViewer>(panel, "_scrollViewer");
                 if (((StackPanel)panel.Child).Children.Count != 2)
                     throw new Exception("The activity panel must contain only its heading and list, with no scroll/refresh footer.");
-                if (list.Height != Math.Min(3, count) * 42 || window.ActualHeight - compactHeight > 160
+                // Dynamic Island expands identity (16) + 3-column dock (41) + up to 3 compact 42 DIP rows (+ optional brand row).
+                if (list.Height != Math.Min(3, count) * 42 || window.ActualHeight - compactHeight > 240
                     || Math.Abs(window.ActualWidth - width) > .1)
                     throw new Exception("Bordered activity cards must use compact 42 DIP slots without changing toast width.");
                 if (VisibleEntries(list, viewer).Length != Math.Min(3, count))
@@ -342,7 +343,7 @@ internal static class RecentActivityVisualTests
                     var container = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(i);
                     var card = VisualChildren<Border>(container).Single(b =>
                         System.Windows.Automation.AutomationProperties.GetName(b) == entries[i].Title);
-                    if (card.BorderThickness != new Thickness(1) || card.CornerRadius != new CornerRadius(4)
+                    if (card.BorderThickness != new Thickness(1) || card.CornerRadius != new CornerRadius(McpToastTheme.ActivityCardCornerRadius)
                         || card.ActualHeight > 38.1 || card.Margin != new Thickness(16, 0, 0, 4)
                         || !(card.BorderBrush is SolidColorBrush stroke)
                         || stroke.Color != (Color)ColorConverter.ConvertFromString("#D8DEE8"))

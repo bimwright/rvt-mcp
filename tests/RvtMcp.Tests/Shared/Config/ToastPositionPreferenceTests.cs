@@ -12,18 +12,22 @@ namespace RvtMcp.Tests
         private string ConfigPath => Path.Combine(_directory, "rvtmcp.config.json");
 
         [Fact]
-        public void Default_is_top_left_without_drag_including_existing_configs()
+        public void Default_is_top_left_with_flexible_drag_enabled_including_existing_configs()
         {
             var fresh = new RvtMcpConfig().ToastPositionOrDefault;
             Assert.False(fresh.Right);
             Assert.False(fresh.Bottom);
-            Assert.False(fresh.DragEnabled);
+            Assert.True(fresh.DragEnabled);
             Assert.False(fresh.HasOffset);
 
             Directory.CreateDirectory(_directory);
             File.WriteAllText(ConfigPath, "{\"enableToast\":true}");
             var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath).ToastPositionOrDefault;
-            Assert.False(loaded.Right || loaded.Bottom || loaded.DragEnabled || loaded.HasOffset);
+            Assert.False(loaded.Right || loaded.Bottom || loaded.HasOffset);
+            Assert.True(loaded.DragEnabled);
+
+            File.WriteAllText(ConfigPath, "{\"toastDragEnabled\":false}");
+            Assert.False(RvtMcpConfig.LoadFromJsonFile(ConfigPath).ToastPositionOrDefault.DragEnabled);
         }
 
         [Theory]
@@ -79,8 +83,67 @@ namespace RvtMcp.Tests
             var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath).ToastPositionOrDefault;
             Assert.False(loaded.Right);
             Assert.False(loaded.Bottom);
-            Assert.False(loaded.DragEnabled);
+            Assert.True(loaded.DragEnabled);
             Assert.False(loaded.HasOffset);
+        }
+
+        [Theory]
+        [InlineData(null, 80)]
+        [InlineData(0, 70)]
+        [InlineData(50, 70)]
+        [InlineData(70, 70)]
+        [InlineData(71, 72)]
+        [InlineData(88, 88)]
+        [InlineData(99, 100)]
+        [InlineData(100, 100)]
+        [InlineData(150, 100)]
+        public void Toast_opacity_clamps_and_snaps_to_2_percent_steps(int? raw, int expected)
+        {
+            Assert.Equal(expected, PreferenceValues.ToastOpacityPercent(raw));
+            Assert.Equal(expected, RvtMcpConfig.NormalizeToastOpacity(raw));
+        }
+
+        [Fact]
+        public void Saved_toast_opacity_round_trips_and_preserves_other_preferences()
+        {
+            Directory.CreateDirectory(_directory);
+            File.WriteAllText(ConfigPath, "{\"enableToast\":true,\"showBranding\":true,\"custom\":7}");
+
+            Assert.True(RvtMcpConfig.TrySaveToastOpacity(76, out var error, ConfigPath), error);
+            var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath);
+            Assert.Equal(76, loaded.ToastOpacityOrDefault);
+            Assert.True(loaded.ShowBrandingOrDefault);
+
+            var raw = JObject.Parse(File.ReadAllText(ConfigPath));
+            Assert.Equal(76, raw.Value<int>("toastOpacity"));
+            Assert.Equal(7, raw.Value<int>("custom"));
+        }
+
+        [Fact]
+        public void Toast_theme_normalizes_resolves_and_round_trips_in_config()
+        {
+            Assert.Equal("auto", PreferenceValues.ToastTheme(null));
+            Assert.Equal("auto", PreferenceValues.ToastTheme(""));
+            Assert.Equal("auto", PreferenceValues.ToastTheme("sepia"));
+            Assert.Equal("dark", PreferenceValues.ToastTheme("  DARK "));
+            Assert.Equal("light", PreferenceValues.ToastTheme("Light"));
+
+            Assert.True(PreferenceValues.ResolveToastDark("auto", hostDark: true));
+            Assert.False(PreferenceValues.ResolveToastDark("auto", hostDark: false));
+            Assert.True(PreferenceValues.ResolveToastDark("dark", hostDark: false));
+            Assert.False(PreferenceValues.ResolveToastDark("light", hostDark: true));
+
+            Directory.CreateDirectory(_directory);
+            File.WriteAllText(ConfigPath, "{\"enableToast\":true,\"toastOpacity\":82,\"custom\":9}");
+            Assert.True(RvtMcpConfig.TrySaveToastTheme("DARK", out var error, ConfigPath), error);
+
+            var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath);
+            Assert.Equal("dark", loaded.ToastThemeOrDefault);
+            Assert.Equal(82, loaded.ToastOpacityOrDefault);
+
+            var raw = JObject.Parse(File.ReadAllText(ConfigPath));
+            Assert.Equal("dark", raw.Value<string>("toastTheme"));
+            Assert.Equal(9, raw.Value<int>("custom"));
         }
 
         [Fact]

@@ -14,7 +14,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly McpToastHost _host;
         private readonly ActivityAggregator _activity;
         private readonly Func<bool> _isEnabled;
-        private readonly ToastReportRoute _reportRoute = new ToastReportRoute();
         private IntPtr _ownerHwnd;
 
         public McpToastNotifier(McpToastHost host, Func<bool> isEnabled)
@@ -28,15 +27,11 @@ namespace RvtMcp.Plugin.Views.Toast
             ToastContentBuilder.CaptureRootsProvider = CaptureOutputPath.ConfiguredRoots;
             _host.SetFrameUsableProvider(IsOwnerFrameUsable);
             _host.SetPauseHandlers(ToastSnooze.IsActive, SetPausedFromCard);
-            _host.SetActivityClickHandler(cardId =>
+            // Only a report row in the expanded card opens anything; History stays on the ribbon.
+            _host.SetReportOpenHandler(reportId =>
             {
-                try
-                {
-                    var reportId = _reportRoute.ReportFor(cardId);
-                    if (reportId != null) App.Instance?.ShowReportsFromToast(reportId);
-                    else App.Instance?.ShowOrFocusHistoryWindowFromToast();
-                }
-                catch (Exception ex) { App.DebugLog("Toast click failed: " + ex.Message); }
+                try { App.Instance?.ShowReportsFromToast(reportId); }
+                catch (Exception ex) { App.DebugLog("Toast report click failed: " + ex.Message); }
             });
         }
 
@@ -50,6 +45,89 @@ namespace RvtMcp.Plugin.Views.Toast
         public bool ShowBranding => _host.ShowBranding;
 
         public void SetShowBranding(bool show) => _host.SetShowBranding(show);
+
+        /// <summary>Current frosted glass background opacity percentage (70-100, step 2).</summary>
+        public int GlassOpacity => _host.GlassOpacity;
+
+        /// <summary>
+        /// Applies <paramref name="opacityPercent"/> immediately. When <paramref name="showPreview"/> is true,
+        /// either updates an already-visible card in place (re-arming its timer) or opens a short preview toast
+        /// so the user can judge the translucency live over Revit while adjusting the Settings slider.
+        /// </summary>
+        public void SetGlassOpacity(int opacityPercent, bool showPreview = false)
+        {
+            var normalized = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            _host.SetGlassOpacity(normalized);
+            if (!showPreview)
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(
+                StatusText("settings.toast.opacity", "Glass opacity"),
+                _host.GlassOpacity + "%");
+
+            if (_activity.IsShowingStatus)
+            {
+                var copy = localize();
+                if (_activity.UpdateVisibleStatus(copy.Title, copy.Body, 4, localize))
+                    _host.Post(manager => manager.Render());
+                return;
+            }
+            if (_activity.HasVisibleCard)
+            {
+                _activity.RearmVisible();
+                return;
+            }
+            var initial = localize();
+            ShowStatus(initial.Title, initial.Body, 4, allowWhenDisabled: true, statusTextProvider: localize);
+        }
+
+        /// <summary>Current toast glass theme preference ("auto", "light", or "dark").</summary>
+        public string ToastTheme => _host.ToastTheme;
+
+        /// <summary>
+        /// Applies <paramref name="theme"/> immediately. When <paramref name="showPreview"/> is true,
+        /// updates an open card in place or opens a short preview capsule so the user sees Dark Smoked vs
+        /// Sculpted Light directly over Revit.
+        /// </summary>
+        public void SetToastTheme(string theme, bool showPreview = false)
+        {
+            var normalized = PreferenceValues.ToastTheme(theme);
+            _host.SetToastTheme(normalized);
+            if (!showPreview)
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(
+                StatusText("settings.toast.theme", "Appearance"),
+                ToastThemeLabel(_host.ToastTheme));
+
+            if (_activity.IsShowingStatus)
+            {
+                var copy = localize();
+                if (_activity.UpdateVisibleStatus(copy.Title, copy.Body, 4, localize))
+                    _host.Post(manager => manager.Render());
+                return;
+            }
+            if (_activity.HasVisibleCard)
+            {
+                _activity.RearmVisible();
+                return;
+            }
+            var initial = localize();
+            ShowStatus(initial.Title, initial.Body, 4, allowWhenDisabled: true, statusTextProvider: localize);
+        }
+
+        private static string ToastThemeLabel(string theme)
+        {
+            switch (PreferenceValues.ToastTheme(theme))
+            {
+                case PreferenceValues.ToastThemeDark:
+                    return StatusText("settings.toast.theme.dark", "Dark");
+                case PreferenceValues.ToastThemeLight:
+                    return StatusText("settings.toast.theme.light", "Light");
+                default:
+                    return StatusText("settings.toast.theme.auto", "Auto (follow Revit)");
+            }
+        }
 
         /// <summary>Current corner, drag and offset preferences. See <see cref="McpToastHost.PositionOptions"/>.</summary>
         public ToastPositionOptions PositionOptions => _host.PositionOptions;
@@ -134,10 +212,9 @@ namespace RvtMcp.Plugin.Views.Toast
                 durationMs,
                 toolDescription);
 
-            // Keep Revit's normalized outcome and measured duration. A click opens the report only
-            // while it is the card's latest result; every other click opens History.
-            Record(vm.Title, vm.Body, vm.Success, vm.ThumbnailPath, vm.DurationMs);
-            _reportRoute.Recorded(_activity.CurrentCardId, ToastReportRoute.ReportIdFrom(toolName, success, resultJson));
+            // Keep Revit's normalized outcome and measured duration; a report keeps its id for its row.
+            Record(vm.Title, vm.Body, vm.Success, vm.ThumbnailPath, vm.DurationMs,
+                ToastReportRoute.ReportIdFrom(toolName, success, resultJson));
         }
 
         /// <summary>One-shot connection confirmation, independent of activity counters.</summary>
@@ -200,9 +277,9 @@ namespace RvtMcp.Plugin.Views.Toast
             _host.Shutdown();
         }
 
-        private void Record(string title, string body, bool success, string imagePath, long durationMs)
+        private void Record(string title, string body, bool success, string imagePath, long durationMs, string reportId = null)
         {
-            if (_activity.RecordResult(title, body, success, imagePath, IsOwnerFrameUsable(), durationMs))
+            if (_activity.RecordResult(title, body, success, imagePath, IsOwnerFrameUsable(), durationMs, reportId))
                 _host.Post(manager => manager.Render());
         }
 

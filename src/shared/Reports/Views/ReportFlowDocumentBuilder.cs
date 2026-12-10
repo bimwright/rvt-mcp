@@ -28,12 +28,13 @@ namespace RvtMcp.Plugin.Reports.Views
         internal const int DeferredCellBudget = 200;
 
         public static FlowDocument Build(MarkdownParseResult body, IReadOnlyList<ReportLinkViewModel> links,
-            IDictionary<int, bool> expandedSections = null, IDictionary<int, int> tablePages = null)
+            IDictionary<int, bool> expandedSections = null, IDictionary<int, int> tablePages = null, ReportsPalette palette = null)
         {
+            var p = palette ?? ReportsPalette.Light;
             var document = new FlowDocument
             {
                 PagePadding = new Thickness(0), FontFamily = ReportsStyles.Ui, FontSize = 12.5,
-                Foreground = ReportsStyles.Text, TextAlignment = TextAlignment.Left
+                Foreground = p.Text, TextAlignment = TextAlignment.Left
             };
             if (body == null) return document;
             links = links ?? new ReportLinkViewModel[0];
@@ -48,32 +49,32 @@ namespace RvtMcp.Plugin.Reports.Views
                 {
                     var end = i + 1;
                     while (end < body.Blocks.Count && !(body.Blocks[end].Kind == MarkdownBlockKind.Heading && body.Blocks[end].Level <= 2)) end++;
-                    document.Blocks.Add(BuildSection(body.Blocks, i, end, sectionNumber++ < 2, links, expandedSections, tablePages));
+                    document.Blocks.Add(BuildSection(body.Blocks, i, end, sectionNumber++ < 2, links, expandedSections, tablePages, p));
                     i = end - 1;
                     continue;
                 }
-                var built = BuildBlock(block, links, document.Blocks.Count == 0, i, tablePages);
+                var built = BuildBlock(block, links, document.Blocks.Count == 0, p, i, tablePages);
                 if (built != null) document.Blocks.Add(built);
             }
             return document;
         }
 
         /// <summary>Element link that stays enabled when dimmed; a click runs <paramref name="open"/> only when it can execute.</summary>
-        internal static Hyperlink CreateLink(object viewModel, ICommand open, string dimTooltip)
+        internal static Hyperlink CreateLink(object viewModel, ICommand open, string dimTooltip, ReportsPalette palette = null)
         {
-            var link = new Hyperlink { DataContext = viewModel, Tag = dimTooltip, Style = ReportsStyles.LinkStyle };
+            var link = new Hyperlink { DataContext = viewModel, Tag = dimTooltip, Style = ReportsStyles.LinkStyleFor(palette) };
             link.Click += (s, e) => { if (open != null && open.CanExecute(null)) open.Execute(null); };
             return link;
         }
 
         private static Section BuildSection(IReadOnlyList<MarkdownBlock> blocks, int start, int end, bool initiallyOpen,
-            IReadOnlyList<ReportLinkViewModel> links, IDictionary<int, bool> expanded, IDictionary<int, int> pages)
+            IReadOnlyList<ReportLinkViewModel> links, IDictionary<int, bool> expanded, IDictionary<int, int> pages, ReportsPalette p)
         {
             var section = new Section { Margin = new Thickness(0) };
-            var heading = (Paragraph)BuildBlock(blocks[start], links, false);
+            var heading = (Paragraph)BuildBlock(blocks[start], links, false, p);
             var title = new TextRange(heading.ContentStart, heading.ContentEnd).Text.Trim();
             var arrow = new Run();
-            var toggle = new Hyperlink(arrow) { Tag = "ReportSectionToggle", Foreground = ReportsStyles.Text, TextDecorations = null };
+            var toggle = new Hyperlink(arrow) { Tag = "ReportSectionToggle", Foreground = p.Text, TextDecorations = null };
             // Heading links remain independent targets; a plain heading can be clicked anywhere.
             if (!ContainsLink(heading.Inlines))
             {
@@ -95,7 +96,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 if (!open) return;
                 for (var i = start + 1; i < end; i++)
                 {
-                    var built = BuildBlock(blocks[i], links, false, i, pages);
+                    var built = BuildBlock(blocks[i], links, false, p, i, pages);
                     if (built != null) section.Blocks.Add(built);
                 }
             }
@@ -121,7 +122,7 @@ namespace RvtMcp.Plugin.Reports.Views
         }
 
         private static Block BuildBlock(MarkdownBlock block, IReadOnlyList<ReportLinkViewModel> links, bool first,
-            int index = 0, IDictionary<int, int> pages = null)
+            ReportsPalette p, int index = 0, IDictionary<int, int> pages = null)
         {
             if (block == null) return null;
             switch (block.Kind)
@@ -134,18 +135,18 @@ namespace RvtMcp.Plugin.Reports.Views
                         FontSize = block.Level <= 1 ? 15 : block.Level == 2 ? 13.5 : 12.5,
                         Margin = new Thickness(0, first ? 4 : 12, 0, 5)
                     };
-                    if (block.Level >= 3) heading.Foreground = ReportsStyles.TextSecondary;
-                    AddInlines(heading.Inlines, block.Inlines, links);
+                    if (block.Level >= 3) heading.Foreground = p.TextSecondary;
+                    AddInlines(heading.Inlines, block.Inlines, links, p);
                     return heading;
                 }
                 case MarkdownBlockKind.List:
-                    return block.Items.Count == 0 ? null : BuildList(block.Items, links);
+                    return block.Items.Count == 0 ? null : BuildList(block.Items, links, p);
                 case MarkdownBlockKind.CodeFence:
                 {
                     var code = new Paragraph
                     {
-                        FontFamily = ReportsStyles.Mono, FontSize = 11.5, Background = ReportsStyles.CodeBackground,
-                        BorderBrush = ReportsStyles.CodeBorder, BorderThickness = new Thickness(1),
+                        FontFamily = ReportsStyles.Mono, FontSize = 11.5, Background = p.CodeBackground,
+                        BorderBrush = p.CodeBorder, BorderThickness = new Thickness(1),
                         Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 8)
                     };
                     var lines = (block.Text ?? "").Split('\n');
@@ -157,22 +158,22 @@ namespace RvtMcp.Plugin.Reports.Views
                     return code;
                 }
                 case MarkdownBlockKind.HorizontalRule:
-                    return new BlockUIContainer(new Border { Height = 1, Background = ReportsStyles.BorderBrush, Margin = new Thickness(0, 8, 0, 8) })
+                    return new BlockUIContainer(new Border { Height = 1, Background = p.BorderBrush, Margin = new Thickness(0, 8, 0, 8) })
                         { Margin = new Thickness(0) };
                 case MarkdownBlockKind.Table:
                     return block.Rows.Count == 0 ? null : block.Rows.Count <= TablePageRows + 1
-                        ? (Block)BuildTable(block.Rows, links) : BuildPagedTable(block.Rows, links, index, pages ?? new Dictionary<int, int>());
+                        ? (Block)BuildTable(block.Rows, links, p) : BuildPagedTable(block.Rows, links, index, pages ?? new Dictionary<int, int>(), p);
                 default:
                 {
                     var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 8) };
-                    AddInlines(paragraph.Inlines, block.Inlines, links);
+                    AddInlines(paragraph.Inlines, block.Inlines, links, p);
                     return paragraph;
                 }
             }
         }
 
         /// <summary>A deeper item nests in a child list of the previous item, one level at a time.</summary>
-        private static List BuildList(List<MarkdownListItem> items, IReadOnlyList<ReportLinkViewModel> links)
+        private static List BuildList(List<MarkdownListItem> items, IReadOnlyList<ReportLinkViewModel> links, ReportsPalette p)
         {
             var root = NewList(items[0]);
             root.Margin = new Thickness(0, 0, 0, 8);
@@ -192,7 +193,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 }
                 var paragraph = new Paragraph { Margin = new Thickness(0) };
                 if (list.MarkerStyle == TextMarkerStyle.None) paragraph.Inlines.Add(new Run(item.Number + ". "));
-                AddInlines(paragraph.Inlines, item.Inlines, links);
+                AddInlines(paragraph.Inlines, item.Inlines, links, p);
                 list.ListItems.Add(new ListItem(paragraph) { Margin = new Thickness(0, 2, 0, 2) });
             }
             return root;
@@ -212,13 +213,13 @@ namespace RvtMcp.Plugin.Reports.Views
             return list;
         }
 
-        private static Section BuildPagedTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links, int index, IDictionary<int, int> pages)
+        private static Section BuildPagedTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links, int index, IDictionary<int, int> pages, ReportsPalette p)
         {
             var section = new Section { Margin = new Thickness(0) };
-            var previous = new Hyperlink(new Run(L.T("reports.body.previous"))) { Tag = "ReportTablePrevious" };
-            var next = new Hyperlink(new Run(L.T("reports.body.next"))) { Tag = "ReportTableNext" };
+            var previous = new Hyperlink(new Run(L.T("reports.body.previous"))) { Tag = "ReportTablePrevious", Foreground = p.Primary };
+            var next = new Hyperlink(new Run(L.T("reports.body.next"))) { Tag = "ReportTableNext", Foreground = p.Primary };
             var label = new Run();
-            var pager = new Paragraph { FontSize = 11.5, Margin = new Thickness(0, 0, 0, 10), Foreground = ReportsStyles.TextSecondary };
+            var pager = new Paragraph { FontSize = 11.5, Margin = new Thickness(0, 0, 0, 10), Foreground = p.TextSecondary };
             pager.Inlines.Add(previous); pager.Inlines.Add(new Run("   ")); pager.Inlines.Add(label);
             pager.Inlines.Add(new Run("   ")); pager.Inlines.Add(next);
             var lastPage = (rows.Count - 2) / TablePageRows;
@@ -227,7 +228,7 @@ namespace RvtMcp.Plugin.Reports.Views
             {
                 pages[index] = page;
                 if (section.Blocks.FirstBlock is Table oldTable) section.Blocks.Remove(oldTable);
-                var table = BuildTable(rows, links, page * TablePageRows, TablePageRows);
+                var table = BuildTable(rows, links, p, page * TablePageRows, TablePageRows);
                 // Keep the focused pager attached while replacing the data rows.
                 if (pager.Parent == null) { section.Blocks.Add(table); section.Blocks.Add(pager); }
                 else section.Blocks.InsertBefore(pager, table);
@@ -242,7 +243,7 @@ namespace RvtMcp.Plugin.Reports.Views
             return section;
         }
 
-        private static Table BuildTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links, int offset = 0, int count = int.MaxValue)
+        private static Table BuildTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links, ReportsPalette p, int offset = 0, int count = int.MaxValue)
         {
             var columns = rows[0].Count;
             var table = new Table { CellSpacing = 0, Margin = new Thickness(0, 4, 0, 10), FontSize = 12 };
@@ -258,17 +259,17 @@ namespace RvtMcp.Plugin.Reports.Views
                 {
                     row.FontWeight = FontWeights.SemiBold;
                     row.FontSize = 11.5;
-                    row.Foreground = ReportsStyles.TextSecondary;
-                    row.Background = ReportsStyles.TableHeader;
+                    row.Foreground = p.TextSecondary;
+                    row.Background = p.TableHeader;
                 }
                 for (var c = 0; c < columns; c++)
                 {
                     var paragraph = new Paragraph { Margin = new Thickness(0) };
-                    if (source != null && c < source.Count) AddInlines(paragraph.Inlines, source[c], links);
+                    if (source != null && c < source.Count) AddInlines(paragraph.Inlines, source[c], links, p);
                     // Left/top edges only on the first column/row, so neighbouring cells never draw a double line.
                     row.Cells.Add(new TableCell(paragraph)
                     {
-                        Padding = new Thickness(8, 4, 8, 4), BorderBrush = ReportsStyles.BorderBrush,
+                        Padding = new Thickness(8, 4, 8, 4), BorderBrush = p.BorderBrush,
                         BorderThickness = new Thickness(c == 0 ? 1 : 0, r == 0 ? 1 : 0, 1, 1)
                     });
                 }
@@ -278,7 +279,7 @@ namespace RvtMcp.Plugin.Reports.Views
         }
 
         /// <summary>Iterative walk with an explicit stack: input depth never becomes call depth.</summary>
-        private static void AddInlines(InlineCollection target, IReadOnlyList<MarkdownInline> inlines, IReadOnlyList<ReportLinkViewModel> links)
+        private static void AddInlines(InlineCollection target, IReadOnlyList<MarkdownInline> inlines, IReadOnlyList<ReportLinkViewModel> links, ReportsPalette p)
         {
             if (inlines == null) return;
             var frames = new Stack<Frame>();
@@ -306,13 +307,13 @@ namespace RvtMcp.Plugin.Reports.Views
                     }
                     case MarkdownInlineKind.Code:
                         frame.Target.Add(Styled(new Run(inline.Text ?? "")
-                            { FontFamily = ReportsStyles.Mono, FontSize = 11.5, Background = ReportsStyles.CodeBackground }, frame));
+                            { FontFamily = ReportsStyles.Mono, FontSize = 11.5, Background = p.CodeBackground }, frame));
                         break;
                     case MarkdownInlineKind.LineBreak:
                         frame.Target.Add(new LineBreak());
                         break;
                     case MarkdownInlineKind.Link:
-                        AddLink(frames, frame, inline, links);
+                        AddLink(frames, frame, inline, links, p);
                         break;
                     default:
                         frame.Target.Add(Styled(new Run(inline.Text ?? ""), frame));
@@ -321,7 +322,7 @@ namespace RvtMcp.Plugin.Reports.Views
             }
         }
 
-        private static void AddLink(Stack<Frame> frames, Frame frame, MarkdownInline inline, IReadOnlyList<ReportLinkViewModel> links)
+        private static void AddLink(Stack<Frame> frames, Frame frame, MarkdownInline inline, IReadOnlyList<ReportLinkViewModel> links, ReportsPalette p)
         {
             var index = inline.Link?.Syntax?.StoredIndex;
             var link = index.HasValue && index.Value >= 0 && index.Value < links.Count ? links[index.Value] : null;
@@ -333,15 +334,15 @@ namespace RvtMcp.Plugin.Reports.Views
                 else frame.Target.Add(Styled(new Run(label), frame));
                 return;
             }
-            var hyperlink = CreateLink(link, link.OpenCommand, L.T("reports.link.otherModel", ("model", link.DimTooltip)));
+            var hyperlink = CreateLink(link, link.OpenCommand, L.T("reports.link.otherModel", ("model", link.DimTooltip)), p);
             // A local tooltip wins over the style's dim-only one: body links say what they point at, live or dimmed.
-            hyperlink.ToolTip = ReportLinkTooltip.Create(link);
+            hyperlink.ToolTip = ReportLinkTooltip.Create(link, p);
             frame.Target.Add(Styled(hyperlink, frame));
             if (link.ElementCount > 1)
-                frame.Target.Add(Badge(link, link.ElementCount.ToString(CultureInfo.InvariantCulture), ReportsStyles.CountBadgeStyle));
+                frame.Target.Add(Badge(link, link.ElementCount.ToString(CultureInfo.InvariantCulture), ReportsStyles.CountBadgeStyleFor(p)));
             if (link.TargetKind == ReportLinkTargetKind.View || link.TargetKind == ReportLinkTargetKind.Sheet)
                 frame.Target.Add(Badge(link, L.T(link.TargetKind == ReportLinkTargetKind.View ? "reports.link.view" : "reports.link.sheet"),
-                    ReportsStyles.TagStyle));
+                    ReportsStyles.TagStyleFor(p)));
             if (inline.Children.Count > 0) frames.Push(new Frame(hyperlink.Inlines, inline.Children, frame.Depth + 1, false, false));
             else hyperlink.Inlines.Add(new Run(label));
         }

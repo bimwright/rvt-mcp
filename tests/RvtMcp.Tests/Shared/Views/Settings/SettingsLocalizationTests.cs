@@ -18,6 +18,7 @@ namespace RvtMcp.Tests
             "settings.general.cacheBodies", "settings.general.keepJournal", "settings.general.journalDuration",
             "settings.toast.heading", "settings.toast.enabled", "settings.toast.idle", "settings.toast.help",
             "settings.toast.brand", "settings.toast.brand.help",
+            "settings.toast.opacity", "settings.toast.opacity.help",
             "settings.toast.horizontal", "settings.toast.vertical", "settings.toast.left", "settings.toast.right",
             "settings.toast.top", "settings.toast.bottom", "settings.toast.position.help", "settings.toast.drag",
             "settings.toast.drag.help", "settings.toast.reset",

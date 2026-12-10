@@ -43,7 +43,7 @@ internal sealed class ToastPreview : Window
     private ToastPreview()
     {
         _manager = new McpToastManager(Dispatcher, _activity,
-            onClick: _ => Log("Card click → History callback (preview only); card dismissed."),
+            onOpenReport: id => Log("Report row click → open report " + id + " (preview only)."),
             instanceIdentity: () => _identities[_identityIndex],
             motionEnabled: () => true);
         Title = "RVT-MCP — production toast preview (simulated results)";

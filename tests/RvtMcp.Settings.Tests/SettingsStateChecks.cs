@@ -61,6 +61,44 @@ internal static class SettingsStateChecks
         using (var runtime = new Runtime())
         using (var model = new SettingsViewModel(runtime))
         {
+            Expect(model.ToastOpacity == 80 && runtime.OpacityPreviews == 0 && runtime.ImmediateWrites == 0, "opacity starts at 80% with no preview or write");
+            model.ToastOpacity = 84;
+            model.ToastOpacity = 80;
+            model.ToastOpacity = 76;
+            Expect(model.ToastOpacity == 76 && runtime.OpacityPreviews == 3 && runtime.ImmediateWrites == 0 && !model.IsDirty,
+                "dragging previews live without writing disk or staging Apply");
+            model.CommitToastOpacity();
+            Expect(runtime.ImmediateWrites == 1 && runtime.ToastOpacity == 76, "release commits opacity once");
+            model.CommitToastOpacity();
+            Expect(runtime.ImmediateWrites == 1, "redundant commit without value change does not write again");
+            runtime.SaveSucceeds = false;
+            model.ToastOpacity = 72;
+            model.CommitToastOpacity();
+            Expect(model.ImmediateWarningKey == "toastOpacity" && !string.IsNullOrEmpty(model.ImmediateWarning), "failed opacity save reports inline warning");
+            runtime.SaveSucceeds = true;
+            model.CommitToastOpacity();
+            Expect(model.ImmediateWarning == null && runtime.ToastOpacity == 72, "retrying failed opacity commit succeeds and clears warning");
+        }
+        using (var runtime = new Runtime())
+        using (var model = new SettingsViewModel(runtime))
+        {
+            Expect(model.ToastTheme == PreferenceValues.ToastThemeAuto && runtime.ImmediateWrites == 0, "toast theme starts on auto with no writes");
+            model.ToastTheme = PreferenceValues.ToastThemeDark;
+            Expect(model.ToastTheme == PreferenceValues.ToastThemeDark && runtime.ToastTheme == PreferenceValues.ToastThemeDark
+                && runtime.ImmediateWrites == 1 && !model.IsDirty, "selecting dark theme saves immediately and stays unstaged");
+            model.ToastTheme = "unknown";
+            Expect(model.ToastTheme == PreferenceValues.ToastThemeAuto && runtime.ToastTheme == PreferenceValues.ToastThemeAuto
+                && runtime.ImmediateWrites == 2, "invalid theme normalizes back to auto");
+            runtime.SaveSucceeds = false;
+            model.ToastTheme = PreferenceValues.ToastThemeLight;
+            Expect(model.ImmediateWarningKey == "toastTheme" && !string.IsNullOrEmpty(model.ImmediateWarning), "failed theme save reports inline warning");
+            runtime.SaveSucceeds = true;
+            model.SetToastTheme(PreferenceValues.ToastThemeLight);
+            Expect(model.ImmediateWarning == null && runtime.ToastTheme == PreferenceValues.ToastThemeLight, "retrying theme save clears warning");
+        }
+        using (var runtime = new Runtime())
+        using (var model = new SettingsViewModel(runtime))
+        {
             Expect(!model.ToastSnoozed, "toasts start unpaused");
             model.ToastSnoozed = true;
             Expect(runtime.ToastSnoozed && runtime.ImmediateWrites == 1 && !model.IsDirty, "pausing applies immediately, not staged");
@@ -156,7 +194,7 @@ internal static class SettingsStateChecks
         public int Subscribers => (LanguageChanged?.GetInvocationList().Length ?? 0)
             + (ConnectionChanged?.GetInvocationList().Length ?? 0) + (ToastEnabledChanged?.GetInvocationList().Length ?? 0)
             + (ToastSnoozeChanged?.GetInvocationList().Length ?? 0) + (PositionSaved?.GetInvocationList().Length ?? 0);
-        public int Reads, Writes, ImmediateWrites, Disposals;
+        public int Reads, Writes, ImmediateWrites, OpacityPreviews, Disposals;
         public bool SaveSucceeds = true;
         public string Language = "auto";
         public SettingsChanges LastChanges;
@@ -167,6 +205,8 @@ internal static class SettingsStateChecks
         public bool IsWarningPolicyWriteDisabled { get; set; }
         public bool ToastEnabled { get; private set; } = true;
         public bool ShowBranding;
+        public int ToastOpacity = PreferenceValues.DefaultToastOpacityPercent;
+        public string ToastTheme = PreferenceValues.DefaultToastTheme;
         public bool ToastSnoozed { get; private set; }
         public ToastPositionOptions ToastPosition { get; private set; } = new ToastPositionOptions();
         public bool IsListenerRunning { get; private set; }
@@ -179,12 +219,15 @@ internal static class SettingsStateChecks
         {
             Reads++;
             return new SettingsValues { Snapshot = new SettingsSnapshot(), SelectedLanguage = Language,
-                ToastEnabled = ToastEnabled, ShowBranding = ShowBranding, ToastSnoozed = ToastSnoozed, ToastPosition = ToastPosition,
+                ToastEnabled = ToastEnabled, ShowBranding = ShowBranding, ToastOpacity = ToastOpacity, ToastTheme = ToastTheme, ToastSnoozed = ToastSnoozed, ToastPosition = ToastPosition,
                 ToastIdleSeconds = 20, PersistSendCodeBodiesHours = 4, WarningPolicy = "rollback" };
         }
         public SettingsApplyReport Apply(SettingsChanges changes) { Writes++; LastChanges = changes; return ApplyResult; }
         public bool SetToastEnabled(bool enabled) { ImmediateWrites++; ToastEnabled = enabled; ToastEnabledChanged?.Invoke(this, EventArgs.Empty); return SaveSucceeds; }
         public bool SetShowBranding(bool show) { ImmediateWrites++; ShowBranding = show; return SaveSucceeds; }
+        public void PreviewToastOpacity(int opacityPercent) { OpacityPreviews++; ToastOpacity = opacityPercent; }
+        public bool SetToastOpacity(int opacityPercent) { ImmediateWrites++; ToastOpacity = opacityPercent; return SaveSucceeds; }
+        public bool SetToastTheme(string theme) { ImmediateWrites++; ToastTheme = theme; return SaveSucceeds; }
         public bool SetToastSnoozed(bool snoozed) { ImmediateWrites++; ToastSnoozed = snoozed; ToastSnoozeChanged?.Invoke(this, EventArgs.Empty); return SaveSucceeds; }
         public bool SetToastPosition(ToastPositionOptions options) { ImmediateWrites++; ToastPosition = options; return SaveSucceeds; }
         public bool SetLanguage(string language) { Language = language; return !IsLanguageWriteDisabled && SaveSucceeds; }

@@ -68,10 +68,14 @@ internal static class Program
             Check("24 Compact updated report", ReportFeedChecks.Updated),
             Check("25 Compact virtualized feed", ReportFeedChecks.VirtualizedFeed),
             Check("26 Reports owner and transport", ReportFinishChecks.HostTitle),
-            Check("27 Copy feedback", ReportFinishChecks.CopyFeedback),
+            Check("27 Quick preview toggle", ReportFinishChecks.QuickPreviewFeedback),
             Check("28 Reduced motion", ReportFinishChecks.Motion),
             Check("29 Per-mode reading positions", ReportFinishChecks.ModeReading),
             Check("30 Exact History evidence", ReportHistoryChecks.History),
+            Check("31 Element zoom settings", ReportThemeChecks.ZoomSettings),
+            Check("32 Status auto-fade", ReportThemeChecks.StatusAutoFade),
+            Check("33 Optical Glass Light & Dark themes", ReportThemeChecks.OpticalGlassThemes),
+            Check("34 Delete confirm 5s auto-cancel", ReportThemeChecks.DeleteConfirmAutoCancel),
         };
         if (number != null)
         {

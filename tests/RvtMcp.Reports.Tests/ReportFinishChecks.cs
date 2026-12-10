@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using RvtMcp.Plugin.Localization;
 using RvtMcp.Plugin.Reports.Presentation;
 using RvtMcp.Plugin.Reports.Views;
 using RvtMcp.Plugin.Views;
@@ -13,6 +14,14 @@ using static H;
 internal static class ReportFinishChecks
 {
     public static void HostTitle()
+    {
+        // Motion on: the hover reveal must animate, independent of the machine's animation setting.
+        ReportMotion.EnabledForTests = true;
+        try { HostTitleScenario(); }
+        finally { ReportMotion.EnabledForTests = null; }
+    }
+
+    private static void HostTitleScenario()
     {
         using (var s = new Scenario(DisplayMode.Wide).Show())
         {
@@ -31,8 +40,14 @@ internal static class ReportFinishChecks
             var offset = s.Wide.DetailScroll.VerticalOffset;
             Expect(offset > 20, "hover check starts partway through a long report");
             var focus = System.Windows.Input.Keyboard.FocusedElement;
+            var host = w.TitleHostText;
+            var suffix = w.TitleSuffixText;
+            Expect(host.Opacity == 0 && suffix.Opacity == 1, "idle caption hides the host details layer");
             Hover(w, true);
             Expect(Caption(w).Contains("Agent report - PID 12345 - Pipe: synthetic-revit-12345"), "hover reveals host details on the title itself");
+            Expect(host.HasAnimatedProperties, "Wide hover fades the host details in instead of switching at once");
+            Expect(WaitFor(() => host.Opacity > 0.99 && Math.Abs(SlideX(host)) < 0.01) && suffix.Opacity == 1,
+                "Wide details settle fully visible while the feature name stays");
             Expect(w.Title == "BIMwright - Agent report" && Near(w.View.TranslatePoint(new Point(), w).Y, viewTop)
                 && Near(s.Wide.DetailScroll.VerticalOffset, offset) && ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, focus),
                 "inline hover changes neither header height, reading position nor focus");
@@ -40,46 +55,73 @@ internal static class ReportFinishChecks
             Expect(Caption(w).Contains("PID 12345 - TCP: 12390") && !Caption(w).Contains("synthetic-revit"), "hovered title updates to the actual transport");
             Hover(w, false);
             Expect(Caption(w) == "BIMwright - Agent report", "mouse leave restores the short title");
+            Expect(host.HasAnimatedProperties && WaitFor(() => host.Opacity < 0.01), "Wide mouse leave fades the host details out");
             s.Runtime.SetHost(new ReportHostStatus(12345, true, "TCP:9999")); Pump();
-            Expect(Caption(w) == w.Title, "host updates while idle do not expand the title");
+            Expect(Caption(w) == w.Title && host.Opacity < 0.01, "host updates while idle do not expand the title");
             Click(w.CompactButton); w.Width = w.MinWidth;
             s.Runtime.SetHost(new ReportHostStatus(12345, true, "Pipe:" + new string('p', 160))); Pump();
+            var brandSize = w.TitleText.FontSize;
+            var brandWidth = w.TitleText.ActualWidth;
+            var brandX = w.TitleText.TranslatePoint(new Point(), w).X;
             Hover(w, true);
             Expect(Caption(w).StartsWith("BIMwright - PID 12345 - Pipe:") && Near(w.CaptionArea.ActualHeight, 32), "Compact prioritizes host information on the same row");
-            var prefix = new FormattedText("BIMwright - PID 12345 - Pipe:", System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface(w.TitleText.FontFamily, w.TitleText.FontStyle, w.TitleText.FontWeight, w.TitleText.FontStretch), w.TitleText.FontSize,
-                w.TitleText.Foreground, VisualTreeHelper.GetDpi(w.TitleText).PixelsPerDip);
-            Expect(prefix.Width <= w.TitleText.ActualWidth, "PID and transport fit visibly at minimum Compact width");
+            Expect(WaitFor(() => host.Opacity > 0.99 && suffix.Opacity < 0.01), "Compact hover crossfades the feature name into the host details");
+            Pump();
+            Expect(w.TitleText.FontSize == brandSize && Near(w.TitleText.ActualWidth, brandWidth)
+                && Near(w.TitleText.TranslatePoint(new Point(), w).X, brandX), "Compact hover keeps the wordmark size and position (no shrink)");
+            var prefix = new FormattedText(" - PID 12345 - Pipe:", System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(host.FontFamily, host.FontStyle, host.FontWeight, host.FontStretch), host.FontSize,
+                host.Foreground, VisualTreeHelper.GetDpi(host).PixelsPerDip);
+            Expect(prefix.Width <= host.ActualWidth, "PID and transport fit visibly at minimum Compact width");
             Expect(w.CloseButton.IsVisible && w.CloseButton.TranslatePoint(new Point(), w).X + w.CloseButton.ActualWidth <= w.ActualWidth,
                 "long endpoint does not push controls outside Compact");
-            Expect(w.TitleText.TextTrimming == TextTrimming.CharacterEllipsis && Caption(w).Contains(new string('p', 160))
+            Expect(host.TextTrimming == TextTrimming.CharacterEllipsis && Caption(w).Contains(new string('p', 160))
                 && AutomationProperties.GetHelpText(w).Contains(new string('p', 160)), "long inline details trim visually and remain available to accessibility");
             s.Runtime.SetHost(new ReportHostStatus(12345, false, "Pipe:stale")); Pump();
             Expect(Caption(w).Contains("PID 12345 - Stopped") && !Caption(w).Contains("stale"), "stopped state clears the old endpoint in the hovered title");
+            Hover(w, false);
+            Expect(WaitFor(() => host.Opacity < 0.01 && suffix.Opacity > 0.99), "Compact mouse leave crossfades back to the feature name");
+            Hover(w, true);
             w.Hide(); Pump();
-            Expect(Caption(w) == "BIMwright - Agent report", "hiding the window resets the hover title");
+            Expect(Caption(w) == "BIMwright - Agent report" && host.Opacity == 0 && suffix.Opacity == 1, "hiding the window resets the hover title");
         }
     }
+    private static double SlideX(UIElement element) => (element.RenderTransform as TranslateTransform)?.X ?? 0;
     internal static void Hover(ReportsWindow window, bool entered)
     {
         window.CaptionArea.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount)
         { RoutedEvent = entered ? System.Windows.Input.Mouse.MouseEnterEvent : System.Windows.Input.Mouse.MouseLeaveEvent });
         Pump();
     }
-    private static string Caption(ReportsWindow window) => string.Concat(window.TitleText.Inlines.OfType<Run>().Select(r => r.Text));
+    private static string Caption(ReportsWindow window) => window.CaptionText;
 
-    public static void CopyFeedback()
+    public static void QuickPreviewFeedback()
     {
         using (var s = new Scenario(DisplayMode.Wide).Show())
         {
-            Click(s.Wide.CopyButton);
-            Expect((string)s.Wide.CopyButton.Content == "✓" && s.Runtime.Copied.Count == 1, "Copy confirms at the originating button");
-            Expect(WaitFor(() => (string)s.Wide.CopyButton.Content == "", 3500), "Copy feedback returns to its icon");
-            s.Runtime.CopyResult = false;
-            Click(s.Wide.CopyButton);
-            Expect((string)s.Wide.CopyButton.Content == "!" && s.ViewModel.StatusTone == ReportStatusTone.Error, "clipboard failure is visible at the button and status");
+            s.Select("r01");
+            Expect(s.Wide.QuickPreviewButton.IsEnabled && s.Wide.QuickPreviewButton.IsChecked == false, "QuickPreview starts enabled and OFF for live report with changes");
+            Click(s.Wide.QuickPreviewButton);
+            Expect(s.Wide.QuickPreviewButton.IsChecked == true && s.ViewModel.IsQuickPreviewActive, "QuickPreview activates and highlights toggle");
+            Expect((s.Wide.QuickPreviewButton.ToolTip as string) == L.T("reports.preview.restore"), "active toggle tooltip offers restore");
             Click(s.Window.CompactButton);
-            Expect((string)s.Compact.OpenBody.CopyButton.Content == "", "a new view does not inherit stale Copy feedback");
+            Expect(s.Compact.OpenBody.QuickPreviewButton.IsChecked == true, "Compact view inherits real active quick preview state");
+            // External reset in Revit (e.g. user clicked sunglasses reset or switched view) syncs silently.
+            s.Navigation.RaiseQuickPreviewChanged(new ReportQuickPreviewResult { Outcome = ReportQuickPreviewOutcome.Restored, IsActive = false, Silent = true });
+            Pump();
+            Expect(s.Compact.OpenBody.QuickPreviewButton.IsChecked == false && !s.ViewModel.IsQuickPreviewActive, "silent external reset clears toggle");
+            // Report without changes disables QuickPreview with noChanges tooltip.
+            Click(s.Window.WideButton);
+            Click(s.Wide.AllFilterButton);
+            s.Select("r03");
+            Expect(!s.Wide.QuickPreviewButton.IsEnabled && (s.Wide.QuickPreviewButton.ToolTip as string) == L.T("reports.preview.noChanges"),
+                "report with no changes disables QuickPreview with noChanges tooltip");
+            // Report with changes in another model disables QuickPreview with otherModel tooltip.
+            s.Select("r01");
+            s.Runtime.SetActive(DemoData.ActiveB);
+            Pump();
+            Expect(!s.Wide.QuickPreviewButton.IsEnabled && (s.Wide.QuickPreviewButton.ToolTip as string) == L.T("reports.preview.otherModel"),
+                "other-model report with changes disables QuickPreview with otherModel tooltip");
         }
     }
 

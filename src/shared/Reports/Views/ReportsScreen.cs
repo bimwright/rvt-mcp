@@ -24,6 +24,7 @@ namespace RvtMcp.Plugin.Reports.Views
     {
         private const uint MonitorDefaultToNearest = 2;
         private const int DwmWindowCornerPreference = 33, DwmCornerRoundSmall = 3;
+        private const int DwmUseImmersiveDarkMode = 20, DwmUseImmersiveDarkModeLegacy = 19;
 
         public ToastBounds? GetOwnerBounds(Window window)
         {
@@ -85,6 +86,21 @@ namespace RvtMcp.Plugin.Reports.Views
             if (hwnd == IntPtr.Zero) return;
             var preference = DwmCornerRoundSmall;
             try { DwmSetWindowAttribute(hwnd, DwmWindowCornerPreference, ref preference, sizeof(int)); }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        /// <summary>Syncs Windows 11/10 DWM border and shadow tone with Light / Dark Smoked Glass.</summary>
+        internal static void ApplyThemeChrome(Window window, bool isDark)
+        {
+            var hwnd = window == null ? IntPtr.Zero : new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            var dark = isDark ? 1 : 0;
+            try
+            {
+                if (DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref dark, sizeof(int)) != 0)
+                    DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkModeLegacy, ref dark, sizeof(int));
+            }
             catch (DllNotFoundException) { }
             catch (EntryPointNotFoundException) { }
         }

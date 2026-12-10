@@ -77,9 +77,12 @@ internal sealed class FakeReportsRuntime : IReportsRuntime
 internal sealed class FakeNavigation : INavigationService
 {
     public List<ReportNavigationRequest> Requests { get; } = new List<ReportNavigationRequest>();
+    public List<ReportQuickPreviewRequest> PreviewRequests { get; } = new List<ReportQuickPreviewRequest>();
     public ReportNavigationResult Next { get; set; }
+    public ReportQuickPreviewResult NextPreview { get; set; }
     public event EventHandler<ReportNavigationRequest> Started;
     public event EventHandler<ReportNavigationResult> Completed;
+    public event EventHandler<ReportQuickPreviewResult> QuickPreviewChanged;
 
     public void Navigate(ReportNavigationRequest request)
     {
@@ -87,6 +90,38 @@ internal sealed class FakeNavigation : INavigationService
         Started?.Invoke(this, request);
         if (Next != null) Completed?.Invoke(this, Next);
     }
+
+    public void ToggleQuickPreview(ReportQuickPreviewRequest request)
+    {
+        PreviewRequests.Add(request);
+        if (NextPreview != null)
+        {
+            QuickPreviewChanged?.Invoke(this, NextPreview);
+            return;
+        }
+        if (request.RestoreOnly)
+        {
+            QuickPreviewChanged?.Invoke(this, new ReportQuickPreviewResult
+            {
+                Outcome = ReportQuickPreviewOutcome.Restored,
+                ViewName = "Level 2 - Mechanical",
+                IsActive = false
+            });
+        }
+        else
+        {
+            QuickPreviewChanged?.Invoke(this, new ReportQuickPreviewResult
+            {
+                Outcome = ReportQuickPreviewOutcome.Isolated,
+                ReportId = request.ReportId,
+                IsolatedCount = request.Elements?.Count ?? 0,
+                ViewName = "Level 2 - Mechanical",
+                IsActive = true
+            });
+        }
+    }
+
+    public void RaiseQuickPreviewChanged(ReportQuickPreviewResult result) => QuickPreviewChanged?.Invoke(this, result);
 }
 
 /// <summary>Fixed owner and work area in DIPs; small enough to stay on a 1280×720 DIP desktop.</summary>

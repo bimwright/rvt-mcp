@@ -18,14 +18,14 @@ namespace RvtMcp.Tests.Reports
             Assert.Equal(double.PositiveInfinity, ReportsWindowPlacement.MaxWidth(ReportsWindowMode.Wide));
             Assert.Equal(360, ReportsWindowPlacement.MinWidth(ReportsWindowMode.Compact));
             Assert.Equal(460, ReportsWindowPlacement.MinHeight(ReportsWindowMode.Compact));
-            Assert.Equal(560, ReportsWindowPlacement.MaxWidth(ReportsWindowMode.Compact));
+            Assert.Equal(672, ReportsWindowPlacement.MaxWidth(ReportsWindowMode.Compact));
         }
 
         [Fact]
         public void Compact_never_restores_wider_than_its_maximum_but_wide_does()
         {
             AssertBounds(ReportsWindowPlacement.Restore(ReportsWindowMode.Compact,
-                new ReportsWindowBounds(100, 100, 1100, 700), Owner, Work), 100, 100, 560, 700);
+                new ReportsWindowBounds(100, 100, 1100, 700), Owner, Work), 100, 100, 672, 700);
             AssertBounds(ReportsWindowPlacement.Restore(ReportsWindowMode.Wide,
                 new ReportsWindowBounds(100, 100, 1600, 900), Owner, Work), 100, 100, 1600, 900);
         }

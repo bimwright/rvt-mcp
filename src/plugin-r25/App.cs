@@ -78,6 +78,13 @@ namespace RvtMcp.Plugin
                 DebugLog("OnStartup: BakedToolRegistry loaded");
             var toastHost = new McpToastHost(() => Config?.ToastIdleSecondsOrDefault ?? RvtMcpConfig.DefaultToastIdleSeconds);
             toastHost.SetShowBranding(Config.ShowBrandingOrDefault);
+            toastHost.SetGlassOpacity(Config.ToastOpacityOrDefault);
+            toastHost.SetHostDarkThemeProvider(() =>
+            {
+                try { return UIThemeManager.CurrentTheme == UITheme.Dark; }
+                catch { return false; }
+            });
+            toastHost.SetToastTheme(Config.ToastThemeOrDefault);
             toastHost.SetPositionOptions(Config.ToastPositionOrDefault);
             ToastNotifier = new McpToastNotifier(toastHost, () => ToastEnabled);
             _handler = new McpEventHandler(_dispatcher, SessionLog, ToastNotifier);
@@ -103,7 +110,7 @@ namespace RvtMcp.Plugin
             _ribbonApplication = application;
             var ribbonResult = RibbonSetup.Create(application, Config, BakedToolRuntimeCache);
             DebugLog("OnStartup: RibbonSetup OK");
-            Reports.Revit.ReportsModule.Initialize(application, Config);
+            Reports.Revit.ReportsModule.Initialize(application, Config, () => { try { return UIThemeManager.CurrentTheme == UITheme.Dark; } catch { return false; } });
 
             _idlingUpdater = new IdlingUpdater(ribbonResult, ToastNotifier);
             application.Idling += OnIdling;
@@ -269,23 +276,6 @@ namespace RvtMcp.Plugin
                 ToastNotifier?.SetHostDispatcher(_revitDispatcher);
             }
             catch { }
-        }
-
-        /// <summary>Open History on Revit's UI dispatcher when called by the toast window.</summary>
-        public void ShowOrFocusHistoryWindowFromToast()
-        {
-            var dispatcher = _revitDispatcher;
-            if (dispatcher == null)
-            {
-                DebugLog("Toast history click ignored: Revit dispatcher is not captured.");
-                return;
-            }
-
-            if (dispatcher.CheckAccess())
-                ShowOrFocusHistoryWindow();
-            else
-                dispatcher.BeginInvoke(new Action(ShowOrFocusHistoryWindow),
-                    System.Windows.Threading.DispatcherPriority.Normal);
         }
 
         /// <summary>Ribbon command: <paramref name="app"/> lets the module re-read the active document first.</summary>

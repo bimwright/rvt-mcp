@@ -329,7 +329,7 @@ internal static class ContentChecks
             Expect(IsDeleteIcon(view.DeleteButton), "delete starts as the X icon with a Delete tooltip and name");
             Click(view.DeleteButton);
             Pump();
-            Expect(IsConfirm(view.DeleteButton) && view.DeleteButton.ActualWidth > view.CopyButton.ActualWidth,
+            Expect(IsConfirm(view.DeleteButton) && view.DeleteButton.ActualWidth > view.QuickPreviewButton.ActualWidth,
                 "first click shows the red confirm text, the button as wide as its text");
             Expect(s.Runtime.Deleted.Count == 0, "nothing deleted yet");
             Click(view.DeleteButton);
@@ -338,23 +338,23 @@ internal static class ContentChecks
             Expect(s.Window.StatusText.Text == L.T("reports.status.deleted"), "deleted status");
 
             s.Select("r01");
-            Click(view.CopyButton);
-            var copied = s.Runtime.Copied.Last();
-            Expect(copied.StartsWith(s.ViewModel.SelectedDetail.Summary + "\n\n", StringComparison.Ordinal) && copied.Contains("6 valves V-01…V-06"),
-                "copy sends summary and body text");
-            Expect(!copied.Contains("revit:#") && !copied.Contains("**") && !copied.Contains("]("), "copy has no markup");
-            Expect(s.Window.StatusText.Text == L.T("reports.status.copied") && ColorOf(s.Window.StatusText.Foreground) == Hex(0x00548C)
-                && ColorOf(s.Window.StatusDot.Fill) == Hex(0x007ACC), "copy shows the Success status");
+            Click(view.QuickPreviewButton);
+            Expect(s.ViewModel.IsQuickPreviewActive && view.QuickPreviewButton.IsChecked == true, "quick preview toggles ON for active model changes");
+            Expect(s.Navigation.PreviewRequests.Last().RestoreOnly == false && s.Navigation.PreviewRequests.Last().Elements.Count > 0, "quick preview sends Added/Modified elements");
+            Expect(ColorOf(s.Window.StatusText.Foreground) == Hex(0x00548C) && ColorOf(s.Window.StatusDot.Fill) == Hex(0x007ACC), "quick preview isolate shows Success status");
+            Click(view.QuickPreviewButton);
+            Expect(!s.ViewModel.IsQuickPreviewActive && view.QuickPreviewButton.IsChecked == false && s.Navigation.PreviewRequests.Last().RestoreOnly,
+                "second click restores the active view");
         }
         using (var s = new Scenario(DisplayMode.Compact).Show())
         {
             s.Select("r05");
             var body = s.Compact.OpenBody;
             Rect At(FrameworkElement e) => e.TransformToAncestor(body).TransformBounds(new Rect(0, 0, e.ActualWidth, e.ActualHeight));
-            Expect(IsDeleteIcon(body.DeleteButton) && body.DeleteButton.ActualWidth == 24 && body.CopyButton.ActualWidth == 24,
-                "compact: Delete is the X icon, the same 24 px square as Copy");
+            Expect(IsDeleteIcon(body.DeleteButton) && body.DeleteButton.ActualWidth == 24 && body.QuickPreviewButton.ActualWidth == 24,
+                "compact: Delete is the X icon, the same 24 px square as QuickPreview");
             Expect(At(body.DeleteButton).Bottom <= At(body.Body).Top && Near(At(body.DeleteButton).Right, body.ActualWidth)
-                && At(body.CopyButton).Right <= At(body.DeleteButton).Left, "compact: Copy and Delete sit at the top right, above the body");
+                && At(body.QuickPreviewButton).Right <= At(body.DeleteButton).Left, "compact: QuickPreview and Delete sit at the top right, above the body");
             Click(body.DeleteButton);
             Pump();
             Expect(IsConfirm(body.DeleteButton) && body.DeleteButton.ActualWidth > 24 && body.DeleteButton.ActualHeight == 24,

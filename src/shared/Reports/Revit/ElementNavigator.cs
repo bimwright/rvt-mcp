@@ -60,9 +60,112 @@ namespace RvtMcp.Plugin.Reports.Revit
             if (active == null || choice.View.Id != active.Id) uidoc.ActiveView = choice.View;
             uidoc.Selection.SetElementIds(ids);
             // Zoom only when the chosen view really is active, so Revit never searches views on its own.
-            if (uidoc.ActiveView?.Id == choice.View.Id) uidoc.ShowElements(choice.Visible);
+            if (uidoc.ActiveView?.Id == choice.View.Id)
+            {
+                uidoc.ShowElements(choice.Visible);
+                ApplyZoom(uidoc, choice.View, request.ZoomFactor);
+            }
             return Result(ReportNavigationOutcome.Selected, ids.Count, missing, choice.View);
         }
+
+        /// <summary>
+        /// Toggles Temporary Hide/Isolate for a report's changed elements in the active view.
+        /// Uses a single Transaction outside McpChangeTracker so report change capture is unaffected.
+        /// </summary>
+        internal static ReportQuickPreviewResult ToggleQuickPreview(UIApplication app, ReportQuickPreviewRequest request)
+        {
+            var uidoc = app?.ActiveUIDocument;
+            var doc = uidoc?.Document;
+            var activeView = uidoc?.ActiveView;
+            if (doc == null || activeView == null || request == null)
+                return PreviewResult(ReportQuickPreviewOutcome.NotMatched, request?.ReportId);
+
+            if (request.RestoreOnly)
+            {
+                if (!activeView.IsTemporaryHideIsolateActive())
+                    return PreviewResult(ReportQuickPreviewOutcome.Restored, null, view: activeView, isActive: false);
+                if (doc.IsReadOnly || doc.IsModifiable)
+                    return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: true);
+                using (var tx = new Transaction(doc, "BIMwright: Restore view"))
+                {
+                    tx.Start();
+                    activeView.DisableTemporaryViewMode(TemporaryViewMode.TemporaryHideIsolate);
+                    if (tx.Commit() != TransactionStatus.Committed)
+                        return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive());
+                }
+                try { uidoc.Selection.SetElementIds(new List<ElementId>()); } catch { }
+                return PreviewResult(ReportQuickPreviewOutcome.Restored, null, view: activeView, isActive: false);
+            }
+
+            if (!ReportDocumentMatch.Matches(request.Document, DocumentMatcher.Identify(doc)))
+                return PreviewResult(ReportQuickPreviewOutcome.NotMatched, request.ReportId);
+
+            if (!CanTemporaryIsolate(activeView))
+                return PreviewResult(ReportQuickPreviewOutcome.UnsupportedView, request.ReportId, view: activeView, isActive: false);
+
+            var found = new List<Element>();
+            var seen = new HashSet<ElementId>();
+            var missing = 0;
+            foreach (var target in request.Elements ?? (IReadOnlyList<ReportElement>)new ReportElement[0])
+            {
+                var element = string.IsNullOrEmpty(target?.UniqueId) ? null : doc.GetElement(target.UniqueId);
+                if (element == null) missing++;
+                else if (seen.Add(element.Id) && IsGraphic(element)) found.Add(element);
+            }
+            if (found.Count == 0)
+                return PreviewResult(ReportQuickPreviewOutcome.NoVisibleElements, request.ReportId, missing: missing, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive());
+
+            if (doc.IsReadOnly || doc.IsModifiable)
+                return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive());
+
+            var ids = found.Select(e => e.Id).ToList();
+            using (var tx = new Transaction(doc, "BIMwright: Preview report changes"))
+            {
+                tx.Start();
+                var wasIsolated = activeView.IsTemporaryHideIsolateActive();
+                if (wasIsolated)
+                {
+                    activeView.DisableTemporaryViewMode(TemporaryViewMode.TemporaryHideIsolate);
+                    doc.Regenerate();
+                }
+                var visible = Visible(doc, activeView, ids);
+                if (visible.Count == 0)
+                {
+                    tx.RollBack();
+                    return PreviewResult(ReportQuickPreviewOutcome.NoVisibleElements, request.ReportId, missing: missing, view: activeView, isActive: wasIsolated);
+                }
+                activeView.IsolateElementsTemporary(visible);
+                if (tx.Commit() != TransactionStatus.Committed)
+                    return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: wasIsolated);
+
+                uidoc.Selection.SetElementIds(visible);
+                uidoc.ShowElements(visible);
+                ApplyZoom(uidoc, activeView, request.ZoomFactor);
+                return PreviewResult(ReportQuickPreviewOutcome.Isolated, request.ReportId, visible.Count, missing, activeView, isActive: true);
+            }
+        }
+
+        internal static void ApplyZoom(UIDocument uidoc, View view, double zoomFactor)
+        {
+            if (uidoc == null || view == null || double.IsNaN(zoomFactor) || double.IsInfinity(zoomFactor) || Math.Abs(zoomFactor - 1.0) < 0.01)
+                return;
+            if (zoomFactor < 0.25) zoomFactor = 0.25;
+            if (zoomFactor > 4.0) zoomFactor = 4.0;
+            if (view is View3D view3D && view3D.IsPerspective) return;
+            if (view is ViewSchedule || view is ViewSheet) return;
+            try
+            {
+                var uiView = uidoc.GetOpenUIViews().FirstOrDefault(v => v.ViewId == view.Id);
+                uiView?.Zoom(zoomFactor);
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+        }
+
+        private static bool CanTemporaryIsolate(View view) =>
+            view != null && !view.IsTemplate && !(view is ViewSchedule) && !(view is ViewSheet)
+            && view.ViewType != ViewType.Undefined && view.ViewType != ViewType.Internal
+            && view.ViewType != ViewType.ProjectBrowser && view.ViewType != ViewType.SystemBrowser
+            && view.ViewType != ViewType.Legend;
 
         /// <summary>Step 6: view hint, active view, the open view showing most, owner views of view-specific elements, then closed views.</summary>
         private static Choice Choose(Document doc, UIDocument uidoc, View active, ReportView hint, List<Element> graphic, List<ElementId> ids)
@@ -254,8 +357,19 @@ namespace RvtMcp.Plugin.Reports.Revit
             new ReportNavigationResult
             {
                 Outcome = outcome, SelectedCount = selected, MissingCount = missing,
-                ViewName = view == null ? null : view is ViewSheet sheet ? sheet.SheetNumber + " - " + sheet.Name : view.Name
+                ViewName = FormatViewName(view)
             };
+
+        private static ReportQuickPreviewResult PreviewResult(ReportQuickPreviewOutcome outcome, string reportId,
+            int isolated = 0, int missing = 0, View view = null, bool isActive = false) =>
+            new ReportQuickPreviewResult
+            {
+                Outcome = outcome, ReportId = isActive ? reportId : null, IsolatedCount = isolated, MissingCount = missing,
+                ViewName = FormatViewName(view), IsActive = isActive
+            };
+
+        private static string FormatViewName(View view) =>
+            view == null ? null : view is ViewSheet sheet ? sheet.SheetNumber + " - " + sheet.Name : view.Name;
 
         private sealed class Choice
         {

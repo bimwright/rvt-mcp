@@ -21,6 +21,14 @@ internal static class Program
                 ToastCardStateChecks.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--visual")
+            {
+                CheckCompactBody();
+                CheckCloseHover();
+                CheckCompactLayout();
+                ToastVisualTests.Run();
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--hover-regression")
             {
                 HoverRegressionTests.Run();
@@ -135,14 +143,15 @@ internal static class Program
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(window);
             var original = close.Background;
             close.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
-            if (!ReferenceEquals(close.Background, original))
-                throw new Exception("Hovering × must not change its transparent background.");
+            if (!ReferenceEquals(close.Background, McpToastTheme.CloseHoverBackground)
+                || !ReferenceEquals(close.BorderBrush, McpToastTheme.CloseHoverBorder))
+                throw new Exception("Hovering × must show the frosted glass pill highlight.");
             close.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
-            if (!ReferenceEquals(close.Background, original))
-                throw new Exception("Leaving × must not change its background.");
+            if (!ReferenceEquals(close.Background, original) || !ReferenceEquals(close.BorderBrush, System.Windows.Media.Brushes.Transparent))
+                throw new Exception("Leaving × must restore its transparent resting state.");
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: close control keeps a transparent hover background");
+        Console.WriteLine("PASS: close control shows frosted glass pill on hover and restores transparent state on leave");
     }
 
     private static void CheckCompactLayout()
@@ -156,48 +165,67 @@ internal static class Program
             try
             {
                 var root = (Border)window.Content;
-                var grid = (Grid)root.Child;
-                if (grid.RowDefinitions.Count != 6 || grid.Children.Count != 6)
-                    throw new Exception("Expected the stable activity card layout.");
-                var header = (DockPanel)grid.Children[0];
-                var hasProductHeader = false;
-                foreach (var child in header.Children)
-                {
-                    if (child is TextBlock text && PlainText(text) == "rvt-mcp · PID " + processId)
-                    {
-                        hasProductHeader = true;
-                        break;
-                    }
-                }
-                if (!hasProductHeader)
-                    throw new Exception("The activity card must name the product and owning process PID in its title. Header texts: "
-                        + string.Join(" | ", System.Linq.Enumerable.Select(System.Linq.Enumerable.OfType<TextBlock>(header.Children), t => "[" + PlainText(t) + "]")));
-                if (((TextBlock)grid.Children[1]).Text != "List Rooms")
-                    throw new Exception("The line under the title must name the latest tool.");
-                var bodyGrid = (Grid)grid.Children[2];
-                var counterRow = (Viewbox)bodyGrid.Children[0];
-                if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null
-                    || bodyGrid.Children[1].Visibility != Visibility.Collapsed)
-                    throw new Exception("Activity must show counters; results require deliberate hover.");
-                var thumbnail = (Border)grid.Children[4];
+                if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
+                    throw new Exception("Resting Dynamic Island pill must keep r22 outer corners.");
+                var rootLayers = (Grid)root.Child;
+                var glassBody = (Border)rootLayers.Children[0];
+                if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
+                    throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
+                var glassLayers = (Grid)glassBody.Child;
+                // Content is the top glass layer (meniscus and caustic sit below it).
+                var grid = (Grid)glassLayers.Children[glassLayers.Children.Count - 1];
+                if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
+                    throw new Exception("Expected the five-row Dynamic Island activity card layout.");
+                var titleBlock = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var toolBlock = (TextBlock)typeof(McpToastWindow).GetField("_toolText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var identityRow = (Border)typeof(McpToastWindow).GetField("_identityRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var dockExpandRow = (Border)typeof(McpToastWindow).GetField("_dockExpandRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var miniPill = (Border)typeof(McpToastWindow).GetField("_miniPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var miniStatusPill = (Border)typeof(McpToastWindow).GetField("_miniStatusPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var counterRow = (Viewbox)typeof(McpToastWindow).GetField("_counterRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                if (PlainText(titleBlock) != "rvt-mcp · PID " + processId)
+                    throw new Exception("The activity card must name the product and owning process PID in its title: " + PlainText(titleBlock));
+                if (toolBlock.Text != "List Rooms")
+                    throw new Exception("The primary line must name the latest tool.");
+                if (identityRow.Height != 0 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
+                    throw new Exception("Resting Dynamic Island must stay a 1-row pill with mini count badge until hover.");
+                if (miniPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
+                    || miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
+                    || miniPill.CornerRadius.TopLeft > miniPill.Height / 2.0 + 0.01)
+                    throw new Exception("Mini count pills must use radius <= height/2 (flat-edged stadium pill, never CornerRadius 999 oval).");
+                var miniFailGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniFailGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var miniCaptureGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniCaptureGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                if (miniFailGroup.Visibility != Visibility.Visible || miniCaptureGroup.Visibility != Visibility.Visible)
+                    throw new Exception("Compact mini count pill must show all three green/red/blue status dots together.");
+                var miniReportGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniReportGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                if (miniReportGroup.Visibility != Visibility.Collapsed)
+                    throw new Exception("The violet report count must stay out of the resting pill until the card holds a report.");
+                if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null)
+                    throw new Exception("Activity counter dock must stay laid out for hover expansion without tooltips.");
+                var thumbnail = (Border)grid.Children[3];
                 if (thumbnail.Visibility != Visibility.Collapsed)
                     throw new Exception("Thumbnail row must stay collapsed without a capture.");
-                var footer = (Grid)grid.Children[5];
-                if (((Grid)footer.Children[0]).HorizontalAlignment != HorizontalAlignment.Right)
-                    throw new Exception("Brand must align right independently of footer fill.");
+                var footer = (Grid)grid.Children[4];
+                if (footer.Visibility != Visibility.Collapsed || ((Grid)footer.Children[0]).HorizontalAlignment != HorizontalAlignment.Right)
+                    throw new Exception("Brand must align right and stay collapsed in the resting Dynamic Island.");
                 root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 root.Arrange(new Rect(root.DesiredSize));
 
-                // The counter row spans the card: first group flush with the tool line,
-                // equal gaps around both separators.
-                var counters = (Grid)counterRow.Child;
-                var gap1 = counters.ColumnDefinitions[1].ActualWidth;
-                var gap2 = counters.ColumnDefinitions[3].ActualWidth;
-                if (counters.ColumnDefinitions.Count != 5 || gap1 < 20 || Math.Abs(gap1 - gap2) > 0.5)
-                    throw new Exception($"Counter separators must be spread evenly (gaps {gap1} / {gap2}).");
-                var toolX = grid.Children[1].TranslatePoint(new Point(0, 0), grid).X;
-                if (Math.Abs(counterRow.TranslatePoint(new Point(0, 0), grid).X - toolX) > 0.5)
-                    throw new Exception("The first counter must line up with the tool line.");
+                // The unified recessed counter dock has four equal columns (success, failed, capture, report)
+                // across the full island body.
+                var dock = (Border)counterRow.Child;
+                var dockGrid = (Grid)dock.Child;
+                if (dockGrid.ColumnDefinitions.Count != 4)
+                    throw new Exception($"Counter dock must have 4 equal columns, got {dockGrid.ColumnDefinitions.Count}.");
+                var col0 = dockGrid.ColumnDefinitions[0].ActualWidth;
+                var col1 = dockGrid.ColumnDefinitions[1].ActualWidth;
+                var col2 = dockGrid.ColumnDefinitions[2].ActualWidth;
+                var col3 = dockGrid.ColumnDefinitions[3].ActualWidth;
+                if (Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5 || Math.Abs(col2 - col3) > 0.5)
+                    throw new Exception($"Counter dock columns must be equal ({col0} / {col1} / {col2} / {col3}).");
+                var visibleCapsuleHeight = root.DesiredSize.Height - root.Margin.Top - root.Margin.Bottom;
+                if (visibleCapsuleHeight > 52)
+                    throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
                 return root.DesiredSize.Height;
             }
             finally { window.CloseImmediate(); }
@@ -207,7 +235,7 @@ internal static class Program
         var second = Measure("A longer body still stays on one fixed row");
         if (Math.Abs(first - second) > 0.1)
             throw new Exception($"Activity card height changed ({first} -> {second}).");
-        Console.WriteLine("PASS: product title, latest-tool line, evenly spread counters, right-aligned brand and stable height");
+        Console.WriteLine("PASS: r16 optical glass layout, identity/tool hierarchy, unified 4-column counter dock, right-aligned brand and stable height");
     }
 
     private static void CheckNaNSafePlacement()
@@ -253,8 +281,8 @@ internal static class Program
             manager.ApplyShowBranding();
             Pump();
             if (TitleText(window) != expectedTitle || ToolText(window) != "List Rooms"
-                || footer.Visibility != Visibility.Hidden)
-                throw new Exception("Turning branding on must reserve a blank brand row and leave the text alone.");
+                || footer.Visibility != Visibility.Collapsed)
+                throw new Exception("Turning branding on keeps the resting Dynamic Island compact until hover.");
         }
         finally { manager.DismissAllImmediate(); }
         Console.WriteLine("PASS: new and open cards follow the branding preference");
@@ -276,8 +304,8 @@ internal static class Program
             if (TitleText(window) != "rvt-mcp 2027" + pidSuffix || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding off must keep the title and collapse the wordmark row.");
             window.SetShowBranding(true);
-            if (TitleText(window) != "rvt-mcp 2027" + pidSuffix || BrandRow(window).Visibility != Visibility.Hidden)
-                throw new Exception("Turning branding on must keep the title and reserve the wordmark row.");
+            if (TitleText(window) != "rvt-mcp 2027" + pidSuffix || BrandRow(window).Visibility != Visibility.Collapsed)
+                throw new Exception("Turning branding on keeps the resting Dynamic Island collapsed until hover.");
         }
         finally { window.CloseImmediate(); }
 
@@ -474,7 +502,7 @@ internal static class Program
             window.Show();
             window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
             Pump();
-            if (BrandRow(window).Visibility != Visibility.Hidden)
+            if (BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("A stationary pointer must not reveal the wordmark.");
         }
         finally { window.CloseImmediate(); }
@@ -484,9 +512,9 @@ internal static class Program
     private static void CheckStatusAndClickLifecycle()
     {
         var aggregator = new ActivityAggregator();
-        var clicked = 0L;
+        string opened = null;
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator,
-            onClick: cardId => clicked = cardId);
+            onOpenReport: reportId => opened = reportId);
         try
         {
             if (!aggregator.ShowStatus("Agent connected", "rvt-mcp is ready", 6))
@@ -518,21 +546,21 @@ internal static class Program
             if (window == null)
                 throw new Exception("The recreated status card was not rendered.");
 
-            var cardId = window.CardId;
+            const string reportId = "0123456789abcdef0123456789abcdef";
             var click = typeof(McpToastManager).GetMethod(
-                "OnCardClicked",
+                "OnReportClicked",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             if (click == null)
-                throw new Exception("The manager click callback seam is missing.");
-            click.Invoke(manager, new object[] { cardId });
+                throw new Exception("The manager report-click callback seam is missing.");
+            click.Invoke(manager, new object[] { reportId });
             Pump();
 
-            if (clicked != cardId)
-                throw new Exception("Clicking the card did not reach the host callback.");
-            if (Current(manager) != null)
-                throw new Exception("Clicking the card did not dismiss it.");
+            if (opened != reportId)
+                throw new Exception("A report row click did not reach the host callback with its report id.");
+            if (!ReferenceEquals(Current(manager), window))
+                throw new Exception("Opening a report must keep the toast open (only × or idle dismisses it).");
 
-            Console.WriteLine("PASS: status card uses the shared slot and card click reaches the host callback");
+            Console.WriteLine("PASS: status card uses the shared slot, × dismisses, and a report row click reaches the host with its report id without hiding the toast");
         }
         finally
         {

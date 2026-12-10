@@ -19,26 +19,29 @@ namespace RvtMcp.Plugin.Reports.Views
         /// <summary>Items added per "Show N more" press; thousands at once keep the window busy for seconds.</summary>
         public const int MoreStep = 1000;
 
-        public ReportChangesView(ChangeSectionViewModel changes)
+        private readonly ReportsPalette _palette;
+
+        public ReportChangesView(ChangeSectionViewModel changes, ReportsPalette palette = null)
         {
             Changes = changes;
+            _palette = palette ?? ReportsPalette.Light;
             if (changes == null) return;
-            if (!changes.HasData || Total(changes) == 0) Children.Add(Note(changes.NoteText, ReportsStyles.TextSecondary));
+            if (!changes.HasData || Total(changes) == 0) Children.Add(Note(changes.NoteText, _palette.TextSecondary));
             else
             {
                 var multiple = changes.Documents.Count >= 2;
                 foreach (var document in changes.Documents)
                 {
                     if (multiple)
-                        Children.Add(new TextBlock { Text = document.Title, FontSize = 11.5, Foreground = ReportsStyles.TextSecondary,
+                        Children.Add(new TextBlock { Text = document.Title, FontSize = 11.5, Foreground = _palette.TextSecondary,
                             Margin = new Thickness(0, 6, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, Tag = "ChangeDocumentTitle" });
                     AddGroup(document, document.Added, "reports.changes.group.added");
                     AddGroup(document, document.Modified, "reports.changes.group.modified");
                     AddGroup(document, document.Deleted, "reports.changes.group.deleted");
                 }
             }
-            if (!string.IsNullOrEmpty(changes.IncompleteText)) Children.Add(Note(changes.IncompleteText, ReportsStyles.WarningText));
-            if (!string.IsNullOrEmpty(changes.TruncatedText)) Children.Add(Note(changes.TruncatedText, ReportsStyles.TextSecondary));
+            if (!string.IsNullOrEmpty(changes.IncompleteText)) Children.Add(Note(changes.IncompleteText, _palette.WarningText));
+            if (!string.IsNullOrEmpty(changes.TruncatedText)) Children.Add(Note(changes.TruncatedText, _palette.TextSecondary));
         }
 
         public ChangeSectionViewModel Changes { get; }
@@ -47,44 +50,44 @@ namespace RvtMcp.Plugin.Reports.Views
             changes == null ? 0 : changes.AddedCount + changes.ModifiedCount + changes.DeletedCount;
 
         /// <summary>Count badges for the wide header and the compact chip; groups with zero items have none.</summary>
-        public static IEnumerable<Border> Badges(ChangeSectionViewModel changes)
+        public static IEnumerable<Border> Badges(ChangeSectionViewModel changes, ReportsPalette palette = null)
         {
+            var p = palette ?? ReportsPalette.Light;
             if (changes == null || !changes.HasData)
             {
-                yield return ReportsStyles.Badge(L.T("reports.changes.badge.noData"), ReportsStyles.NeutralBadge);
+                yield return ReportsStyles.Badge(L.T("reports.changes.badge.noData"), p.NeutralBadge);
                 yield break;
             }
             if (Total(changes) == 0)
             {
-                yield return ReportsStyles.Badge(L.T("reports.changes.badge.none"), ReportsStyles.NeutralBadge);
+                yield return ReportsStyles.Badge(L.T("reports.changes.badge.none"), p.NeutralBadge);
                 yield break;
             }
             if (changes.AddedCount > 0)
-                yield return ReportsStyles.Badge(L.T("reports.changes.badge.added", ("count", changes.AddedCount)), ReportsStyles.AddedBadge);
+                yield return ReportsStyles.Badge(L.T("reports.changes.badge.added", ("count", changes.AddedCount)), p.AddedBadge);
             if (changes.ModifiedCount > 0)
-                yield return ReportsStyles.Badge(L.T("reports.changes.badge.modified", ("count", changes.ModifiedCount)), ReportsStyles.ModifiedBadge);
+                yield return ReportsStyles.Badge(L.T("reports.changes.badge.modified", ("count", changes.ModifiedCount)), p.ModifiedBadge);
             if (changes.DeletedCount > 0)
-                yield return ReportsStyles.Badge(L.T("reports.changes.badge.deleted", ("count", changes.DeletedCount)), ReportsStyles.DeletedBadge);
+                yield return ReportsStyles.Badge(L.T("reports.changes.badge.deleted", ("count", changes.DeletedCount)), p.DeletedBadge);
         }
 
         private void AddGroup(ChangeDocumentViewModel document, IReadOnlyList<ChangeItemViewModel> items, string titleKey)
         {
             if (items == null || items.Count == 0) return;
             Children.Add(new TextBlock { Text = L.T(titleKey, ("count", items.Count)), FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-                Foreground = ReportsStyles.TextSecondary, Margin = new Thickness(0, 6, 0, 3) });
+                Foreground = _palette.TextSecondary, Margin = new Thickness(0, 6, 0, 3) });
             var wrap = new WrapPanel();
             Children.Add(wrap);
             var tooltip = L.T("reports.link.otherModel", ("model", document.Title));
-            AddItems(wrap, items, 0, System.Math.Min(GroupLimit, items.Count), tooltip);
+            AddItems(wrap, items, 0, System.Math.Min(GroupLimit, items.Count), tooltip, _palette);
             if (items.Count <= GroupLimit) return;
             var shown = GroupLimit;
-            var more = new Button { Style = (Style)ReportsStyles.Dictionary[ReportsStyles.TextButtonKey],
+            var more = new Button { Style = (Style)ReportsStyles.DictionaryFor(_palette)[ReportsStyles.TextButtonKey],
                 Content = MoreLabel(items.Count - shown), Margin = new Thickness(0, 0, 0, 2) };
-            // Stays applied until another report is shown: this view lives as long as the report's detail.
             more.Click += (s, e) =>
             {
                 var next = System.Math.Min(shown + MoreStep, items.Count);
-                AddItems(wrap, items, shown, next, tooltip);
+                AddItems(wrap, items, shown, next, tooltip, _palette);
                 shown = next;
                 if (shown < items.Count) more.Content = MoreLabel(items.Count - shown);
                 else Children.Remove(more);
@@ -95,7 +98,7 @@ namespace RvtMcp.Plugin.Reports.Views
         private static string MoreLabel(int remaining) =>
             L.T("reports.changes.showMore", ("count", System.Math.Min(MoreStep, remaining)));
 
-        private static void AddItems(WrapPanel wrap, IReadOnlyList<ChangeItemViewModel> items, int from, int to, string tooltip)
+        private static void AddItems(WrapPanel wrap, IReadOnlyList<ChangeItemViewModel> items, int from, int to, string tooltip, ReportsPalette p)
         {
             for (var i = from; i < to; i++)
             {
@@ -106,15 +109,15 @@ namespace RvtMcp.Plugin.Reports.Views
                     { FontFamily = ReportsStyles.Mono, FontSize = 11.5 };
                 if (item.IsDeleted)
                 {
-                    id.Foreground = ReportsStyles.Muted;
+                    id.Foreground = p.Muted;
                     id.TextDecorations = TextDecorations.Strikethrough;
                     text.Inlines.Add(id);
                 }
                 else
                 {
-                    var link = ReportFlowDocumentBuilder.CreateLink(item, item.OpenCommand, tooltip);
+                    var link = ReportFlowDocumentBuilder.CreateLink(item, item.OpenCommand, tooltip, p);
                     link.Inlines.Add(new Run(string.IsNullOrEmpty(item.Category) ? L.T("reports.changes.element") : item.Category));
-                    id.Foreground = ReportsStyles.TextSecondary;
+                    id.Foreground = p.TextSecondary;
                     text.Inlines.Add(link);
                     text.Inlines.Add(new Run(" "));
                     text.Inlines.Add(id);

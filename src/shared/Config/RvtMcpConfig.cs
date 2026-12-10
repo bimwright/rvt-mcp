@@ -56,6 +56,8 @@ namespace RvtMcp.Plugin
         public const bool DefaultShowBranding              = false;
         public const bool DefaultPersistSendCodeBodies     = false;
         public const int DefaultToastIdleSeconds           = PreferenceValues.DefaultToastIdleSeconds;
+        public const int DefaultToastOpacity               = PreferenceValues.DefaultToastOpacityPercent;
+        public const string DefaultToastTheme              = PreferenceValues.DefaultToastTheme;
         public const int DefaultPersistSendCodeBodiesHours = PreferenceValues.DefaultJournalHours;
         public const int DefaultReportRetentionDays        = 30;
         public const int MaxReportRetentionDays            = 3650;
@@ -225,6 +227,14 @@ namespace RvtMcp.Plugin
         /// <summary>Idle duration for the single activity toast. Settings accepts 10, 20, 30, or 60 seconds.</summary>
         [JsonProperty("toastIdleSeconds")]
         public int? ToastIdleSeconds { get; set; }
+
+        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 80).</summary>
+        [JsonProperty("toastOpacity")]
+        public int? ToastOpacity { get; set; }
+
+        /// <summary>Toast glass appearance: "auto" (follows Revit theme), "light" or "dark".</summary>
+        [JsonProperty("toastTheme")]
+        public string ToastTheme { get; set; }
 
         [JsonProperty("persistSendCodeBodies")]
         public bool? PersistSendCodeBodies { get; set; }
@@ -402,9 +412,13 @@ namespace RvtMcp.Plugin
         [JsonIgnore]
         public ReportsWindowState ReportsWindowOrDefault => ReadReportsWindow(ReportsWindow);
         public int ToastIdleSecondsOrDefault      => NormalizeToastIdleSeconds(ToastIdleSeconds);
+        public int ToastOpacityOrDefault          => NormalizeToastOpacity(ToastOpacity);
+        public string ToastThemeOrDefault         => NormalizeToastTheme(ToastTheme);
         public int PersistSendCodeBodiesHoursOrDefault => NormalizePersistSendCodeBodiesHours(PersistSendCodeBodiesHours);
 
         public static int NormalizeToastIdleSeconds(int? seconds) => PreferenceValues.ToastIdleSeconds(seconds);
+        public static int NormalizeToastOpacity(int? percent) => PreferenceValues.ToastOpacityPercent(percent);
+        public static string NormalizeToastTheme(string theme) => PreferenceValues.ToastTheme(theme);
 
         public static int NormalizePersistSendCodeBodiesHours(int? hours) => PreferenceValues.JournalHours(hours);
 
@@ -1067,6 +1081,18 @@ namespace RvtMcp.Plugin
             return TryUpdateConfig(configFilePath, root => root["showBranding"] = show, out error);
         }
 
+        public static bool TrySaveToastOpacity(int percent, out string error, string configFilePath = null)
+        {
+            var normalized = NormalizeToastOpacity(percent);
+            return TryUpdateConfig(configFilePath, root => root["toastOpacity"] = normalized, out error);
+        }
+
+        public static bool TrySaveToastTheme(string theme, out string error, string configFilePath = null)
+        {
+            var normalized = NormalizeToastTheme(theme);
+            return TryUpdateConfig(configFilePath, root => root["toastTheme"] = normalized, out error);
+        }
+
         /// <summary>Saves the pause date, or removes the key when <paramref name="date"/> is null.</summary>
         public static bool TrySaveToastSnoozedDate(string date, out string error, string configFilePath = null)
         {
@@ -1089,7 +1115,7 @@ namespace RvtMcp.Plugin
             return new ToastPositionOptions(
                 Is(horizontal, "right"),
                 Is(vertical, "bottom"),
-                drag != null && drag.Type == JTokenType.Boolean && (bool)drag,
+                drag != null && drag.Type == JTokenType.Boolean ? (bool)drag : true,
                 ReadFinite(box?["x"]),
                 ReadFinite(box?["y"]));
         }
@@ -1140,14 +1166,15 @@ namespace RvtMcp.Plugin
                     ? ReportsWindowMode.Compact : ReportsWindowMode.Wide,
                 ReadReportsWindowBounds(box?["wide"]),
                 ReadReportsWindowBounds(box?["compact"]),
-                ReadTextScale(box?["textScale"]));
+                ReadScaleInt(box?["textScale"], ReportsTextScale.Default),
+                ReadScaleInt(box?["zoomPercent"], ReportsZoomScale.Default));
         }
 
-        /// <summary>An integer that fits in int (a huge one parses as BigInteger); anything else means 100.</summary>
-        private static int ReadTextScale(JToken token)
+        /// <summary>An integer that fits in int (a huge one parses as BigInteger); anything else means <paramref name="fallback"/>.</summary>
+        private static int ReadScaleInt(JToken token, int fallback)
         {
             var value = (token as JValue)?.Value;
-            return value is long number && number >= int.MinValue && number <= int.MaxValue ? (int)number : ReportsTextScale.Default;
+            return value is long number && number >= int.MinValue && number <= int.MaxValue ? (int)number : fallback;
         }
 
         private static ReportsWindowBounds ReadReportsWindowBounds(JToken token)
@@ -1176,6 +1203,7 @@ namespace RvtMcp.Plugin
                 if (state.Wide != null) box["wide"] = Bounds(state.Wide);
                 if (state.Compact != null) box["compact"] = Bounds(state.Compact);
                 box["textScale"] = state.TextScale;
+                box["zoomPercent"] = state.ZoomPercent;
                 root["reportsWindow"] = box;
             }, out error);
         }

@@ -9,8 +9,8 @@ namespace RvtMcp.Plugin.Reports.Views
         public const double WideWidth = 790, WideHeight = 540, WideMinWidth = 720, WideMinHeight = 460;
         public const double CompactWidth = 390, CompactHeight = 610, CompactMinWidth = 360, CompactMinHeight = 460;
 
-        /// <summary>Compact stays a narrow column; past this width it is Wide's job.</summary>
-        public const double CompactMaxWidth = 560;
+        /// <summary>Compact stays a narrow column (+20% headroom over original 560); past this width it is Wide's job.</summary>
+        public const double CompactMaxWidth = 672;
 
         /// <summary>Gap between a default compact window and the owner's right edge.</summary>
         public const double CompactMargin = 16;

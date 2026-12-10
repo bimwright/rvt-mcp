@@ -16,18 +16,20 @@ namespace RvtMcp.Plugin.Reports.Views
     /// </summary>
     internal sealed class ReportBodyView : RichTextBox
     {
+        private readonly ReportsPalette _palette;
         private ReportDetailViewModel _detail;
         private bool _pointerLinkFocus;
 
-        public ReportBodyView()
+        public ReportBodyView(ReportsPalette palette = null)
         {
+            _palette = palette ?? ReportsPalette.Light;
             IsReadOnly = true;
             IsDocumentEnabled = true;
             IsUndoEnabled = false;
             BorderThickness = new Thickness(0);
             Background = Brushes.Transparent;
             Padding = new Thickness(0);
-            Foreground = ReportsStyles.Text;
+            Foreground = _palette.Text;
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             Document = new FlowDocument();
@@ -42,7 +44,7 @@ namespace RvtMcp.Plugin.Reports.Views
             if (ReferenceEquals(detail, _detail)) return;
             _detail = detail;
             Document = detail == null ? new FlowDocument() : ReportFlowDocumentBuilder.Build(detail.Body, detail.Links,
-                detail.ExpandedBodySections, detail.BodyTablePages);
+                detail.ExpandedBodySections, detail.BodyTablePages, _palette);
         }
 
         private void OnLinkBringIntoView(object sender, RequestBringIntoViewEventArgs e)

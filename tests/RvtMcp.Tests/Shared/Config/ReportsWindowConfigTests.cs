@@ -129,7 +129,7 @@ namespace RvtMcp.Tests
             Assert.True(RvtMcpConfig.TrySaveReportsWindow(state, out var error, ConfigPath), error);
 
             var saved = JObject.Parse(File.ReadAllText(ConfigPath));
-            Assert.True(JToken.DeepEquals(JObject.Parse(@"{""mode"":""wide"",""wide"":{""left"":10.0,""top"":20.0,""width"":790.0,""height"":540.0},""textScale"":100}"),
+            Assert.True(JToken.DeepEquals(JObject.Parse(@"{""mode"":""wide"",""wide"":{""left"":10.0,""top"":20.0,""width"":790.0,""height"":540.0},""textScale"":100,""zoomPercent"":100}"),
                 saved["reportsWindow"]), saved["reportsWindow"].ToString());
             saved.Remove("reportsWindow");
             original.Remove("reportsWindow");
@@ -173,6 +173,28 @@ namespace RvtMcp.Tests
         public void Text_scale_that_is_not_an_integer_step_means_100(string scale)
         {
             Assert.Equal(100, Load("{\"reportsWindow\":{\"mode\":\"compact\",\"textScale\":" + scale + "}}").TextScale);
+        }
+
+        [Fact]
+        public void Zoom_percent_steps_clamp_and_survive_config_roundtrip()
+        {
+            Assert.Equal(new[] { 50, 75, 100, 140, 200 }, ReportsZoomScale.Steps);
+            Assert.Equal(140, ReportsZoomScale.Larger(100));
+            Assert.Equal(200, ReportsZoomScale.Larger(200));
+            Assert.Equal(75, ReportsZoomScale.Smaller(100));
+            Assert.Equal(50, ReportsZoomScale.Smaller(50));
+            Assert.Equal(100, new ReportsWindowState(zoomPercent: 88).ZoomPercent);
+
+            var state = new ReportsWindowState(ReportsWindowMode.Wide, textScale: 125, zoomPercent: 75)
+                .WithMode(ReportsWindowMode.Compact)
+                .WithTextScale(110);
+            Assert.Equal(75, state.ZoomPercent);
+            Assert.Equal(140, state.WithZoomPercent(140).ZoomPercent);
+
+            Assert.True(RvtMcpConfig.TrySaveReportsWindow(state.WithZoomPercent(140), out var error, ConfigPath), error);
+            Assert.Equal(140, RvtMcpConfig.LoadFromJsonFile(ConfigPath).ReportsWindowOrDefault.ZoomPercent);
+            Assert.Equal(50, Load("{\"reportsWindow\":{\"zoomPercent\":50}}").ZoomPercent);
+            Assert.Equal(100, Load("{\"reportsWindow\":{\"zoomPercent\":123}}").ZoomPercent);
         }
 
         private ReportsWindowState Load(string json)
