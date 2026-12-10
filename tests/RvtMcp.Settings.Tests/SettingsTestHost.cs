@@ -35,3 +35,9 @@ namespace RvtMcp.Plugin
     }
     public static class AuthToken { public static string RevitVersion => "2027"; }
 }
+
+namespace RvtMcp.Plugin.Reports.Revit
+{
+    // The Reports window lives inside Revit; Settings only tells it the new theme.
+    public static class ReportsModule { public static void SetTheme(string theme) { } }
+}
