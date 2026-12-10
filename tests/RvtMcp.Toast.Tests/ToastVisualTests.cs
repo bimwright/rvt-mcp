@@ -635,6 +635,8 @@ internal static class ToastVisualTests
             var orbScale = Field<ScaleTransform>(window, "_orbScale");
             var sheenLayer = Field<Border>(window, "_eventSheenLayer");
             var sheenSweep = Field<TranslateTransform>(window, "_eventSheenSweep");
+            var rimOrbitOverlay = Field<Border>(window, "_eventRimOverlay");
+            var rimOrbitRotate = Field<RotateTransform>(window, "_eventRimRotate");
 
             void AssertLensMatchesColumn(int column, string context)
             {
@@ -666,7 +668,8 @@ internal static class ToastVisualTests
                 || Math.Abs(causticBrush.Center.X - 0.75) > 0.02 || rimOverlay.Opacity < 0.99 || causticLayer.Opacity < 0.99)
                 throw new Exception("Pointer hover must track and illuminate the optical rim and caustic reflection.");
             if (identityRow.Height < 15 || dockExpandRow.Height < 40 || miniPill.Opacity > 0.05
-                || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius))
+                || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius)
+                || rimOrbitOverlay.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius))
                 throw new Exception("Deliberate hover must morph the Dynamic Island open (identity + dock + r18 corners) and fade the mini pill.");
 
             cursor = new Point(120, 120);
@@ -685,33 +688,37 @@ internal static class ToastVisualTests
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             if (!dockShift.HasAnimatedProperties || !dockScale.HasAnimatedProperties)
                 throw new Exception("Incrementing Failed must animate the elastic GlassLens to column 1.");
-            if (toolText.Effect == null || !iconPath.HasAnimatedProperties)
-                throw new Exception("Live title & failure updates must trigger GlassSwap blur and GlassDraw stroke animations.");
+            if (toolText.Effect == null || !iconPath.HasAnimatedProperties
+                || !rimOrbitRotate.HasAnimatedProperties || !rimOrbitOverlay.HasAnimatedProperties)
+                throw new Exception("Live title & failure updates must trigger GlassSwap blur, GlassDraw stroke, and orbiting border light animations.");
             for (var sample = 0; sample < 3; sample++)
             {
                 Pump(35);
                 if (Math.Abs(slide.X) > 0.01 || Math.Abs(window.Left - leftBeforeError) > 0.01)
                     throw new Exception($"Errors must never shake or shift the toast card (slide.X={slide.X}, left={window.Left}).");
             }
-            Pump(650);
+            Pump(950);
             if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
                 || Math.Abs(dockScale.ScaleX - 1.0) > 0.001 || toolText.Effect != null || Math.Abs(toolSwapTransform.Y) > 0.01
-                || iconPath.HasAnimatedProperties || Math.Abs(iconPath.StrokeDashOffset) > 0.01)
-                throw new Exception("Dock lens, GlassSwap and GlassDraw did not settle cleanly with zero retained clocks.");
+                || iconPath.HasAnimatedProperties || Math.Abs(iconPath.StrokeDashOffset) > 0.01
+                || rimOrbitRotate.HasAnimatedProperties || rimOrbitOverlay.HasAnimatedProperties || rimOrbitOverlay.Opacity > 0.01)
+                throw new Exception("Dock lens, GlassSwap, GlassDraw and orbiting rim light did not settle cleanly with zero retained clocks.");
             AssertLensMatchesColumn(1, "en failed col 1");
 
             // Bug 2 regression: no-op Update and deferred-capture Update (same counts) on a card with HasFailure
-            // must NOT trigger a false red ripple or sheen sweep.
+            // must NOT trigger a false red ripple, sheen sweep or orbiting rim light.
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             Pump(60);
-            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties || sheenLayer.Opacity > 0.01 || sheenSweep.HasAnimatedProperties)
-                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, sheen opacity={sheenLayer.Opacity}).");
+            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties || sheenLayer.Opacity > 0.01 || sheenSweep.HasAnimatedProperties
+                || rimOrbitOverlay.Opacity > 0.01 || rimOrbitRotate.HasAnimatedProperties)
+                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, sheen opacity={sheenLayer.Opacity}, rim opacity={rimOrbitOverlay.Opacity}).");
 
             var deferredCapture = WritePng("rvtmcp-toast-deferred-capture.png", 120, 80);
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true, imagePath: deferredCapture));
             Pump(60);
-            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties || sheenLayer.Opacity > 0.01 || sheenSweep.HasAnimatedProperties)
-                throw new Exception("Deferred capture tick without counter increase triggered false red ripple or sheen.");
+            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties || sheenLayer.Opacity > 0.01 || sheenSweep.HasAnimatedProperties
+                || rimOrbitOverlay.Opacity > 0.01 || rimOrbitRotate.HasAnimatedProperties)
+                throw new Exception("Deferred capture tick without counter increase triggered false red ripple, sheen or rim orbit.");
 
             window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
             Pump(650);
@@ -738,7 +745,7 @@ internal static class ToastVisualTests
                 || orbPulse.HasAnimatedProperties || orbPulseScale.HasAnimatedProperties || orbScale.HasAnimatedProperties
                 || sheenLayer.HasAnimatedProperties || sheenSweep.HasAnimatedProperties || rimOverlay.HasAnimatedProperties
                 || causticLayer.HasAnimatedProperties || toolText.Effect != null || toolSwapTransform.HasAnimatedProperties
-                || iconPath.HasAnimatedProperties)
+                || iconPath.HasAnimatedProperties || rimOrbitOverlay.HasAnimatedProperties || rimOrbitRotate.HasAnimatedProperties)
                 throw new Exception("Closing the toast retained optical glass animation clocks.");
         }
         finally { window.CloseImmediate(); }
@@ -810,12 +817,13 @@ internal static class ToastVisualTests
             var slider = Field<Border>(still, "_dockSlider");
             var shift = Field<TranslateTransform>(still, "_dockSliderShift");
             var sheen = Field<Border>(still, "_eventSheenLayer");
+            var stillRim = Field<Border>(still, "_eventRimOverlay");
             still.Update(new ActivitySnapshot(1, false, 9, 1, 0, "Set Parameter", "Failed", false, true));
             still.UpdateLayout();
             var col1 = stillGrid.ColumnDefinitions[1];
             if (Math.Abs(shift.X - col1.Offset) > 0.5 || Math.Abs(slider.ActualWidth - col1.ActualWidth) > 0.5
-                || shift.HasAnimatedProperties || slider.HasAnimatedProperties || sheen.Opacity != 0)
-                throw new Exception("Reduced motion must snap the dock lens to column bounds and skip optical sheen animations.");
+                || shift.HasAnimatedProperties || slider.HasAnimatedProperties || sheen.Opacity != 0 || stillRim.Opacity != 0)
+                throw new Exception("Reduced motion must snap the dock lens to column bounds and skip optical sheen/rim animations.");
         }
         finally { still.CloseImmediate(); }
         Console.WriteLine("PASS: optical glass r16 rim, cursor refraction, exact-bounds dock lens (en/de/3-digit/mid-slide), no-op feedback guard, calm no-shake errors and clock cleanup");

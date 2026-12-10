@@ -38,6 +38,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private const int ThumbnailFadeMs = 300;
         private const int DockSlideMs = 300;
         private const int EventSheenMs = 620;
+        private const int EventRimOrbitMs = 880;
         private const int OrbRippleMs = 520;
         private const int OrbPopMs = 320;
         private const int GlassSwapMs = 260;
@@ -176,6 +177,10 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly TranslateTransform _eventSheenSweep = new TranslateTransform(-1.2, 0);
         private readonly Border _eventSheenLayer;
         private int _eventSheenGeneration;
+        private readonly RotateTransform _eventRimRotate = new RotateTransform(-35, 0.5, 0.5);
+        private readonly Border _eventRimOverlay;
+        private int _eventRimGeneration;
+        private bool _eventRimIsFailure;
         private readonly Border _glassBody;
         private readonly Func<Point> _cursorPosition;
         private readonly Func<bool> _motionEnabled;
@@ -316,6 +321,17 @@ namespace RvtMcp.Plugin.Views.Toast
                 CornerRadius = new CornerRadius(McpToastTheme.RestingOuterCornerRadius),
                 BorderThickness = new Thickness(McpToastTheme.RimThickness),
                 BorderBrush = _cursorRimBrush,
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+
+            // Travelling border light orbits around the 1.5 DIP outer rim whenever a new command arrives.
+            _eventRimOverlay = new Border
+            {
+                Margin = new Thickness(-McpToastTheme.RimThickness),
+                CornerRadius = new CornerRadius(McpToastTheme.RestingOuterCornerRadius),
+                BorderThickness = new Thickness(McpToastTheme.RimThickness),
+                BorderBrush = McpToastTheme.CreateOrbitalRimBrush(_eventRimRotate, isFailure: false, isDark: _isDark),
                 Opacity = 0,
                 IsHitTestVisible = false
             };
@@ -776,6 +792,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
             var rootLayers = new Grid();
             rootLayers.Children.Add(_glassBody);
+            rootLayers.Children.Add(_eventRimOverlay);
             rootLayers.Children.Add(_cursorRimOverlay);
 
             _root.Child = rootLayers;
@@ -883,6 +900,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 new DoubleAnimation(0.96, 1, duration) { EasingFunction = ease });
             BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
             PlayGlassDraw();
+            if (!_card.IsStatus)
+                PlayEventRimOrbit(_card.HasFailure);
         }
 
         internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp)
@@ -901,6 +920,8 @@ namespace RvtMcp.Plugin.Views.Toast
             var fromLeft = Left;
             SetPosition(top, left);
             if (!_motionEnabled() || !IsVisible) return;
+            _eventRimGeneration++;
+            SettleEventRim();
             var generation = ++_positionGeneration;
             IsPositionAnimating = true;
             var duration = TimeSpan.FromMilliseconds(260);
@@ -982,6 +1003,8 @@ namespace RvtMcp.Plugin.Views.Toast
             _dragStarted = false;
             _suppressNextClick = false;
             SetSpotlightVisible(false);
+            _eventRimGeneration++;
+            SettleEventRim();
             CancelDetailsRevealTimer();
             CancelDetailsHideTimer();
             DragStarted?.Invoke();
@@ -1145,6 +1168,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _cursorCausticBrush.GradientOrigin = causticCenter;
             _cursorCausticLayer.Background = _cursorCausticBrush;
             _eventSheenLayer.Background = McpToastTheme.CreateEventSheenBrush(_eventSheenSweep, _isDark);
+            _eventRimOverlay.BorderBrush = McpToastTheme.CreateOrbitalRimBrush(_eventRimRotate, _eventRimIsFailure, _isDark);
 
             _orbBorder.Background = p.OrbSurfaceBrush;
             _orbBorder.BorderBrush = p.OrbBorder;
@@ -1211,6 +1235,7 @@ namespace RvtMcp.Plugin.Views.Toast
             var outer = expanded ? McpToastTheme.ExpandedOuterCornerRadius : McpToastTheme.RestingOuterCornerRadius;
             var inner = expanded ? McpToastTheme.ExpandedInnerCornerRadius : McpToastTheme.RestingInnerCornerRadius;
             _root.CornerRadius = new CornerRadius(outer);
+            _eventRimOverlay.CornerRadius = new CornerRadius(outer);
             _cursorRimOverlay.CornerRadius = new CornerRadius(outer);
             _glassBody.CornerRadius = new CornerRadius(inner);
             _cursorCausticLayer.CornerRadius = new CornerRadius(inner);
@@ -2035,6 +2060,54 @@ namespace RvtMcp.Plugin.Views.Toast
                     SettleEventSheen();
             };
             _eventSheenSweep.BeginAnimation(TranslateTransform.XProperty, sweep);
+            PlayEventRimOrbit(isFailure);
+        }
+
+        /// <summary>
+        /// Sweeps a liquid-glass light comet once around the outer 1.5 DIP capsule border when a command arrives.
+        /// </summary>
+        private void PlayEventRimOrbit(bool isFailure)
+        {
+            if (!_motionEnabled() || _closedCallbackRaised || _dragPending)
+            {
+                SettleEventRim();
+                return;
+            }
+            var rimGen = ++_eventRimGeneration;
+            _eventRimIsFailure = isFailure;
+            _eventRimOverlay.BorderBrush = McpToastTheme.CreateOrbitalRimBrush(_eventRimRotate, isFailure, _isDark);
+            _eventRimRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            _eventRimOverlay.BeginAnimation(OpacityProperty, null);
+            _eventRimRotate.Angle = -35;
+            _eventRimOverlay.Opacity = 0;
+
+            var duration = TimeSpan.FromMilliseconds(EventRimOrbitMs);
+            var orbit = new DoubleAnimation(-35, 325, duration)
+            {
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+            Timeline.SetDesiredFrameRate(orbit, 30);
+            var opacity = new DoubleAnimationUsingKeyFrames { Duration = duration };
+            Timeline.SetDesiredFrameRate(opacity, 30);
+            opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.0)));
+            opacity.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(0.14), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+            opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.74)));
+            opacity.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+            orbit.Completed += (_, __) =>
+            {
+                if (rimGen == _eventRimGeneration && !_closedCallbackRaised)
+                    SettleEventRim();
+            };
+            _eventRimRotate.BeginAnimation(RotateTransform.AngleProperty, orbit);
+            _eventRimOverlay.BeginAnimation(OpacityProperty, opacity);
+        }
+
+        private void SettleEventRim()
+        {
+            _eventRimRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            _eventRimOverlay.BeginAnimation(OpacityProperty, null);
+            _eventRimRotate.Angle = -35;
+            _eventRimOverlay.Opacity = 0;
         }
 
         private void SettleOrbFeedback()
@@ -2491,6 +2564,8 @@ namespace RvtMcp.Plugin.Views.Toast
             SettleOrbFeedback();
             _eventSheenGeneration++;
             SettleEventSheen();
+            _eventRimGeneration++;
+            SettleEventRim();
             _spotlightGeneration++;
             SettleSpotlight(0);
             _detailsRow.MouseLeftButtonUp -= _detailsUpHandler;

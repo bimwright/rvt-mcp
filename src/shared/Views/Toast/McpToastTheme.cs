@@ -434,6 +434,48 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
+        /// Neutral liquid-glass light comet that orbits smoothly around the 1.5 DIP outer rim when a
+        /// command arrives. Uses high-contrast crystal-slate specular ink in Light mode so the motion
+        /// reads cleanly over bright Revit drawings, and crisp luminous white in Dark Smoked mode.
+        /// </summary>
+        public static LinearGradientBrush CreateOrbitalRimBrush(RotateTransform rotate, bool isFailure = false, bool isDark = false)
+        {
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0.5),
+                EndPoint = new Point(1, 0.5),
+                MappingMode = BrushMappingMode.RelativeToBoundingBox,
+                RelativeTransform = rotate
+            };
+            if (isFailure)
+            {
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xEF, 0x44, 0x44), 0.00));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xEF, 0x44, 0x44), 0.58));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(isDark ? (byte)0x70 : (byte)0x5C, 0xF8, 0x71, 0x71), 0.78));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(isDark ? (byte)0xF0 : (byte)0xD8, 0xDC, 0x26, 0x26), 0.94));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 1.00));
+            }
+            else if (isDark)
+            {
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.00));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.56));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x52, 0xE2, 0xE8, 0xF0), 0.76));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xD8, 0xF8, 0xFA, 0xFC), 0.92));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 1.00));
+            }
+            else
+            {
+                // Liquid-mercury specular band: cool slate refraction edge + pure white crest so it reads sharply on white Revit paper.
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x33, 0x41, 0x55), 0.00));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x33, 0x41, 0x55), 0.56));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x70, 0x64, 0x74, 0x8B), 0.76));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xDE, 0x0F, 0x17, 0x2A), 0.91));
+                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 1.00));
+            }
+            return brush;
+        }
+
+        /// <summary>
         /// Builds the frosted glass inner surface at <paramref name="opacityPercent"/> (70-100%, step 2).
         /// Scales only the glass background alpha so text, icons and the specular rim stay 100% crisp.
         /// </summary>
