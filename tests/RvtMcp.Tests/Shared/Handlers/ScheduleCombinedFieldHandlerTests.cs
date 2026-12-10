@@ -96,6 +96,27 @@ public class ScheduleCombinedFieldHandlerTests
         AssertMarkAndCommentsSegments(Assert.Single(result["fields"]!, f => f.Value<string>("name") == "Existing Tag"));
     }
 
+    // Live Revit 2022 (2026-12-10): one segment made SetCombinedParameters throw a bare "Parameter name: data".
+    [Fact]
+    public void Update_schedule_field_refuses_a_combined_field_with_one_parameter_and_says_why()
+    {
+        var result = Run("update", "{\"scheduleId\":500,\"fieldRef\":{\"fieldName\":\"Existing Tag\"},\"changes\":{\"combinedParameters\":[{\"parameterName\":\"Comments\"}]}}");
+
+        Assert.False(result.Value<bool>("success"));
+        Assert.Equal("rolled_back", result.Value<string>("transaction"));
+        Assert.Equal("combinedParameters needs at least two parameters: Revit does not accept a combined field with one parameter.",
+            Assert.Single((JArray)result["data"]!["skipped"]!)!.Value<string>("reason"));
+    }
+
+    [Fact]
+    public void Add_schedule_field_refuses_a_combined_field_with_one_parameter()
+    {
+        var result = Run("add", "{\"scheduleId\":500,\"field\":{\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\"}]}}");
+
+        Assert.False(result.Value<bool>("success"));
+        Assert.Contains("field.segments needs at least two parameters", result.Value<string>("error"));
+    }
+
     [Fact]
     public void Update_schedule_field_applies_other_changes_and_skips_the_formula_with_the_reason()
     {
@@ -121,7 +142,7 @@ public class ScheduleCombinedFieldHandlerTests
         Assert.Equal("formula", Assert.Single((JArray)result["data"]!["skipped"]!)!.Value<string>("key"));
     }
 
-    // Schedule 500 has a parameter field "Type" and a combined field "Existing Tag" (one segment: Type).
+    // Schedule 500 has a parameter field "Type" and a combined field "Existing Tag" (segments: Type, Mark).
     // Schedulable fields: Type (-1002), Mark (-1001203), Comments (-1010106).
     private const string Seam = """
 using System;
@@ -197,6 +218,7 @@ namespace Autodesk.Revit.DB {
   public IList<TableCellCombinedParameterData> GetCombinedParameters() => Segments;
   public void SetCombinedParameters(IList<TableCellCombinedParameterData> data) {
    if (!IsCombinedParameterField) throw new InvalidOperationException("not combined");
+   if (data.Count < 2) throw new ArgumentException("\r\nParameter name: data");
    Segments = data.ToList();
   }
  }
@@ -216,7 +238,7 @@ namespace Autodesk.Revit.DB {
   public ScheduleField GetField(int index) => Fields[index];
   public IList<SchedulableField> GetSchedulableFields() => Schedulable;
   public ScheduleField AddField(SchedulableField s) => Insert(new ScheduleField { Name = s.Name }, Fields.Count);
-  public bool IsValidCombinedParameters(IList<TableCellCombinedParameterData> data) => data.Count > 0 && data.All(d => d.ParamId != ElementId.InvalidElementId);
+  public bool IsValidCombinedParameters(IList<TableCellCombinedParameterData> data) => data.Count > 1 && data.All(d => d.ParamId != ElementId.InvalidElementId);
   public ScheduleField InsertCombinedParameterField(IList<TableCellCombinedParameterData> data, string name, int index) {
    if (!IsValidCombinedParameters(data)) throw new ArgumentException("invalid combined parameters");
    return Insert(new ScheduleField { Name = name, ColumnHeading = name, IsCombinedParameterField = true, Segments = data.ToList() }, index);
@@ -274,7 +296,7 @@ public static class Probe {
   var schedule = new ViewSchedule();
   var type = schedule.Definition.AddField(schedule.Definition.Schedulable[0]);
   schedule.Definition.InsertCombinedParameterField(new List<TableCellCombinedParameterData> {
-   Seg(schedule.Definition.Schedulable[0].ParameterId) }, "Existing Tag", 1);
+   Seg(schedule.Definition.Schedulable[0].ParameterId), Seg(schedule.Definition.Schedulable[1].ParameterId) }, "Existing Tag", 1);
   var doc = new Document { Schedule = schedule };
   var app = new UIApplication { ActiveUIDocument = new UIDocument { Document = doc } };
   Transaction.Outcome = "none";

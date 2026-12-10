@@ -12,6 +12,8 @@ namespace RvtMcp.Plugin.Handlers
     /// </summary>
     internal static class ScheduleCombinedField
     {
+        internal const string NotAccepted = "Revit does not accept these parameters as one combined field.";
+
         /// <summary>Inserts a combined field; <paramref name="path"/> names the field argument in errors, such as "field" or "fields[2]".</summary>
         internal static ScheduleField Insert(Document doc, ScheduleDefinition definition, string name, JArray segments, int index, string path)
         {
@@ -19,7 +21,7 @@ namespace RvtMcp.Plugin.Handlers
                 throw new InvalidOperationException(path + ".name is required for type 'combined'.");
             var data = Build(doc, definition.GetSchedulableFields(), segments, path + ".segments");
             if (!definition.IsValidCombinedParameters(data))
-                throw new InvalidOperationException(path + ".segments: Revit does not accept these parameters as one combined field.");
+                throw new InvalidOperationException(path + ".segments: " + NotAccepted);
             return definition.InsertCombinedParameterField(data, name, index);
         }
 
@@ -28,6 +30,10 @@ namespace RvtMcp.Plugin.Handlers
         {
             if (segments == null || segments.Count == 0)
                 throw new InvalidOperationException(path + " must be a non-empty array.");
+            // Live Revit 2022 (2026-12-10): IsValidCombinedParameters is false for one parameter and
+            // SetCombinedParameters throws a bare "Parameter name: data"; two parameters are accepted.
+            if (segments.Count < 2)
+                throw new InvalidOperationException(path + " needs at least two parameters: Revit does not accept a combined field with one parameter.");
 
             var data = new List<TableCellCombinedParameterData>();
             for (var i = 0; i < segments.Count; i++)

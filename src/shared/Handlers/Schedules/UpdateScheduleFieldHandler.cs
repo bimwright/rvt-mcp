@@ -265,6 +265,11 @@ namespace RvtMcp.Plugin.Handlers
                                         skipped.Add(new { key, reason = ex.Message });
                                         break;
                                     }
+                                    if (!definition.IsValidCombinedParameters(combinedList))
+                                    {
+                                        skipped.Add(new { key, reason = "combinedParameters: " + ScheduleCombinedField.NotAccepted });
+                                        break;
+                                    }
 
                                     try
                                     {
