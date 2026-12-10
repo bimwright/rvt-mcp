@@ -174,7 +174,7 @@ namespace RvtMcp.Plugin.Handlers
 
                             var trimmedParamName = paramName.Trim();
                             var trimmedEvaluator = evaluator.Trim();
-                            var paramId = ResolveParameterId(doc, trimmedParamName, sampleElements);
+                            var paramId = ResolveParameterId(doc, trimmedParamName, sampleElements, categoryIds);
                             if (paramId == null)
                             {
                                 var error =
@@ -387,9 +387,16 @@ namespace RvtMcp.Plugin.Handlers
 
         // ---- Parameter resolution -----------------------------------------------------------
 
-        private static ElementId ResolveParameterId(Document doc, string paramName, List<Element> sampleElements)
+        private static ElementId ResolveParameterId(Document doc, string paramName, List<Element> sampleElements,
+            ICollection<ElementId> categoryIds)
         {
-            // 1. BuiltInParameter whose label matches the requested name.
+            // 1. BuiltInParameter whose label matches the requested name. Several built-ins share a label
+            // ("Comments" is both the instance and the type comment), so prefer one these categories can filter.
+            ICollection<ElementId> filterable = null;
+            try { filterable = ParameterFilterUtilities.GetFilterableParametersInCommon(doc, categoryIds); }
+            catch { }
+            var preferFilterable = filterable != null && filterable.Count > 0;
+            ElementId firstLabelMatch = null;
             foreach (BuiltInParameter bip in Enum.GetValues(typeof(BuiltInParameter)))
             {
                 string label = null;
@@ -398,8 +405,12 @@ namespace RvtMcp.Plugin.Handlers
                 if (!string.IsNullOrEmpty(label) &&
                     label.Equals(paramName, StringComparison.OrdinalIgnoreCase))
                 {
-                    try { return RevitCompat.ToElementId((int)bip); }
+                    ElementId id = null;
+                    try { id = RevitCompat.ToElementId((int)bip); }
                     catch { }
+                    if (id == null) continue;
+                    if (!preferFilterable || filterable.Contains(id)) return id;
+                    if (firstLabelMatch == null) firstLabelMatch = id;
                 }
             }
 
@@ -449,7 +460,7 @@ namespace RvtMcp.Plugin.Handlers
             }
             catch { }
 
-            return null;
+            return firstLabelMatch;
         }
 
         // ---- Unit-aware rule value handling -------------------------------------------------

@@ -535,7 +535,7 @@ public static class Probe {
 }
 """;
 
-        private const string ViewFilterSeam = """
+        internal const string ViewFilterSeam = """
 using System;
 using System.Collections;
 using System.Collections.Generic;
