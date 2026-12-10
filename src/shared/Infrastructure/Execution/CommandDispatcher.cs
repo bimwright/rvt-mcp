@@ -301,7 +301,27 @@ namespace RvtMcp.Plugin
 
         public void Register(IRevitCommand command)
         {
-            _commands[command.Name] = command;
+            _commands[command.Name] = CreatedElementId.Applies(command.Name)
+                ? new CreatedElementIdCommand(command)
+                : command;
+        }
+
+        // Adds elementId to a create tool's successful result, also inside batch_execute.
+        private sealed class CreatedElementIdCommand : IRevitCommand
+        {
+            private readonly IRevitCommand _inner;
+            public CreatedElementIdCommand(IRevitCommand inner) { _inner = inner; }
+            public string Name => _inner.Name;
+            public string Description => _inner.Description;
+            public string ParametersSchema => _inner.ParametersSchema;
+
+            public CommandResult Execute(Autodesk.Revit.UI.UIApplication app, string paramsJson)
+            {
+                var result = _inner.Execute(app, paramsJson);
+                if (result != null && result.Success)
+                    result.Data = CreatedElementId.Apply(Name, result.Data);
+                return result;
+            }
         }
 
         public bool RegisterBaked(IRevitCommand command)
