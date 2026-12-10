@@ -243,7 +243,7 @@ internal static class Program
             Expect(errors["toastTheme"].Visibility == Visibility.Visible, "theme save warning renders under the appearance row");
 
             Expect(opacitySlider.Minimum == 70 && opacitySlider.Maximum == 100 && opacitySlider.TickFrequency == 2
-                && opacitySlider.IsSnapToTickEnabled && opacityValue.Text == "88%",
+                && opacitySlider.IsSnapToTickEnabled && opacityValue.Text == "80%",
                 "opacity slider spans 70-100% in 2% steps and formats its percentage readout");
             opacitySlider.Value = 76;
             Pump();

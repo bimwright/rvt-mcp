@@ -4,7 +4,7 @@ namespace RvtMcp.Plugin
     public static class PreferenceValues
     {
         public const int DefaultToastIdleSeconds = 20;
-        public const int DefaultToastOpacityPercent = 88;
+        public const int DefaultToastOpacityPercent = 80;
         public const int MinToastOpacityPercent = 70;
         public const int MaxToastOpacityPercent = 100;
         public const int ToastOpacityStepPercent = 2;

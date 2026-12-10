@@ -228,7 +228,7 @@ namespace RvtMcp.Plugin
         [JsonProperty("toastIdleSeconds")]
         public int? ToastIdleSeconds { get; set; }
 
-        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 88).</summary>
+        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 80).</summary>
         [JsonProperty("toastOpacity")]
         public int? ToastOpacity { get; set; }
 

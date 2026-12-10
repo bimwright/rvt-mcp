@@ -61,7 +61,7 @@ internal static class SettingsStateChecks
         using (var runtime = new Runtime())
         using (var model = new SettingsViewModel(runtime))
         {
-            Expect(model.ToastOpacity == 88 && runtime.OpacityPreviews == 0 && runtime.ImmediateWrites == 0, "opacity starts at 88% with no preview or write");
+            Expect(model.ToastOpacity == 80 && runtime.OpacityPreviews == 0 && runtime.ImmediateWrites == 0, "opacity starts at 80% with no preview or write");
             model.ToastOpacity = 84;
             model.ToastOpacity = 80;
             model.ToastOpacity = 76;
