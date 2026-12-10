@@ -33,7 +33,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _usesDedicatedThread;
         private Application _toastApplication;
         private Func<bool> _frameUsable = () => true;
-        private Action<long> _activityClick = _ => { };
+        private Action<string> _openReport = _ => { };
         private volatile bool _showBranding;
         private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
         private volatile string _toastTheme = PreferenceValues.DefaultToastTheme;
@@ -158,9 +158,9 @@ namespace RvtMcp.Plugin.Views.Toast
             _frameUsable = provider ?? (() => true);
         }
 
-        internal void SetActivityClickHandler(Action<long> handler)
+        internal void SetReportOpenHandler(Action<string> handler)
         {
-            _activityClick = handler ?? (_ => { });
+            _openReport = handler ?? (_ => { });
         }
 
         public void SetHostDispatcher(Dispatcher dispatcher)
@@ -191,7 +191,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (hostDispatcher != null)
                 {
                     _dispatcher = hostDispatcher;
-                    _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _activityClick(id), () => _showBranding, IdentityTitle,
+                    _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _openReport(id), () => _showBranding, IdentityTitle,
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,
@@ -220,7 +220,7 @@ namespace RvtMcp.Plugin.Views.Toast
                         }
 
                         _dispatcher = Dispatcher.CurrentDispatcher;
-                        _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _activityClick(id), () => _showBranding, IdentityTitle,
+                        _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _openReport(id), () => _showBranding, IdentityTitle,
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,

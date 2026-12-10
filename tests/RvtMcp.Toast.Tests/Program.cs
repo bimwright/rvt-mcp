@@ -172,7 +172,8 @@ internal static class Program
                 if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
                     throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
                 var glassLayers = (Grid)glassBody.Child;
-                var grid = (Grid)glassLayers.Children[3];
+                // Content is the top glass layer (meniscus and caustic sit below it).
+                var grid = (Grid)glassLayers.Children[glassLayers.Children.Count - 1];
                 if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
                     throw new Exception("Expected the five-row Dynamic Island activity card layout.");
                 var titleBlock = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
@@ -196,6 +197,9 @@ internal static class Program
                 var miniCaptureGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniCaptureGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (miniFailGroup.Visibility != Visibility.Visible || miniCaptureGroup.Visibility != Visibility.Visible)
                     throw new Exception("Compact mini count pill must show all three green/red/blue status dots together.");
+                var miniReportGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniReportGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                if (miniReportGroup.Visibility != Visibility.Collapsed)
+                    throw new Exception("The violet report count must stay out of the resting pill until the card holds a report.");
                 if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null)
                     throw new Exception("Activity counter dock must stay laid out for hover expansion without tooltips.");
                 var thumbnail = (Border)grid.Children[3];
@@ -207,16 +211,18 @@ internal static class Program
                 root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 root.Arrange(new Rect(root.DesiredSize));
 
-                // The unified recessed counter dock has three equal columns across the full island body.
+                // The unified recessed counter dock has four equal columns (success, failed, capture, report)
+                // across the full island body.
                 var dock = (Border)counterRow.Child;
                 var dockGrid = (Grid)dock.Child;
-                if (dockGrid.ColumnDefinitions.Count != 3)
-                    throw new Exception($"Counter dock must have 3 equal columns, got {dockGrid.ColumnDefinitions.Count}.");
+                if (dockGrid.ColumnDefinitions.Count != 4)
+                    throw new Exception($"Counter dock must have 4 equal columns, got {dockGrid.ColumnDefinitions.Count}.");
                 var col0 = dockGrid.ColumnDefinitions[0].ActualWidth;
                 var col1 = dockGrid.ColumnDefinitions[1].ActualWidth;
                 var col2 = dockGrid.ColumnDefinitions[2].ActualWidth;
-                if (Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5)
-                    throw new Exception($"Counter dock columns must be equal ({col0} / {col1} / {col2}).");
+                var col3 = dockGrid.ColumnDefinitions[3].ActualWidth;
+                if (Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5 || Math.Abs(col2 - col3) > 0.5)
+                    throw new Exception($"Counter dock columns must be equal ({col0} / {col1} / {col2} / {col3}).");
                 var visibleCapsuleHeight = root.DesiredSize.Height - root.Margin.Top - root.Margin.Bottom;
                 if (visibleCapsuleHeight > 52)
                     throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
@@ -229,7 +235,7 @@ internal static class Program
         var second = Measure("A longer body still stays on one fixed row");
         if (Math.Abs(first - second) > 0.1)
             throw new Exception($"Activity card height changed ({first} -> {second}).");
-        Console.WriteLine("PASS: r16 optical glass layout, identity/tool hierarchy, unified 3-column counter dock, right-aligned brand and stable height");
+        Console.WriteLine("PASS: r16 optical glass layout, identity/tool hierarchy, unified 4-column counter dock, right-aligned brand and stable height");
     }
 
     private static void CheckNaNSafePlacement()
@@ -506,9 +512,9 @@ internal static class Program
     private static void CheckStatusAndClickLifecycle()
     {
         var aggregator = new ActivityAggregator();
-        var clicked = 0L;
+        string opened = null;
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator,
-            onClick: cardId => clicked = cardId);
+            onOpenReport: reportId => opened = reportId);
         try
         {
             if (!aggregator.ShowStatus("Agent connected", "rvt-mcp is ready", 6))
@@ -540,21 +546,21 @@ internal static class Program
             if (window == null)
                 throw new Exception("The recreated status card was not rendered.");
 
-            var cardId = window.CardId;
+            const string reportId = "0123456789abcdef0123456789abcdef";
             var click = typeof(McpToastManager).GetMethod(
-                "OnCardClicked",
+                "OnReportClicked",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             if (click == null)
-                throw new Exception("The manager click callback seam is missing.");
-            click.Invoke(manager, new object[] { cardId });
+                throw new Exception("The manager report-click callback seam is missing.");
+            click.Invoke(manager, new object[] { reportId });
             Pump();
 
-            if (clicked != cardId)
-                throw new Exception("Clicking the card did not reach the host callback.");
+            if (opened != reportId)
+                throw new Exception("A report row click did not reach the host callback with its report id.");
             if (!ReferenceEquals(Current(manager), window))
-                throw new Exception("Clicking the card must keep the toast open (only × or idle dismisses it).");
+                throw new Exception("Opening a report must keep the toast open (only × or idle dismisses it).");
 
-            Console.WriteLine("PASS: status card uses the shared slot, × dismisses, and card click reaches the host callback without hiding the toast");
+            Console.WriteLine("PASS: status card uses the shared slot, × dismisses, and a report row click reaches the host with its report id without hiding the toast");
         }
         finally
         {

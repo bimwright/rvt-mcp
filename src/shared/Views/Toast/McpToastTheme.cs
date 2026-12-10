@@ -23,6 +23,8 @@ namespace RvtMcp.Plugin.Views.Toast
         public SolidColorBrush DotSuccess { get; }
         public SolidColorBrush DotError { get; }
         public SolidColorBrush DotCapture { get; }
+        /// <summary>Agent report: violet, the one hue the success, failure and capture dots do not use.</summary>
+        public SolidColorBrush DotReport { get; }
         public SolidColorBrush ActivityBorder { get; }
         public SolidColorBrush ActivityCardBackground { get; }
         public SolidColorBrush MutedAccent { get; }
@@ -70,6 +72,7 @@ namespace RvtMcp.Plugin.Views.Toast
             SolidColorBrush dotSuccess,
             SolidColorBrush dotError,
             SolidColorBrush dotCapture,
+            SolidColorBrush dotReport,
             SolidColorBrush activityBorder,
             SolidColorBrush activityCardBackground,
             SolidColorBrush mutedAccent,
@@ -111,6 +114,7 @@ namespace RvtMcp.Plugin.Views.Toast
             DotSuccess = dotSuccess;
             DotError = dotError;
             DotCapture = dotCapture;
+            DotReport = dotReport;
             ActivityBorder = activityBorder;
             ActivityCardBackground = activityCardBackground;
             MutedAccent = mutedAccent;
@@ -173,6 +177,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 dotSuccess: Brush("#16A34A"),
                 dotError: Brush("#DC2626"),
                 dotCapture: Brush("#0284C7"),
+                dotReport: Brush("#7C3AED"),
                 activityBorder: Brush("#D8DEE8"),
                 activityCardBackground: Brush("#D8FFFFFF"),
                 mutedAccent: Brush("#94A3B8"),
@@ -196,9 +201,10 @@ namespace RvtMcp.Plugin.Views.Toast
                 orbSurfaceBrush: orb,
                 dockLensBrush: lens,
                 shadowColor: Color.FromRgb(0x0F, 0x17, 0x2A),
-                shadowBlur: 24,
-                shadowDepth: 7,
-                shadowOpacity: 0.24);
+                // Blur + depth must fit the window's transparent shadow margin, or the window edge cuts the shadow.
+                shadowBlur: 8,
+                shadowDepth: 2,
+                shadowOpacity: 0.26);
         }
 
         private static ToastPalette CreateDark()
@@ -235,6 +241,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 dotSuccess: Brush("#4ADE80"),
                 dotError: Brush("#F87171"),
                 dotCapture: Brush("#38BDF8"),
+                dotReport: Brush("#A78BFA"),
                 activityBorder: Brush("#1EFFFFFF"),
                 activityCardBackground: Brush("#12FFFFFF"),
                 mutedAccent: Brush("#64748B"),
@@ -258,9 +265,9 @@ namespace RvtMcp.Plugin.Views.Toast
                 orbSurfaceBrush: orb,
                 dockLensBrush: lens,
                 shadowColor: Color.FromRgb(0x02, 0x06, 0x17),
-                shadowBlur: 26,
-                shadowDepth: 8,
-                shadowOpacity: 0.42);
+                shadowBlur: 8,
+                shadowDepth: 2,
+                shadowOpacity: 0.46);
         }
 
         private static Brush Linear(Point start, Point end, params GradientStop[] stops)
@@ -296,6 +303,9 @@ namespace RvtMcp.Plugin.Views.Toast
             return brush;
         }
     }
+
+    /// <summary>What a counted result was, for its rim light colour. Matches the dock columns (success, failed, capture, report).</summary>
+    internal enum ToastEventKind { Success, Error, Capture, Report }
 
     /// <summary>
     /// Neutral Pure WPF Optical Glass palette — supports both Sculpted Light Glass and
@@ -412,66 +422,24 @@ namespace RvtMcp.Plugin.Views.Toast
             };
         }
 
-        /// <summary>Pure-white diagonal optical light glint swept across the card on new results.</summary>
-        public static LinearGradientBrush CreateEventSheenBrush(TranslateTransform sweep, bool isDark = false)
+        /// <summary>
+        /// Rim light colour for a result, taken from the palette's status dots so the light matches the counters:
+        /// success green, failure red, capture blue, report violet (Light and Dark variants come from the palette).
+        /// </summary>
+        internal static Color EventRimColor(ToastPalette palette, ToastEventKind kind)
         {
-            return new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 0.32),
-                MappingMode = BrushMappingMode.RelativeToBoundingBox,
-                RelativeTransform = sweep,
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.00),
-                    new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.34),
-                    new GradientStop(Color.FromArgb(isDark ? (byte)0x30 : (byte)0x74, 0xFF, 0xFF, 0xFF), 0.49),
-                    new GradientStop(Color.FromArgb(isDark ? (byte)0x10 : (byte)0x20, 0xFF, 0xFF, 0xFF), 0.57),
-                    new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.72),
-                    new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00)
-                }
-            };
+            var brush = kind == ToastEventKind.Error ? palette.DotError
+                : kind == ToastEventKind.Report ? palette.DotReport
+                : kind == ToastEventKind.Capture ? palette.DotCapture
+                : palette.DotSuccess;
+            return brush.Color;
         }
 
-        /// <summary>
-        /// Neutral liquid-glass light comet that orbits smoothly around the 1.5 DIP outer rim when a
-        /// command arrives. Uses high-contrast crystal-slate specular ink in Light mode so the motion
-        /// reads cleanly over bright Revit drawings, and crisp luminous white in Dark Smoked mode.
-        /// </summary>
-        public static LinearGradientBrush CreateOrbitalRimBrush(RotateTransform rotate, bool isFailure = false, bool isDark = false)
+        /// <summary>A frozen copy of <paramref name="color"/> at <paramref name="alpha"/> (one trail segment of the rim light).</summary>
+        internal static SolidColorBrush EventRimTrailBrush(Color color, byte alpha)
         {
-            var brush = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0.5),
-                EndPoint = new Point(1, 0.5),
-                MappingMode = BrushMappingMode.RelativeToBoundingBox,
-                RelativeTransform = rotate
-            };
-            if (isFailure)
-            {
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xEF, 0x44, 0x44), 0.00));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xEF, 0x44, 0x44), 0.58));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(isDark ? (byte)0x70 : (byte)0x5C, 0xF8, 0x71, 0x71), 0.78));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(isDark ? (byte)0xF0 : (byte)0xD8, 0xDC, 0x26, 0x26), 0.94));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 1.00));
-            }
-            else if (isDark)
-            {
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.00));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.56));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x52, 0xE2, 0xE8, 0xF0), 0.76));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xD8, 0xF8, 0xFA, 0xFC), 0.92));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 1.00));
-            }
-            else
-            {
-                // Liquid-mercury specular band: cool slate refraction edge + pure white crest so it reads sharply on white Revit paper.
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x33, 0x41, 0x55), 0.00));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x33, 0x41, 0x55), 0.56));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x70, 0x64, 0x74, 0x8B), 0.76));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xDE, 0x0F, 0x17, 0x2A), 0.91));
-                brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 1.00));
-            }
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
+            brush.Freeze();
             return brush;
         }
 

@@ -19,7 +19,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly Dispatcher _dispatcher;
         private readonly ActivityAggregator _aggregator;
         private readonly Func<bool> _isFrameUsable;
-        private readonly Action<long> _onClick;
+        private readonly Action<string> _onOpenReport;
         private readonly Func<bool> _showBranding;
         private readonly Func<int> _glassOpacity;
         private readonly Func<bool> _darkTheme;
@@ -59,7 +59,7 @@ namespace RvtMcp.Plugin.Views.Toast
             Dispatcher dispatcher,
             ActivityAggregator aggregator,
             Func<bool> isFrameUsable = null,
-            Action<long> onClick = null,
+            Action<string> onOpenReport = null,
             Func<bool> showBranding = null,
             Func<string> instanceIdentity = null,
             Func<bool> motionEnabled = null,
@@ -75,7 +75,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
             _isFrameUsable = isFrameUsable ?? (() => true);
-            _onClick = onClick;
+            _onOpenReport = onOpenReport;
             _showBranding = showBranding ?? (() => true);
             _glassOpacity = glassOpacity ?? (() => PreferenceValues.DefaultToastOpacityPercent);
             _darkTheme = darkTheme ?? (() => false);
@@ -274,7 +274,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 card,
                 OnWindowClosed,
                 OnDismissRequested,
-                OnCardClicked,
+                OnReportClicked,
                 OnPointerEntered,
                 OnPointerLeft,
                 motionEnabled: _motionEnabled,
@@ -397,15 +397,13 @@ namespace RvtMcp.Plugin.Views.Toast
             StopTimerIfNoWindow();
         }
 
-        private void OnCardClicked(long cardId)
+        /// <summary>A report row of the expanded card was clicked. The host opens that report; the card stays open.</summary>
+        private void OnReportClicked(string reportId)
         {
             EnsureDispatcher();
-            if (_window == null || _window.CardId != cardId)
+            if (_window == null || string.IsNullOrEmpty(reportId))
                 return;
-
-            // Opening History/Reports is supplied by the host; clicking keeps the card open
-            // so accidental clicks near the drag zone never hide live progress (only × or idle dismisses).
-            try { _onClick?.Invoke(cardId); }
+            try { _onOpenReport?.Invoke(reportId); }
             catch { }
         }
 

@@ -22,11 +22,13 @@ namespace RvtMcp.Plugin.Views.Toast
         private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.Compiled);
 
         public ToastActivityEntry(string title, string body, bool success, long? durationMs = null,
-            DateTimeOffset? completedAt = null)
+            DateTimeOffset? completedAt = null, bool isCapture = false, string reportId = null)
         {
             Title = Compact(title, TitleLimit);
             Body = Compact(body, BodyLimit);
             Success = success;
+            IsCapture = success && isCapture;
+            ReportId = success && !string.IsNullOrEmpty(reportId) ? reportId : null;
             DurationMs = durationMs.HasValue ? (long?)Math.Max(0, durationMs.Value) : null;
             CompletedAt = completedAt ?? DateTimeOffset.Now;
         }
@@ -34,6 +36,12 @@ namespace RvtMcp.Plugin.Views.Toast
         public string Title { get; }
         public string Body { get; }
         public bool Success { get; }
+        /// <summary>A successful result that brought a capture; counted in Success and Capture.</summary>
+        public bool IsCapture { get; }
+        /// <summary>The saved agent report this result created (a click on its row opens it), or null.</summary>
+        public string ReportId { get; }
+        /// <summary>A saved agent report; counted in Success and Report.</summary>
+        public bool IsReport => ReportId != null;
         /// <summary>Null when the completion did not supply a measured duration.</summary>
         public long? DurationMs { get; }
         /// <summary>Captured when this outcome is recorded, never when the user hovers.</summary>
@@ -50,7 +58,8 @@ namespace RvtMcp.Plugin.Views.Toast
                     ? " · " + DurationMs.Value.ToString(CultureInfo.CurrentCulture) + " ms"
                     : string.Empty;
                 return Title + (string.IsNullOrEmpty(Body) ? string.Empty : "\n" + Body)
-                    + "\n" + status + " · " + LocalTimeText + duration;
+                    + "\n" + status + " · " + LocalTimeText + duration
+                    + (IsReport ? "\n" + L.T("toast.activity.open_report") : string.Empty);
             }
         }
 

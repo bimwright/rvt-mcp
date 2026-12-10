@@ -279,23 +279,6 @@ namespace RvtMcp.Plugin
             catch { }
         }
 
-        /// <summary>Open History on Revit's UI dispatcher when called by the toast window.</summary>
-        public void ShowOrFocusHistoryWindowFromToast()
-        {
-            var dispatcher = _revitDispatcher;
-            if (dispatcher == null)
-            {
-                DebugLog("Toast history click ignored: Revit dispatcher is not captured.");
-                return;
-            }
-
-            if (dispatcher.CheckAccess())
-                ShowOrFocusHistoryWindow();
-            else
-                dispatcher.BeginInvoke(new Action(ShowOrFocusHistoryWindow),
-                    System.Windows.Threading.DispatcherPriority.Normal);
-        }
-
         /// <summary>Ribbon command: <paramref name="app"/> lets the module re-read the active document first.</summary>
         public void ShowOrFocusReportsWindow(UIApplication app = null)
         {

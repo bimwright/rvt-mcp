@@ -29,24 +29,26 @@ namespace RvtMcp.Tests
         [InlineData("plugin-r25")]
         [InlineData("plugin-r26")]
         [InlineData("plugin-r27")]
-        public void Toast_history_click_is_marshaled_to_the_Revit_dispatcher(string pluginFolder)
+        public void Toast_report_click_is_marshaled_to_the_Revit_dispatcher(string pluginFolder)
         {
             var source = File.ReadAllText(Path.Combine(GetRepoRoot(), "src", pluginFolder, "App.cs"));
 
             Assert.Contains("_revitDispatcher", source);
-            Assert.Contains("ShowOrFocusHistoryWindowFromToast", source);
+            Assert.Contains("public void ShowReportsFromToast(", source);
             Assert.Contains("ToastNotifier?.SetHostDispatcher(_revitDispatcher)", source);
-            Assert.Contains("dispatcher.BeginInvoke(new Action(ShowOrFocusHistoryWindow)", source);
+            Assert.Contains("dispatcher.BeginInvoke(new Action(() => Reports.Revit.ReportsModule.ShowReport(reportId))", source);
+            // A toast click no longer opens History (owner decision 2026-12-10); History stays on the ribbon.
+            Assert.DoesNotContain("ShowOrFocusHistoryWindowFromToast", source);
         }
 
         [Fact]
-        public void Toast_notifier_does_not_open_History_on_the_toast_dispatcher()
+        public void Toast_click_opens_a_report_through_the_dispatcher_and_never_History()
         {
             var source = File.ReadAllText(Path.Combine(GetRepoRoot(),
                 "src", "shared", "Views", "Toast", "McpToastNotifier.cs"));
 
-            Assert.Contains("ShowOrFocusHistoryWindowFromToast", source);
-            Assert.DoesNotContain("ShowOrFocusHistoryWindow();", source);
+            Assert.Contains("ShowReportsFromToast", source);
+            Assert.DoesNotContain("ShowOrFocusHistoryWindow", source);
         }
 
         [Theory]

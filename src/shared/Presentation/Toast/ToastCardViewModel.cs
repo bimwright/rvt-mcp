@@ -9,26 +9,25 @@ namespace RvtMcp.Plugin.Presentation.Toast
     internal sealed class ToastCardViewModel : ObservableObject, IDisposable
     {
         private ActivitySnapshot _snapshot;
-        private Action<long> _dismiss, _click;
+        private Action<long> _dismiss;
+        private Action<string> _openReport;
         private bool _disposed;
         private string _title, _body;
         private static readonly IReadOnlyList<ToastActivityEntry> Empty = Array.AsReadOnly(new ToastActivityEntry[0]);
 
-        internal ToastCardViewModel(ActivitySnapshot snapshot, string identityTitle, Action<long> dismiss, Action<long> click)
+        internal ToastCardViewModel(ActivitySnapshot snapshot, string identityTitle, Action<long> dismiss, Action<string> openReport)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             CardId = snapshot.CardId;
             IdentityTitle = identityTitle;
-            _dismiss = dismiss; _click = click;
+            _dismiss = dismiss; _openReport = openReport;
             DismissCommand = new RelayCommand(() => _dismiss?.Invoke(CardId), () => !_disposed);
-            ClickCommand = new RelayCommand(() => _click?.Invoke(CardId), () => !_disposed);
             Apply(snapshot);
         }
         public long CardId { get; }
         public string IdentityTitle { get; }
         public McpToastViewModel Payload { get; private set; }
         public RelayCommand DismissCommand { get; }
-        public RelayCommand ClickCommand { get; }
         public bool IsStatus => _snapshot?.IsStatus == true;
         public bool ShowCounters => !IsStatus;
         public string Title => _title;
@@ -38,17 +37,28 @@ namespace RvtMcp.Plugin.Presentation.Toast
         public int Succeeded => _snapshot?.Succeeded ?? 0;
         public int Failed => _snapshot?.Failed ?? 0;
         public int Images => _snapshot?.Images ?? 0;
+        public int Reports => _snapshot?.Reports ?? 0;
         public string ThumbnailPath => IsStatus ? null : _snapshot?.ImagePath;
         public IReadOnlyList<ToastActivityEntry> RecentEntries => _snapshot?.RecentEntries ?? Empty;
         public string SuccessLabel => LocalizedOrFallback("toast.activity.success", "Success");
         public string FailedLabel => LocalizedOrFallback("toast.activity.failed", "Failed");
         public string OpenImageLabel => LocalizedOrFallback("toast.activity.open_image", "Open image");
         public string CaptureLabel => LocalizedOrFallback("toast.activity.capture", "Capture");
-        public string CounterAutomationText => $"{Succeeded} {SuccessLabel}, {Failed} {FailedLabel}, {Images} {CaptureLabel}";
+        public string ReportLabel => LocalizedOrFallback("toast.activity.report", "Report");
+        public string FilterHint => LocalizedOrFallback("toast.activity.filter", "Show only these calls. Click again to show all.");
+        public string CounterAutomationText =>
+            $"{Succeeded} {SuccessLabel}, {Failed} {FailedLabel}, {Images} {CaptureLabel}, {Reports} {ReportLabel}";
         public string ToolTip => IsStatus ? Title + "\n" + Body : RecentEntries.Count > 0
             ? RecentEntries[RecentEntries.Count - 1].TooltipText
             : ToastActivityEntry.Compact(_snapshot?.Title, ToastActivityEntry.TitleLimit) + "\n"
                 + ToastActivityEntry.Compact(_snapshot?.Body, ToastActivityEntry.BodyLimit);
+
+        /// <summary>Opens one report of this card (its row in the expanded list was clicked); nothing once closed.</summary>
+        public void OpenReport(string reportId)
+        {
+            if (!_disposed && !string.IsNullOrEmpty(reportId)) _openReport?.Invoke(reportId);
+        }
+        public bool CanOpenReport => !_disposed;
 
         public void Apply(ActivitySnapshot snapshot)
         {
@@ -90,8 +100,9 @@ namespace RvtMcp.Plugin.Presentation.Toast
             if (_disposed) return;
             _disposed = true;
             _snapshot = null;
-            _dismiss = _click = null;
-            DismissCommand.RaiseCanExecuteChanged(); ClickCommand.RaiseCanExecuteChanged();
+            _dismiss = null;
+            _openReport = null;
+            DismissCommand.RaiseCanExecuteChanged();
         }
     }
 }

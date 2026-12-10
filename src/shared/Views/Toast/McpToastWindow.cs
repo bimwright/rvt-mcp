@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -37,8 +38,12 @@ namespace RvtMcp.Plugin.Views.Toast
         private const int ThumbnailCloseMs = 240;
         private const int ThumbnailFadeMs = 300;
         private const int DockSlideMs = 300;
-        private const int EventSheenMs = 620;
-        private const int EventRimOrbitMs = 880;
+        private const int EventRimLapMs = 960;
+        internal static readonly TimeSpan DefaultEventRimIdleGap = TimeSpan.FromSeconds(2);
+        internal static TimeSpan? EventRimIdleGapForTests { get; set; }
+        // Rim light trail, head first: length (DIP along the rim) and alpha of each segment.
+        private static readonly double[] EventRimTrailLengths = { 16, 44, 92 };
+        private static readonly byte[] EventRimTrailAlphas = { 0xFF, 0x8C, 0x3A };
         private const int OrbRippleMs = 520;
         private const int OrbPopMs = 320;
         private const int GlassSwapMs = 260;
@@ -111,14 +116,27 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly StackPanel _miniCaptureGroup;
         private readonly Border _miniCaptureDot;
         private readonly TextBlock _miniCaptureText;
+        private readonly StackPanel _miniReportGroup;
+        private readonly Border _miniReportDot;
+        private readonly TextBlock _miniReportText;
         private readonly Border _miniStatusPill;
         private readonly TextBlock _bodyText;
         private readonly Border _dockExpandRow;
         private readonly Viewbox _counterRow;
         private readonly Border _counterDock;
         private readonly Grid _dockGrid;
-        private readonly Grid[] _dockCells = new Grid[3];
-        private readonly Border[] _dockDots = new Border[3];
+        // Dock columns: success, failed, capture, report. Each counter is also a filter for the activity list.
+        private const int DockColumnCount = 4;
+        private const int ReportDockColumn = 3;
+        private const double DockFilterDimOpacity = 0.45;
+        private readonly Grid[] _dockCells = new Grid[DockColumnCount];
+        private readonly Border[] _dockDots = new Border[DockColumnCount];
+        private readonly MouseButtonEventHandler[] _dockCellUpHandlers = new MouseButtonEventHandler[DockColumnCount];
+        private readonly MouseButtonEventHandler _dockUpHandler;
+        private readonly Action<string> _reportOpenedHandler;
+        // The lens marks the active filter, or else the column of the latest result.
+        private int _eventDockColumn;
+        private int _filterColumn = -1;
         private readonly Border _dockSlider;
         private readonly TranslateTransform _dockSliderShift = new TranslateTransform();
         private readonly ScaleTransform _dockSliderScale = new ScaleTransform(1, 1);
@@ -132,13 +150,16 @@ namespace RvtMcp.Plugin.Views.Toast
         private int _lastSucceeded;
         private int _lastFailed;
         private int _lastImages;
+        private int _lastReports;
         private bool _lastHasFailure;
         private readonly RollingToastNumber _successCount = new RollingToastNumber();
         private readonly RollingToastNumber _failedCount = new RollingToastNumber();
         private readonly RollingToastNumber _captureCount = new RollingToastNumber();
+        private readonly RollingToastNumber _reportCount = new RollingToastNumber();
         private readonly TextBlock _successLabel;
         private readonly TextBlock _failedLabel;
         private readonly TextBlock _captureLabel;
+        private readonly TextBlock _reportLabel;
         private readonly TextBlock _brandText;
         private readonly TextBlock _brandShine;
         private readonly Run _brandBimRun;
@@ -174,13 +195,13 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly Border _cursorCausticLayer;
         private bool _spotlightVisible;
         private int _spotlightGeneration;
-        private readonly TranslateTransform _eventSheenSweep = new TranslateTransform(-1.2, 0);
-        private readonly Border _eventSheenLayer;
-        private int _eventSheenGeneration;
-        private readonly RotateTransform _eventRimRotate = new RotateTransform(-35, 0.5, 0.5);
-        private readonly Border _eventRimOverlay;
+        // Rim light: dashed strokes on the outer rim whose dash offsets travel one lap along the real perimeter.
+        private readonly Grid _eventRimTrail;
+        private readonly Rectangle[] _eventRimSegments;
         private int _eventRimGeneration;
-        private bool _eventRimIsFailure;
+        private bool _eventRimRunning;
+        private ToastEventKind _eventRimKind;
+        private long _eventRimLastRequest;
         private readonly Border _glassBody;
         private readonly Func<Point> _cursorPosition;
         private readonly Func<bool> _motionEnabled;
@@ -201,7 +222,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _brandPointerMoved;
         private bool _brandRevealed;
         private bool _brandHiding;
-        private MouseButtonEventHandler _mouseUpHandler;
         private MouseButtonEventHandler _thumbnailUpHandler;
         private EventHandler _sourceInitializedHandler;
         private EventHandler _closedHandler;
@@ -222,7 +242,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _growUp;
         private bool _dragPending;
         private bool _dragStarted;
-        private bool _suppressNextClick;
         private Point _dragPointerStart;
         private Point _dragWindowStart;
         private int _positionGeneration;
@@ -246,7 +265,7 @@ namespace RvtMcp.Plugin.Views.Toast
             ActivitySnapshot snapshot,
             Action<McpToastWindow, long> onClosed,
             Action<long> onDismiss,
-            Action<long> onClick,
+            Action<string> onOpenReport,
             Action<long> onPointerEntered,
             Action<long> onPointerLeft,
             Func<Point> cursorPosition = null,
@@ -263,7 +282,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _titlePidRun.Foreground = _pidBrush;
             _isPaused = isPaused;
             _setPaused = setPaused;
-            _card = new ToastCardViewModel(snapshot, identityTitle, onDismiss, onClick);
+            _card = new ToastCardViewModel(snapshot, identityTitle, onDismiss, onOpenReport);
             DataContext = _card;
             _activityClosed = onClosed;
             _activityPointerEntered = onPointerEntered;
@@ -293,8 +312,11 @@ namespace RvtMcp.Plugin.Views.Toast
 
             _cursorRimBrush = McpToastTheme.CreateCursorRimBrush(_isDark);
             _cursorCausticBrush = McpToastTheme.CreateCursorCausticBrush(_isDark);
+            // A transparent layered window draws nothing past its bounds: the shadow falls straight down (no sideways
+            // offset) and the palette keeps blur + depth within CardShadowMargin, so no window edge cuts it.
             _rootShadow = new DropShadowEffect
             {
+                Direction = 270,
                 BlurRadius = _palette.ShadowBlur,
                 ShadowDepth = _palette.ShadowDepth,
                 Opacity = _palette.ShadowOpacity,
@@ -325,16 +347,31 @@ namespace RvtMcp.Plugin.Views.Toast
                 IsHitTestVisible = false
             };
 
-            // Travelling border light orbits around the 1.5 DIP outer rim whenever a new command arrives.
-            _eventRimOverlay = new Border
+            // Rim light: a short comet (bright head, fading tail) travels once along the 1.5 DIP outer rim when a
+            // result is counted, coloured like its counter (success green, failure red, capture blue).
+            _eventRimTrail = new Grid
             {
                 Margin = new Thickness(-McpToastTheme.RimThickness),
-                CornerRadius = new CornerRadius(McpToastTheme.RestingOuterCornerRadius),
-                BorderThickness = new Thickness(McpToastTheme.RimThickness),
-                BorderBrush = McpToastTheme.CreateOrbitalRimBrush(_eventRimRotate, isFailure: false, isDark: _isDark),
                 Opacity = 0,
                 IsHitTestVisible = false
             };
+            _eventRimSegments = new Rectangle[EventRimTrailLengths.Length];
+            for (var i = EventRimTrailLengths.Length - 1; i >= 0; i--)
+            {
+                var segment = new Rectangle
+                {
+                    StrokeThickness = McpToastTheme.RimThickness,
+                    StrokeDashCap = PenLineCap.Round,
+                    RadiusX = McpToastTheme.RestingOuterCornerRadius - McpToastTheme.RimThickness / 2,
+                    RadiusY = McpToastTheme.RestingOuterCornerRadius - McpToastTheme.RimThickness / 2,
+                    StrokeDashOffset = EventRimTrailLengths[i] / McpToastTheme.RimThickness,
+                    IsHitTestVisible = false
+                };
+                _eventRimSegments[i] = segment;
+                _eventRimTrail.Children.Add(segment); // tail first, so the head draws on top
+            }
+            ApplyEventRimColor(ToastEventKind.Success);
+            _eventRimSegments[0].SizeChanged += (s, e) => { if (_eventRimRunning) UpdateEventRimDashes(); };
 
             _meniscus = new Border
             {
@@ -349,14 +386,6 @@ namespace RvtMcp.Plugin.Views.Toast
             {
                 CornerRadius = new CornerRadius(McpToastTheme.RestingInnerCornerRadius),
                 Background = _cursorCausticBrush,
-                Opacity = 0,
-                IsHitTestVisible = false
-            };
-
-            _eventSheenLayer = new Border
-            {
-                CornerRadius = new CornerRadius(McpToastTheme.RestingInnerCornerRadius),
-                Background = McpToastTheme.CreateEventSheenBrush(_eventSheenSweep, _isDark),
                 Opacity = 0,
                 IsHitTestVisible = false
             };
@@ -513,6 +542,19 @@ namespace RvtMcp.Plugin.Views.Toast
             _miniCaptureGroup.Children.Add(_miniCaptureDot);
             _miniCaptureGroup.Children.Add(_miniCaptureText);
 
+            // The report count joins the resting chip only once the card holds a report.
+            _miniReportDot = CreateMiniDot(_palette.DotReport);
+            _miniReportText = CreateMiniCountText(_palette.Text);
+            _miniReportGroup = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            _miniReportGroup.Children.Add(_miniReportDot);
+            _miniReportGroup.Children.Add(_miniReportText);
+
             var miniCounts = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -522,6 +564,7 @@ namespace RvtMcp.Plugin.Views.Toast
             miniCounts.Children.Add(_miniSuccessText);
             miniCounts.Children.Add(_miniFailGroup);
             miniCounts.Children.Add(_miniCaptureGroup);
+            miniCounts.Children.Add(_miniReportGroup);
 
             _miniPill = new Border
             {
@@ -612,7 +655,7 @@ namespace RvtMcp.Plugin.Views.Toast
             // Unified recessed glass counter dock: three star columns with an elastic sliding specular lens
             // tracked directly against the target column's laid-out Offset and ActualWidth.
             _dockGrid = new Grid { MinWidth = CounterRowWidth - 8 };
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < DockColumnCount; i++)
                 _dockGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var lensTransform = new TransformGroup();
@@ -632,15 +675,26 @@ namespace RvtMcp.Plugin.Views.Toast
                 RenderTransform = lensTransform
             };
             Grid.SetColumn(_dockSlider, 0);
-            Grid.SetColumnSpan(_dockSlider, 3);
+            Grid.SetColumnSpan(_dockSlider, DockColumnCount);
             _dockGrid.Children.Add(_dockSlider);
             _dockGrid.SizeChanged += OnDockLayoutSizeChanged;
 
             _successLabel = AddDockCounter(_dockGrid, 0, _palette.DotSuccess, _successCount, out _dockCells[0], out _dockDots[0]);
             _failedLabel = AddDockCounter(_dockGrid, 1, _palette.DotError, _failedCount, out _dockCells[1], out _dockDots[1]);
             _captureLabel = AddDockCounter(_dockGrid, 2, _palette.DotCapture, _captureCount, out _dockCells[2], out _dockDots[2]);
-            foreach (var cell in _dockCells)
-                cell.SizeChanged += OnDockLayoutSizeChanged;
+            _reportLabel = AddDockCounter(_dockGrid, ReportDockColumn, _palette.DotReport, _reportCount, out _dockCells[3], out _dockDots[3]);
+            for (var i = 0; i < DockColumnCount; i++)
+            {
+                var column = i;
+                _dockCells[i].SizeChanged += OnDockLayoutSizeChanged;
+                _dockCells[i].Background = Brushes.Transparent; // the whole cell takes the click, not only its text
+                _dockCellUpHandlers[i] = (_, e) =>
+                {
+                    e.Handled = true;
+                    ToggleDockFilter(column);
+                };
+                _dockCells[i].MouseLeftButtonUp += _dockCellUpHandlers[i];
+            }
 
             _counterDock = new Border
             {
@@ -671,8 +725,12 @@ namespace RvtMcp.Plugin.Views.Toast
             {
                 Height = 0,
                 ClipToBounds = true,
-                Child = dockStack
+                Child = dockStack,
+                Cursor = Cursors.Arrow
             };
+            // The dock is a filter strip: a click on it never acts as a click on the card.
+            _dockUpHandler = (_, e) => e.Handled = true;
+            _dockExpandRow.MouseLeftButtonUp += _dockUpHandler;
             Grid.SetRow(_dockExpandRow, 1);
             content.Children.Add(_dockExpandRow);
 
@@ -680,6 +738,12 @@ namespace RvtMcp.Plugin.Views.Toast
             {
                 Opacity = 0, RenderTransform = _detailsShift
             };
+            // A report row is the one place on the card that opens something: that row's report.
+            _reportOpenedHandler = reportId =>
+            {
+                if (!_isClosing) _card.OpenReport(reportId);
+            };
+            _detailsPanel.ReportOpened += _reportOpenedHandler;
             _snoozeButton = CreateSnoozeButton(out _snoozeTextBlock);
             // DockPanel, not StackPanel: the panel keeps the row's finite height as its constraint, so the explicit
             // re-measure on each reveal sees its new entries.
@@ -778,7 +842,6 @@ namespace RvtMcp.Plugin.Views.Toast
             var glassLayers = new Grid();
             glassLayers.Children.Add(_meniscus);
             glassLayers.Children.Add(_cursorCausticLayer);
-            glassLayers.Children.Add(_eventSheenLayer);
             glassLayers.Children.Add(content);
 
             _glassBody = new Border
@@ -792,11 +855,10 @@ namespace RvtMcp.Plugin.Views.Toast
 
             var rootLayers = new Grid();
             rootLayers.Children.Add(_glassBody);
-            rootLayers.Children.Add(_eventRimOverlay);
+            rootLayers.Children.Add(_eventRimTrail);
             rootLayers.Children.Add(_cursorRimOverlay);
 
             _root.Child = rootLayers;
-            _root.Cursor = Cursors.Hand;
             Content = _root;
 
             _mouseEnterHandler = (_, e) =>
@@ -845,30 +907,10 @@ namespace RvtMcp.Plugin.Views.Toast
                 HidePid(immediate: false);
                 ScheduleDetailsHide();
             };
-            _mouseUpHandler = (_, e) =>
-            {
-                if (e.Handled)
-                    return;
-                if (_suppressNextClick)
-                {
-                    _suppressNextClick = false;
-                    e.Handled = true;
-                    return;
-                }
-                if (e.OriginalSource is Border activityCloseBorder && activityCloseBorder == closeHost)
-                    return;
-                if (_isClosing)
-                {
-                    e.Handled = true;
-                    return;
-                }
-                _card.ClickCommand.Execute(null);
-                e.Handled = true;
-            };
+            // The card body takes no clicks: only a report row of the expanded list opens something.
             MouseEnter += _mouseEnterHandler;
             MouseMove += _mouseMoveHandler;
             MouseLeave += _mouseLeaveHandler;
-            MouseLeftButtonUp += _mouseUpHandler;
 
             _closedHandler = (_, __) => NotifyClosed();
             Closed += _closedHandler;
@@ -901,7 +943,9 @@ namespace RvtMcp.Plugin.Views.Toast
             BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
             PlayGlassDraw();
             if (!_card.IsStatus)
-                PlayEventRimOrbit(_card.HasFailure);
+                PlayEventRim(_card.HasFailure ? ToastEventKind.Error
+                    : _card.Reports > 0 ? ToastEventKind.Report
+                    : _card.Images > 0 ? ToastEventKind.Capture : ToastEventKind.Success);
         }
 
         internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp)
@@ -971,11 +1015,11 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
         {
-            _suppressNextClick = false;
             var source = e.OriginalSource as DependencyObject;
             if (!_dragEnabled || _isClosing
                 || IsWithin(source, _closeHost)
                 || IsWithin(source, _detailsRow)
+                || IsWithin(source, _dockExpandRow)
                 || IsWithin(source, _thumbnailHost))
                 return;
             BeginHeaderDrag(_cursorPosition());
@@ -1001,7 +1045,6 @@ namespace RvtMcp.Plugin.Views.Toast
             if (!CaptureMouse()) return;
             _dragPending = true;
             _dragStarted = false;
-            _suppressNextClick = false;
             SetSpotlightVisible(false);
             _eventRimGeneration++;
             SettleEventRim();
@@ -1027,7 +1070,6 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (!ToastPlacement.DragThreshold(delta.X, delta.Y,
                     SystemParameters.MinimumHorizontalDragDistance, SystemParameters.MinimumVerticalDragDistance)) return;
                 _dragStarted = true;
-                _suppressNextClick = true;
                 var beforeHeight = ActualHeight;
                 HideDetails(immediate: true);
                 HideBrand(immediate: true);
@@ -1055,7 +1097,6 @@ namespace RvtMcp.Plugin.Views.Toast
             if (!_dragPending) return false;
             var dragged = _dragStarted;
             _dragPending = _dragStarted = false;
-            if (dragged) _suppressNextClick = true;
             if (IsMouseCaptured) ReleaseMouseCapture();
             if (dragged) DragCompleted?.Invoke(new Point(Left, Top));
             ReconcileDragPointer();
@@ -1070,7 +1111,6 @@ namespace RvtMcp.Plugin.Views.Toast
         internal void CancelHeaderDrag()
         {
             if (!_dragPending) return;
-            if (_dragStarted) _suppressNextClick = true;
             _dragPending = _dragStarted = false;
             if (IsMouseCaptured) ReleaseMouseCapture();
             ReconcileDragPointer();
@@ -1167,8 +1207,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _cursorCausticBrush.Center = causticCenter;
             _cursorCausticBrush.GradientOrigin = causticCenter;
             _cursorCausticLayer.Background = _cursorCausticBrush;
-            _eventSheenLayer.Background = McpToastTheme.CreateEventSheenBrush(_eventSheenSweep, _isDark);
-            _eventRimOverlay.BorderBrush = McpToastTheme.CreateOrbitalRimBrush(_eventRimRotate, _eventRimIsFailure, _isDark);
+            ApplyEventRimColor(_eventRimKind);
 
             _orbBorder.Background = p.OrbSurfaceBrush;
             _orbBorder.BorderBrush = p.OrbBorder;
@@ -1189,6 +1228,8 @@ namespace RvtMcp.Plugin.Views.Toast
             _miniFailText.Foreground = _card.Failed > 0 ? p.Error : p.TextSecondary;
             _miniCaptureDot.Background = p.DotCapture;
             _miniCaptureText.Foreground = _card.Images > 0 ? p.Text : p.TextSecondary;
+            _miniReportDot.Background = p.DotReport;
+            _miniReportText.Foreground = p.Text;
             _miniStatusPill.Background = p.MiniPillBackground;
             _miniStatusPill.BorderBrush = p.MiniPillBorder;
 
@@ -1210,12 +1251,15 @@ namespace RvtMcp.Plugin.Views.Toast
             _dockDots[0].Background = p.DotSuccess;
             _dockDots[1].Background = p.DotError;
             _dockDots[2].Background = p.DotCapture;
+            _dockDots[3].Background = p.DotReport;
             _successLabel.Foreground = p.TextSecondary;
             _failedLabel.Foreground = p.TextSecondary;
             _captureLabel.Foreground = p.TextSecondary;
+            _reportLabel.Foreground = p.TextSecondary;
             _successCount.SetValue(_card.Succeeded, p.Text, animate: false);
             _failedCount.SetValue(_card.Failed, _card.Failed > 0 ? p.Error : p.TextSecondary, animate: false);
             _captureCount.SetValue(_card.Images, p.Text, animate: false);
+            _reportCount.SetValue(_card.Reports, p.Text, animate: false);
 
             _thumbnailHost.BorderBrush = p.HairlineBorder;
             _thumbnailHost.Background = p.ThumbnailBackground;
@@ -1235,11 +1279,11 @@ namespace RvtMcp.Plugin.Views.Toast
             var outer = expanded ? McpToastTheme.ExpandedOuterCornerRadius : McpToastTheme.RestingOuterCornerRadius;
             var inner = expanded ? McpToastTheme.ExpandedInnerCornerRadius : McpToastTheme.RestingInnerCornerRadius;
             _root.CornerRadius = new CornerRadius(outer);
-            _eventRimOverlay.CornerRadius = new CornerRadius(outer);
+            foreach (var segment in _eventRimSegments)
+                segment.RadiusX = segment.RadiusY = outer - McpToastTheme.RimThickness / 2;
             _cursorRimOverlay.CornerRadius = new CornerRadius(outer);
             _glassBody.CornerRadius = new CornerRadius(inner);
             _cursorCausticLayer.CornerRadius = new CornerRadius(inner);
-            _eventSheenLayer.CornerRadius = new CornerRadius(inner);
             _meniscus.CornerRadius = new CornerRadius(inner, inner, 0, 0);
         }
 
@@ -1451,7 +1495,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (newReading)
             {
                 _detailsShift.Y = _growUp ? 6 : -6;
-                _detailsPanel.SetEntries(_card.RecentEntries);
+                _detailsPanel.SetEntries(VisibleEntries());
                 if (_isPaused != null && _setPaused != null) ShowPauseState(_snoozeButton, _isPaused());
             }
 
@@ -1596,6 +1640,13 @@ namespace RvtMcp.Plugin.Views.Toast
             _detailsPanel.SetEntries(ToastActivityLog.Freeze(null));
             _detailsShift.Y = _growUp ? 6 : -6;
             _islandExpanded = _detailsRevealed = _detailsHiding = false;
+            // Every hover starts unfiltered.
+            if (_filterColumn >= 0)
+            {
+                _filterColumn = -1;
+                UpdateDockFilterState();
+                MoveDockSlider(_eventDockColumn, animate: false);
+            }
             UpdateCornerRadii();
         }
 
@@ -1856,6 +1907,58 @@ namespace RvtMcp.Plugin.Views.Toast
             SettleDockSlider(targetX, targetWidth);
         }
 
+        private int DockCount(int column) =>
+            column == 0 ? _card.Succeeded : column == 1 ? _card.Failed : column == 2 ? _card.Images
+            : column == ReportDockColumn ? _card.Reports : 0;
+
+        private static bool MatchesDockColumn(ToastActivityEntry entry, int column) =>
+            column == 0 ? entry.Success : column == 1 ? !entry.Success : column == 2 ? entry.IsCapture
+            : column == ReportDockColumn ? entry.IsReport : true;
+
+        /// <summary>The card's results for the activity list: all of them, or only the filtered column's.</summary>
+        internal IReadOnlyList<ToastActivityEntry> VisibleEntries()
+        {
+            var all = _card.RecentEntries;
+            if (_filterColumn < 0)
+                return all;
+            var matching = new List<ToastActivityEntry>();
+            foreach (var entry in all)
+                if (MatchesDockColumn(entry, _filterColumn))
+                    matching.Add(entry);
+            return matching.AsReadOnly();
+        }
+
+        /// <summary>A click on a counter shows only that column's results; a second click shows all again.</summary>
+        internal void ToggleDockFilter(int column)
+        {
+            if (_isClosing || _card.IsStatus || column < 0 || column >= DockColumnCount
+                || (column != _filterColumn && DockCount(column) == 0))
+                return;
+            _filterColumn = _filterColumn == column ? -1 : column;
+            UpdateDockFilterState();
+            MoveDockSlider(_filterColumn >= 0 ? _filterColumn : _eventDockColumn, IsVisible && _motionEnabled());
+            if (!_detailsRevealed || _detailsHiding)
+                return;
+            var previousRows = Math.Min(ToastActivityPanel.VisibleEntryCount, _detailsPanel.Entries.Count);
+            _detailsPanel.SetEntries(VisibleEntries());
+            _detailsPanel.ScrollToLatest();
+            var currentRows = Math.Min(ToastActivityPanel.VisibleEntryCount, _detailsPanel.Entries.Count);
+            if (previousRows != currentRows)
+                BeginDetailsReveal();
+        }
+
+        /// <summary>Counters with results take clicks; with a filter on, the other counters dim.</summary>
+        private void UpdateDockFilterState()
+        {
+            for (var i = 0; i < DockColumnCount; i++)
+            {
+                var clickable = !_card.IsStatus && (DockCount(i) > 0 || i == _filterColumn);
+                _dockCells[i].Cursor = clickable ? Cursors.Hand : null;
+                _dockCells[i].ToolTip = clickable ? _card.FilterHint : null;
+                _dockCells[i].Opacity = _filterColumn < 0 || _filterColumn == i ? 1 : DockFilterDimOpacity;
+            }
+        }
+
         private void MoveDockSlider(int column, bool animate)
         {
             _activeDockColumn = column;
@@ -2003,11 +2106,11 @@ namespace RvtMcp.Plugin.Views.Toast
             _iconPath.StrokeDashOffset = 0;
         }
 
-        private void PlayEventFeedback(bool isFailure)
+        private void PlayEventFeedback(ToastEventKind kind)
         {
-            // Calm optical feedback only: subtle orb ripple + icon pop + GlassDraw + white diagonal sheen. Never shakes.
+            // Calm optical feedback only: subtle orb ripple + icon pop + GlassDraw + one lap of rim light. Never shakes.
             var orbGen = ++_orbEffectGeneration;
-            _orbPulseRing.BorderBrush = isFailure ? _palette.RippleError : _palette.RippleNeutral;
+            _orbPulseRing.BorderBrush = kind == ToastEventKind.Error ? _palette.RippleError : _palette.RippleNeutral;
             _orbPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             _orbPulseRing.BeginAnimation(OpacityProperty, null);
@@ -2044,70 +2147,131 @@ namespace RvtMcp.Plugin.Views.Toast
             _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
             PlayGlassDraw();
 
-            var sheenGen = ++_eventSheenGeneration;
-            _eventSheenSweep.BeginAnimation(TranslateTransform.XProperty, null);
-            _eventSheenLayer.BeginAnimation(OpacityProperty, null);
-            _eventSheenSweep.X = -1.2;
-            _eventSheenLayer.Opacity = 1;
-            var sheenDuration = TimeSpan.FromMilliseconds(EventSheenMs);
-            var sweep = new DoubleAnimation(-1.2, 1.2, sheenDuration)
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            sweep.Completed += (_, __) =>
-            {
-                if (sheenGen == _eventSheenGeneration && !_closedCallbackRaised)
-                    SettleEventSheen();
-            };
-            _eventSheenSweep.BeginAnimation(TranslateTransform.XProperty, sweep);
-            PlayEventRimOrbit(isFailure);
+            PlayEventRim(kind);
         }
 
         /// <summary>
-        /// Sweeps a liquid-glass light comet once around the outer 1.5 DIP capsule border when a command arrives.
+        /// One lap of rim light for a counted result. Bursts are coalesced: a running lap is never restarted, and a
+        /// result that follows the previous one within the idle gap starts no new lap, so quick batches do not flicker.
+        /// A failure or a report always shows: it starts a lap, or takes over a running lap of lower rank
+        /// (failure, then report, then the rest) and runs a full lap in its colour from where the light is.
         /// </summary>
-        private void PlayEventRimOrbit(bool isFailure)
+        private void PlayEventRim(ToastEventKind kind)
         {
+            var now = Stopwatch.GetTimestamp();
+            var gap = EventRimIdleGapForTests ?? DefaultEventRimIdleGap;
+            var idle = _eventRimLastRequest == 0
+                || now - _eventRimLastRequest >= (long)(gap.TotalSeconds * Stopwatch.Frequency);
+            _eventRimLastRequest = now;
             if (!_motionEnabled() || _closedCallbackRaised || _dragPending)
             {
+                _eventRimGeneration++;
                 SettleEventRim();
                 return;
             }
-            var rimGen = ++_eventRimGeneration;
-            _eventRimIsFailure = isFailure;
-            _eventRimOverlay.BorderBrush = McpToastTheme.CreateOrbitalRimBrush(_eventRimRotate, isFailure, _isDark);
-            _eventRimRotate.BeginAnimation(RotateTransform.AngleProperty, null);
-            _eventRimOverlay.BeginAnimation(OpacityProperty, null);
-            _eventRimRotate.Angle = -35;
-            _eventRimOverlay.Opacity = 0;
+            var skip = _eventRimRunning ? EventRimRank(kind) <= EventRimRank(_eventRimKind) : !idle && EventRimRank(kind) == 0;
+            if (!skip)
+                StartEventRimLap(kind);
+        }
 
-            var duration = TimeSpan.FromMilliseconds(EventRimOrbitMs);
-            var orbit = new DoubleAnimation(-35, 325, duration)
+        private static int EventRimRank(ToastEventKind kind) =>
+            kind == ToastEventKind.Error ? 2 : kind == ToastEventKind.Report ? 1 : 0;
+
+        private void StartEventRimLap(ToastEventKind kind)
+        {
+            if (!UpdateEventRimDashes())
             {
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-            };
-            Timeline.SetDesiredFrameRate(orbit, 30);
+                // Shown this frame and not laid out yet: measure once, otherwise skip the lap.
+                UpdateLayout();
+                if (!UpdateEventRimDashes())
+                {
+                    _eventRimGeneration++;
+                    SettleEventRim();
+                    return;
+                }
+            }
+            var thickness = McpToastTheme.RimThickness;
+            var perimeter = EventRimPerimeter() / thickness;
+            // Leading end of the head, in stroke units (0 when settled). A failure takeover continues from here.
+            var from = EventRimTrailLengths[0] / thickness - _eventRimSegments[0].StrokeDashOffset;
+            from = (from % perimeter + perimeter) % perimeter;
+            var rimGen = ++_eventRimGeneration;
+            _eventRimRunning = true;
+            ApplyEventRimColor(kind);
+
+            var duration = TimeSpan.FromMilliseconds(EventRimLapMs);
+            for (var i = 0; i < _eventRimSegments.Length; i++)
+            {
+                // Dash i covers [-offset, length - offset]; offset = length - lead keeps every segment's leading end on the head.
+                var length = EventRimTrailLengths[i] / thickness;
+                var travel = new DoubleAnimation(length - from, length - from - perimeter, duration)
+                {
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                };
+                if (i == 0)
+                {
+                    travel.Completed += (_, __) =>
+                    {
+                        if (rimGen == _eventRimGeneration && !_closedCallbackRaised)
+                            SettleEventRim();
+                    };
+                }
+                _eventRimSegments[i].BeginAnimation(Shape.StrokeDashOffsetProperty, travel);
+            }
             var opacity = new DoubleAnimationUsingKeyFrames { Duration = duration };
-            Timeline.SetDesiredFrameRate(opacity, 30);
-            opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.0)));
+            opacity.KeyFrames.Add(new LinearDoubleKeyFrame(_eventRimTrail.Opacity, KeyTime.FromPercent(0.0)));
             opacity.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(0.14), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
             opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.74)));
             opacity.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
-            orbit.Completed += (_, __) =>
+            _eventRimTrail.BeginAnimation(OpacityProperty, opacity);
+        }
+
+        /// <summary>One dash per segment and one gap per lap, so exactly one comet is on the rim. False until laid out.</summary>
+        private bool UpdateEventRimDashes()
+        {
+            var perimeter = EventRimPerimeter();
+            if (perimeter <= 2 * EventRimTrailLengths[EventRimTrailLengths.Length - 1])
+                return false;
+            var thickness = McpToastTheme.RimThickness;
+            for (var i = 0; i < _eventRimSegments.Length; i++)
             {
-                if (rimGen == _eventRimGeneration && !_closedCallbackRaised)
-                    SettleEventRim();
-            };
-            _eventRimRotate.BeginAnimation(RotateTransform.AngleProperty, orbit);
-            _eventRimOverlay.BeginAnimation(OpacityProperty, opacity);
+                var length = EventRimTrailLengths[i];
+                _eventRimSegments[i].StrokeDashArray = new DoubleCollection { length / thickness, (perimeter - length) / thickness };
+            }
+            return true;
+        }
+
+        /// <summary>Length of the stroke's centre line: WPF draws a Rectangle's stroke inside its bounds, inset by half the thickness.</summary>
+        private double EventRimPerimeter()
+        {
+            var segment = _eventRimSegments[0];
+            var thickness = segment.StrokeThickness;
+            var width = segment.ActualWidth - thickness;
+            var height = segment.ActualHeight - thickness;
+            if (width <= 0 || height <= 0)
+                return 0;
+            var radius = Math.Max(0, Math.Min(segment.RadiusX, Math.Min(width, height) / 2));
+            return 2 * (width + height) - (8 - 2 * Math.PI) * radius;
+        }
+
+        private void ApplyEventRimColor(ToastEventKind kind)
+        {
+            _eventRimKind = kind;
+            var color = McpToastTheme.EventRimColor(_palette, kind);
+            for (var i = 0; i < _eventRimSegments.Length; i++)
+                _eventRimSegments[i].Stroke = McpToastTheme.EventRimTrailBrush(color, EventRimTrailAlphas[i]);
         }
 
         private void SettleEventRim()
         {
-            _eventRimRotate.BeginAnimation(RotateTransform.AngleProperty, null);
-            _eventRimOverlay.BeginAnimation(OpacityProperty, null);
-            _eventRimRotate.Angle = -35;
-            _eventRimOverlay.Opacity = 0;
+            _eventRimRunning = false;
+            _eventRimTrail.BeginAnimation(OpacityProperty, null);
+            _eventRimTrail.Opacity = 0;
+            for (var i = 0; i < _eventRimSegments.Length; i++)
+            {
+                _eventRimSegments[i].BeginAnimation(Shape.StrokeDashOffsetProperty, null);
+                _eventRimSegments[i].StrokeDashOffset = EventRimTrailLengths[i] / McpToastTheme.RimThickness;
+            }
         }
 
         private void SettleOrbFeedback()
@@ -2120,14 +2284,6 @@ namespace RvtMcp.Plugin.Views.Toast
             _orbPulseScale.ScaleX = _orbPulseScale.ScaleY = 1;
             _orbPulseRing.Opacity = 0;
             _orbScale.ScaleX = _orbScale.ScaleY = 1;
-        }
-
-        private void SettleEventSheen()
-        {
-            _eventSheenSweep.BeginAnimation(TranslateTransform.XProperty, null);
-            _eventSheenLayer.BeginAnimation(OpacityProperty, null);
-            _eventSheenSweep.X = -1.2;
-            _eventSheenLayer.Opacity = 0;
         }
 
         private static Geometry ParseFrozenGeometry(string pathData)
@@ -2201,6 +2357,7 @@ namespace RvtMcp.Plugin.Views.Toast
             Bind(_successLabel, TextBlock.TextProperty, nameof(ToastCardViewModel.SuccessLabel));
             Bind(_failedLabel, TextBlock.TextProperty, nameof(ToastCardViewModel.FailedLabel));
             Bind(_captureLabel, TextBlock.TextProperty, nameof(ToastCardViewModel.CaptureLabel));
+            Bind(_reportLabel, TextBlock.TextProperty, nameof(ToastCardViewModel.ReportLabel));
             Bind(_counterRow, System.Windows.Automation.AutomationProperties.NameProperty, nameof(ToastCardViewModel.CounterAutomationText));
             var boolToVis = new BooleanToVisibilityConverter();
             _counterRow.SetBinding(VisibilityProperty, new Binding(nameof(ToastCardViewModel.ShowCounters)) { Source = _card, Converter = boolToVis });
@@ -2225,6 +2382,7 @@ namespace RvtMcp.Plugin.Views.Toast
             var failedIncreased = isLiveUpdate && _card.Failed > _lastFailed;
             var imagesIncreased = isLiveUpdate && _card.Images > _lastImages;
             var succeededIncreased = isLiveUpdate && _card.Succeeded > _lastSucceeded;
+            var reportsIncreased = isLiveUpdate && _card.Reports > _lastReports;
             var titleChanged = isLiveUpdate && !string.Equals(_card.Title, _lastRenderedTitle, StringComparison.Ordinal);
 
             if (_card.IsStatus)
@@ -2240,25 +2398,30 @@ namespace RvtMcp.Plugin.Views.Toast
                 _miniFailText.Foreground = _card.Failed > 0 ? _palette.Error : _palette.TextSecondary;
                 _miniCaptureText.Text = _card.Images.ToString();
                 _miniCaptureText.Foreground = _card.Images > 0 ? _palette.Text : _palette.TextSecondary;
+                _miniReportText.Text = _card.Reports.ToString();
+                _miniReportGroup.Visibility = _card.Reports > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-                var targetColumn = _activeDockColumn;
                 if (!_hasRenderedSnapshot)
-                    targetColumn = _card.Failed > 0 ? 1 : (_card.Images > 0 && _card.Succeeded == 0 ? 2 : 0);
+                    _eventDockColumn = _card.Failed > 0 ? 1 : _card.Reports > 0 ? ReportDockColumn
+                        : (_card.Images > 0 && _card.Succeeded == 0 ? 2 : 0);
                 else if (failedIncreased)
-                    targetColumn = 1;
+                    _eventDockColumn = 1;
+                else if (reportsIncreased)
+                    _eventDockColumn = ReportDockColumn;
                 else if (imagesIncreased)
-                    targetColumn = 2;
+                    _eventDockColumn = 2;
                 else if (succeededIncreased)
-                    targetColumn = 0;
+                    _eventDockColumn = 0;
 
-                MoveDockSlider(targetColumn, animate);
+                MoveDockSlider(_filterColumn >= 0 ? _filterColumn : _eventDockColumn, animate);
                 _successCount.SetValue(_card.Succeeded, _palette.Text, animate);
                 _failedCount.SetValue(_card.Failed, _card.Failed > 0 ? _palette.Error : _palette.TextSecondary, animate);
                 _captureCount.SetValue(_card.Images, _palette.Text, animate);
+                _reportCount.SetValue(_card.Reports, _palette.Text, animate);
                 if (_detailsRevealed && !_isClosing)
                 {
                     var previousRows = Math.Min(ToastActivityPanel.VisibleEntryCount, _detailsPanel.Entries.Count);
-                    _detailsPanel.UpdateEntries(_card.RecentEntries);
+                    _detailsPanel.UpdateEntries(VisibleEntries());
                     var currentRows = Math.Min(ToastActivityPanel.VisibleEntryCount, _detailsPanel.Entries.Count);
                     if (previousRows != currentRows && !_detailsHiding) BeginDetailsReveal();
                 }
@@ -2269,9 +2432,11 @@ namespace RvtMcp.Plugin.Views.Toast
             if (titleChanged && animate)
                 PlayGlassSwap();
 
-            var anyCounterIncreased = failedIncreased || imagesIncreased || succeededIncreased;
+            var anyCounterIncreased = failedIncreased || imagesIncreased || succeededIncreased || reportsIncreased;
             if (isLiveUpdate && animate && anyCounterIncreased)
-                PlayEventFeedback(failedIncreased);
+                PlayEventFeedback(failedIncreased ? ToastEventKind.Error
+                    : reportsIncreased ? ToastEventKind.Report
+                    : imagesIncreased ? ToastEventKind.Capture : ToastEventKind.Success);
             else if (isLiveUpdate && animate && _card.HasFailure != _lastHasFailure)
                 PlayGlassDraw();
 
@@ -2279,7 +2444,9 @@ namespace RvtMcp.Plugin.Views.Toast
             _lastSucceeded = _card.Succeeded;
             _lastFailed = _card.Failed;
             _lastImages = _card.Images;
+            _lastReports = _card.Reports;
             _lastHasFailure = _card.HasFailure;
+            UpdateDockFilterState();
             _lastRenderedTitle = _card.Title;
             _titleText.TextWrapping = TextWrapping.NoWrap;
             _titleText.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -2562,17 +2729,19 @@ namespace RvtMcp.Plugin.Views.Toast
             SettleGlassDraw();
             _orbEffectGeneration++;
             SettleOrbFeedback();
-            _eventSheenGeneration++;
-            SettleEventSheen();
             _eventRimGeneration++;
             SettleEventRim();
             _spotlightGeneration++;
             SettleSpotlight(0);
             _detailsRow.MouseLeftButtonUp -= _detailsUpHandler;
+            _detailsPanel.ReportOpened -= _reportOpenedHandler;
+            _dockExpandRow.MouseLeftButtonUp -= _dockUpHandler;
+            for (var i = 0; i < DockColumnCount; i++)
+                _dockCells[i].MouseLeftButtonUp -= _dockCellUpHandlers[i];
             if (_snoozeUpHandler != null) _snoozeButton.MouseLeftButtonUp -= _snoozeUpHandler;
             HideDetails(immediate: true);
             _detailsPanel.SetEntries(Array.AsReadOnly(new ToastActivityEntry[0]));
-            foreach (var element in new FrameworkElement[] { _titleText, _toolText, _bodyText, _iconText, _successLabel, _failedLabel, _captureLabel, _counterRow, _miniPill, _miniStatusPill, _thumbnailHost })
+            foreach (var element in new FrameworkElement[] { _titleText, _toolText, _bodyText, _iconText, _successLabel, _failedLabel, _captureLabel, _reportLabel, _counterRow, _miniPill, _miniStatusPill, _thumbnailHost })
                 BindingOperations.ClearAllBindings(element);
             DataContext = null;
             _card.Dispose();
@@ -2594,7 +2763,6 @@ namespace RvtMcp.Plugin.Views.Toast
             _pidBrush.BeginAnimation(Brush.OpacityProperty, null);
             _brandHideGeneration++;
             _brandCell.BeginAnimation(UIElement.OpacityProperty, null);
-            MouseLeftButtonUp -= _mouseUpHandler;
             SourceInitialized -= _sourceInitializedHandler;
             Closed -= _closedHandler;
 

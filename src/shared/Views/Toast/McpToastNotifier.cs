@@ -14,7 +14,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly McpToastHost _host;
         private readonly ActivityAggregator _activity;
         private readonly Func<bool> _isEnabled;
-        private readonly ToastReportRoute _reportRoute = new ToastReportRoute();
         private IntPtr _ownerHwnd;
 
         public McpToastNotifier(McpToastHost host, Func<bool> isEnabled)
@@ -28,15 +27,11 @@ namespace RvtMcp.Plugin.Views.Toast
             ToastContentBuilder.CaptureRootsProvider = CaptureOutputPath.ConfiguredRoots;
             _host.SetFrameUsableProvider(IsOwnerFrameUsable);
             _host.SetPauseHandlers(ToastSnooze.IsActive, SetPausedFromCard);
-            _host.SetActivityClickHandler(cardId =>
+            // Only a report row in the expanded card opens anything; History stays on the ribbon.
+            _host.SetReportOpenHandler(reportId =>
             {
-                try
-                {
-                    var reportId = _reportRoute.ReportFor(cardId);
-                    if (reportId != null) App.Instance?.ShowReportsFromToast(reportId);
-                    else App.Instance?.ShowOrFocusHistoryWindowFromToast();
-                }
-                catch (Exception ex) { App.DebugLog("Toast click failed: " + ex.Message); }
+                try { App.Instance?.ShowReportsFromToast(reportId); }
+                catch (Exception ex) { App.DebugLog("Toast report click failed: " + ex.Message); }
             });
         }
 
@@ -217,10 +212,9 @@ namespace RvtMcp.Plugin.Views.Toast
                 durationMs,
                 toolDescription);
 
-            // Keep Revit's normalized outcome and measured duration. A click opens the report only
-            // while it is the card's latest result; every other click opens History.
-            Record(vm.Title, vm.Body, vm.Success, vm.ThumbnailPath, vm.DurationMs);
-            _reportRoute.Recorded(_activity.CurrentCardId, ToastReportRoute.ReportIdFrom(toolName, success, resultJson));
+            // Keep Revit's normalized outcome and measured duration; a report keeps its id for its row.
+            Record(vm.Title, vm.Body, vm.Success, vm.ThumbnailPath, vm.DurationMs,
+                ToastReportRoute.ReportIdFrom(toolName, success, resultJson));
         }
 
         /// <summary>One-shot connection confirmation, independent of activity counters.</summary>
@@ -283,9 +277,9 @@ namespace RvtMcp.Plugin.Views.Toast
             _host.Shutdown();
         }
 
-        private void Record(string title, string body, bool success, string imagePath, long durationMs)
+        private void Record(string title, string body, bool success, string imagePath, long durationMs, string reportId = null)
         {
-            if (_activity.RecordResult(title, body, success, imagePath, IsOwnerFrameUsable(), durationMs))
+            if (_activity.RecordResult(title, body, success, imagePath, IsOwnerFrameUsable(), durationMs, reportId))
                 _host.Post(manager => manager.Render());
         }
 

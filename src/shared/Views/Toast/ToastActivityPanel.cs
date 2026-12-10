@@ -31,6 +31,14 @@ namespace RvtMcp.Plugin.Views.Toast
         private int _arrivalGeneration;
         private readonly List<FrameworkElement> _arrivalTargets = new List<FrameworkElement>();
         private Border _arrivalDot;
+        private Border _pressedReportCard;
+        private ToastActivityEntry _pressedReport;
+
+        /// <summary>
+        /// A report row was clicked (pressed and released on the same row). Only report rows are clickable;
+        /// the value is that row's report id.
+        /// </summary>
+        internal event Action<string> ReportOpened;
 
         /// <summary>True while a newly arrived row is still sliding/fading in.</summary>
         internal bool IsArrivalAnimating { get; private set; }
@@ -65,6 +73,52 @@ namespace RvtMcp.Plugin.Views.Toast
             Unloaded += OnUnloaded;
             PreviewMouseMove += OnPointerMove;
             PreviewMouseWheel += OnMouseWheel;
+            _list.PreviewMouseLeftButtonDown += OnReportRowPressed;
+            _list.PreviewMouseLeftButtonUp += OnReportRowReleased;
+            _list.MouseLeave += (_, __) => ReleaseReportRow();
+        }
+
+        private static Border OutcomeCardAt(object source)
+        {
+            for (var node = source as DependencyObject; node != null;
+                 node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+            {
+                if (node is Border border && Equals(border.Tag, "OutcomeCard"))
+                    return border;
+            }
+            return null;
+        }
+
+        private void OnReportRowPressed(object sender, MouseButtonEventArgs e)
+        {
+            ReleaseReportRow();
+            var card = OutcomeCardAt(e.OriginalSource);
+            if (!(card?.DataContext is ToastActivityEntry entry) || !entry.IsReport)
+                return;
+            _pressedReportCard = card;
+            _pressedReport = entry;
+            card.RenderTransformOrigin = new Point(0.5, 0.5);
+            card.RenderTransform = new ScaleTransform(0.985, 0.985); // pressed: the row sinks slightly
+            e.Handled = true;
+        }
+
+        private void OnReportRowReleased(object sender, MouseButtonEventArgs e)
+        {
+            var entry = _pressedReport;
+            var card = OutcomeCardAt(e.OriginalSource);
+            ReleaseReportRow();
+            if (entry == null || card == null || !ReferenceEquals(card.DataContext, entry))
+                return;
+            e.Handled = true;
+            ReportOpened?.Invoke(entry.ReportId);
+        }
+
+        private void ReleaseReportRow()
+        {
+            if (_pressedReportCard != null)
+                _pressedReportCard.RenderTransform = Transform.Identity;
+            _pressedReportCard = null;
+            _pressedReport = null;
         }
 
         private static readonly DependencyProperty EntriesProperty = DependencyProperty.Register(
@@ -363,6 +417,10 @@ namespace RvtMcp.Plugin.Views.Toast
             return style;
         }
 
+        private static string OutcomeKey(ToastActivityEntry entry) =>
+            !entry.Success ? "toast.activity.failed" : entry.IsReport ? "toast.activity.report"
+            : entry.IsCapture ? "toast.activity.capture" : "toast.activity.success";
+
         private DataTemplate EntryTemplate()
         {
             var palette = _palette;
@@ -391,9 +449,11 @@ namespace RvtMcp.Plugin.Views.Toast
             dot.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
             dot.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Top);
             dot.SetBinding(Border.CornerRadiusProperty, Project(e => new CornerRadius(e.Success ? 4 : 1.5)));
-            dot.SetBinding(Border.BackgroundProperty, Project(e => e.Success ? palette.DotSuccess : palette.DotError));
-            dot.SetBinding(FrameworkElement.ToolTipProperty, Project(e => L.T(e.Success ? "toast.activity.success" : "toast.activity.failed")));
-            dot.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, Project(e => L.T(e.Success ? "toast.activity.success" : "toast.activity.failed")));
+            // Node colour matches the dock counter the result belongs to most specifically.
+            dot.SetBinding(Border.BackgroundProperty, Project(e => !e.Success ? palette.DotError
+                : e.IsReport ? palette.DotReport : e.IsCapture ? palette.DotCapture : palette.DotSuccess));
+            dot.SetBinding(FrameworkElement.ToolTipProperty, Project(e => L.T(OutcomeKey(e))));
+            dot.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, Project(e => L.T(OutcomeKey(e))));
             row.AppendChild(dot);
 
             var card = new FrameworkElementFactory(typeof(Border));
@@ -404,7 +464,7 @@ namespace RvtMcp.Plugin.Views.Toast
             card.SetValue(Border.CornerRadiusProperty, new CornerRadius(McpToastTheme.ActivityCardCornerRadius));
             card.SetValue(Border.BorderThicknessProperty, new Thickness(1));
             card.SetValue(Border.BackgroundProperty, palette.ActivityCardBackground);
-            card.SetValue(Border.BorderBrushProperty, palette.ActivityBorder);
+            card.SetValue(FrameworkElement.StyleProperty, OutcomeCardStyle(palette));
             card.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, new Binding("Title"));
             card.SetBinding(System.Windows.Automation.AutomationProperties.HelpTextProperty, new Binding("Body"));
             card.SetBinding(FrameworkElement.ToolTipProperty, new Binding("TooltipText"));
@@ -434,6 +494,22 @@ namespace RvtMcp.Plugin.Views.Toast
             body.SetBinding(FrameworkElement.ToolTipProperty, new Binding("TooltipText"));
             content.AppendChild(body);
             return new DataTemplate(typeof(ToastActivityEntry)) { VisualTree = row };
+        }
+
+        /// <summary>Report rows are the only clickable rows: hand cursor, and a violet border under the pointer.</summary>
+        private static Style OutcomeCardStyle(ToastPalette palette)
+        {
+            var style = new Style(typeof(Border));
+            style.Setters.Add(new Setter(Border.BorderBrushProperty, palette.ActivityBorder));
+            var report = new DataTrigger { Binding = new Binding(nameof(ToastActivityEntry.IsReport)), Value = true };
+            report.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
+            style.Triggers.Add(report);
+            var hover = new MultiDataTrigger();
+            hover.Conditions.Add(new Condition(new Binding(nameof(ToastActivityEntry.IsReport)), true));
+            hover.Conditions.Add(new Condition(new Binding(nameof(IsMouseOver)) { RelativeSource = RelativeSource.Self }, true));
+            hover.Setters.Add(new Setter(Border.BorderBrushProperty, palette.DotReport));
+            style.Triggers.Add(hover);
+            return style;
         }
 
         private static FrameworkElementFactory Text(double size, Brush color)

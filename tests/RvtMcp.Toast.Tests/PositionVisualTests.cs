@@ -114,7 +114,10 @@ internal static class PositionVisualTests
     private static void CheckDragAndClick()
     {
         var clicks = 0; var saves = 0; var entered = 0; var left = 0;
-        var snapshot = Activity().TakeRender().Card;
+        // The card body opens nothing, even on a card that holds a report (only its row in the expanded list does).
+        var reportActivity = Activity();
+        reportActivity.RecordResult("Agent sent a report", "Done", true, null, true, reportId: "0123456789abcdef0123456789abcdef");
+        var snapshot = reportActivity.TakeRender().Card;
         var window = new McpToastWindow(snapshot, null, null, _ => clicks++, _ => entered++, _ => left++, motionEnabled: () => false);
         window.SetPosition(100, 100);
         window.Show(); window.PlayEnterAnimation(); Pump(30);
@@ -127,7 +130,7 @@ internal static class PositionVisualTests
             window.SetPositionPreferences(true, false, false);
             if (Field<DockPanel>(window, "_dragHeader").Cursor == Cursors.SizeAll || Field<Border>(window, "_root").Cursor == Cursors.SizeAll)
                 throw new Exception("Enabling drag-move must never switch the cursor to Cursors.SizeAll.");
-            foreach (var field in new[] { "_closeHost", "_detailsRow", "_thumbnailHost" })
+            foreach (var field in new[] { "_closeHost", "_detailsRow", "_dockExpandRow", "_thumbnailHost" })
             {
                 Field<FrameworkElement>(window, field).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                     { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
@@ -140,14 +143,15 @@ internal static class PositionVisualTests
                 { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
             window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
-            if (clicks != 1 || saves != 0) throw new Exception("Below-threshold gesture must remain a click: clicks=" + clicks + ", saves=" + saves);
+            if (clicks != 0 || saves != 0 || window.IsDragging)
+                throw new Exception("A below-threshold gesture must neither move the card nor open anything: clicks=" + clicks + ", saves=" + saves);
             var foreground = GetForegroundWindow();
             window.BeginHeaderDrag(new Point(100, 100));
             window.ContinueHeaderDrag(new Point(200, 200));
             var release = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent };
             window.RaiseEvent(release);
-            if (!release.Handled || saves != 1 || clicks != 1 || window.IsMouseCaptured || window.IsDragging)
+            if (!release.Handled || saves != 1 || clicks != 0 || window.IsMouseCaptured || window.IsDragging)
                 throw new Exception("Drag release must persist once without dismissing or retaining capture.");
             if (GetForegroundWindow() != foreground) throw new Exception("Drag stole foreground focus.");
             if (entered < 2 || (!window.IsMouseOver && left < 2)) throw new Exception("Drag must pause/rearm idle even outside the card.");
@@ -236,12 +240,12 @@ internal static class PositionVisualTests
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
 
         // Regression: cached drag work-area avoids calling geometry on every MouseMove, and losing
-        // capture mid-drag suppresses the subsequent MouseLeftButtonUp so it never triggers ClickCommand.
+        // capture mid-drag leaves the subsequent MouseLeftButtonUp without any action.
         var geometryCalls = 0;
         var dragClicks = 0;
         var dragActivity = Activity();
         var dragManager = new McpToastManager(Dispatcher.CurrentDispatcher, dragActivity,
-            onClick: _ => dragClicks++, motionEnabled: () => false,
+            onOpenReport: _ => dragClicks++, motionEnabled: () => false,
             positionOptions: () => new ToastPositionOptions(dragEnabled: true),
             geometry: () =>
             {
@@ -263,7 +267,7 @@ internal static class PositionVisualTests
             if (geometryCalls != callsAfterStart)
                 throw new Exception($"ConstrainDrag must use cached monitor work-area during drag (expected 0 extra geometry calls, got {geometryCalls - callsAfterStart}).");
 
-            // Simulate an active drag cancelled by LostMouseCapture: the next MouseLeftButtonUp must NOT fire ClickCommand.
+            // Simulate an active drag cancelled by LostMouseCapture: the next MouseLeftButtonUp must open nothing.
             var t = typeof(McpToastWindow);
             t.GetField("_dragPending", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dragWindow, true);
             t.GetField("_dragStarted", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dragWindow, true);
@@ -271,7 +275,7 @@ internal static class PositionVisualTests
             dragWindow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
             if (dragClicks != 0)
-                throw new Exception("Cancelled drag leaked into ClickCommand on MouseLeftButtonUp.");
+                throw new Exception("Cancelled drag leaked into an open action on MouseLeftButtonUp.");
         }
         finally { dragManager.DismissAllImmediate(); dragManager.Dispose(); }
     }
