@@ -18,6 +18,7 @@ namespace RvtMcp.Plugin.Views.Settings
         private bool _showBranding;
         private int _toastOpacity = PreferenceValues.DefaultToastOpacityPercent;
         private int _savedToastOpacity = PreferenceValues.DefaultToastOpacityPercent;
+        private string _toastTheme = PreferenceValues.DefaultToastTheme;
         private bool _toastSnoozed;
         private ToastPositionOptions _toastPosition = new ToastPositionOptions();
         private int _toastIdleSeconds;
@@ -76,6 +77,16 @@ namespace RvtMcp.Plugin.Views.Settings
                 _toastOpacity = normalized;
                 _runtime.PreviewToastOpacity(normalized);
                 OnPropertyChanged(nameof(ToastOpacity));
+            }
+        }
+        public string ToastTheme
+        {
+            get => _toastTheme;
+            set
+            {
+                var normalized = PreferenceValues.ToastTheme(value);
+                if (normalized == _toastTheme) return;
+                SetToastTheme(normalized);
             }
         }
         public bool ToastSnoozed { get => _toastSnoozed; set { if (value != _toastSnoozed) SetToastSnoozed(value); } }
@@ -145,6 +156,7 @@ namespace RvtMcp.Plugin.Views.Settings
             _toastEnabled = values.ToastEnabled;
             _showBranding = values.ShowBranding;
             _toastOpacity = _savedToastOpacity = PreferenceValues.ToastOpacityPercent(values.ToastOpacity > 0 ? (int?)values.ToastOpacity : null);
+            _toastTheme = PreferenceValues.ToastTheme(values.ToastTheme);
             _toastSnoozed = values.ToastSnoozed;
             _toastPosition = values.ToastPosition;
             _toastIdleSeconds = _baselineToastIdleSeconds = values.ToastIdleSeconds;
@@ -250,6 +262,16 @@ namespace RvtMcp.Plugin.Views.Settings
             if (persisted)
                 _savedToastOpacity = _toastOpacity;
             SetImmediateResult("toastOpacity", persisted);
+            OnPropertyChanged(nameof(ImmediateWarning));
+        }
+
+        public void SetToastTheme(string theme)
+        {
+            var normalized = PreferenceValues.ToastTheme(theme);
+            _toastTheme = normalized;
+            var persisted = _runtime.SetToastTheme(normalized);
+            SetImmediateResult("toastTheme", persisted);
+            OnPropertyChanged(nameof(ToastTheme));
             OnPropertyChanged(nameof(ImmediateWarning));
         }
 

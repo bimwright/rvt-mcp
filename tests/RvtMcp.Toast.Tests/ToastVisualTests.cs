@@ -388,20 +388,20 @@ internal static class ToastVisualTests
             window.UpdateLayout();
             var footer = Field<Grid>(window, "_brandRow");
             var sweep = Field<TranslateTransform>(window, "_brandSweep");
-            var reservedHeight = window.ActualHeight;
-            if (footer.Visibility != Visibility.Hidden || sweep.HasAnimatedProperties)
-                throw new Exception("The wordmark must stay hidden until the pointer moves onto the card.");
+            var restingHeight = window.ActualHeight;
+            if (footer.Visibility != Visibility.Collapsed || sweep.HasAnimatedProperties)
+                throw new Exception("The wordmark must stay collapsed in the resting Dynamic Island until hover.");
 
             cursor = new Point(24, 10);
             RaisePointer(window, Mouse.MouseEnterEvent);
             Pump(40);
-            if (footer.Visibility != Visibility.Hidden)
+            if (footer.Visibility != Visibility.Collapsed)
                 throw new Exception("The wordmark must wait briefly so a quick pass does not flash.");
 
             Pump(140);
             window.UpdateLayout();
-            if (footer.Visibility != Visibility.Visible || Math.Abs(window.ActualHeight - reservedHeight) > 1)
-                throw new Exception("A real hover must show the wordmark without changing the card height.");
+            if (footer.Visibility != Visibility.Visible)
+                throw new Exception("A real hover must show the wordmark.");
             var baseMask = (LinearGradientBrush)Field<TextBlock>(window, "_brandText").OpacityMask;
             var shineMask = (LinearGradientBrush)Field<TextBlock>(window, "_brandShine").OpacityMask;
             if (baseMask.GradientStops[0].Color.A != 204 || baseMask.GradientStops[4].Color.A != 0)
@@ -436,11 +436,11 @@ internal static class ToastVisualTests
 
             cursor = new Point(90, 90);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(280);
+            Pump(420);
             window.UpdateLayout();
-            if (footer.Visibility != Visibility.Hidden || sweep.HasAnimatedProperties
-                || Math.Abs(window.ActualHeight - reservedHeight) > 1)
-                throw new Exception("Leaving the card must hide the wordmark without changing the card height.");
+            if (footer.Visibility != Visibility.Collapsed || sweep.HasAnimatedProperties
+                || Math.Abs(window.ActualHeight - restingHeight) > 1)
+                throw new Exception("Leaving the card must collapse the wordmark and restore the resting Dynamic Island height.");
 
             cursor = new Point(30, 16);
             RaisePointer(window, Mouse.MouseEnterEvent);
@@ -474,25 +474,25 @@ internal static class ToastVisualTests
             var tool = Field<TextBlock>(window, "_toolText");
             var footer = Field<Grid>(window, "_brandRow");
             window.UpdateLayout();
-            if (Program.PlainText(title) != expectedTitle || tool.Text != "List Rooms" || footer.Visibility != Visibility.Hidden)
-                throw new Exception("Branding on keeps a blank brand row until hover.");
-            var reservedHeight = window.ActualHeight;
+            if (Program.PlainText(title) != expectedTitle || tool.Text != "List Rooms" || footer.Visibility != Visibility.Collapsed)
+                throw new Exception("Resting Dynamic Island keeps the brand row collapsed until hover.");
+            var restingHeight = window.ActualHeight;
 
             cursor = new Point(22, 10);
             RaisePointer(window, Mouse.MouseEnterEvent);
             Pump(180);
             window.UpdateLayout();
-            if (footer.Visibility != Visibility.Visible || Math.Abs(window.ActualHeight - reservedHeight) > 1)
-                throw new Exception("Hover must show the wordmark without changing the card height.");
+            if (footer.Visibility != Visibility.Visible)
+                throw new Exception("Hover must reveal the wordmark when branding is enabled.");
 
             cursor = new Point(80, 80);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(280);
+            Pump(420);
             window.SetShowBranding(false);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle
-                || window.ActualHeight >= reservedHeight - 0.1)
-                throw new Exception("Hiding branding must drop the reserved row and keep the title.");
+                || Math.Abs(window.ActualHeight - restingHeight) > 1)
+                throw new Exception("Hiding branding must keep the resting Dynamic Island collapsed and keep the title.");
             cursor = new Point(40, 12);
             RaisePointer(window, Mouse.MouseEnterEvent);
             Pump(200);
@@ -504,11 +504,12 @@ internal static class ToastVisualTests
 
             cursor = new Point(90, 90);
             RaisePointer(window, Mouse.MouseLeaveEvent);
+            Pump(420);
             window.SetShowBranding(true);
             window.UpdateLayout();
-            if (footer.Visibility != Visibility.Hidden || Program.PlainText(title) != expectedTitle || tool.Text != "Capture View"
-                || Math.Abs(window.ActualHeight - reservedHeight) > 1)
-                throw new Exception("Turning branding on reserves the brand row and keeps the wordmark hidden.");
+            if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle || tool.Text != "Capture View"
+                || Math.Abs(window.ActualHeight - restingHeight) > 1)
+                throw new Exception("Turning branding on keeps the resting Dynamic Island collapsed until hover.");
             var sweep = Field<TranslateTransform>(window, "_brandSweep");
             if (sweep.HasAnimatedProperties)
                 throw new Exception("Turning branding on must not start the wipe by itself.");
@@ -536,8 +537,8 @@ internal static class ToastVisualTests
             var number = Field<RollingToastNumber>(window, "_successCount");
             if (window.Opacity != 1 || window.HasAnimatedProperties || number.IsRolling)
                 throw new Exception("Reduced motion must settle the toast and counters without animation.");
-            if (Field<Grid>(window, "_brandRow").Visibility != Visibility.Hidden)
-                throw new Exception("Reduced motion must keep the wordmark hidden until hover.");
+            if (Field<Grid>(window, "_brandRow").Visibility != Visibility.Collapsed)
+                throw new Exception("Reduced motion must keep the wordmark collapsed until hover.");
             window.BeginClose();
             if (window.IsVisible)
                 throw new Exception("Reduced motion close should be immediate.");
@@ -562,8 +563,8 @@ internal static class ToastVisualTests
                 throw new Exception("Reduced motion hover must show the wordmark at 0.8 alpha with no sweep.");
             reducedCursor = new Point(70, 70);
             RaisePointer(reduced, Mouse.MouseLeaveEvent);
-            if (Field<Grid>(reduced, "_brandRow").Visibility != Visibility.Hidden)
-                throw new Exception("Reduced motion leave must hide the wordmark and keep its row.");
+            if (Field<Grid>(reduced, "_brandRow").Visibility != Visibility.Collapsed)
+                throw new Exception("Reduced motion leave must collapse the wordmark.");
         }
         finally { reduced.CloseImmediate(); }
 
@@ -622,6 +623,13 @@ internal static class ToastVisualTests
             var dockCells = Field<Grid[]>(window, "_dockCells");
             var dockSlider = Field<Border>(window, "_dockSlider");
             var dockShift = Field<TranslateTransform>(window, "_dockSliderShift");
+            var dockScale = Field<ScaleTransform>(window, "_dockSliderScale");
+            var identityRow = Field<Border>(window, "_identityRow");
+            var dockExpandRow = Field<Border>(window, "_dockExpandRow");
+            var miniPill = Field<Border>(window, "_miniPill");
+            var toolText = Field<TextBlock>(window, "_toolText");
+            var toolSwapTransform = Field<TranslateTransform>(window, "_toolSwapTransform");
+            var iconPath = Field<System.Windows.Shapes.Path>(window, "_iconPath");
             var orbPulse = Field<Border>(window, "_orbPulseRing");
             var orbPulseScale = Field<ScaleTransform>(window, "_orbPulseScale");
             var orbScale = Field<ScaleTransform>(window, "_orbScale");
@@ -645,31 +653,40 @@ internal static class ToastVisualTests
                     throw new Exception($"{context}: column {column} content [{contentStart:0.##}..{contentEnd:0.##}] overflowed lens [{lensStart:0.##}..{lensEnd:0.##}].");
             }
 
-            if (root.CornerRadius != new CornerRadius(16) || glassBody.CornerRadius != new CornerRadius(14.5))
-                throw new Exception("Optical glass capsule must keep r16 outer / r14.5 inner corners.");
+            if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius)
+                || glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
+                throw new Exception("Resting Dynamic Island pill must keep r22 outer / r20.5 inner corners.");
 
-            // WOW #1: cursor-tracking specular rim & caustic reflection
+            // Dynamic Island hover morph + cursor-tracking specular rim & caustic reflection
             cursor = new Point(25, 15);
             RaisePointer(window, Mouse.MouseEnterEvent);
             window.UpdateCursorSpotlight(new Point(root.ActualWidth * 0.75, root.ActualHeight * 0.25));
-            Pump(240);
+            Pump(520);
             if (Math.Abs(rimBrush.Center.X - 0.75) > 0.02 || Math.Abs(rimBrush.Center.Y - 0.25) > 0.02
                 || Math.Abs(causticBrush.Center.X - 0.75) > 0.02 || rimOverlay.Opacity < 0.99 || causticLayer.Opacity < 0.99)
                 throw new Exception("Pointer hover must track and illuminate the optical rim and caustic reflection.");
+            if (identityRow.Height < 15 || dockExpandRow.Height < 40 || miniPill.Opacity > 0.05
+                || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius))
+                throw new Exception("Deliberate hover must morph the Dynamic Island open (identity + dock + r18 corners) and fade the mini pill.");
 
             cursor = new Point(120, 120);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(260);
+            Pump(460);
             if (rimOverlay.Opacity > 0.01 || causticLayer.Opacity > 0.01)
                 throw new Exception("Pointer leave must fade out the optical rim and caustic reflection.");
+            if (identityRow.Height > 0.1 || dockExpandRow.Height > 0.1 || miniPill.Opacity < 0.99
+                || root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
+                throw new Exception("Pointer leave must collapse the Dynamic Island back to the 1-row r22 resting pill.");
 
-            // WOW #2: unified recessed counter dock slides to actual target column Offset/ActualWidth,
-            // and errors NEVER shake the toast card.
+            // WOW #2: unified recessed counter dock slides with elastic GlassLens stretch,
+            // GlassSwap blurs->sharpens incoming titles, GlassDraw draws vector icons, and errors NEVER shake.
             AssertLensMatchesColumn(0, "initial en col 0");
             var leftBeforeError = window.Left;
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
-            if (!dockShift.HasAnimatedProperties)
-                throw new Exception("Incrementing Failed must animate the dock lens to column 1.");
+            if (!dockShift.HasAnimatedProperties || !dockScale.HasAnimatedProperties)
+                throw new Exception("Incrementing Failed must animate the elastic GlassLens to column 1.");
+            if (toolText.Effect == null || !iconPath.HasAnimatedProperties)
+                throw new Exception("Live title & failure updates must trigger GlassSwap blur and GlassDraw stroke animations.");
             for (var sample = 0; sample < 3; sample++)
             {
                 Pump(35);
@@ -677,8 +694,10 @@ internal static class ToastVisualTests
                     throw new Exception($"Errors must never shake or shift the toast card (slide.X={slide.X}, left={window.Left}).");
             }
             Pump(650);
-            if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties)
-                throw new Exception("Dock lens did not settle cleanly on column 1.");
+            if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
+                || Math.Abs(dockScale.ScaleX - 1.0) > 0.001 || toolText.Effect != null || Math.Abs(toolSwapTransform.Y) > 0.01
+                || iconPath.HasAnimatedProperties || Math.Abs(iconPath.StrokeDashOffset) > 0.01)
+                throw new Exception("Dock lens, GlassSwap and GlassDraw did not settle cleanly with zero retained clocks.");
             AssertLensMatchesColumn(1, "en failed col 1");
 
             // Bug 2 regression: no-op Update and deferred-capture Update (same counts) on a card with HasFailure
@@ -712,12 +731,14 @@ internal static class ToastVisualTests
                 throw new Exception("Dock lens retained clocks after 99 -> 100 mid-slide growth.");
             AssertLensMatchesColumn(0, "en 99->100 mid-slide col 0");
 
-            // Trigger an in-flight event sheen/ripple and verify CloseImmediate clears every clock cleanly.
+            // Trigger in-flight effects and verify CloseImmediate clears every clock cleanly.
             window.Update(new ActivitySnapshot(1, false, 101, 2, 1, "Align Views", "Done", true, true));
             window.CloseImmediate();
-            if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || orbPulse.HasAnimatedProperties
-                || orbPulseScale.HasAnimatedProperties || orbScale.HasAnimatedProperties || sheenLayer.HasAnimatedProperties
-                || sheenSweep.HasAnimatedProperties || rimOverlay.HasAnimatedProperties || causticLayer.HasAnimatedProperties)
+            if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
+                || orbPulse.HasAnimatedProperties || orbPulseScale.HasAnimatedProperties || orbScale.HasAnimatedProperties
+                || sheenLayer.HasAnimatedProperties || sheenSweep.HasAnimatedProperties || rimOverlay.HasAnimatedProperties
+                || causticLayer.HasAnimatedProperties || toolText.Effect != null || toolSwapTransform.HasAnimatedProperties
+                || iconPath.HasAnimatedProperties)
                 throw new Exception("Closing the toast retained optical glass animation clocks.");
         }
         finally { window.CloseImmediate(); }
@@ -803,9 +824,10 @@ internal static class ToastVisualTests
     private static void CheckGlassOpacityAndPreview()
     {
         var opacity = 88;
+        var dark = false;
         var activity = new ActivityAggregator(() => 60);
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false,
-            glassOpacity: () => opacity);
+            glassOpacity: () => opacity, darkTheme: () => dark);
         try
         {
             // Open a preview status card (same path as adjusting the slider with no toast open).
@@ -846,6 +868,21 @@ internal static class ToastVisualTests
             var alpha100 = MidAlpha(glassBody);
             if (alpha100 != 255)
                 throw new Exception($"100% opacity must render fully opaque glass (got alpha {alpha100}).");
+
+            // Switching Dark Smoked vs Sculpted Light updates surface RGB, text ink and preserves opacity in place.
+            Color MidColor(Border body) => ((LinearGradientBrush)body.Background).GradientStops[1].Color;
+            var lightMid = MidColor(glassBody);
+            dark = true;
+            manager.ApplyDarkTheme();
+            var darkMid = MidColor(glassBody);
+            if (!ReferenceEquals(window, Field<McpToastWindow>(manager, "_window"))
+                || darkMid.R >= lightMid.R || darkMid.A != 255
+                || !ReferenceEquals(toolText.Foreground, ToastPalette.Dark.Text))
+                throw new Exception("Dark Smoked switch must update surface & text ink in place while preserving opacity.");
+            dark = false;
+            manager.ApplyDarkTheme();
+            if (!ReferenceEquals(toolText.Foreground, ToastPalette.Light.Text))
+                throw new Exception("Switching back to Sculpted Light must restore light text ink.");
 
             // Switching to an activity card must not be overwritten by UpdateVisibleStatus; RearmVisible keeps it open.
             manager.DismissAllImmediate();

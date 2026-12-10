@@ -66,6 +66,9 @@ internal sealed class FakeSettings : ISettingsPresentation
     public int OpacityPreviews;
     public int OpacityCommits;
     public int SavedToastOpacity = RvtMcp.Plugin.PreferenceValues.DefaultToastOpacityPercent;
+    private string _toastTheme = RvtMcp.Plugin.PreferenceValues.DefaultToastTheme;
+    public string ToastTheme { get => _toastTheme; set { var n = RvtMcp.Plugin.PreferenceValues.ToastTheme(value); if (_toastTheme != n) { _toastTheme = n; ThemeChanges++; Changed(); } } }
+    public int ThemeChanges;
     private bool _snoozed;
     public bool ToastSnoozed { get => _snoozed; set { if (_snoozed != value) { _snoozed = value; Changed(); } } }
     public RvtMcp.Plugin.ToastPositionOptions ToastPosition { get; private set; } = new RvtMcp.Plugin.ToastPositionOptions();
@@ -102,6 +105,12 @@ internal sealed class FakeSettings : ISettingsPresentation
         if (SavedToastOpacity == _toastOpacity) return;
         SavedToastOpacity = _toastOpacity;
         OpacityCommits++;
+        Changed();
+    }
+
+    public void SetToastTheme(string theme)
+    {
+        ToastTheme = theme;
         Changed();
     }
 

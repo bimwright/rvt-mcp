@@ -232,6 +232,16 @@ internal static class Program
 
             var opacitySlider = Field<Slider>(window, "_toastOpacity");
             var opacityValue = Field<TextBlock>(window, "_toastOpacityValue");
+            var themeChoice = Field<ComboBox>(window, "_toastTheme");
+            Expect(themeChoice.Items.Count == 3 && Equals(themeChoice.SelectedValue, RvtMcp.Plugin.PreferenceValues.ToastThemeAuto),
+                "toast appearance defaults to auto with 3 choices (auto/light/dark)");
+            themeChoice.SelectedValue = RvtMcp.Plugin.PreferenceValues.ToastThemeDark;
+            Pump();
+            Expect(settings.ToastTheme == RvtMcp.Plugin.PreferenceValues.ToastThemeDark && settings.ThemeChanges == 1 && !settings.IsDirty,
+                "changing appearance applies immediately without staging");
+            settings.SetImmediateWarning("toastTheme", "toastTheme: could not be saved");
+            Expect(errors["toastTheme"].Visibility == Visibility.Visible, "theme save warning renders under the appearance row");
+
             Expect(opacitySlider.Minimum == 70 && opacitySlider.Maximum == 100 && opacitySlider.TickFrequency == 2
                 && opacitySlider.IsSnapToTickEnabled && opacityValue.Text == "88%",
                 "opacity slider spans 70-100% in 2% steps and formats its percentage readout");
@@ -243,10 +253,10 @@ internal static class Program
             Expect(settings.OpacityCommits == 1 && settings.SavedToastOpacity == 76, "drag completion commits opacity once");
             Field<CheckBox>(window, "_toastEnabled").IsChecked = false;
             Pump();
-            Expect(!opacitySlider.IsEnabled, "disabling toasts disables the glass opacity slider");
+            Expect(!opacitySlider.IsEnabled && !themeChoice.IsEnabled, "disabling toasts disables appearance and glass opacity controls");
             Field<CheckBox>(window, "_toastEnabled").IsChecked = true;
             Pump();
-            Expect(opacitySlider.IsEnabled, "re-enabling toasts re-enables the glass opacity slider");
+            Expect(opacitySlider.IsEnabled && themeChoice.IsEnabled, "re-enabling toasts re-enables appearance and glass opacity controls");
 
             settings.SetImmediateWarning("unknownKey", "Something else failed");
             Expect(Field<TextBlock>(window, "_footerText").Text == "Something else failed", "warning without a row falls back to the footer");

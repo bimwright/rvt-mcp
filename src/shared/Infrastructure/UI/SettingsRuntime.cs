@@ -79,6 +79,7 @@ namespace RvtMcp.Plugin.Infrastructure.UI
                 SelectedLanguage = language, ToastEnabled = _app.ToastEnabled,
                 ShowBranding = _app.ToastNotifier?.ShowBranding ?? _snapshot.ShowBrandingOrDefault,
                 ToastOpacity = _app.ToastNotifier?.GlassOpacity ?? _snapshot.ToastOpacityOrDefault,
+                ToastTheme = _app.ToastNotifier?.ToastTheme ?? _snapshot.ToastThemeOrDefault,
                 ToastSnoozed = Views.Toast.ToastSnooze.IsActive(_snapshot),
                 ToastPosition = ToastPosition ?? _snapshot.ToastPositionOrDefault,
                 ToastIdleSeconds = _snapshot.ToastIdleSecondsOrDefault,
@@ -194,6 +195,17 @@ namespace RvtMcp.Plugin.Infrastructure.UI
             string error;
             var saved = RvtMcpConfig.TrySaveToastOpacity(normalized, out error);
             if (!saved) App.DebugLog("Settings save toastOpacity failed: " + error);
+            return saved;
+        }
+
+        public bool SetToastTheme(string theme)
+        {
+            var normalized = PreferenceValues.ToastTheme(theme);
+            if (_app.Config != null) _app.Config.ToastTheme = normalized;
+            _app.ToastNotifier?.SetToastTheme(normalized, showPreview: true);
+            string error;
+            var saved = RvtMcpConfig.TrySaveToastTheme(normalized, out error);
+            if (!saved) App.DebugLog("Settings save toastTheme failed: " + error);
             return saved;
         }
 

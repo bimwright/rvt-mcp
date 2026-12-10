@@ -22,6 +22,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly Action<long> _onClick;
         private readonly Func<bool> _showBranding;
         private readonly Func<int> _glassOpacity;
+        private readonly Func<bool> _darkTheme;
         private readonly Func<string> _instanceIdentity;
         private readonly Func<bool> _motionEnabled;
         private readonly DispatcherTimer _timer;
@@ -67,7 +68,8 @@ namespace RvtMcp.Plugin.Views.Toast
             Func<Point> cursorPosition = null,
             Func<bool> isPaused = null,
             Func<bool, bool> setPaused = null,
-            Func<int> glassOpacity = null)
+            Func<int> glassOpacity = null,
+            Func<bool> darkTheme = null)
         {
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
@@ -75,6 +77,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _onClick = onClick;
             _showBranding = showBranding ?? (() => true);
             _glassOpacity = glassOpacity ?? (() => PreferenceValues.DefaultToastOpacityPercent);
+            _darkTheme = darkTheme ?? (() => false);
             _instanceIdentity = instanceIdentity ?? (() => null);
             _motionEnabled = motionEnabled;
             _positionOptions = positionOptions ?? (() => new ToastPositionOptions());
@@ -110,6 +113,13 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             EnsureDispatcher();
             _window?.SetGlassOpacity(_glassOpacity());
+        }
+
+        /// <summary>Apply the resolved dark/light glass appearance to the open card, if any.</summary>
+        public void ApplyDarkTheme()
+        {
+            EnsureDispatcher();
+            _window?.SetDarkTheme(_darkTheme());
         }
 
         /// <summary>Re-anchor the open card after the corner, drag or offset preference changed.</summary>
@@ -162,6 +172,9 @@ namespace RvtMcp.Plugin.Views.Toast
 
             if (_aggregator.Tick(frameUsable))
                 Render();
+            // Follow live Revit theme changes when toastTheme is "auto".
+            if (_window != null)
+                _window.SetDarkTheme(_darkTheme());
             // Follow the owner when it moves or resizes, except while the user is dragging.
             if (_window != null && !_window.IsDragging && !_window.IsPositionAnimating)
                 PositionWindow(_window);
@@ -270,6 +283,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
             _window = window;
             window.SetShowBranding(_showBranding());
+            window.SetDarkTheme(_darkTheme());
             window.SetGlassOpacity(_glassOpacity());
             var surface = (FrameworkElement)window.Content;
             surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

@@ -18,6 +18,8 @@ namespace RvtMcp.Plugin.Views.Settings
         bool ShowBranding { get; set; }
         /// <summary>Frosted glass background opacity (70-100%, step 2). Previews live while dragging; saved once on commit.</summary>
         int ToastOpacity { get; set; }
+        /// <summary>Toast glass appearance: "auto" (follow Revit), "light", or "dark". Applies and saves immediately with live preview.</summary>
+        string ToastTheme { get; set; }
         /// <summary>Pause activity toasts in every Revit until local midnight. Applied and saved immediately.</summary>
         bool ToastSnoozed { get; set; }
         /// <summary>Corner, drag and offset of the activity card. Applied and saved immediately, not staged.</summary>
@@ -53,6 +55,8 @@ namespace RvtMcp.Plugin.Views.Settings
         void SetShowBranding(bool show);
         /// <summary>Persist the current glass opacity if it changed since the last save.</summary>
         void CommitToastOpacity();
+        /// <summary>Apply the toast glass theme ("auto", "light", or "dark") and save it across sessions.</summary>
+        void SetToastTheme(string theme);
         /// <summary>Apply the card position preferences to the open card and save them across sessions.</summary>
         void SetToastPosition(ToastPositionOptions options);
         void SetLanguage(string language);

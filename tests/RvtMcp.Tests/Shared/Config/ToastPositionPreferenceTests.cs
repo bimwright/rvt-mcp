@@ -116,6 +116,33 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void Toast_theme_normalizes_resolves_and_round_trips_in_config()
+        {
+            Assert.Equal("auto", PreferenceValues.ToastTheme(null));
+            Assert.Equal("auto", PreferenceValues.ToastTheme(""));
+            Assert.Equal("auto", PreferenceValues.ToastTheme("sepia"));
+            Assert.Equal("dark", PreferenceValues.ToastTheme("  DARK "));
+            Assert.Equal("light", PreferenceValues.ToastTheme("Light"));
+
+            Assert.True(PreferenceValues.ResolveToastDark("auto", hostDark: true));
+            Assert.False(PreferenceValues.ResolveToastDark("auto", hostDark: false));
+            Assert.True(PreferenceValues.ResolveToastDark("dark", hostDark: false));
+            Assert.False(PreferenceValues.ResolveToastDark("light", hostDark: true));
+
+            Directory.CreateDirectory(_directory);
+            File.WriteAllText(ConfigPath, "{\"enableToast\":true,\"toastOpacity\":82,\"custom\":9}");
+            Assert.True(RvtMcpConfig.TrySaveToastTheme("DARK", out var error, ConfigPath), error);
+
+            var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath);
+            Assert.Equal("dark", loaded.ToastThemeOrDefault);
+            Assert.Equal(82, loaded.ToastOpacityOrDefault);
+
+            var raw = JObject.Parse(File.ReadAllText(ConfigPath));
+            Assert.Equal("dark", raw.Value<string>("toastTheme"));
+            Assert.Equal(9, raw.Value<int>("custom"));
+        }
+
+        [Fact]
         public void Saving_reports_invalid_config_without_overwriting_it()
         {
             Directory.CreateDirectory(_directory);

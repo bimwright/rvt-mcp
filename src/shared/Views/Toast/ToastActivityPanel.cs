@@ -22,6 +22,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly ListBox _list;
         private readonly TextBlock _heading;
         private readonly Func<bool> _motionEnabled;
+        private ToastPalette _palette = ToastPalette.Light;
         private ScrollViewer _scrollViewer;
         private ScrollBar _verticalBar;
         private DispatcherTimer _scrollFadeTimer;
@@ -91,6 +92,20 @@ namespace RvtMcp.Plugin.Views.Toast
             _heading.Text = L.T("toast.activity.recent", ("count", Entries.Count));
             var offset = _scrollViewer?.VerticalOffset ?? 0;
             // Recreate only the small realized viewport so status automation labels use the new locale.
+            _list.ItemTemplate = EntryTemplate();
+            _list.UpdateLayout();
+            _scrollViewer?.ScrollToVerticalOffset(offset);
+        }
+
+        internal void SetDarkTheme(bool isDark)
+        {
+            var palette = ToastPalette.For(isDark);
+            if (ReferenceEquals(_palette, palette))
+                return;
+            _palette = palette;
+            BorderBrush = palette.HairlineBorder;
+            _heading.Foreground = palette.TextSecondary;
+            var offset = _scrollViewer?.VerticalOffset ?? 0;
             _list.ItemTemplate = EntryTemplate();
             _list.UpdateLayout();
             _scrollViewer?.ScrollToVerticalOffset(offset);
@@ -350,6 +365,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private DataTemplate EntryTemplate()
         {
+            var palette = _palette;
             bool First(ToastActivityEntry e) => Entries.Count > 0 && ReferenceEquals(e, Entries[0]);
             bool Last(ToastActivityEntry e) => Entries.Count > 0 && ReferenceEquals(e, Entries[Entries.Count - 1]);
             var row = new FrameworkElementFactory(typeof(Grid));
@@ -363,7 +379,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 rail.SetValue(FrameworkElement.MarginProperty, new Thickness(7, 0, 0, 0));
                 rail.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
                 rail.SetValue(FrameworkElement.VerticalAlignmentProperty, top ? VerticalAlignment.Top : VerticalAlignment.Bottom);
-                rail.SetValue(Border.BackgroundProperty, McpToastTheme.ActivityBorder);
+                rail.SetValue(Border.BackgroundProperty, palette.ActivityBorder);
                 rail.SetBinding(UIElement.VisibilityProperty, Project(e => (top ? First(e) : Last(e)) ? Visibility.Collapsed : Visibility.Visible));
                 row.AppendChild(rail);
             }
@@ -375,7 +391,7 @@ namespace RvtMcp.Plugin.Views.Toast
             dot.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
             dot.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Top);
             dot.SetBinding(Border.CornerRadiusProperty, Project(e => new CornerRadius(e.Success ? 4 : 1.5)));
-            dot.SetBinding(Border.BackgroundProperty, Project(e => e.Success ? McpToastTheme.DotSuccess : McpToastTheme.DotError));
+            dot.SetBinding(Border.BackgroundProperty, Project(e => e.Success ? palette.DotSuccess : palette.DotError));
             dot.SetBinding(FrameworkElement.ToolTipProperty, Project(e => L.T(e.Success ? "toast.activity.success" : "toast.activity.failed")));
             dot.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, Project(e => L.T(e.Success ? "toast.activity.success" : "toast.activity.failed")));
             row.AppendChild(dot);
@@ -387,8 +403,8 @@ namespace RvtMcp.Plugin.Views.Toast
             card.SetValue(Border.PaddingProperty, new Thickness(7, 2, 7, 2));
             card.SetValue(Border.CornerRadiusProperty, new CornerRadius(McpToastTheme.ActivityCardCornerRadius));
             card.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            card.SetValue(Border.BackgroundProperty, McpToastTheme.ActivityCardBackground);
-            card.SetValue(Border.BorderBrushProperty, McpToastTheme.ActivityBorder);
+            card.SetValue(Border.BackgroundProperty, palette.ActivityCardBackground);
+            card.SetValue(Border.BorderBrushProperty, palette.ActivityBorder);
             card.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, new Binding("Title"));
             card.SetBinding(System.Windows.Automation.AutomationProperties.HelpTextProperty, new Binding("Body"));
             card.SetBinding(FrameworkElement.ToolTipProperty, new Binding("TooltipText"));
@@ -397,19 +413,19 @@ namespace RvtMcp.Plugin.Views.Toast
             card.AppendChild(content);
             var line = new FrameworkElementFactory(typeof(DockPanel));
             content.AppendChild(line);
-            var time = Text(10, McpToastTheme.TextSecondary);
+            var time = Text(10, palette.TextSecondary);
             time.SetValue(DockPanel.DockProperty, Dock.Right);
             time.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 1, 0, 0));
             time.SetValue(Typography.NumeralAlignmentProperty, FontNumeralAlignment.Tabular);
             time.SetBinding(TextBlock.TextProperty, new Binding("LocalTimeText"));
             line.AppendChild(time);
-            var title = Text(12, McpToastTheme.Text);
+            var title = Text(12, palette.Text);
             title.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
             title.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
             title.SetBinding(TextBlock.TextProperty, new Binding("Title"));
             title.SetBinding(FrameworkElement.ToolTipProperty, new Binding("TooltipText"));
             line.AppendChild(title);
-            var body = Text(11, McpToastTheme.TextSecondary);
+            var body = Text(11, palette.TextSecondary);
             body.SetValue(TextBlock.TextWrappingProperty, TextWrapping.NoWrap);
             body.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
             body.SetValue(FrameworkElement.MaxHeightProperty, 16.0);

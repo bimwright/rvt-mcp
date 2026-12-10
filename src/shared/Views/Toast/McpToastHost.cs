@@ -34,6 +34,8 @@ namespace RvtMcp.Plugin.Views.Toast
         private Action<long> _activityClick = _ => { };
         private volatile bool _showBranding;
         private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
+        private volatile string _toastTheme = PreferenceValues.DefaultToastTheme;
+        private volatile Func<bool> _hostDarkTheme = () => false;
         private volatile ToastPositionOptions _positionOptions = new ToastPositionOptions();
         private volatile string _instanceIdentity;
         private volatile string _agentName;
@@ -81,6 +83,29 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             _glassOpacity = PreferenceValues.ToastOpacityPercent(opacityPercent);
             PostToManager(manager => manager.ApplyGlassOpacity());
+        }
+
+        /// <summary>Toast glass appearance: "auto" (follows Revit UI theme), "light", or "dark".</summary>
+        public string ToastTheme => _toastTheme;
+
+        public void SetToastTheme(string theme)
+        {
+            _toastTheme = PreferenceValues.ToastTheme(theme);
+            PostToManager(manager => manager.ApplyDarkTheme());
+        }
+
+        public void SetHostDarkThemeProvider(Func<bool> hostDarkTheme)
+        {
+            _hostDarkTheme = hostDarkTheme ?? (() => false);
+            PostToManager(manager => manager.ApplyDarkTheme());
+        }
+
+        private bool ResolveDarkTheme()
+        {
+            var hostDark = false;
+            try { hostDark = _hostDarkTheme?.Invoke() ?? false; }
+            catch { hostDark = false; }
+            return PreferenceValues.ResolveToastDark(_toastTheme, hostDark);
         }
 
         /// <summary>
@@ -158,7 +183,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,
-                        glassOpacity: () => _glassOpacity);
+                        glassOpacity: () => _glassOpacity,
+                        darkTheme: ResolveDarkTheme);
                     if (_ownerHandle != IntPtr.Zero)
                         _manager.SetOwnerHandle(_ownerHandle);
                     _usesDedicatedThread = false;
@@ -186,7 +212,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
                         isPaused: () => _isPaused?.Invoke() ?? false,
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,
-                        glassOpacity: () => _glassOpacity);
+                        glassOpacity: () => _glassOpacity,
+                        darkTheme: ResolveDarkTheme);
                         if (_ownerHandle != IntPtr.Zero)
                             _manager.SetOwnerHandle(_ownerHandle);
                     }

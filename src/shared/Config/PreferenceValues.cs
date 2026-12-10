@@ -8,6 +8,10 @@ namespace RvtMcp.Plugin
         public const int MinToastOpacityPercent = 70;
         public const int MaxToastOpacityPercent = 100;
         public const int ToastOpacityStepPercent = 2;
+        public const string ToastThemeAuto = "auto";
+        public const string ToastThemeLight = "light";
+        public const string ToastThemeDark = "dark";
+        public const string DefaultToastTheme = ToastThemeAuto;
         public const int DefaultJournalHours = 4;
 
         public static int ToastIdleSeconds(int? seconds)
@@ -31,6 +35,32 @@ namespace RvtMcp.Plugin
             var offset = clamped - MinToastOpacityPercent;
             var snapped = MinToastOpacityPercent + ((offset + ToastOpacityStepPercent / 2) / ToastOpacityStepPercent) * ToastOpacityStepPercent;
             return snapped > MaxToastOpacityPercent ? MaxToastOpacityPercent : snapped;
+        }
+
+        public static string ToastTheme(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return DefaultToastTheme;
+            var normalized = value.Trim().ToLowerInvariant();
+            switch (normalized)
+            {
+                case ToastThemeLight:
+                case ToastThemeDark:
+                case ToastThemeAuto:
+                    return normalized;
+                default:
+                    return DefaultToastTheme;
+            }
+        }
+
+        public static bool ResolveToastDark(string preference, bool hostDark)
+        {
+            switch (ToastTheme(preference))
+            {
+                case ToastThemeDark: return true;
+                case ToastThemeLight: return false;
+                default: return hostDark;
+            }
         }
 
         public static int JournalHours(int? hours) =>

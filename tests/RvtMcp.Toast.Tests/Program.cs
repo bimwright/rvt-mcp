@@ -165,38 +165,41 @@ internal static class Program
             try
             {
                 var root = (Border)window.Content;
-                if (root.CornerRadius != new CornerRadius(McpToastTheme.OuterCornerRadius))
-                    throw new Exception("Outer glass card must keep r16 precision corners.");
+                if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
+                    throw new Exception("Resting Dynamic Island pill must keep r22 outer corners.");
                 var rootLayers = (Grid)root.Child;
                 var glassBody = (Border)rootLayers.Children[0];
-                if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.InnerCornerRadius))
+                if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
                     throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
                 var glassLayers = (Grid)glassBody.Child;
                 var grid = (Grid)glassLayers.Children[3];
                 if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
-                    throw new Exception("Expected the five-row optical glass activity card layout.");
-                var header = (DockPanel)grid.Children[0];
+                    throw new Exception("Expected the five-row Dynamic Island activity card layout.");
                 var titleBlock = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var toolBlock = (TextBlock)typeof(McpToastWindow).GetField("_toolText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var identityRow = (Border)typeof(McpToastWindow).GetField("_identityRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var dockExpandRow = (Border)typeof(McpToastWindow).GetField("_dockExpandRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var miniPill = (Border)typeof(McpToastWindow).GetField("_miniPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var miniStatusPill = (Border)typeof(McpToastWindow).GetField("_miniStatusPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var counterRow = (Viewbox)typeof(McpToastWindow).GetField("_counterRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (PlainText(titleBlock) != "rvt-mcp · PID " + processId)
                     throw new Exception("The activity card must name the product and owning process PID in its title: " + PlainText(titleBlock));
                 if (toolBlock.Text != "List Rooms")
-                    throw new Exception("The line under the title must name the latest tool.");
-                var bodyGrid = (Grid)grid.Children[1];
-                var counterRow = (Viewbox)bodyGrid.Children[0];
-                if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null
-                    || bodyGrid.Children[1].Visibility != Visibility.Collapsed)
-                    throw new Exception("Activity must show the counter dock; results require deliberate hover.");
+                    throw new Exception("The primary line must name the latest tool.");
+                if (identityRow.Height != 0 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
+                    throw new Exception("Resting Dynamic Island must stay a 1-row pill with mini count badge until hover.");
+                if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null)
+                    throw new Exception("Activity counter dock must stay laid out for hover expansion without tooltips.");
                 var thumbnail = (Border)grid.Children[3];
                 if (thumbnail.Visibility != Visibility.Collapsed)
                     throw new Exception("Thumbnail row must stay collapsed without a capture.");
                 var footer = (Grid)grid.Children[4];
-                if (((Grid)footer.Children[0]).HorizontalAlignment != HorizontalAlignment.Right)
-                    throw new Exception("Brand must align right independently of footer fill.");
+                if (footer.Visibility != Visibility.Collapsed || ((Grid)footer.Children[0]).HorizontalAlignment != HorizontalAlignment.Right)
+                    throw new Exception("Brand must align right and stay collapsed in the resting Dynamic Island.");
                 root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 root.Arrange(new Rect(root.DesiredSize));
 
-                // The unified recessed counter dock has three equal columns and lines up with the tool title.
+                // The unified recessed counter dock has three equal columns across the full island body.
                 var dock = (Border)counterRow.Child;
                 var dockGrid = (Grid)dock.Child;
                 if (dockGrid.ColumnDefinitions.Count != 3)
@@ -206,9 +209,9 @@ internal static class Program
                 var col2 = dockGrid.ColumnDefinitions[2].ActualWidth;
                 if (Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5)
                     throw new Exception($"Counter dock columns must be equal ({col0} / {col1} / {col2}).");
-                var toolX = toolBlock.TranslatePoint(new Point(0, 0), grid).X;
-                if (Math.Abs(counterRow.TranslatePoint(new Point(0, 0), grid).X - toolX) > 0.5)
-                    throw new Exception("The counter dock must line up with the tool title.");
+                var visibleCapsuleHeight = root.DesiredSize.Height - root.Margin.Top - root.Margin.Bottom;
+                if (visibleCapsuleHeight > 52)
+                    throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
                 return root.DesiredSize.Height;
             }
             finally { window.CloseImmediate(); }
@@ -264,8 +267,8 @@ internal static class Program
             manager.ApplyShowBranding();
             Pump();
             if (TitleText(window) != expectedTitle || ToolText(window) != "List Rooms"
-                || footer.Visibility != Visibility.Hidden)
-                throw new Exception("Turning branding on must reserve a blank brand row and leave the text alone.");
+                || footer.Visibility != Visibility.Collapsed)
+                throw new Exception("Turning branding on keeps the resting Dynamic Island compact until hover.");
         }
         finally { manager.DismissAllImmediate(); }
         Console.WriteLine("PASS: new and open cards follow the branding preference");
@@ -287,8 +290,8 @@ internal static class Program
             if (TitleText(window) != "rvt-mcp 2027" + pidSuffix || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding off must keep the title and collapse the wordmark row.");
             window.SetShowBranding(true);
-            if (TitleText(window) != "rvt-mcp 2027" + pidSuffix || BrandRow(window).Visibility != Visibility.Hidden)
-                throw new Exception("Turning branding on must keep the title and reserve the wordmark row.");
+            if (TitleText(window) != "rvt-mcp 2027" + pidSuffix || BrandRow(window).Visibility != Visibility.Collapsed)
+                throw new Exception("Turning branding on keeps the resting Dynamic Island collapsed until hover.");
         }
         finally { window.CloseImmediate(); }
 

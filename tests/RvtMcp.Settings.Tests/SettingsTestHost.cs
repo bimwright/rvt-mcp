@@ -22,11 +22,13 @@ namespace RvtMcp.Plugin
     {
         public bool ShowBranding => false;
         public int GlassOpacity => PreferenceValues.DefaultToastOpacityPercent;
+        public string ToastTheme => PreferenceValues.DefaultToastTheme;
         public ToastPositionOptions PositionOptions => new ToastPositionOptions();
         public event Action<bool> PositionSaved { add { } remove { } }
         public void OnToastEnabledChanged(bool enabled, bool persisted) { }
         public void SetShowBranding(bool show) { }
         public void SetGlassOpacity(int opacityPercent, bool showPreview = false) { }
+        public void SetToastTheme(string theme, bool showPreview = false) { }
         public bool PauseForToday() => true;
         public bool ResumeFromPause() => true;
         public void SetPositionOptions(ToastPositionOptions position) { }

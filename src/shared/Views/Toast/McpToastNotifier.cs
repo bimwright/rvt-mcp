@@ -86,6 +86,54 @@ namespace RvtMcp.Plugin.Views.Toast
             ShowStatus(initial.Title, initial.Body, 4, allowWhenDisabled: true, statusTextProvider: localize);
         }
 
+        /// <summary>Current toast glass theme preference ("auto", "light", or "dark").</summary>
+        public string ToastTheme => _host.ToastTheme;
+
+        /// <summary>
+        /// Applies <paramref name="theme"/> immediately. When <paramref name="showPreview"/> is true,
+        /// updates an open card in place or opens a short preview capsule so the user sees Dark Smoked vs
+        /// Sculpted Light directly over Revit.
+        /// </summary>
+        public void SetToastTheme(string theme, bool showPreview = false)
+        {
+            var normalized = PreferenceValues.ToastTheme(theme);
+            _host.SetToastTheme(normalized);
+            if (!showPreview)
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(
+                StatusText("settings.toast.theme", "Appearance"),
+                ToastThemeLabel(_host.ToastTheme));
+
+            if (_activity.IsShowingStatus)
+            {
+                var copy = localize();
+                if (_activity.UpdateVisibleStatus(copy.Title, copy.Body, 4, localize))
+                    _host.Post(manager => manager.Render());
+                return;
+            }
+            if (_activity.HasVisibleCard)
+            {
+                _activity.RearmVisible();
+                return;
+            }
+            var initial = localize();
+            ShowStatus(initial.Title, initial.Body, 4, allowWhenDisabled: true, statusTextProvider: localize);
+        }
+
+        private static string ToastThemeLabel(string theme)
+        {
+            switch (PreferenceValues.ToastTheme(theme))
+            {
+                case PreferenceValues.ToastThemeDark:
+                    return StatusText("settings.toast.theme.dark", "Dark");
+                case PreferenceValues.ToastThemeLight:
+                    return StatusText("settings.toast.theme.light", "Light");
+                default:
+                    return StatusText("settings.toast.theme.auto", "Auto (follow Revit)");
+            }
+        }
+
         /// <summary>Current corner, drag and offset preferences. See <see cref="McpToastHost.PositionOptions"/>.</summary>
         public ToastPositionOptions PositionOptions => _host.PositionOptions;
 

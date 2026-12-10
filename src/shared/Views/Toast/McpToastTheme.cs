@@ -5,13 +5,310 @@ using System.Windows.Media;
 namespace RvtMcp.Plugin.Views.Toast
 {
     /// <summary>
-    /// Neutral Pure WPF Optical Glass palette — frosted translucency, white/silver refraction edges,
-    /// and restrained semantic inks (no coloured card or border gradients).
+    /// Immutable frozen brush set for one toast glass theme (Sculpted Light or Dark Smoked).
+    /// </summary>
+    internal sealed class ToastPalette
+    {
+        public bool IsDark { get; }
+        public SolidColorBrush Background { get; }
+        public SolidColorBrush Text { get; }
+        public SolidColorBrush TextSecondary { get; }
+        public SolidColorBrush CloseIcon { get; }
+        public SolidColorBrush CloseHoverBackground { get; }
+        public SolidColorBrush CloseHoverBorder { get; }
+        public SolidColorBrush Primary { get; }
+        public SolidColorBrush Success { get; }
+        public SolidColorBrush Error { get; }
+        public SolidColorBrush Capture { get; }
+        public SolidColorBrush DotSuccess { get; }
+        public SolidColorBrush DotError { get; }
+        public SolidColorBrush DotCapture { get; }
+        public SolidColorBrush ActivityBorder { get; }
+        public SolidColorBrush ActivityCardBackground { get; }
+        public SolidColorBrush MutedAccent { get; }
+        public SolidColorBrush ThumbnailBackground { get; }
+        public SolidColorBrush HairlineBorder { get; }
+        public SolidColorBrush GlassInnerTopHighlight { get; }
+        public SolidColorBrush MiniPillBackground { get; }
+        public SolidColorBrush MiniPillBorder { get; }
+        public SolidColorBrush DockTrackBackground { get; }
+        public SolidColorBrush DockTrackBorder { get; }
+        public SolidColorBrush DockLensBorder { get; }
+        public SolidColorBrush OrbBorder { get; }
+        public SolidColorBrush RippleNeutral { get; }
+        public SolidColorBrush RippleError { get; }
+        public SolidColorBrush BrandBim { get; }
+        public SolidColorBrush BrandWright { get; }
+        public SolidColorBrush BrandBimShine { get; }
+        public SolidColorBrush BrandWrightShine { get; }
+        public Brush OpticalRimBrush { get; }
+        public Brush GlassMeniscusBrush { get; }
+        public Brush OrbSurfaceBrush { get; }
+        public Brush DockLensBrush { get; }
+        public Color ShadowColor { get; }
+        public double ShadowBlur { get; }
+        public double ShadowDepth { get; }
+        public double ShadowOpacity { get; }
+
+        public static readonly ToastPalette Light = CreateLight();
+        public static readonly ToastPalette Dark = CreateDark();
+
+        public static ToastPalette For(bool isDark) => isDark ? Dark : Light;
+
+        private ToastPalette(
+            bool isDark,
+            SolidColorBrush background,
+            SolidColorBrush text,
+            SolidColorBrush textSecondary,
+            SolidColorBrush closeIcon,
+            SolidColorBrush closeHoverBackground,
+            SolidColorBrush closeHoverBorder,
+            SolidColorBrush primary,
+            SolidColorBrush success,
+            SolidColorBrush error,
+            SolidColorBrush capture,
+            SolidColorBrush dotSuccess,
+            SolidColorBrush dotError,
+            SolidColorBrush dotCapture,
+            SolidColorBrush activityBorder,
+            SolidColorBrush activityCardBackground,
+            SolidColorBrush mutedAccent,
+            SolidColorBrush thumbnailBackground,
+            SolidColorBrush hairlineBorder,
+            SolidColorBrush glassInnerTopHighlight,
+            SolidColorBrush miniPillBackground,
+            SolidColorBrush miniPillBorder,
+            SolidColorBrush dockTrackBackground,
+            SolidColorBrush dockTrackBorder,
+            SolidColorBrush dockLensBorder,
+            SolidColorBrush orbBorder,
+            SolidColorBrush rippleNeutral,
+            SolidColorBrush rippleError,
+            SolidColorBrush brandBim,
+            SolidColorBrush brandWright,
+            SolidColorBrush brandBimShine,
+            SolidColorBrush brandWrightShine,
+            Brush opticalRimBrush,
+            Brush glassMeniscusBrush,
+            Brush orbSurfaceBrush,
+            Brush dockLensBrush,
+            Color shadowColor,
+            double shadowBlur,
+            double shadowDepth,
+            double shadowOpacity)
+        {
+            IsDark = isDark;
+            Background = background;
+            Text = text;
+            TextSecondary = textSecondary;
+            CloseIcon = closeIcon;
+            CloseHoverBackground = closeHoverBackground;
+            CloseHoverBorder = closeHoverBorder;
+            Primary = primary;
+            Success = success;
+            Error = error;
+            Capture = capture;
+            DotSuccess = dotSuccess;
+            DotError = dotError;
+            DotCapture = dotCapture;
+            ActivityBorder = activityBorder;
+            ActivityCardBackground = activityCardBackground;
+            MutedAccent = mutedAccent;
+            ThumbnailBackground = thumbnailBackground;
+            HairlineBorder = hairlineBorder;
+            GlassInnerTopHighlight = glassInnerTopHighlight;
+            MiniPillBackground = miniPillBackground;
+            MiniPillBorder = miniPillBorder;
+            DockTrackBackground = dockTrackBackground;
+            DockTrackBorder = dockTrackBorder;
+            DockLensBorder = dockLensBorder;
+            OrbBorder = orbBorder;
+            RippleNeutral = rippleNeutral;
+            RippleError = rippleError;
+            BrandBim = brandBim;
+            BrandWright = brandWright;
+            BrandBimShine = brandBimShine;
+            BrandWrightShine = brandWrightShine;
+            OpticalRimBrush = opticalRimBrush;
+            GlassMeniscusBrush = glassMeniscusBrush;
+            OrbSurfaceBrush = orbSurfaceBrush;
+            DockLensBrush = dockLensBrush;
+            ShadowColor = shadowColor;
+            ShadowBlur = shadowBlur;
+            ShadowDepth = shadowDepth;
+            ShadowOpacity = shadowOpacity;
+        }
+
+        private static ToastPalette CreateLight()
+        {
+            var bim = Brush("#0C3F76");
+            var wright = Brush("#589039");
+            // Cool anodized slate-silver outer rim so Sculpted Light separates cleanly off white Revit 2022 paper.
+            var rim = Linear(new Point(0, 0), new Point(1, 1),
+                new GradientStop(Color.FromArgb(0xF6, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x9A, 0x94, 0xA3, 0xB8), 0.34),
+                new GradientStop(Color.FromArgb(0x8A, 0x64, 0x74, 0x8B), 0.72),
+                new GradientStop(Color.FromArgb(0xB8, 0xCB, 0xD5, 0xE1), 1.00));
+            var meniscus = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0xC2, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00));
+            var orb = Linear(new Point(0, 0), new Point(1, 1),
+                new GradientStop(Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0xEA, 0xE6, 0xEE, 0xF7), 1.00));
+            var lens = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0xFC, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0xF0, 0xF4, 0xF7, 0xFB), 1.00));
+            return new ToastPalette(
+                isDark: false,
+                background: Brush("#F4F6FA"),
+                text: Brush("#0F172A"),
+                textSecondary: Brush("#526074"),
+                closeIcon: Brush("#64748B"),
+                closeHoverBackground: Brush("#E6FFFFFF"),
+                closeHoverBorder: Brush("#240F172A"),
+                primary: Brush("#0F172A"),
+                success: Brush("#15803D"),
+                error: Brush("#DC2626"),
+                capture: Brush("#0284C7"),
+                dotSuccess: Brush("#16A34A"),
+                dotError: Brush("#DC2626"),
+                dotCapture: Brush("#0284C7"),
+                activityBorder: Brush("#D8DEE8"),
+                activityCardBackground: Brush("#D8FFFFFF"),
+                mutedAccent: Brush("#94A3B8"),
+                thumbnailBackground: Brush("#DDE5EEF7"),
+                hairlineBorder: Brush("#1A0F172A"),
+                glassInnerTopHighlight: Brush("#FCFFFFFF"),
+                miniPillBackground: Brush("#100F172A"),
+                miniPillBorder: Brush("#1C0F172A"),
+                dockTrackBackground: Brush("#0F0F172A"),
+                dockTrackBorder: Brush("#180F172A"),
+                dockLensBorder: Brush("#1E0F172A"),
+                orbBorder: Brush("#240F172A"),
+                rippleNeutral: Brush("#440F172A"),
+                rippleError: Brush("#78DC2626"),
+                brandBim: bim,
+                brandWright: wright,
+                brandBimShine: Frozen(Lighten(bim.Color, 0.45)),
+                brandWrightShine: Frozen(Lighten(wright.Color, 0.45)),
+                opticalRimBrush: rim,
+                glassMeniscusBrush: meniscus,
+                orbSurfaceBrush: orb,
+                dockLensBrush: lens,
+                shadowColor: Color.FromRgb(0x0F, 0x17, 0x2A),
+                shadowBlur: 24,
+                shadowDepth: 7,
+                shadowOpacity: 0.24);
+        }
+
+        private static ToastPalette CreateDark()
+        {
+            var bim = Brush("#60A5FA");
+            var wright = Brush("#86EFAC");
+            // High-contrast specular silver rim around smoked obsidian glass.
+            var rim = Linear(new Point(0, 0), new Point(1, 1),
+                new GradientStop(Color.FromArgb(0x6E, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x2E, 0xCB, 0xD5, 0xE1), 0.42),
+                new GradientStop(Color.FromArgb(0x1E, 0x94, 0xA3, 0xB8), 0.78),
+                new GradientStop(Color.FromArgb(0x4A, 0xFF, 0xFF, 0xFF), 1.00));
+            var meniscus = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00));
+            var orb = Linear(new Point(0, 0), new Point(1, 1),
+                new GradientStop(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x0E, 0xFF, 0xFF, 0xFF), 1.00));
+            var lens = Linear(new Point(0.5, 0), new Point(0.5, 1),
+                new GradientStop(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF), 0.00),
+                new GradientStop(Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF), 1.00));
+            return new ToastPalette(
+                isDark: true,
+                background: Brush("#121622"),
+                text: Brush("#F8FAFC"),
+                textSecondary: Brush("#94A3B8"),
+                closeIcon: Brush("#94A3B8"),
+                closeHoverBackground: Brush("#24FFFFFF"),
+                closeHoverBorder: Brush("#2EFFFFFF"),
+                primary: Brush("#F8FAFC"),
+                success: Brush("#4ADE80"),
+                error: Brush("#F87171"),
+                capture: Brush("#38BDF8"),
+                dotSuccess: Brush("#4ADE80"),
+                dotError: Brush("#F87171"),
+                dotCapture: Brush("#38BDF8"),
+                activityBorder: Brush("#1EFFFFFF"),
+                activityCardBackground: Brush("#12FFFFFF"),
+                mutedAccent: Brush("#64748B"),
+                thumbnailBackground: Brush("#0F131B"),
+                hairlineBorder: Brush("#1AFFFFFF"),
+                glassInnerTopHighlight: Brush("#3DFFFFFF"),
+                miniPillBackground: Brush("#18FFFFFF"),
+                miniPillBorder: Brush("#24FFFFFF"),
+                dockTrackBackground: Brush("#52000000"),
+                dockTrackBorder: Brush("#1AFFFFFF"),
+                dockLensBorder: Brush("#30FFFFFF"),
+                orbBorder: Brush("#2EFFFFFF"),
+                rippleNeutral: Brush("#72FFFFFF"),
+                rippleError: Brush("#96F87171"),
+                brandBim: bim,
+                brandWright: wright,
+                brandBimShine: Frozen(Lighten(bim.Color, 0.45)),
+                brandWrightShine: Frozen(Lighten(wright.Color, 0.45)),
+                opticalRimBrush: rim,
+                glassMeniscusBrush: meniscus,
+                orbSurfaceBrush: orb,
+                dockLensBrush: lens,
+                shadowColor: Color.FromRgb(0x02, 0x06, 0x17),
+                shadowBlur: 26,
+                shadowDepth: 8,
+                shadowOpacity: 0.42);
+        }
+
+        private static Brush Linear(Point start, Point end, params GradientStop[] stops)
+        {
+            var gradient = new LinearGradientBrush
+            {
+                StartPoint = start,
+                EndPoint = end,
+                MappingMode = BrushMappingMode.RelativeToBoundingBox
+            };
+            foreach (var stop in stops)
+                gradient.GradientStops.Add(stop);
+            gradient.Freeze();
+            return gradient;
+        }
+
+        private static Color Lighten(Color color, double amount)
+        {
+            amount = Math.Max(0, Math.Min(1, amount));
+            return Color.FromArgb(
+                color.A,
+                (byte)(color.R + (255 - color.R) * amount),
+                (byte)(color.G + (255 - color.G) * amount),
+                (byte)(color.B + (255 - color.B) * amount));
+        }
+
+        private static SolidColorBrush Brush(string hex) => Frozen((Color)ColorConverter.ConvertFromString(hex));
+
+        private static SolidColorBrush Frozen(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+    }
+
+    /// <summary>
+    /// Neutral Pure WPF Optical Glass palette — supports both Sculpted Light Glass and
+    /// Dark Smoked Glass with neutral specular rims and restrained semantic inks.
     /// </summary>
     internal static class McpToastTheme
     {
-        public const double OuterCornerRadius = 16.0;
-        public const double InnerCornerRadius = 14.5;
+        public const double RestingOuterCornerRadius = 22.0;
+        public const double RestingInnerCornerRadius = 20.5;
+        public const double ExpandedOuterCornerRadius = 18.0;
+        public const double ExpandedInnerCornerRadius = 16.5;
+        public const double OuterCornerRadius = RestingOuterCornerRadius;
+        public const double InnerCornerRadius = RestingInnerCornerRadius;
         public const double RimThickness = 1.5;
         public const double DockCornerRadius = 10.0;
         public const double DockLensCornerRadius = 7.5;
@@ -21,69 +318,54 @@ namespace RvtMcp.Plugin.Views.Toast
         public static readonly FontFamily UiFont = new FontFamily("Segoe UI Variable, Segoe UI, Noto Sans, Arial");
         public static readonly FontFamily IconFont = new FontFamily("Segoe MDL2 Assets");
 
-        // Preview/window neutral fallback surface (also used by ToastPreview host window).
-        public static readonly SolidColorBrush Background = Brush("#F4F6FA");
-        public static readonly SolidColorBrush Text = Brush("#0F172A");
-        public static readonly SolidColorBrush TextSecondary = Brush("#526074");
-        public static readonly SolidColorBrush CloseIcon = Brush("#64748B");
-        public static readonly SolidColorBrush CloseHoverBackground = Brush("#D8FFFFFF");
-        public static readonly SolidColorBrush CloseHoverBorder = Brush("#180F172A");
-        public static readonly SolidColorBrush Primary = Brush("#0F172A");
-        public static readonly SolidColorBrush Success = Brush("#15803D");
-        public static readonly SolidColorBrush Error = Brush("#DC2626");
-        public static readonly SolidColorBrush Capture = Brush("#0284C7");
-        public static readonly SolidColorBrush DotSuccess = Brush("#22C55E");
-        public static readonly SolidColorBrush DotError = Brush("#EF4444");
-        public static readonly SolidColorBrush DotCapture = Brush("#0284C7");
-        public static readonly SolidColorBrush ActivityBorder = Brush("#D8DEE8");
-        public static readonly SolidColorBrush ActivityCardBackground = Brush("#CCFFFFFF");
-        public static readonly SolidColorBrush MutedAccent = Brush("#94A3B8");
-        // Backdrop behind a capture: softly darker frosted well so a white sheet reads as a sheet.
-        public static readonly SolidColorBrush ThumbnailBackground = Brush("#DDE5EEF7");
-        public static readonly SolidColorBrush HairlineBorder = Brush("#160F172A");
-        public static readonly SolidColorBrush GlassInnerTopHighlight = Brush("#F5FFFFFF");
-        public static readonly SolidColorBrush DockTrackBackground = Brush("#0C0F172A");
-        public static readonly SolidColorBrush DockTrackBorder = Brush("#120F172A");
-        public static readonly SolidColorBrush DockLensBorder = Brush("#140F172A");
-        public static readonly SolidColorBrush OrbBorder = Brush("#180F172A");
-        public static readonly SolidColorBrush RippleNeutral = Brush("#3C0F172A");
-        public static readonly SolidColorBrush RippleError = Brush("#78DC2626");
-        public static readonly Color ShadowColor = Color.FromRgb(0x0F, 0x17, 0x2A);
+        // Static default aliases (Sculpted Light) for previews and tests.
+        public static SolidColorBrush Background => ToastPalette.Light.Background;
+        public static SolidColorBrush Text => ToastPalette.Light.Text;
+        public static SolidColorBrush TextSecondary => ToastPalette.Light.TextSecondary;
+        public static SolidColorBrush CloseIcon => ToastPalette.Light.CloseIcon;
+        public static SolidColorBrush CloseHoverBackground => ToastPalette.Light.CloseHoverBackground;
+        public static SolidColorBrush CloseHoverBorder => ToastPalette.Light.CloseHoverBorder;
+        public static SolidColorBrush Primary => ToastPalette.Light.Primary;
+        public static SolidColorBrush Success => ToastPalette.Light.Success;
+        public static SolidColorBrush Error => ToastPalette.Light.Error;
+        public static SolidColorBrush Capture => ToastPalette.Light.Capture;
+        public static SolidColorBrush DotSuccess => ToastPalette.Light.DotSuccess;
+        public static SolidColorBrush DotError => ToastPalette.Light.DotError;
+        public static SolidColorBrush DotCapture => ToastPalette.Light.DotCapture;
+        public static SolidColorBrush ActivityBorder => ToastPalette.Light.ActivityBorder;
+        public static SolidColorBrush ActivityCardBackground => ToastPalette.Light.ActivityCardBackground;
+        public static SolidColorBrush MutedAccent => ToastPalette.Light.MutedAccent;
+        public static SolidColorBrush ThumbnailBackground => ToastPalette.Light.ThumbnailBackground;
+        public static SolidColorBrush HairlineBorder => ToastPalette.Light.HairlineBorder;
+        public static SolidColorBrush GlassInnerTopHighlight => ToastPalette.Light.GlassInnerTopHighlight;
+        public static SolidColorBrush DockTrackBackground => ToastPalette.Light.DockTrackBackground;
+        public static SolidColorBrush DockTrackBorder => ToastPalette.Light.DockTrackBorder;
+        public static SolidColorBrush DockLensBorder => ToastPalette.Light.DockLensBorder;
+        public static SolidColorBrush OrbBorder => ToastPalette.Light.OrbBorder;
+        public static SolidColorBrush RippleNeutral => ToastPalette.Light.RippleNeutral;
+        public static SolidColorBrush RippleError => ToastPalette.Light.RippleError;
+        public static Color ShadowColor => ToastPalette.Light.ShadowColor;
+        public static SolidColorBrush BrandBim => ToastPalette.Light.BrandBim;
+        public static SolidColorBrush BrandWright => ToastPalette.Light.BrandWright;
+        public static SolidColorBrush BrandBimShine => ToastPalette.Light.BrandBimShine;
+        public static SolidColorBrush BrandWrightShine => ToastPalette.Light.BrandWrightShine;
 
-        // Brand wordmark colours come from the logo: navy "BIM" + green "wright".
-        public static readonly SolidColorBrush BrandBim = Brush("#0C3F76");
-        public static readonly SolidColorBrush BrandWright = Brush("#589039");
-        // Lighter tints (brand blended 45% toward white) for the glint band that
-        // sweeps through the wordmark on the brand reveal.
-        public static readonly SolidColorBrush BrandBimShine = Frozen(Lighten(BrandBim.Color, 0.45));
-        public static readonly SolidColorBrush BrandWrightShine = Frozen(Lighten(BrandWright.Color, 0.45));
-
-        /// <summary>Neutral white/silver outer optical glass bevel (zero coloured wash).</summary>
-        public static readonly Brush OpticalRimBrush = BuildOpticalRimBrush();
-
-        /// <summary>Frosted semi-transparent inner glass surface at the default 88% opacity.</summary>
-        public static readonly Brush GlassSurfaceBrush = BuildGlassSurfaceBrush(PreferenceValues.DefaultToastOpacityPercent);
-
-        /// <summary>Soft curved top optical meniscus reflection inside the glass body.</summary>
-        public static readonly Brush GlassMeniscusBrush = BuildGlassMeniscusBrush();
-
-        /// <summary>Frosted circular status orb fill.</summary>
-        public static readonly Brush OrbSurfaceBrush = BuildOrbSurfaceBrush();
-
-        /// <summary>Sliding frosted lens inside the unified counter dock.</summary>
-        public static readonly Brush DockLensBrush = BuildDockLensBrush();
+        public static Brush OpticalRimBrush => ToastPalette.Light.OpticalRimBrush;
+        public static readonly Brush GlassSurfaceBrush = BuildGlassSurfaceBrush(PreferenceValues.DefaultToastOpacityPercent, isDark: false);
+        public static Brush GlassMeniscusBrush => ToastPalette.Light.GlassMeniscusBrush;
+        public static Brush OrbSurfaceBrush => ToastPalette.Light.OrbSurfaceBrush;
+        public static Brush DockLensBrush => ToastPalette.Light.DockLensBrush;
 
         /// <summary>
         /// Returns the neutral optical glass rim for all outcomes — status is communicated
         /// through crisp semantic icon/dot inks rather than coloured card gradients.
         /// </summary>
-        public static Brush BuildAccentBrush(McpToastViewModel vm) => OpticalRimBrush;
+        public static Brush BuildAccentBrush(McpToastViewModel vm, bool isDark = false) => ToastPalette.For(isDark).OpticalRimBrush;
 
-        public static Brush BuildIconBrush(McpToastViewModel vm)
+        public static Brush BuildIconBrush(McpToastViewModel vm, bool isDark = false)
         {
-            if (vm != null && !vm.Success)
-                return Error;
-            return Success;
+            var palette = ToastPalette.For(isDark);
+            return vm != null && !vm.Success ? palette.Error : palette.Success;
         }
 
         public static string GetIconGlyph(McpToastViewModel vm)
@@ -92,7 +374,7 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>Non-frozen radial spotlight updated on MouseMove to illuminate the 1.5 DIP outer glass rim.</summary>
-        public static RadialGradientBrush CreateCursorRimBrush()
+        public static RadialGradientBrush CreateCursorRimBrush(bool isDark = false)
         {
             return new RadialGradientBrush
             {
@@ -103,15 +385,15 @@ namespace RvtMcp.Plugin.Views.Toast
                 GradientOrigin = new Point(0.5, 0.0),
                 GradientStops =
                 {
-                    new GradientStop(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 0.00),
-                    new GradientStop(Color.FromArgb(0x96, 0xFF, 0xFF, 0xFF), 0.34),
+                    new GradientStop(Color.FromArgb(isDark ? (byte)0xD8 : (byte)0xFF, 0xFF, 0xFF, 0xFF), 0.00),
+                    new GradientStop(Color.FromArgb(isDark ? (byte)0x5C : (byte)0x96, 0xFF, 0xFF, 0xFF), 0.34),
                     new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00)
                 }
             };
         }
 
-        /// <summary>Non-frozen subtle white caustic sheen that tracks the cursor across the inner glass body.</summary>
-        public static RadialGradientBrush CreateCursorCausticBrush()
+        /// <summary>Non-frozen subtle caustic sheen that tracks the cursor across the inner glass body.</summary>
+        public static RadialGradientBrush CreateCursorCausticBrush(bool isDark = false)
         {
             return new RadialGradientBrush
             {
@@ -122,15 +404,15 @@ namespace RvtMcp.Plugin.Views.Toast
                 GradientOrigin = new Point(0.5, 0.0),
                 GradientStops =
                 {
-                    new GradientStop(Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF), 0.00),
-                    new GradientStop(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF), 0.45),
+                    new GradientStop(Color.FromArgb(isDark ? (byte)0x26 : (byte)0x7A, 0xFF, 0xFF, 0xFF), 0.00),
+                    new GradientStop(Color.FromArgb(isDark ? (byte)0x0C : (byte)0x20, 0xFF, 0xFF, 0xFF), 0.45),
                     new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00)
                 }
             };
         }
 
         /// <summary>Pure-white diagonal optical light glint swept across the card on new results.</summary>
-        public static LinearGradientBrush CreateEventSheenBrush(TranslateTransform sweep)
+        public static LinearGradientBrush CreateEventSheenBrush(TranslateTransform sweep, bool isDark = false)
         {
             return new LinearGradientBrush
             {
@@ -142,35 +424,19 @@ namespace RvtMcp.Plugin.Views.Toast
                 {
                     new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.00),
                     new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.34),
-                    new GradientStop(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF), 0.49),
-                    new GradientStop(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF), 0.57),
+                    new GradientStop(Color.FromArgb(isDark ? (byte)0x30 : (byte)0x74, 0xFF, 0xFF, 0xFF), 0.49),
+                    new GradientStop(Color.FromArgb(isDark ? (byte)0x10 : (byte)0x20, 0xFF, 0xFF, 0xFF), 0.57),
                     new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.72),
                     new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00)
                 }
             };
         }
 
-        private static Brush BuildOpticalRimBrush()
-        {
-            var gradient = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 1),
-                MappingMode = BrushMappingMode.RelativeToBoundingBox
-            };
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xF6, 0xFF, 0xFF, 0xFF), 0.00));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xBC, 0xCB, 0xD5, 0xE1), 0.44));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0x78, 0x94, 0xA3, 0xB8), 0.78));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xDE, 0xFF, 0xFF, 0xFF), 1.00));
-            gradient.Freeze();
-            return gradient;
-        }
-
         /// <summary>
         /// Builds the frosted glass inner surface at <paramref name="opacityPercent"/> (70-100%, step 2).
         /// Scales only the glass background alpha so text, icons and the specular rim stay 100% crisp.
         /// </summary>
-        public static Brush BuildGlassSurfaceBrush(int opacityPercent)
+        public static Brush BuildGlassSurfaceBrush(int opacityPercent, bool isDark = false)
         {
             var pct = PreferenceValues.ToastOpacityPercent(opacityPercent);
             var gradient = new LinearGradientBrush
@@ -179,9 +445,19 @@ namespace RvtMcp.Plugin.Views.Toast
                 EndPoint = new Point(0.85, 1),
                 MappingMode = BrushMappingMode.RelativeToBoundingBox
             };
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xEA), 0xFF, 0xFF, 0xFF), 0.00));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xDE), 0xF6, 0xF8, 0xFB), 0.55));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE6), 0xFC, 0xFD, 0xFF), 1.00));
+            if (isDark)
+            {
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xEC), 0x1A, 0x20, 0x2D), 0.00));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE2), 0x10, 0x14, 0x1E), 0.55));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE8), 0x16, 0x1B, 0x27), 1.00));
+            }
+            else
+            {
+                // Cool alabaster tint separates Sculpted Light cleanly from pure #FFFFFF Revit drawings.
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xF2), 0xFA, 0xFC, 0xFF), 0.00));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xE4), 0xEE, 0xF3, 0xF9), 0.55));
+                gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, 0xEC), 0xF6, 0xF9, 0xFD), 1.00));
+            }
             gradient.Freeze();
             return gradient;
         }
@@ -205,70 +481,6 @@ namespace RvtMcp.Plugin.Views.Toast
             }
             var rounded = (int)Math.Round(scaled);
             return (byte)(rounded < 0 ? 0 : (rounded > 255 ? 255 : rounded));
-        }
-
-        private static Brush BuildGlassMeniscusBrush()
-        {
-            var gradient = new LinearGradientBrush
-            {
-                StartPoint = new Point(0.5, 0),
-                EndPoint = new Point(0.5, 1),
-                MappingMode = BrushMappingMode.RelativeToBoundingBox
-            };
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF), 0.00));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00));
-            gradient.Freeze();
-            return gradient;
-        }
-
-        private static Brush BuildOrbSurfaceBrush()
-        {
-            var gradient = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 1),
-                MappingMode = BrushMappingMode.RelativeToBoundingBox
-            };
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xF6, 0xFF, 0xFF, 0xFF), 0.00));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xD4, 0xEE, 0xF3, 0xF8), 1.00));
-            gradient.Freeze();
-            return gradient;
-        }
-
-        private static Brush BuildDockLensBrush()
-        {
-            var gradient = new LinearGradientBrush
-            {
-                StartPoint = new Point(0.5, 0),
-                EndPoint = new Point(0.5, 1),
-                MappingMode = BrushMappingMode.RelativeToBoundingBox
-            };
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF), 0.00));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0xE6, 0xF8, 0xFA, 0xFC), 1.00));
-            gradient.Freeze();
-            return gradient;
-        }
-
-        private static Color Lighten(Color color, double amount)
-        {
-            amount = Math.Max(0, Math.Min(1, amount));
-            return Color.FromArgb(
-                color.A,
-                (byte)(color.R + (255 - color.R) * amount),
-                (byte)(color.G + (255 - color.G) * amount),
-                (byte)(color.B + (255 - color.B) * amount));
-        }
-
-        private static SolidColorBrush Brush(string hex)
-        {
-            return Frozen((Color)ColorConverter.ConvertFromString(hex));
-        }
-
-        private static SolidColorBrush Frozen(Color color)
-        {
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            return brush;
         }
     }
 }

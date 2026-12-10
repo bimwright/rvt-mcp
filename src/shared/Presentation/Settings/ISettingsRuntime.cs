@@ -32,6 +32,7 @@ namespace RvtMcp.Plugin.Presentation.Settings
         bool SetShowBranding(bool show);
         void PreviewToastOpacity(int opacityPercent);
         bool SetToastOpacity(int opacityPercent);
+        bool SetToastTheme(string theme);
         bool SetToastSnoozed(bool snoozed);
         bool SetToastPosition(ToastPositionOptions options);
         bool SetLanguage(string language);
@@ -47,6 +48,7 @@ namespace RvtMcp.Plugin.Presentation.Settings
         public bool ToastEnabled { get; set; }
         public bool ShowBranding { get; set; }
         public int ToastOpacity { get; set; }
+        public string ToastTheme { get; set; }
         public bool ToastSnoozed { get; set; }
         public ToastPositionOptions ToastPosition { get; set; }
         public int ToastIdleSeconds { get; set; }

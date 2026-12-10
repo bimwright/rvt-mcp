@@ -79,6 +79,12 @@ namespace RvtMcp.Plugin
             var toastHost = new McpToastHost(() => Config?.ToastIdleSecondsOrDefault ?? RvtMcpConfig.DefaultToastIdleSeconds);
             toastHost.SetShowBranding(Config.ShowBrandingOrDefault);
             toastHost.SetGlassOpacity(Config.ToastOpacityOrDefault);
+            toastHost.SetHostDarkThemeProvider(() =>
+            {
+                try { return UIThemeManager.CurrentTheme == UITheme.Dark; }
+                catch { return false; }
+            });
+            toastHost.SetToastTheme(Config.ToastThemeOrDefault);
             toastHost.SetPositionOptions(Config.ToastPositionOrDefault);
             ToastNotifier = new McpToastNotifier(toastHost, () => ToastEnabled);
             _handler = new McpEventHandler(_dispatcher, SessionLog, ToastNotifier);
