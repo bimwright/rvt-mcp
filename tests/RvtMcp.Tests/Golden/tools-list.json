@@ -2421,7 +2421,7 @@
     },
     {
       "name": "revit_create_schedule",
-      "description_hash": "sha256:f7f36435578d3883d758794f52b80c261930e34ea279258a8bb78a50117a7d83",
+      "description_hash": "sha256:1b84a8a929297a196b8abdd0caa065336d024fb140e48056a2fd9358d53cc87f",
       "inputSchema": {
         "properties": {
           "category": {
@@ -2429,7 +2429,7 @@
             "type": "String"
           },
           "fields": {
-            "description": "JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"parameterName\":\"Level\"}].",
+            "description": "JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}].",
             "type": "String"
           },
           "filters": {
@@ -8694,7 +8694,7 @@
     },
     {
       "name": "revit_update_schedule_field",
-      "description_hash": "sha256:5f5b2b743d98daec6632b55e289f60c0b7634bdc33a912afa9a938a1badf3d76",
+      "description_hash": "sha256:5d1368b6b849ec53854941358e10cc741babdca49e57972a67daffa23af004fa",
       "inputSchema": {
         "properties": {
           "changes": {

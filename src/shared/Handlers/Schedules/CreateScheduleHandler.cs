@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -13,9 +12,9 @@ namespace RvtMcp.Plugin.Handlers
         public string Name => "create_schedule";
 
         public string Description =>
-            "Create a new schedule from a declarative spec. Supports three field kinds in one transaction: " +
-            "parameter (existing Revit param), formula (calculated value field), and combined " +
-            "(concatenated parameters with separators). Optional filters, sort/group, and isItemized.";
+            "Create a new schedule from a declarative spec. Supports two field kinds in one transaction: " +
+            "parameter (existing Revit param) and combined (concatenated parameters with separators); " +
+            "formula fields cannot be created through the Revit API. Optional filters, sort/group, and isItemized.";
 
         public string ParametersSchema =>
             @"{""type"":""object"",""properties"":{""category"":{""type"":""string""},""name"":{""type"":""string""},""fields"":{""type"":""array""},""filters"":{""type"":""array""},""sortGroup"":{""type"":""array""},""phase"":{""type"":""string""},""isItemized"":{""type"":""boolean"",""default"":true}},""required"":[""category"",""name"",""fields""]}";
@@ -207,171 +206,21 @@ namespace RvtMcp.Plugin.Handlers
                         }
                         else if (kind.Equals("formula", StringComparison.OrdinalIgnoreCase))
                         {
-                            var fName = entry.Value<string>("name");
-                            var specShort = entry.Value<string>("specType");
-                            var formula = entry.Value<string>("formula");
-
-                            if (string.IsNullOrWhiteSpace(fName))
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail($"fields[{i}].name is required for type=formula.");
-                            }
-                            if (string.IsNullOrWhiteSpace(formula))
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail($"fields[{i}].formula is required for type=formula.");
-                            }
-
-                            ForgeTypeId specTypeId;
-                            try
-                            {
-                                specTypeId = ResolveSpecTypeId(specShort);
-                            }
-                            catch (Exception ex)
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail($"fields[{i}]: {ex.Message}");
-                            }
-
-                            try
-                            {
-                                addedField = AddFormulaField(definition, fName, specTypeId);
-                            }
-                            catch (Exception ex)
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail($"Failed to add formula field '{fName}': {ex.Message}");
-                            }
-
-                            try
-                            {
-                                SetFormula(addedField, formula);
-                            }
-                            catch (Exception ex)
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail(
-                                    $"Failed to set formula for field '{fName}': {ex.Message}. " +
-                                    "Check that referenced fields exist in this schedule and operator/types are valid.");
-                            }
-
-                            keyName = fName;
+                            if (tx.HasStarted()) tx.RollBack();
+                            return CommandResult.Fail($"fields[{i}]: " + ScheduleFieldKindInput.FormulaUnsupported);
                         }
                         else if (kind.Equals("combined", StringComparison.OrdinalIgnoreCase))
                         {
                             var fName = entry.Value<string>("name");
-                            var segmentsToken = entry["segments"] as JArray;
-
-                            if (string.IsNullOrWhiteSpace(fName))
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail($"fields[{i}].name is required for type=combined.");
-                            }
-                            if (segmentsToken == null || segmentsToken.Count == 0)
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail($"fields[{i}].segments is required and must be a non-empty array.");
-                            }
-
-                            // Anchor: first String-spec SchedulableField in this category.
-                            SchedulableField anchor = PickStringAnchor(schedulableFields, doc);
-                            if (anchor == null)
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail(
-                                    $"Could not find a String-spec SchedulableField to anchor combined field '{fName}'.");
-                            }
-
                             try
                             {
-                                addedField = definition.AddField(anchor);
+                                addedField = ScheduleCombinedField.Insert(doc, definition, fName, entry["segments"] as JArray,
+                                    definition.GetFieldCount(), $"fields[{i}]");
                             }
                             catch (Exception ex)
                             {
                                 if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail($"Failed to add anchor for combined field '{fName}': {ex.Message}");
-                            }
-
-                            // Set the user-facing name on the combined field.
-                            try { addedField.ColumnHeading = fName; } catch { }
-                            try
-                            {
-                                var setNameMi = typeof(ScheduleField).GetMethod(
-                                    "SetName", BindingFlags.Public | BindingFlags.Instance,
-                                    null, new[] { typeof(string) }, null);
-                                if (setNameMi != null) setNameMi.Invoke(addedField, new object[] { fName });
-                            }
-                            catch { }
-
-                            // Build the segment list through reflection because the concrete
-                            // combined-parameter data type name varies in packaged Revit APIs.
-                            var segs = CreateCombinedParameterList();
-                            for (int sIdx = 0; sIdx < segmentsToken.Count; sIdx++)
-                            {
-                                var seg = segmentsToken[sIdx] as JObject;
-                                if (seg == null)
-                                {
-                                    if (tx.HasStarted()) tx.RollBack();
-                                    return CommandResult.Fail($"fields[{i}].segments[{sIdx}] must be an object.");
-                                }
-
-                                var segParamName = seg.Value<string>("parameterName");
-                                if (string.IsNullOrWhiteSpace(segParamName))
-                                {
-                                    if (tx.HasStarted()) tx.RollBack();
-                                    return CommandResult.Fail(
-                                        $"fields[{i}].segments[{sIdx}].parameterName is required.");
-                                }
-
-                                ElementId segParamId = ResolveParameterIdForCombined(schedulableFields, doc, segParamName);
-                                if (segParamId == null)
-                                {
-                                    if (tx.HasStarted()) tx.RollBack();
-                                    return CommandResult.Fail(
-                                        $"Combined segment parameter '{segParamName}' not found among schedulable fields. " +
-                                        "Suggestion: call get_schedulable_fields. " +
-                                        BuildAvailableNamesHint(schedulableFields, doc));
-                                }
-
-                                object cpd;
-                                try
-                                {
-                                    cpd = CreateCombinedParameterData(segParamId);
-                                }
-                                catch (Exception ex)
-                                {
-                                    if (tx.HasStarted()) tx.RollBack();
-                                    return CommandResult.Fail(
-                                        $"Failed to build CombinedParameterData for '{segParamName}': {ex.Message}");
-                                }
-
-                                TrySetStringProperty(cpd, "Prefix", seg.Value<string>("prefix") ?? string.Empty);
-                                TrySetStringProperty(cpd, "Separator", seg.Value<string>("separator") ?? string.Empty);
-                                TrySetStringProperty(cpd, "Suffix", seg.Value<string>("suffix") ?? string.Empty);
-
-                                var truncToken = seg["truncate"];
-                                if (truncToken != null && truncToken.Type != JTokenType.Null)
-                                {
-                                    try { TrySetBoolProperty(cpd, "Truncated", truncToken.Value<bool>()); } catch { }
-                                }
-                                var nocToken = seg["numberOfCharacters"];
-                                if (nocToken != null && nocToken.Type != JTokenType.Null)
-                                {
-                                    try { TrySetIntProperty(cpd, "NumberOfCharacters", nocToken.Value<int>()); } catch { }
-                                }
-
-                                segs.Add(cpd);
-                            }
-
-                            try
-                            {
-                                SetCombinedParameters(addedField, segs);
-                            }
-                            catch (Exception ex)
-                            {
-                                if (tx.HasStarted()) tx.RollBack();
-                                return CommandResult.Fail(
-                                    $"Failed to set combined parameters on field '{fName}': {ex.Message}");
+                                return CommandResult.Fail($"Failed to add combined field '{fName}': {ex.Message}");
                             }
 
                             keyName = fName;
@@ -380,7 +229,7 @@ namespace RvtMcp.Plugin.Handlers
                         {
                             if (tx.HasStarted()) tx.RollBack();
                             return CommandResult.Fail(
-                                $"fields[{i}].type must be one of: parameter, formula, combined (got '{kind}').");
+                                $"fields[{i}].type must be one of: parameter, combined (got '{kind}').");
                         }
 
                         // Optional per-field overrides.
@@ -585,47 +434,6 @@ namespace RvtMcp.Plugin.Handlers
             return -1;
         }
 
-        private static ForgeTypeId ResolveSpecTypeId(string shortName)
-        {
-            if (string.IsNullOrWhiteSpace(shortName))
-                throw new ArgumentException("specType is required for formula fields (e.g. Length, Area, Number, String).");
-
-            switch (shortName.Trim().ToLowerInvariant())
-            {
-                case "length":   return SpecTypeId.Length;
-                case "area":     return SpecTypeId.Area;
-                case "volume":   return SpecTypeId.Volume;
-                case "number":   return SpecTypeId.Number;
-                case "integer":  return GetIntegerSpecTypeId();
-                case "string":   return GetStringSpecTypeId();
-                case "angle":    return SpecTypeId.Angle;
-                case "currency": return SpecTypeId.Currency;
-                default:
-                    throw new ArgumentException(
-                        $"Unsupported specType '{shortName}'. Allowed: Length, Area, Volume, Number, Integer, String, Angle, Currency.");
-            }
-        }
-
-        private static ForgeTypeId GetIntegerSpecTypeId()
-        {
-            var nested = typeof(SpecTypeId).GetNestedType("Int", BindingFlags.Public | BindingFlags.Static);
-            var prop = nested?.GetProperty("Integer", BindingFlags.Public | BindingFlags.Static);
-            var value = prop?.GetValue(null) as ForgeTypeId;
-            if (value == null)
-                throw new ArgumentException("SpecTypeId.Int.Integer is unavailable in this Revit API version.");
-            return value;
-        }
-
-        private static ForgeTypeId GetStringSpecTypeId()
-        {
-            var nested = typeof(SpecTypeId).GetNestedType("String", BindingFlags.Public | BindingFlags.Static);
-            var prop = nested?.GetProperty("Text", BindingFlags.Public | BindingFlags.Static);
-            var value = prop?.GetValue(null) as ForgeTypeId;
-            if (value == null)
-                throw new ArgumentException("SpecTypeId.String.Text is unavailable in this Revit API version.");
-            return value;
-        }
-
         private static ScheduleFilterType ResolveFilterType(string opStr)
         {
             switch (opStr.Trim().ToLowerInvariant())
@@ -777,193 +585,6 @@ namespace RvtMcp.Plugin.Handlers
             }
             catch { }
             return value;
-        }
-
-        private static SchedulableField PickStringAnchor(IList<SchedulableField> all, Document doc)
-        {
-            foreach (var sf in all)
-            {
-                try
-                {
-                    var mi = sf.GetType().GetMethod("GetSpecTypeId", BindingFlags.Public | BindingFlags.Instance);
-                    if (mi == null) continue;
-                    var ftid = mi.Invoke(sf, null);
-                    if (ftid == null) continue;
-                    var typeIdProp = ftid.GetType().GetProperty("TypeId", BindingFlags.Public | BindingFlags.Instance);
-                    if (typeIdProp == null) continue;
-                    var typeIdStr = typeIdProp.GetValue(ftid) as string;
-                    if (string.IsNullOrEmpty(typeIdStr)) continue;
-                    if (typeIdStr.IndexOf("spec.string", StringComparison.OrdinalIgnoreCase) >= 0)
-                        return sf;
-                }
-                catch { }
-            }
-
-            // Fallback: any field tied to a common string built-in (Type Mark / Mark / Family Name / Type Name).
-            string[] preferred = { "Type Mark", "Mark", "Family", "Family Name", "Type", "Type Name", "Comments" };
-            foreach (var prefName in preferred)
-            {
-                foreach (var sf in all)
-                {
-                    string n = null;
-                    try { n = sf.GetName(doc); } catch { }
-                    if (!string.IsNullOrEmpty(n) && n.Equals(prefName, StringComparison.OrdinalIgnoreCase))
-                        return sf;
-                }
-            }
-
-            return all.Count > 0 ? all[0] : null;
-        }
-
-        private static ScheduleField AddFormulaField(ScheduleDefinition definition, string name, ForgeTypeId specTypeId)
-        {
-            var method = typeof(ScheduleDefinition).GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                .FirstOrDefault(m =>
-                {
-                    if (m.Name != "AddField") return false;
-                    var ps = m.GetParameters();
-                    return ps.Length == 3
-                        && ps[0].ParameterType == typeof(ScheduleFieldType)
-                        && ps[1].ParameterType == typeof(string)
-                        && ps[2].ParameterType == typeof(ForgeTypeId);
-                });
-
-            if (method == null)
-                throw new InvalidOperationException("This Revit API version does not expose AddField(ScheduleFieldType, string, ForgeTypeId) for formula fields.");
-
-            return (ScheduleField)method.Invoke(definition, new object[] { ScheduleFieldType.Formula, name, specTypeId });
-        }
-
-        private static void SetFormula(ScheduleField field, string formula)
-        {
-            var method = typeof(ScheduleField).GetMethod("SetFormula", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(string) }, null);
-            if (method != null)
-            {
-                method.Invoke(field, new object[] { formula });
-                return;
-            }
-
-            var prop = typeof(ScheduleField).GetProperty("Formula", BindingFlags.Public | BindingFlags.Instance);
-            if (prop != null && prop.CanWrite)
-            {
-                prop.SetValue(field, formula);
-                return;
-            }
-
-            throw new InvalidOperationException("This Revit API version does not expose a formula setter.");
-        }
-
-        private static ElementId ResolveParameterIdForCombined(IList<SchedulableField> all, Document doc, string paramName)
-        {
-            foreach (var sf in all)
-            {
-                string n = null;
-                try { n = sf.GetName(doc); } catch { }
-                if (!string.IsNullOrEmpty(n) && n.Equals(paramName, StringComparison.OrdinalIgnoreCase))
-                {
-                    try { return sf.ParameterId; } catch { return null; }
-                }
-            }
-            return null;
-        }
-
-        private static System.Collections.IList CreateCombinedParameterList()
-        {
-            var dataType = GetCombinedParameterDataType();
-            var listType = typeof(List<>).MakeGenericType(dataType);
-            return (System.Collections.IList)Activator.CreateInstance(listType);
-        }
-
-        private static Type GetCombinedParameterDataType()
-        {
-            var method = typeof(ScheduleField).GetMethod("GetCombinedParameters", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-            if (method == null)
-                throw new InvalidOperationException("ScheduleField.GetCombinedParameters is unavailable in this Revit API version.");
-
-            var returnType = method.ReturnType;
-            if (returnType.IsGenericType)
-                return returnType.GetGenericArguments()[0];
-
-            foreach (var iface in returnType.GetInterfaces())
-            {
-                if (iface.IsGenericType && iface.GetGenericArguments().Length == 1)
-                    return iface.GetGenericArguments()[0];
-            }
-
-            throw new InvalidOperationException("Could not determine the combined-parameter data element type.");
-        }
-
-        private static object CreateCombinedParameterData(ElementId paramId)
-        {
-            var t = GetCombinedParameterDataType();
-            foreach (var mi in t.GetMethods(BindingFlags.Public | BindingFlags.Static))
-            {
-                if (mi.Name != "Create") continue;
-                var ps = mi.GetParameters();
-                if (ps.Length == 0) continue;
-                if (ps[0].ParameterType != typeof(ElementId)) continue;
-
-                var args = new object[ps.Length];
-                args[0] = paramId;
-                for (int j = 1; j < ps.Length; j++)
-                {
-                    if (ps[j].ParameterType == typeof(ElementId))
-                        args[j] = ElementId.InvalidElementId;
-                    else if (ps[j].HasDefaultValue)
-                        args[j] = ps[j].DefaultValue;
-                    else
-                        args[j] = ps[j].ParameterType.IsValueType
-                            ? Activator.CreateInstance(ps[j].ParameterType)
-                            : null;
-                }
-
-                try
-                {
-                    return mi.Invoke(null, args);
-                }
-                catch { }
-            }
-
-            throw new InvalidOperationException("Could not invoke CombinedParameterData.Create with any known signature.");
-        }
-
-        private static void SetCombinedParameters(ScheduleField field, System.Collections.IList combinedList)
-        {
-            var method = typeof(ScheduleField).GetMethod("SetCombinedParameters", BindingFlags.Public | BindingFlags.Instance);
-            if (method == null)
-                throw new InvalidOperationException("ScheduleField.SetCombinedParameters is unavailable in this Revit API version.");
-
-            method.Invoke(field, new object[] { combinedList });
-        }
-
-        private static void TrySetStringProperty(object target, string prop, string value)
-        {
-            try
-            {
-                var p = target.GetType().GetProperty(prop, BindingFlags.Public | BindingFlags.Instance);
-                if (p != null && p.CanWrite) p.SetValue(target, value ?? string.Empty);
-            }
-            catch { }
-        }
-
-        private static void TrySetBoolProperty(object target, string prop, bool value)
-        {
-            try
-            {
-                var p = target.GetType().GetProperty(prop, BindingFlags.Public | BindingFlags.Instance);
-                if (p != null && p.CanWrite) p.SetValue(target, value);
-            }
-            catch { }
-        }
-
-        private static void TrySetIntProperty(object target, string prop, int value)
-        {
-            try
-            {
-                var p = target.GetType().GetProperty(prop, BindingFlags.Public | BindingFlags.Instance);
-                if (p != null && p.CanWrite) p.SetValue(target, value);
-            }
-            catch { }
         }
 
         private static string BuildAvailableNamesHint(IList<SchedulableField> all, Document doc)

@@ -34,6 +34,8 @@ namespace RvtMcp.Tests.Shared.Handlers
             "src/shared/Handlers/Schedules/GetScheduleDefinitionHandler.cs",
             "src/shared/Handlers/Schedules/ApplyScheduleFilterSortHandler.cs",
             "src/shared/Handlers/Schedules/CreateScheduleHandler.cs",
+            "src/shared/Handlers/Schedules/ScheduleCombinedField.cs",
+            "src/shared/Handlers/Schedules/ScheduleFieldKindInput.cs",
             "src/shared/Handlers/Schedules/ScheduleSortInput.cs",
             "src/shared/Infrastructure/ParameterSpecResolver.cs",
             "src/shared/Infrastructure/ParameterUnitConverter.cs",
@@ -109,7 +111,7 @@ namespace RvtMcp.Tests.Shared.Handlers
             Assert.Equal(2.0, result["slope"]!.Value<double>("internalValue"), precision: 6);
         }
 
-        private const string CommonRevitUnitTypes = """
+        internal const string CommonRevitUnitTypes = """
  public class ForgeTypeId {
   public string TypeId;
   public ForgeTypeId(string id = "") { TypeId = id; }
@@ -409,6 +411,7 @@ namespace Autodesk.Revit.DB {
   public ScheduleSortGroupField(ScheduleFieldId f, ScheduleSortOrder o) { FieldId = f; SortOrder = o; }
  }
  public class CombinedParameterData { public ElementId ParamId; public string Prefix, Suffix, Separator; public CombinedParameterData(ElementId p, string pre, string suf, string sep) { ParamId = p; Prefix = pre; Suffix = suf; Separator = sep; } }
+ public class TableCellCombinedParameterData { public ElementId ParamId { get; set; } public string Prefix { get; set; } public string Separator { get; set; } public string Suffix { get; set; } public static TableCellCombinedParameterData Create() => new TableCellCombinedParameterData(); }
  public class SchedulableField {
   public ElementId ParameterId = ElementId.InvalidElementId; public ScheduleFieldType FieldType = ScheduleFieldType.Instance;
   public string GetName(Document d) => "Field";
@@ -434,6 +437,8 @@ namespace Autodesk.Revit.DB {
   public IList<SchedulableField> GetSchedulableFields() => new List<SchedulableField>();
   public ScheduleField AddField(SchedulableField f) => new ScheduleField();
   public ScheduleField AddField(ScheduleFieldType t) => new ScheduleField();
+  public bool IsValidCombinedParameters(IList<TableCellCombinedParameterData> d) => true;
+  public ScheduleField InsertCombinedParameterField(IList<TableCellCombinedParameterData> d, string name, int index) => new ScheduleField();
   public int GetFilterCount() => 0;
   public ScheduleFilter GetFilter(int idx) => null;
   public void RemoveFilter(int idx) {}
