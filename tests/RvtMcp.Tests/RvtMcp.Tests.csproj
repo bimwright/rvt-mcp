@@ -34,6 +34,7 @@
     <Compile Include="../../src/shared/Views/Toast/ToastActivityEntry.cs" Link="Shared/Views/Toast/ToastActivityEntry.cs" />
     <Compile Include="../../src/shared/Infrastructure/HostHealthSnapshot.cs" Link="Shared/Infrastructure/HostHealthSnapshot.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleSortInput.cs" Link="Shared/Handlers/Schedules/ScheduleSortInput.cs" />
+    <Compile Include="../../src/shared/Handlers/Materials/MaterialAssignmentInput.cs" Link="Shared/Handlers/Materials/MaterialAssignmentInput.cs" />
     <Compile Include="../../src/shared/Handlers/Parameters/ParameterUpdateSummary.cs" Link="Shared/Handlers/Parameters/ParameterUpdateSummary.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleFieldKindInput.cs" Link="Shared/Handlers/Schedules/ScheduleFieldKindInput.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastActivityLog.cs" Link="Shared/Views/Toast/ToastActivityLog.cs" />

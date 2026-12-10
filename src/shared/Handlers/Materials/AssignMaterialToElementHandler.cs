@@ -53,6 +53,9 @@ namespace RvtMcp.Plugin.Handlers
             var compoundLayerIndex = request.Value<int?>("compound_layer_index");
             var allowTypeMutation = request.Value<bool?>("allow_type_mutation") ?? false;
             var duplicateTypeName = request.Value<string>("duplicate_type_name") ?? "";
+            var typeOptionsError = MaterialAssignmentInput.TypeOptionsError(allowTypeMutation, duplicateTypeName);
+            if (typeOptionsError != null)
+                return CommandResult.Fail(typeOptionsError);
 
             // 1. Resolve elements
             var elements = new List<Element>();
