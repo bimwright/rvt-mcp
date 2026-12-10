@@ -667,6 +667,38 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
     }
 
     [Fact]
+    public void Save_skill_keeps_content_that_opens_with_a_markdown_rule_and_refuses_frontmatter_settings_it_would_drop()
+    {
+        ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+
+        // A leading Markdown rule is not frontmatter: nothing is cut.
+        Assert.True(JObject.Parse(WorkflowGuideTools.SaveSkill("rule-first", "d", "---\nStep A\n---\nStep B")).Value<bool>("ok"));
+        Assert.True(UserSkillStore.TryFind("rule-first", out var ruleFirst));
+        Assert.Equal("---\nStep A\n---\nStep B", ruleFirst.Body);
+
+        // Real frontmatter from a pasted SKILL.md is stripped; the description argument wins.
+        Assert.True(JObject.Parse(WorkflowGuideTools.SaveSkill("pasted", "From argument", "---\nname: pasted\ndescription: \"From file\"\n---\n# Body")).Value<bool>("ok"));
+        Assert.True(UserSkillStore.TryFind("pasted", out var pasted));
+        Assert.Equal("# Body", pasted.Body);
+        Assert.Equal("From argument", pasted.Description);
+
+        // A required_toolsets gate in the content is refused unless the argument carries the same gate.
+        var dropped = JObject.Parse(WorkflowGuideTools.SaveSkill("gated", "d", "---\nrequired_toolsets: sheets\n---\n# Body"));
+        Assert.False(dropped.Value<bool>("ok"));
+        Assert.Contains("required_toolsets", dropped.Value<string>("error"), StringComparison.Ordinal);
+        Assert.False(UserSkillStore.TryFind("gated", out _));
+
+        Assert.True(JObject.Parse(WorkflowGuideTools.SaveSkill("gated", "d", "---\nrequired_toolsets: sheets\n---\n# Body", required_toolsets: "sheets")).Value<bool>("ok"));
+        Assert.True(UserSkillStore.TryFind("gated", out var gated));
+        Assert.Equal(new[] { "sheets" }, gated.RequiredToolsets);
+
+        // A frontmatter name for another skill is refused.
+        var otherName = JObject.Parse(WorkflowGuideTools.SaveSkill("mine", "d", "---\nname: someone-else\n---\n# Body"));
+        Assert.False(otherName.Value<bool>("ok"));
+        Assert.Contains("INVALID_ARGUMENT:", otherName.Value<string>("error"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Disabled_user_skills_are_neither_listed_served_saved_nor_deleted_and_their_files_stay()
     {
         ServerState.Config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
