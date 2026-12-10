@@ -26,8 +26,10 @@ internal static class TimelineVisualTests
         }
         Add("Survey Change Impact", "Survey: coverage incomplete");
         var cursor = new Point(10, 10);
+        var paused = false;
         var window = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null,
-            () => cursor, () => false, "rvt-mcp 2027 · sample");
+            () => cursor, () => false, "rvt-mcp 2027 · sample",
+            isPaused: () => paused, setPaused: v => paused = v, onOpenSettings: () => { });
         try
         {
             window.SetShowBranding(false);
@@ -66,13 +68,24 @@ internal static class TimelineVisualTests
             localized["toast.activity.recent"] = "Hoạt động · {count:n} lệnh";
             localized["toast.activity.success"] = "Thành công";
             localized["toast.activity.failed"] = "Thất bại";
+            localized["toast.snooze.today"] = "Tạm dừng hôm nay";
+            localized["ribbon.settings.text"] = "Cài đặt";
+            localized["settings.tab.toast"] = "Thông báo";
             L.InitializeForTests(StringTable.Build("tt", localized, null, null));
             window.RefreshLocalization(); Pump(40);
+            var pauseText = (System.Windows.Documents.Run)typeof(McpToastWindow)
+                .GetField("_pauseText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(window);
+            var settingsButton = (Border)typeof(McpToastWindow)
+                .GetField("_settingsButton", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(window);
             if (!ReferenceEquals(oldEntries, panel.Entries) || Math.Abs(viewer.VerticalOffset - oldOffset) > .1
                 || !Children<TextBlock>(panel).Any(t => t.Text.StartsWith("Hoạt động"))
                 || !Children<Border>(list).Any(b => Equals(b.Tag, "OutcomeNode")
-                    && System.Windows.Automation.AutomationProperties.GetName(b) == "Thất bại"))
-                throw new Exception("Localization must refresh chrome/status names without replacing history or scrolling.");
+                    && System.Windows.Automation.AutomationProperties.GetName(b) == "Thất bại")
+                || !pauseText.Text.Contains("Tạm dừng hôm nay")
+                || (string)settingsButton.ToolTip != "Cài đặt · Thông báo")
+                throw new Exception("Localization must refresh chrome, footer, and status names without replacing history or scrolling.");
             Capture(window, captureDirectory, "timeline-localized.png");
             Console.WriteLine("PASS: real timeline endpoints after append, distinct shapes/status names, scroll retention, localization and captures");
         }

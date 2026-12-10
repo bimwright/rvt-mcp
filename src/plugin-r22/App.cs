@@ -249,6 +249,8 @@ namespace RvtMcp.Plugin
             else
             {
                 _settingsWindow.SelectTab(initialTab);
+                if (_settingsWindow.WindowState == System.Windows.WindowState.Minimized)
+                    _settingsWindow.WindowState = System.Windows.WindowState.Normal;
                 if (!_settingsWindow.IsVisible) _settingsWindow.Show();
                 _settingsWindow.Activate();
             }
@@ -300,6 +302,23 @@ namespace RvtMcp.Plugin
                 Reports.Revit.ReportsModule.ShowReport(reportId);
             else
                 dispatcher.BeginInvoke(new Action(() => Reports.Revit.ReportsModule.ShowReport(reportId)),
+                    System.Windows.Threading.DispatcherPriority.Normal);
+        }
+
+        /// <summary>Open Settings on Revit's UI dispatcher when called by the toast window.</summary>
+        public void ShowSettingsFromToast(SettingsTab tab = SettingsTab.Toast)
+        {
+            var dispatcher = _revitDispatcher;
+            if (dispatcher == null)
+            {
+                DebugLog("Toast settings click ignored: Revit dispatcher is not captured.");
+                return;
+            }
+
+            if (dispatcher.CheckAccess())
+                ShowOrFocusSettingsWindow(tab);
+            else
+                dispatcher.BeginInvoke(new Action(() => ShowOrFocusSettingsWindow(tab)),
                     System.Windows.Threading.DispatcherPriority.Normal);
         }
         public void RefreshBakedRibbonButtons()

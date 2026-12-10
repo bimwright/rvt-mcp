@@ -3,7 +3,7 @@
 `revit_report_task_result` lets an agent leave one report for the Revit user when a
 job is finished. The add-in stores the report on the user's machine, shows an
 "Agent sent a report" toast (a violet Report count; hover the card and click the violet
-report row to open the report, and the card stays 30 seconds longer than usual) and lists the report in the **Reports** window (ribbon
+report row to open the report) and lists the report in the **Reports** window (ribbon
 button stacked above Settings beside the MCP / History / Toast group). Links in the report select elements or open views in Revit.
 
 The tool is in the `meta` toolset, so it is on by default. It does not change the

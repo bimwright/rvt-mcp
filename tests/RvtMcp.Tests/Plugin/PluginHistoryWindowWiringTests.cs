@@ -41,13 +41,30 @@ namespace RvtMcp.Tests
             Assert.DoesNotContain("ShowOrFocusHistoryWindowFromToast", source);
         }
 
+        [Theory]
+        [InlineData("plugin-r22")]
+        [InlineData("plugin-r23")]
+        [InlineData("plugin-r24")]
+        [InlineData("plugin-r25")]
+        [InlineData("plugin-r26")]
+        [InlineData("plugin-r27")]
+        public void Toast_settings_click_is_marshaled_to_the_Revit_dispatcher(string pluginFolder)
+        {
+            var source = File.ReadAllText(Path.Combine(GetRepoRoot(), "src", pluginFolder, "App.cs"));
+
+            Assert.Contains("public void ShowSettingsFromToast(SettingsTab tab = SettingsTab.Toast)", source);
+            Assert.Contains("dispatcher.BeginInvoke(new Action(() => ShowOrFocusSettingsWindow(tab))", source);
+        }
+
         [Fact]
-        public void Toast_click_opens_a_report_through_the_dispatcher_and_never_History()
+        public void Toast_click_opens_a_report_or_toast_settings_through_the_dispatcher_and_never_History()
         {
             var source = File.ReadAllText(Path.Combine(GetRepoRoot(),
                 "src", "shared", "Views", "Toast", "McpToastNotifier.cs"));
 
             Assert.Contains("ShowReportsFromToast", source);
+            Assert.Contains("SetSettingsOpenHandler", source);
+            Assert.Contains("ShowSettingsFromToast(Settings.SettingsTab.Toast)", source);
             Assert.DoesNotContain("ShowOrFocusHistoryWindow", source);
         }
 

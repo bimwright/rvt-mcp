@@ -27,11 +27,16 @@ namespace RvtMcp.Plugin.Views.Toast
             ToastContentBuilder.CaptureRootsProvider = CaptureOutputPath.ConfiguredRoots;
             _host.SetFrameUsableProvider(IsOwnerFrameUsable);
             _host.SetPauseHandlers(ToastSnooze.IsActive, SetPausedFromCard);
-            // Only a report row in the expanded card opens anything; History stays on the ribbon.
+            // Only a report row in the expanded card opens a report; the footer gear opens Settings -> Toast; History stays on the ribbon.
             _host.SetReportOpenHandler(reportId =>
             {
                 try { App.Instance?.ShowReportsFromToast(reportId); }
                 catch (Exception ex) { App.DebugLog("Toast report click failed: " + ex.Message); }
+            });
+            _host.SetSettingsOpenHandler(() =>
+            {
+                try { App.Instance?.ShowSettingsFromToast(Settings.SettingsTab.Toast); }
+                catch (Exception ex) { App.DebugLog("Toast settings click failed: " + ex.Message); }
             });
         }
 

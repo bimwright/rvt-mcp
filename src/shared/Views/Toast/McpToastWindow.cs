@@ -100,15 +100,24 @@ namespace RvtMcp.Plugin.Views.Toast
         private DispatcherTimer _pidRevealTimer;
         private bool _pidShown;
         private readonly DockPanel _detailsBody;
+        private readonly Grid _detailsFooterRow;
         private readonly Border _snoozeButton;
         private readonly TextBlock _snoozeTextBlock;
+        private readonly Border _settingsButton;
+        private readonly TextBlock _settingsGlyph;
         // Pause toggles in place: the card stays open and the button offers Resume, so a mis-click is undone at once.
         private readonly Func<bool> _isPaused;
         private readonly Func<bool, bool> _setPaused;
+        private Action _openSettings;
         private readonly Run _pauseIcon = new Run();
         private readonly Run _pauseText = new Run();
         private bool _pauseShown;
         private MouseButtonEventHandler _snoozeUpHandler;
+        private MouseEventHandler _snoozeEnterHandler;
+        private MouseEventHandler _snoozeLeaveHandler;
+        private MouseButtonEventHandler _settingsUpHandler;
+        private MouseEventHandler _settingsEnterHandler;
+        private MouseEventHandler _settingsLeaveHandler;
         private readonly TextBlock _toolText;
         private readonly TranslateTransform _toolSwapTransform = new TranslateTransform(0, 0);
         private readonly BlurEffect _toolSwapBlur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
@@ -284,7 +293,8 @@ namespace RvtMcp.Plugin.Views.Toast
             Func<bool> motionEnabled = null,
             string instanceIdentity = null,
             Func<bool> isPaused = null,
-            Func<bool, bool> setPaused = null)
+            Func<bool, bool> setPaused = null,
+            Action onOpenSettings = null)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             var identityTitle = string.IsNullOrWhiteSpace(instanceIdentity) ? BrandAssets.ProductName : instanceIdentity;
@@ -294,6 +304,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _titlePidRun.Foreground = _pidBrush;
             _isPaused = isPaused;
             _setPaused = setPaused;
+            _openSettings = onOpenSettings;
             _card = new ToastCardViewModel(snapshot, identityTitle, onDismiss, onOpenReport);
             DataContext = _card;
             _activityClosed = onClosed;
@@ -757,11 +768,13 @@ namespace RvtMcp.Plugin.Views.Toast
             };
             _detailsPanel.ReportOpened += _reportOpenedHandler;
             _snoozeButton = CreateSnoozeButton(out _snoozeTextBlock);
+            _settingsButton = CreateSettingsButton(out _settingsGlyph);
+            _detailsFooterRow = CreateDetailsFooterRow(_snoozeButton, _settingsButton);
             // DockPanel, not StackPanel: the panel keeps the row's finite height as its constraint, so the explicit
             // re-measure on each reveal sees its new entries.
             _detailsBody = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(_snoozeButton, Dock.Bottom);
-            _detailsBody.Children.Add(_snoozeButton);
+            DockPanel.SetDock(_detailsFooterRow, Dock.Bottom);
+            _detailsBody.Children.Add(_detailsFooterRow);
             _detailsBody.Children.Add(_detailsPanel);
             _detailsRow = new Border
             {
@@ -1283,7 +1296,26 @@ namespace RvtMcp.Plugin.Views.Toast
             _thumbnailHost.BorderBrush = p.HairlineBorder;
             _thumbnailHost.Background = p.ThumbnailBackground;
             _detailsPanel.SetDarkTheme(_isDark);
-            _snoozeTextBlock.Foreground = p.TextSecondary;
+            if (_snoozeButton.IsMouseOver)
+            {
+                _snoozeButton.Background = p.CloseHoverBackground;
+                _snoozeButton.BorderBrush = p.CloseHoverBorder;
+                _snoozeTextBlock.Foreground = p.Text;
+            }
+            else
+            {
+                _snoozeTextBlock.Foreground = p.TextSecondary;
+            }
+            if (_settingsButton.IsMouseOver)
+            {
+                _settingsButton.Background = p.CloseHoverBackground;
+                _settingsButton.BorderBrush = p.CloseHoverBorder;
+                _settingsGlyph.Foreground = p.Text;
+            }
+            else
+            {
+                _settingsGlyph.Foreground = p.TextSecondary;
+            }
             _brandBimRun.Foreground = p.BrandBim;
             _brandWrightRun.Foreground = p.BrandWright;
             _brandBimShineRun.Foreground = p.BrandBimShine;
@@ -1317,6 +1349,8 @@ namespace RvtMcp.Plugin.Views.Toast
             _card.RefreshLocalization();
             RenderCard(preserveSnapshot: true);
             _detailsPanel.RefreshLocalization();
+            ShowPauseState(_snoozeButton, _pauseShown);
+            RefreshSettingsButtonCopy();
         }
 
         public void CloseImmediate()
@@ -1428,11 +1462,13 @@ namespace RvtMcp.Plugin.Views.Toast
             var button = new Border
             {
                 Height = SnoozeRowHeight - 4,
-                Margin = new Thickness(0, 4, 0, 0),
                 Padding = new Thickness(6, 0, 6, 0),
                 CornerRadius = new CornerRadius(7),
                 Background = Brushes.Transparent,
-                HorizontalAlignment = HorizontalAlignment.Right,
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
                 Cursor = Cursors.Hand,
                 Child = text,
                 Visibility = _setPaused == null ? Visibility.Collapsed : Visibility.Visible
@@ -1445,11 +1481,105 @@ namespace RvtMcp.Plugin.Views.Toast
                     e.Handled = true;
                     if (!_isClosing && !_closedCallbackRaised) ShowPauseState(button, _setPaused(!_pauseShown));
                 };
+                _snoozeEnterHandler = (_, __) =>
+                {
+                    button.Background = _palette.CloseHoverBackground;
+                    button.BorderBrush = _palette.CloseHoverBorder;
+                    text.Foreground = _palette.Text;
+                };
+                _snoozeLeaveHandler = (_, __) =>
+                {
+                    button.Background = Brushes.Transparent;
+                    button.BorderBrush = Brushes.Transparent;
+                    text.Foreground = _palette.TextSecondary;
+                };
                 button.MouseLeftButtonUp += _snoozeUpHandler;
-                button.MouseEnter += (_, __) => button.Background = _palette.CloseHoverBackground;
-                button.MouseLeave += (_, __) => button.Background = Brushes.Transparent;
+                button.MouseEnter += _snoozeEnterHandler;
+                button.MouseLeave += _snoozeLeaveHandler;
             }
             return button;
+        }
+
+        private Border CreateSettingsButton(out TextBlock glyphText)
+        {
+            var glyph = glyphText = new TextBlock
+            {
+                Text = "\uE713",
+                FontFamily = McpToastTheme.IconFont,
+                FontSize = 11.5,
+                Foreground = _palette.TextSecondary,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var button = new Border
+            {
+                Width = 22,
+                Height = SnoozeRowHeight - 4,
+                CornerRadius = new CornerRadius(7),
+                Background = Brushes.Transparent,
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Child = glyph,
+                Visibility = _openSettings == null ? Visibility.Collapsed : Visibility.Visible
+            };
+            ApplySettingsButtonCopy(button);
+            if (_openSettings != null)
+            {
+                _settingsUpHandler = (_, e) =>
+                {
+                    e.Handled = true;
+                    if (!_isClosing && !_closedCallbackRaised) _openSettings?.Invoke();
+                };
+                _settingsEnterHandler = (_, __) =>
+                {
+                    button.Background = _palette.CloseHoverBackground;
+                    button.BorderBrush = _palette.CloseHoverBorder;
+                    glyph.Foreground = _palette.Text;
+                };
+                _settingsLeaveHandler = (_, __) =>
+                {
+                    button.Background = Brushes.Transparent;
+                    button.BorderBrush = Brushes.Transparent;
+                    glyph.Foreground = _palette.TextSecondary;
+                };
+                button.MouseLeftButtonUp += _settingsUpHandler;
+                button.MouseEnter += _settingsEnterHandler;
+                button.MouseLeave += _settingsLeaveHandler;
+            }
+            return button;
+        }
+
+        private Grid CreateDetailsFooterRow(Border snoozeButton, Border settingsButton)
+        {
+            var footer = new Grid
+            {
+                Height = SnoozeRowHeight - 4,
+                Margin = new Thickness(0, 4, 0, 0),
+                Visibility = (_setPaused != null || _openSettings != null) ? Visibility.Visible : Visibility.Collapsed
+            };
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(snoozeButton, 0);
+            Grid.SetColumn(settingsButton, 1);
+            footer.Children.Add(snoozeButton);
+            footer.Children.Add(settingsButton);
+            return footer;
+        }
+
+        private void RefreshSettingsButtonCopy()
+        {
+            if (_settingsButton != null)
+                ApplySettingsButtonCopy(_settingsButton);
+        }
+
+        private static void ApplySettingsButtonCopy(Border button)
+        {
+            var label = Localized("ribbon.settings.text", "Settings") + " · " + Localized("settings.tab.toast", "Toast");
+            button.ToolTip = label;
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
         }
 
         private void ShowPauseState(Border button, bool paused)
@@ -1511,7 +1641,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (newIsland)
             {
                 var extra = IdentityRowHeight + DockExpandRowHeight
-                    + (hasRecent ? DetailsExpansionHeight + (_snoozeButton.Visibility == Visibility.Visible ? SnoozeRowHeight : 0) : 0);
+                    + (hasRecent ? DetailsExpansionHeight + (_detailsFooterRow.Visibility == Visibility.Visible ? SnoozeRowHeight : 0) : 0);
                 PrepareExpansion?.Invoke(extra);
             }
             if (newReading)
@@ -2789,6 +2919,12 @@ namespace RvtMcp.Plugin.Views.Toast
             for (var i = 0; i < DockColumnCount; i++)
                 _dockCells[i].MouseLeftButtonUp -= _dockCellUpHandlers[i];
             if (_snoozeUpHandler != null) _snoozeButton.MouseLeftButtonUp -= _snoozeUpHandler;
+            if (_snoozeEnterHandler != null) _snoozeButton.MouseEnter -= _snoozeEnterHandler;
+            if (_snoozeLeaveHandler != null) _snoozeButton.MouseLeave -= _snoozeLeaveHandler;
+            if (_settingsUpHandler != null) _settingsButton.MouseLeftButtonUp -= _settingsUpHandler;
+            if (_settingsEnterHandler != null) _settingsButton.MouseEnter -= _settingsEnterHandler;
+            if (_settingsLeaveHandler != null) _settingsButton.MouseLeave -= _settingsLeaveHandler;
+            _openSettings = null;
             HideDetails(immediate: true);
             _detailsPanel.SetEntries(Array.AsReadOnly(new ToastActivityEntry[0]));
             foreach (var element in new FrameworkElement[] { _titleText, _toolText, _bodyText, _iconText, _successLabel, _failedLabel, _captureLabel, _reportLabel, _counterRow, _miniPill, _miniStatusPill, _thumbnailHost })

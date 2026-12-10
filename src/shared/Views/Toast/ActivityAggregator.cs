@@ -97,8 +97,6 @@ namespace RvtMcp.Plugin.Views.Toast
     {
         public const int DefaultIdleSeconds = 20;
         public const int ThumbnailHoldSeconds = 5;
-        /// <summary>A card that holds an agent report stays this much longer than the idle setting, so it is seen.</summary>
-        public const int ReportExtraSeconds = 30;
 
         // Pending: counted while the Revit frame was unusable, shown by FlushIfUsable.
         private enum Phase { None, Pending, Visible, Closing }
@@ -166,7 +164,7 @@ namespace RvtMcp.Plugin.Views.Toast
             get { lock (_gate) return _phase == Phase.Visible && _isStatus; }
         }
 
-        /// <param name="reportId">The saved agent report this result created (its row opens it); keeps the card open longer.</param>
+        /// <param name="reportId">The saved agent report this result created (its row opens it).</param>
         public bool RecordResult(string title, string body, bool success, string imagePath, bool frameUsable,
             long? durationMs = null, string reportId = null)
         {
@@ -443,8 +441,6 @@ namespace RvtMcp.Plugin.Views.Toast
                 seconds = _idleSeconds();
                 if (seconds <= 0)
                     seconds = DefaultIdleSeconds;
-                if (_reports > 0)
-                    seconds += ReportExtraSeconds;
             }
             _deadline = _now() + TimeSpan.FromSeconds(seconds);
         }

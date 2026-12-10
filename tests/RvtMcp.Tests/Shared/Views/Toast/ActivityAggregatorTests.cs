@@ -93,40 +93,39 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public void A_card_with_a_report_stays_30_seconds_longer_than_the_idle_setting()
+        public void A_card_with_a_report_uses_the_configured_idle_setting_without_extra_time()
         {
-            Assert.Equal(30, ActivityAggregator.ReportExtraSeconds);
             var a = Make();
             Ok(a);
             _clock.At(10);
-            Report(a); // idle 20 + 30
+            Report(a); // idle 20s only, no +30s extension
             Visible(a);
 
-            _clock.At(59.9);
+            _clock.At(29.9);
             Assert.False(a.Tick(true));
-            _clock.At(60);
+            _clock.At(30);
             Assert.True(a.Tick(true));
         }
 
         [Fact]
-        public void Later_results_and_pointer_leave_keep_the_extra_time_while_the_card_holds_a_report()
+        public void Later_results_and_pointer_leave_rearm_a_report_card_with_the_normal_idle_setting()
         {
             var a = Make();
             Report(a);
             var id = Visible(a).CardId;
 
-            _clock.At(40);
+            _clock.At(10);
             Ok(a);
             Visible(a);
-            _clock.At(89.9);
+            _clock.At(29.9);
             Assert.False(a.Tick(true));
 
             a.PointerEntered(id);
-            _clock.At(100);
+            _clock.At(40);
             a.PointerLeft(id);
-            _clock.At(149.9);
+            _clock.At(59.9);
             Assert.False(a.Tick(true));
-            _clock.At(150);
+            _clock.At(60);
             Assert.True(a.Tick(true));
         }
 
@@ -145,7 +144,7 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public void A_new_card_starts_without_a_report_or_its_extra_time()
+        public void A_new_card_starts_without_a_report()
         {
             var a = Make();
             Report(a);
