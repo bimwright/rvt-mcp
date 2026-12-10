@@ -97,14 +97,28 @@ public class ScheduleCombinedFieldHandlerTests
     }
 
     [Fact]
-    public void Update_schedule_field_skips_a_formula_change_with_the_reason()
+    public void Update_schedule_field_applies_other_changes_and_skips_the_formula_with_the_reason()
     {
-        var result = Run("update", "{\"scheduleId\":500,\"fieldRef\":{\"fieldName\":\"Existing Tag\"},\"changes\":{\"formula\":\"Length * 2\"}}");
+        var result = Run("update", "{\"scheduleId\":500,\"fieldRef\":{\"fieldName\":\"Existing Tag\"},\"changes\":{\"formula\":\"Length * 2\",\"hidden\":true}}");
 
         Assert.True(result.Value<bool>("success"), result.Value<string>("error"));
+        Assert.Equal("committed", result.Value<string>("transaction"));
+        Assert.Equal(new[] { "hidden" }, result["data"]!["applied"]!.Values<string>());
         var skipped = Assert.Single((JArray)result["data"]!["skipped"]!);
         Assert.Equal("formula", skipped!.Value<string>("key"));
         Assert.Equal(ScheduleFieldKindInput.FormulaNotEditable, skipped.Value<string>("reason"));
+    }
+
+    // Live sweep pattern (PR #132): a call that changed nothing reported success.
+    [Fact]
+    public void Update_schedule_field_fails_and_rolls_back_when_no_change_applies()
+    {
+        var result = Run("update", "{\"scheduleId\":500,\"fieldRef\":{\"fieldName\":\"Existing Tag\"},\"changes\":{\"formula\":\"Length * 2\"}}");
+
+        Assert.False(result.Value<bool>("success"));
+        Assert.Equal("No change was applied: formula: " + ScheduleFieldKindInput.FormulaNotEditable, result.Value<string>("error"));
+        Assert.Equal("rolled_back", result.Value<string>("transaction"));
+        Assert.Equal("formula", Assert.Single((JArray)result["data"]!["skipped"]!)!.Value<string>("key"));
     }
 
     // Schedule 500 has a parameter field "Type" and a combined field "Existing Tag" (one segment: Type).

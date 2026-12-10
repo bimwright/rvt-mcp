@@ -145,6 +145,8 @@ namespace RvtMcp.Plugin.Handlers
             var changes = request["changes"] as JObject;
             if (changes == null)
                 return CommandResult.Fail("changes must be a JSON object.");
+            if (!changes.HasValues)
+                return CommandResult.Fail("changes must name at least one property, e.g. {\"hidden\":true}.");
 
             if (changes["parameterName"] != null || changes["parameterId"] != null)
                 return CommandResult.Fail(
@@ -345,6 +347,19 @@ namespace RvtMcp.Plugin.Handlers
                             if (tx.HasStarted()) tx.RollBack();
                             return CommandResult.Fail("Failed to apply change '" + key + "': " + ex.Message);
                         }
+                    }
+
+                    // Every change skipped: report a failure, not success with nothing done.
+                    if (applied.Count == 0)
+                    {
+                        tx.RollBack();
+                        var reasons = skipped.Select(s => JObject.FromObject(s)).Select(s => s.Value<string>("key") + ": " + s.Value<string>("reason"));
+                        return new CommandResult
+                        {
+                            Success = false,
+                            Error = "No change was applied: " + string.Join("; ", reasons),
+                            Data = new { applied = applied.ToArray(), skipped = skipped.ToArray() }
+                        };
                     }
 
                     if (tx.Commit() != TransactionStatus.Committed)
