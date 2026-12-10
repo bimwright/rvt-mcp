@@ -35,8 +35,11 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private ReportListItemViewModel _selectedReport;
         private ReportDetailViewModel _selectedDetail;
         private bool _deleteConfirmation, _compactChangesExpanded, _navigationPending;
+        private int _zoomPercent = ReportsZoomScale.Default;
+        private string _activePreviewReportId;
         private string _statusText = "";
         private ReportStatusTone _statusTone;
+        private int _statusSequence;
         private DateTime _calendarDate;
         private TimeZoneInfo _calendarZone;
         private int _calendarLanguageVersion;
@@ -49,11 +52,13 @@ namespace RvtMcp.Plugin.Reports.Presentation
             Reports = new ObservableCollection<ReportListItemViewModel>();
             DeleteCommand = new RelayCommand(Delete, () => !_disposed && SelectedReport != null);
             CopyCommand = new RelayCommand(Copy, () => !_disposed && SelectedDetail != null);
+            QuickPreviewCommand = new RelayCommand(ToggleQuickPreview, () => CanQuickPreview);
             runtime.ReportsChanged += OnReportsChanged;
             runtime.ActiveDocumentChanged += OnActiveDocumentChanged;
             runtime.HostStatusChanged += OnHostStatusChanged;
             navigation.Started += OnNavigationStarted;
             navigation.Completed += OnNavigationCompleted;
+            navigation.QuickPreviewChanged += OnQuickPreviewChanged;
         }
 
         public ObservableCollection<ReportListItemViewModel> Reports { get; }
@@ -62,8 +67,32 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public event EventHandler RevealRequested;
         public RelayCommand DeleteCommand { get; }
         public RelayCommand CopyCommand { get; }
+        public RelayCommand QuickPreviewCommand { get; }
         public int CopyAttempt { get; private set; }
         public bool LastCopySucceeded { get; private set; }
+        public int ZoomPercent
+        {
+            get => _zoomPercent;
+            set => SetProperty(ref _zoomPercent, ReportsZoomScale.Normalize(value));
+        }
+        public bool IsQuickPreviewActive =>
+            _activePreviewReportId != null && string.Equals(_activePreviewReportId, SelectedReport?.ReportId, StringComparison.Ordinal);
+        public bool CanQuickPreview =>
+            !_disposed && SelectedDetail != null && (IsQuickPreviewActive || TryCollectLiveChanges(SelectedDetail, out _, out _));
+        public string QuickPreviewTooltip
+        {
+            get
+            {
+                if (IsQuickPreviewActive) return L.T("reports.preview.restore");
+                if (SelectedDetail == null || !SelectedDetail.Changes.HasData
+                    || SelectedDetail.Changes.AddedCount + SelectedDetail.Changes.ModifiedCount == 0)
+                    return L.T("reports.preview.noChanges");
+                if (!TryCollectLiveChanges(SelectedDetail, out _, out _))
+                    return L.T("reports.preview.otherModel");
+                return L.T("reports.preview.isolate");
+            }
+        }
+        public int StatusSequence => _statusSequence;
         internal ReportReadingPosition CompactReadingPosition { get; set; }
         internal ReportReadingPosition WideReadingPosition { get; set; }
         public ReportHostStatus HostStatus => _runtime.HostStatus;
@@ -305,7 +334,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
             var previousDetail = _selectedDetail;
             _selectedReport = selected;
             _selectedDetail = selected == null ? null : new ReportDetailViewModel(selected.Report, _navigation,
-                () => _runtime.ActiveDocument, () => _runtime.Now);
+                () => _runtime.ActiveDocument, () => _runtime.Now, () => ReportsZoomScale.Factor(_zoomPercent));
             if (!changedId && previousDetail != null && _selectedDetail != null)
             {
                 _selectedDetail.HistoryExpanded = previousDetail.HistoryExpanded;
@@ -328,6 +357,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
             }
             DeleteCommand.RaiseCanExecuteChanged();
             CopyCommand.RaiseCanExecuteChanged();
+            RaiseQuickPreviewStateChanged();
         }
 
         private void Delete()
@@ -358,6 +388,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
             }
         }
 
+        internal void CancelDeleteConfirmation() => CancelDelete();
+
         private void CancelDelete()
         {
             if (!_deleteConfirmation) return;
@@ -379,6 +411,96 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 copied ? ReportStatusTone.Success : ReportStatusTone.Error);
         }
 
+        private void ToggleQuickPreview()
+        {
+            if (_disposed || SelectedReport == null || SelectedDetail == null) return;
+            if (IsQuickPreviewActive)
+            {
+                _navigation.ToggleQuickPreview(new ReportQuickPreviewRequest
+                {
+                    ReportId = SelectedReport.ReportId,
+                    RestoreOnly = true
+                });
+                return;
+            }
+            if (!TryCollectLiveChanges(SelectedDetail, out var document, out var elements)) return;
+            _navigation.ToggleQuickPreview(new ReportQuickPreviewRequest
+            {
+                ReportId = SelectedReport.ReportId,
+                Document = document,
+                Elements = elements,
+                ZoomFactor = ReportsZoomScale.Factor(_zoomPercent),
+                RestoreOnly = false
+            });
+        }
+
+        private static bool TryCollectLiveChanges(ReportDetailViewModel detail, out ReportDocument liveDoc, out List<ReportElement> elements)
+        {
+            liveDoc = null;
+            elements = null;
+            if (detail?.Changes == null || !detail.Changes.HasData) return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var doc in detail.Changes.Documents)
+            {
+                if (doc == null || !doc.IsLive) continue;
+                var list = new List<ReportElement>();
+                void AddItems(IReadOnlyList<ChangeItemViewModel> items)
+                {
+                    foreach (var item in items ?? new ChangeItemViewModel[0])
+                    {
+                        if (item == null || item.IsDeleted || string.IsNullOrEmpty(item.UniqueId) || !seen.Add(item.UniqueId)) continue;
+                        list.Add(new ReportElement { Id = item.Id, UniqueId = item.UniqueId, Category = item.Category, Kind = ReportElementKinds.Element });
+                    }
+                }
+                AddItems(doc.Added);
+                AddItems(doc.Modified);
+                if (list.Count > 0)
+                {
+                    liveDoc = doc.Document;
+                    elements = list;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void OnQuickPreviewChanged(object sender, ReportQuickPreviewResult result)
+        {
+            _runtime.Post(() =>
+            {
+                if (_disposed || result == null) return;
+                _activePreviewReportId = result.IsActive ? result.ReportId : null;
+                RaiseQuickPreviewStateChanged();
+                if (result.Silent) return;
+                switch (result.Outcome)
+                {
+                    case ReportQuickPreviewOutcome.Isolated:
+                        SetStatus(L.T("reports.preview.isolated", ("count", result.IsolatedCount), ("view", result.ViewName ?? "")), ReportStatusTone.Success);
+                        break;
+                    case ReportQuickPreviewOutcome.Restored:
+                        SetStatus(L.T("reports.preview.restored", ("view", result.ViewName ?? "")), ReportStatusTone.Neutral);
+                        break;
+                    case ReportQuickPreviewOutcome.NoVisibleElements:
+                        SetStatus(L.T("reports.preview.noVisible", ("view", result.ViewName ?? "")), ReportStatusTone.Warning);
+                        break;
+                    case ReportQuickPreviewOutcome.UnsupportedView:
+                        SetStatus(L.T("reports.preview.unsupportedView"), ReportStatusTone.Warning);
+                        break;
+                    case ReportQuickPreviewOutcome.Failed:
+                        SetStatus(L.T("reports.preview.failed"), ReportStatusTone.Error);
+                        break;
+                }
+            });
+        }
+
+        private void RaiseQuickPreviewStateChanged()
+        {
+            OnPropertyChanged(nameof(IsQuickPreviewActive));
+            OnPropertyChanged(nameof(CanQuickPreview));
+            OnPropertyChanged(nameof(QuickPreviewTooltip));
+            QuickPreviewCommand.RaiseCanExecuteChanged();
+        }
+
         private void OnReportsChanged(object sender, EventArgs e) { if (!_disposed) _ = RefreshAsync(); }
         private void OnActiveDocumentChanged(object sender, EventArgs e)
         {
@@ -388,6 +510,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 foreach (var item in _all) item.UpdateActiveDocument();
                 _selectedDetail?.UpdateActiveDocument();
                 RebuildVisible();
+                RaiseQuickPreviewStateChanged();
             });
         }
         private void OnNavigationStarted(object sender, ReportNavigationRequest request)
@@ -432,6 +555,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
         {
             SetProperty(ref _statusText, text, nameof(StatusText));
             SetProperty(ref _statusTone, tone, nameof(StatusTone));
+            _statusSequence++;
+            OnPropertyChanged(nameof(StatusSequence));
         }
         public void Dispose()
         {
@@ -447,8 +572,10 @@ namespace RvtMcp.Plugin.Reports.Presentation
             _runtime.HostStatusChanged -= OnHostStatusChanged;
             _navigation.Started -= OnNavigationStarted;
             _navigation.Completed -= OnNavigationCompleted;
+            _navigation.QuickPreviewChanged -= OnQuickPreviewChanged;
             DeleteCommand.RaiseCanExecuteChanged();
             CopyCommand.RaiseCanExecuteChanged();
+            QuickPreviewCommand.RaiseCanExecuteChanged();
         }
     }
 }

@@ -111,7 +111,7 @@ namespace RvtMcp.Plugin
             _ribbonApplication = application;
             var ribbonResult = RibbonSetup.Create(application, Config, BakedToolRuntimeCache);
             DebugLog("OnStartup: RibbonSetup OK");
-            Reports.Revit.ReportsModule.Initialize(application, Config);
+            Reports.Revit.ReportsModule.Initialize(application, Config, () => { try { return UIThemeManager.CurrentTheme == UITheme.Dark; } catch { return false; } });
 
             _idlingUpdater = new IdlingUpdater(ribbonResult, ToastNotifier);
             application.Idling += OnIdling;

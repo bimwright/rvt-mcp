@@ -1166,14 +1166,15 @@ namespace RvtMcp.Plugin
                     ? ReportsWindowMode.Compact : ReportsWindowMode.Wide,
                 ReadReportsWindowBounds(box?["wide"]),
                 ReadReportsWindowBounds(box?["compact"]),
-                ReadTextScale(box?["textScale"]));
+                ReadScaleInt(box?["textScale"], ReportsTextScale.Default),
+                ReadScaleInt(box?["zoomPercent"], ReportsZoomScale.Default));
         }
 
-        /// <summary>An integer that fits in int (a huge one parses as BigInteger); anything else means 100.</summary>
-        private static int ReadTextScale(JToken token)
+        /// <summary>An integer that fits in int (a huge one parses as BigInteger); anything else means <paramref name="fallback"/>.</summary>
+        private static int ReadScaleInt(JToken token, int fallback)
         {
             var value = (token as JValue)?.Value;
-            return value is long number && number >= int.MinValue && number <= int.MaxValue ? (int)number : ReportsTextScale.Default;
+            return value is long number && number >= int.MinValue && number <= int.MaxValue ? (int)number : fallback;
         }
 
         private static ReportsWindowBounds ReadReportsWindowBounds(JToken token)
@@ -1202,6 +1203,7 @@ namespace RvtMcp.Plugin
                 if (state.Wide != null) box["wide"] = Bounds(state.Wide);
                 if (state.Compact != null) box["compact"] = Bounds(state.Compact);
                 box["textScale"] = state.TextScale;
+                box["zoomPercent"] = state.ZoomPercent;
                 root["reportsWindow"] = box;
             }, out error);
         }

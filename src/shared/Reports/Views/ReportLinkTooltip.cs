@@ -22,37 +22,38 @@ namespace RvtMcp.Plugin.Reports.Views
         /// <summary>A multi-element link lists this many elements, then "+N more".</summary>
         internal const int MaxListed = 5;
 
-        public static ToolTip Create(ReportLinkViewModel link)
+        public static ToolTip Create(ReportLinkViewModel link, ReportsPalette palette = null)
         {
-            var tip = new ToolTip { Style = (Style)ReportsStyles.Dictionary[typeof(ToolTip)] };
-            tip.Opened += (s, e) => { if (tip.Content == null) tip.Content = BuildContent(link); };
+            var p = palette ?? ReportsPalette.Light;
+            var tip = new ToolTip { Style = (Style)ReportsStyles.DictionaryFor(p)[typeof(ToolTip)] };
+            tip.Opened += (s, e) => { if (tip.Content == null) tip.Content = BuildContent(link, p); };
             return tip;
         }
 
-        private static Panel BuildContent(ReportLinkViewModel link)
+        private static Panel BuildContent(ReportLinkViewModel link, ReportsPalette p)
         {
             var panel = new StackPanel { MaxWidth = 340 };
             var elements = link.Elements;
             if (elements.Count == 1)
             {
-                panel.Children.Add(Line(Describe(elements[0]), true));
-                panel.Children.Add(Line(L.T("reports.link.tip.id", ("id", Id(elements[0]))), false));
+                panel.Children.Add(Line(Describe(elements[0]), true, p));
+                panel.Children.Add(Line(L.T("reports.link.tip.id", ("id", Id(elements[0]))), false, p));
             }
             else if (elements.Count > 1)
             {
-                panel.Children.Add(Line(L.T("reports.link.tip.elements", ("count", elements.Count)), true));
+                panel.Children.Add(Line(L.T("reports.link.tip.elements", ("count", elements.Count)), true, p));
                 foreach (var element in elements.Take(MaxListed))
-                    panel.Children.Add(Line(Describe(element) + " · " + Id(element), false));
+                    panel.Children.Add(Line(Describe(element) + " · " + Id(element), false, p));
                 if (elements.Count > MaxListed)
-                    panel.Children.Add(Line(L.T("reports.link.tip.more", ("count", elements.Count - MaxListed)), false));
+                    panel.Children.Add(Line(L.T("reports.link.tip.more", ("count", elements.Count - MaxListed)), false, p));
             }
             if (link.ViewHintId.HasValue)
-                panel.Children.Add(Line(L.T("reports.link.tip.viewHint", ("id", link.ViewHintId.Value.ToString(CultureInfo.InvariantCulture))), false));
+                panel.Children.Add(Line(L.T("reports.link.tip.viewHint", ("id", link.ViewHintId.Value.ToString(CultureInfo.InvariantCulture))), false, p));
             if (panel.Children.Count > 0)
-                panel.Children.Add(new Border { Height = 1, Background = ReportsStyles.BorderBrush, Margin = new Thickness(0, 5, 0, 4) });
+                panel.Children.Add(new Border { Height = 1, Background = p.BorderBrush, Margin = new Thickness(0, 5, 0, 4) });
 
             var opens = link.TargetKind == ReportLinkTargetKind.View || link.TargetKind == ReportLinkTargetKind.Sheet;
-            var footer = new TextBlock { Foreground = ReportsStyles.TextSecondary, TextWrapping = TextWrapping.Wrap, Tag = "LinkTipFooter" };
+            var footer = new TextBlock { Foreground = p.TextSecondary, TextWrapping = TextWrapping.Wrap, Tag = "LinkTipFooter" };
             footer.SetBinding(TextBlock.TextProperty, new Binding(nameof(ReportLinkViewModel.IsLive))
             {
                 Source = link,
@@ -71,9 +72,9 @@ namespace RvtMcp.Plugin.Reports.Views
 
         private static string Id(ReportElement element) => (element?.Id ?? 0).ToString(CultureInfo.InvariantCulture);
 
-        private static TextBlock Line(string text, bool strong) => new TextBlock
+        private static TextBlock Line(string text, bool strong, ReportsPalette p) => new TextBlock
         {
-            Text = text, TextWrapping = TextWrapping.Wrap, Foreground = strong ? ReportsStyles.Text : ReportsStyles.TextSecondary,
+            Text = text, TextWrapping = TextWrapping.Wrap, Foreground = strong ? p.Text : p.TextSecondary,
             FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal, Margin = new Thickness(0, 0, 0, 1)
         };
 

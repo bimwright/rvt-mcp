@@ -35,8 +35,11 @@ internal static class Snapshots
     {
         Directory.CreateDirectory(directory);
         Shoot(directory, "wide.png", new Scenario(DisplayMode.Wide), null);
+        Shoot(directory, "wide-dark.png", new Scenario(DisplayMode.Wide), s => { s.Window.SetDarkTheme(true); });
+        Shoot(directory, "wide-dark-settings.png", new Scenario(DisplayMode.Wide), s => { s.Window.SetDarkTheme(true); Click(s.Wide.QuickPreviewButton); });
         Shoot(directory, "wide-other-model.png", new Scenario(DisplayMode.Wide), s => { Click(s.Wide.AllFilterButton); s.Select("r03"); });
         Shoot(directory, "compact.png", new Scenario(DisplayMode.Compact), s => s.Select("r01"));
+        Shoot(directory, "compact-dark.png", new Scenario(DisplayMode.Compact), s => { s.Window.SetDarkTheme(true); s.Select("r01"); });
         Shoot(directory, "compact-expanded.png", new Scenario(DisplayMode.Compact), s =>
         {
             s.Select("r01");

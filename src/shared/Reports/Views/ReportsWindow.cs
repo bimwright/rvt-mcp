@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -10,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Shell;
+using System.Windows.Threading;
 using RvtMcp.Plugin.Localization;
 using RvtMcp.Plugin.Reports.Presentation;
 using RvtMcp.Plugin.Views;
@@ -21,17 +23,25 @@ namespace RvtMcp.Plugin.Reports.Views
     using Binding = System.Windows.Data.Binding;
 
     /// <summary>
-    /// Floating Reports window with a drawn title bar (WindowChrome), two display modes and per-mode bounds.
-    /// The host sets the owner and shows it; closing hides it and only <see cref="CloseForShutdown"/> closes it.
-    /// The view model belongs to the host and is not disposed here.
+    /// Floating Reports window with a drawn Optical Glass title bar (WindowChrome), two display modes,
+    /// per-mode bounds, unified Report Settings popover (Text size + Element zoom), and 10-second status auto-fade.
     /// </summary>
     public sealed class ReportsWindow : Window, IDisposable
     {
         private const double CaptionHeight = 32;
+        internal static readonly TimeSpan DefaultStatusAutoHideDelay = TimeSpan.FromSeconds(10);
+        internal static TimeSpan? StatusAutoHideDelayForTests { get; set; }
+        internal static readonly TimeSpan DefaultDeleteConfirmTimeout = TimeSpan.FromSeconds(5);
+        internal static TimeSpan? DeleteConfirmTimeoutForTests { get; set; }
+
         private static readonly Geometry WideIcon = Freeze(new GeometryGroup { Children = {
             new RectangleGeometry(new Rect(1.5, 2.5, 13, 11), 1, 1), new LineGeometry(new Point(6, 2.5), new Point(6, 13.5)) } });
         private static readonly Geometry CompactIcon = Freeze(new GeometryGroup { Children = {
             new RectangleGeometry(new Rect(4.5, 1.5, 7, 13), 1, 1), Geometry.Parse("M6.5,5 H9.5 M6.5,8 H9.5 M6.5,11 H9.5") } });
+        private static readonly Geometry SettingsIcon = Freeze(new GeometryGroup { Children = {
+            Geometry.Parse("M2,5 H8 M12,5 H14 M2,11 H4 M8,11 H14"),
+            new EllipseGeometry(new Point(10, 5), 1.8, 1.8),
+            new EllipseGeometry(new Point(6, 11), 1.8, 1.8) } });
         private static readonly Geometry MinimizeIcon = Freeze(Geometry.Parse("M0,5 H10"));
         private static readonly Geometry MaximizeIcon = Freeze(new RectangleGeometry(new Rect(0.5, 0.5, 9, 9)));
         private static readonly Geometry RestoreIcon = Freeze(new GeometryGroup { Children = {
@@ -42,26 +52,40 @@ namespace RvtMcp.Plugin.Reports.Views
         private readonly Action<ReportsWindowState> _saveState;
         private readonly IReportsScreen _screen;
         private readonly WindowChrome _chrome;
-        private readonly Border _frame, _viewHost, _status;
-        private readonly DockPanel _caption;
-        private readonly TextBlock _title, _statusText, _textSizeTitle, _textSizeValue;
-        private readonly ToggleButton _wideButton, _compactButton, _textSizeButton;
-        private readonly Popup _textSizePopup;
-        private readonly Button _minimizeButton, _maximizeButton, _closeButton, _smallerButton, _largerButton, _resetTextSizeButton;
+        private readonly Border _frame, _titleBar, _titleTopHighlight, _viewHost, _status;
+        private readonly Border _modeTrack, _modeLens, _settingsCard, _settingsDivider;
+        private readonly Grid _modeGrid;
+        private readonly DockPanel _caption, _statusContent;
+        private readonly TextBlock _title, _titleSuffix, _titleHost, _statusText;
+        private readonly ColumnDefinition _titleSuffixColumn;
+        private readonly TextBlock _textSizeTitle, _textSizeValue;
+        private readonly TextBlock _zoomTitle, _zoomValue, _zoomHintWider, _zoomHintTighter;
+        private readonly ToggleButton _wideButton, _compactButton, _settingsButton;
+        private readonly Popup _settingsPopup;
+        private readonly Button _minimizeButton, _maximizeButton, _closeButton;
+        private readonly Button _smallerButton, _largerButton, _resetTextSizeButton;
+        private readonly Button _zoomWiderButton, _zoomTighterButton, _resetZoomButton;
         private readonly Path _maximizeGlyph;
         private readonly Ellipse _statusDot;
+        private readonly DispatcherTimer _statusFadeTimer;
+        private readonly DispatcherTimer _deleteConfirmTimer;
+        private ReportsPalette _palette;
         private ReportsWindowState _state;
         private DisplayMode _mode;
         private FrameworkElement _view;
-        private bool _placed, _wideChangesExpanded = true, _shutdown, _disposed, _captionHovered;
+        private bool _placed, _wideChangesExpanded = true, _shutdown, _disposed, _captionHovered, _statusFaded;
+        private bool? _titleHostShown, _titleSuffixShown;
 
-        public ReportsWindow(ReportsViewModel viewModel, ReportsWindowState state, Action<ReportsWindowState> saveState, IReportsScreen screen = null)
+        public ReportsWindow(ReportsViewModel viewModel, ReportsWindowState state, Action<ReportsWindowState> saveState,
+            IReportsScreen screen = null, bool isDarkTheme = false)
         {
             _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             _state = state ?? new ReportsWindowState();
             _saveState = saveState;
             _screen = screen ?? new ReportsScreen();
+            _palette = ReportsPalette.For(isDarkTheme);
             _mode = _vm.Mode;
+            _vm.ZoomPercent = _state.ZoomPercent;
 
             WindowStartupLocation = WindowStartupLocation.Manual;
             WindowStyle = WindowStyle.SingleBorderWindow;
@@ -69,8 +93,8 @@ namespace RvtMcp.Plugin.Reports.Views
             ShowInTaskbar = true;
             FontFamily = ReportsStyles.Ui;
             FontSize = 12.5;
-            Foreground = ReportsStyles.Text;
-            Background = ReportsStyles.Surface;
+            Foreground = _palette.Text;
+            Background = _palette.Surface;
             UseLayoutRounding = true;
             _chrome = new WindowChrome
             {
@@ -78,23 +102,68 @@ namespace RvtMcp.Plugin.Reports.Views
                 CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false
             };
             WindowChrome.SetWindowChrome(this, _chrome);
-            Resources.MergedDictionaries.Add(ReportsStyles.Dictionary);
+            Resources.MergedDictionaries.Add(ReportsStyles.DictionaryFor(_palette));
             ScrollBarFadeBehavior.SetIsEnabled(this, true);
+
+            _statusFadeTimer = new DispatcherTimer { Interval = StatusAutoHideDelayForTests ?? DefaultStatusAutoHideDelay };
+            _statusFadeTimer.Tick += OnStatusFadeTimerTick;
+            _deleteConfirmTimer = new DispatcherTimer { Interval = DeleteConfirmTimeoutForTests ?? DefaultDeleteConfirmTimeout };
+            _deleteConfirmTimer.Tick += OnDeleteConfirmTimerTick;
 
             // Hover reveals host details on the same caption row, without reflowing the reading area.
             Icon = ReportAssets.Report;
             var mark = new Image { Source = ReportAssets.Report, Width = 18, Height = 18,
                 Margin = new Thickness(10, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-            _title = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            // Brand, feature suffix and host details are separate layers: hover only fades/slides the details, so the
+            // brand never moves or changes size. Wide appends the details after the suffix; Compact crossfades them over it.
+            _title = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
+            _titleSuffix = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis };
+            _titleHost = new TextBlock { FontWeight = FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0, RenderTransform = new TranslateTransform() };
+            _titleSuffixColumn = new ColumnDefinition { Width = GridLength.Auto };
+            var titleRow = new Grid { ClipToBounds = true };
+            titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            titleRow.ColumnDefinitions.Add(_titleSuffixColumn);
+            titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(_titleHost, 2);
+            titleRow.Children.Add(_title);
+            titleRow.Children.Add(_titleSuffix);
+            titleRow.Children.Add(_titleHost);
+
+            // Display mode segmented switch with elastic GlassLens
             _wideButton = ModeButton(WideIcon, DisplayMode.Wide);
             _compactButton = ModeButton(CompactIcon, DisplayMode.Compact);
-            var modePanel = new StackPanel { Orientation = Orientation.Horizontal };
-            modePanel.Children.Add(_wideButton);
-            modePanel.Children.Add(new Border { Width = 1, Background = ReportsStyles.BorderBrush });
-            modePanel.Children.Add(_compactButton);
-            var modes = new Border { BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
-                Background = ReportsStyles.Surface, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Child = modePanel };
+            _modeLens = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
+                IsHitTestVisible = false,
+                RenderTransform = new TranslateTransform()
+            };
+            _modeGrid = new Grid();
+            _modeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _modeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumnSpan(_modeLens, 2);
+            Grid.SetColumn(_wideButton, 0);
+            Grid.SetColumn(_compactButton, 1);
+            _modeGrid.Children.Add(_modeLens);
+            _modeGrid.Children.Add(_wideButton);
+            _modeGrid.Children.Add(_compactButton);
+            _modeGrid.Loaded += (s, e) => SyncModeLens(animate: false);
+            _modeGrid.SizeChanged += (s, e) => SyncModeLens(animate: false);
+            _modeTrack = new Border
+            {
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(1.5),
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = _modeGrid
+            };
+
             _minimizeButton = CaptionButton(MinimizeIcon, ReportsStyles.CaptionButtonKey, out _);
             _maximizeButton = CaptionButton(MaximizeIcon, ReportsStyles.CaptionButtonKey, out _maximizeGlyph);
             _closeButton = CaptionButton(CloseIcon, ReportsStyles.CloseButtonKey, out _);
@@ -106,46 +175,85 @@ namespace RvtMcp.Plugin.Reports.Views
             };
             _closeButton.Click += (s, e) => SystemCommands.CloseWindow(this);
 
-            // Text size: "Aa" opens a small card (smaller / value / larger, Reset); Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel do the same.
-            _textSizeButton = new ToggleButton { Style = (Style)ReportsStyles.Dictionary[ReportsStyles.ModeButtonKey],
-                Content = new TextBlock { Text = "Aa", FontWeight = FontWeights.SemiBold, FontSize = 12 } };
-            WindowChrome.SetIsHitTestVisibleInChrome(_textSizeButton, true);
-            _smallerButton = TextSizeStep("\uE738", () => SetTextScale(ReportsTextScale.Smaller(_state.TextScale)));
-            _largerButton = TextSizeStep("\uE710", () => SetTextScale(ReportsTextScale.Larger(_state.TextScale)));
-            _textSizeValue = new TextBlock { MinWidth = 56, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 13, FontWeight = FontWeights.SemiBold };
-            var stepper = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
-            stepper.Children.Add(_smallerButton);
-            stepper.Children.Add(_textSizeValue);
-            stepper.Children.Add(_largerButton);
-            _resetTextSizeButton = new Button { Style = (Style)ReportsStyles.Dictionary[BimwrightStyles.ToolbarButtonKey], Margin = new Thickness(0),
-                HorizontalAlignment = HorizontalAlignment.Stretch };
+            // Report Settings button (gear icon) opening unified popover: Text size + Element zoom
+            _settingsButton = new ToggleButton();
+            _settingsButton.Content = Glyph(SettingsIcon, _settingsButton, 16, 13.5, 1.35);
+            WindowChrome.SetIsHitTestVisibleInChrome(_settingsButton, true);
+
+            _textSizeTitle = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 12 };
+            _smallerButton = StepButton("\uE738", () => SetTextScale(ReportsTextScale.Smaller(_state.TextScale)));
+            _largerButton = StepButton("\uE710", () => SetTextScale(ReportsTextScale.Larger(_state.TextScale)));
+            _textSizeValue = new TextBlock { MinWidth = 64, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+            var textStepper = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 7, 0, 7) };
+            textStepper.Children.Add(_smallerButton);
+            textStepper.Children.Add(_textSizeValue);
+            textStepper.Children.Add(_largerButton);
+            _resetTextSizeButton = new Button { Margin = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch };
             _resetTextSizeButton.Click += (s, e) => SetTextScale(ReportsTextScale.Default);
-            _textSizeTitle = new TextBlock { FontWeight = FontWeights.SemiBold };
-            var textSizePanel = new StackPanel();
-            textSizePanel.Children.Add(_textSizeTitle);
-            textSizePanel.Children.Add(stepper);
-            textSizePanel.Children.Add(_resetTextSizeButton);
-            // Same card as the tooltips: white, light border, 6 px corners, soft shadow.
-            var textSizeCard = new Border { Margin = new Thickness(2, 2, 8, 8), Background = ReportsStyles.Surface, BorderBrush = ReportsStyles.BorderBrush,
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 12), Child = textSizePanel,
-                Effect = new DropShadowEffect { Color = Color.FromArgb(0x20, 0, 0, 0), Direction = 270, ShadowDepth = 2, BlurRadius = 10, Opacity = 0.35 } };
-            textSizeCard.KeyDown += (s, e) => { if (e.Key == Key.Escape) _textSizePopup.IsOpen = false; };
-            _textSizePopup = new Popup { PlacementTarget = _textSizeButton, Placement = PlacementMode.Bottom, VerticalOffset = 4, StaysOpen = false,
-                AllowsTransparency = true, PopupAnimation = ReportMotion.Enabled ? PopupAnimation.Fade : PopupAnimation.None, Child = textSizeCard };
-            _textSizeButton.SetBinding(ToggleButton.IsCheckedProperty, new Binding(nameof(Popup.IsOpen)) { Source = _textSizePopup, Mode = BindingMode.TwoWay });
-            // While the card is open, a click on "Aa" would first close it (outside click) and then open it again.
-            _textSizePopup.Opened += (s, e) => _textSizeButton.IsHitTestVisible = false;
-            _textSizePopup.Closed += (s, e) => _textSizeButton.IsHitTestVisible = true;
-            // The popup sits in the title bar's logical tree, so the card inherits the window font and resources.
-            var textSizeHost = new Grid();
-            textSizeHost.Children.Add(_textSizeButton);
-            textSizeHost.Children.Add(_textSizePopup);
-            var textSize = new Border { BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
-                Background = ReportsStyles.Surface, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Child = textSizeHost };
+
+            _settingsDivider = new Border { Height = 1, Margin = new Thickness(0, 10, 0, 10) };
+
+            _zoomTitle = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 12 };
+            _zoomWiderButton = StepButton("\uE738", () => SetZoomPercent(ReportsZoomScale.Smaller(_state.ZoomPercent)));
+            _zoomTighterButton = StepButton("\uE710", () => SetZoomPercent(ReportsZoomScale.Larger(_state.ZoomPercent)));
+            _zoomValue = new TextBlock { MinWidth = 64, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+            var zoomStepper = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 7, 0, 4) };
+            zoomStepper.Children.Add(_zoomWiderButton);
+            zoomStepper.Children.Add(_zoomValue);
+            zoomStepper.Children.Add(_zoomTighterButton);
+            _zoomHintWider = new TextBlock { FontSize = 10.5 };
+            _zoomHintTighter = new TextBlock { FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Right };
+            var zoomHints = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+            zoomHints.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            zoomHints.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(_zoomHintWider, 0);
+            Grid.SetColumn(_zoomHintTighter, 1);
+            zoomHints.Children.Add(_zoomHintWider);
+            zoomHints.Children.Add(_zoomHintTighter);
+            _resetZoomButton = new Button { Margin = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch };
+            _resetZoomButton.Click += (s, e) => SetZoomPercent(ReportsZoomScale.Default);
+
+            var settingsPanel = new StackPanel { MinWidth = 166 };
+            settingsPanel.Children.Add(_textSizeTitle);
+            settingsPanel.Children.Add(textStepper);
+            settingsPanel.Children.Add(_resetTextSizeButton);
+            settingsPanel.Children.Add(_settingsDivider);
+            settingsPanel.Children.Add(_zoomTitle);
+            settingsPanel.Children.Add(zoomStepper);
+            settingsPanel.Children.Add(zoomHints);
+            settingsPanel.Children.Add(_resetZoomButton);
+
+            _settingsCard = new Border
+            {
+                Margin = new Thickness(2, 2, 8, 8),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 10, 12, 12),
+                Child = settingsPanel
+            };
+            _settingsCard.KeyDown += (s, e) => { if (e.Key == Key.Escape) _settingsPopup.IsOpen = false; };
+            _settingsPopup = new Popup
+            {
+                PlacementTarget = _settingsButton,
+                Placement = PlacementMode.Bottom,
+                VerticalOffset = 4,
+                StaysOpen = false,
+                AllowsTransparency = true,
+                PopupAnimation = ReportMotion.Enabled ? PopupAnimation.Fade : PopupAnimation.None,
+                Child = _settingsCard
+            };
+            _settingsButton.SetBinding(ToggleButton.IsCheckedProperty, new Binding(nameof(Popup.IsOpen)) { Source = _settingsPopup, Mode = BindingMode.TwoWay });
+            _settingsPopup.Opened += (s, e) => _settingsButton.IsHitTestVisible = false;
+            _settingsPopup.Closed += (s, e) => _settingsButton.IsHitTestVisible = true;
+
+            var settingsHost = new Grid { Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            settingsHost.Children.Add(_settingsButton);
+            settingsHost.Children.Add(_settingsPopup);
 
             var bar = new DockPanel { Height = CaptionHeight, LastChildFill = true };
-            foreach (var right in new FrameworkElement[] { _closeButton, _maximizeButton, _minimizeButton, textSize, modes })
+            foreach (var right in new FrameworkElement[] { _closeButton, _maximizeButton, _minimizeButton, settingsHost, _modeTrack })
             {
                 DockPanel.SetDock(right, Dock.Right);
                 bar.Children.Add(right);
@@ -153,26 +261,29 @@ namespace RvtMcp.Plugin.Reports.Views
             _caption = new DockPanel { Background = Brushes.Transparent };
             DockPanel.SetDock(mark, Dock.Left);
             _caption.Children.Add(mark);
-            _caption.Children.Add(_title);
-            // Client hit testing delivers caption hover input while preserving drag/menu handling.
+            _caption.Children.Add(titleRow);
             WindowChrome.SetIsHitTestVisibleInChrome(_caption, true);
             _caption.MouseLeftButtonDown += OnCaptionMouseLeftButtonDown;
             _caption.MouseRightButtonUp += OnCaptionMouseRightButtonUp;
             _caption.MouseEnter += OnCaptionMouseEnter;
             _caption.MouseLeave += OnCaptionMouseLeave;
             bar.Children.Add(_caption);
-            var titleBar = new Border { Background = ReportsStyles.Header, BorderBrush = ReportsStyles.BorderBrush,
-                BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
 
-            // Status line: dot and text, tinted by tone; the hint shows when there is no status.
+            _titleTopHighlight = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+            var titleLayer = new Grid();
+            titleLayer.Children.Add(bar);
+            titleLayer.Children.Add(_titleTopHighlight);
+            _titleBar = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Child = titleLayer };
+
+            // Status line: 26 DIP high, 7 DIP dot, auto-fades 10s after an action without shifting layout.
             _statusDot = new Ellipse { Width = 7, Height = 7, Margin = new Thickness(10, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
             _statusText = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-            var statusPanel = new DockPanel();
+            _statusContent = new DockPanel();
             DockPanel.SetDock(_statusDot, Dock.Left);
-            statusPanel.Children.Add(_statusDot);
-            statusPanel.Children.Add(_statusText);
-            _status = new Border { Height = 26, BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(0, 1, 0, 0), Child = statusPanel };
+            _statusContent.Children.Add(_statusDot);
+            _statusContent.Children.Add(_statusText);
+            _status = new Border { Height = 26, BorderThickness = new Thickness(0, 1, 0, 0), Child = _statusContent };
 
             _viewHost = new Border();
             var root = new Grid();
@@ -181,13 +292,14 @@ namespace RvtMcp.Plugin.Reports.Views
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(_viewHost, 1);
             Grid.SetRow(_status, 2);
-            root.Children.Add(titleBar);
+            root.Children.Add(_titleBar);
             root.Children.Add(_viewHost);
             root.Children.Add(_status);
-            _frame = new Border { BorderBrush = ReportsStyles.BorderStrongBrush, BorderThickness = new Thickness(1), Background = ReportsStyles.Surface, Child = root };
+            _frame = new Border { BorderThickness = new Thickness(1), Child = root };
             Content = _frame;
 
             ApplyDefaultSize(Config(_mode));
+            ApplyPaletteToChrome();
             _vm.PropertyChanged += OnViewModelChanged;
             L.Changed += OnLanguageChanged;
             IsVisibleChanged += OnVisibleChanged;
@@ -196,12 +308,14 @@ namespace RvtMcp.Plugin.Reports.Views
             SizeChanged += OnFrameChanged;
             ApplyLocalization();
             ShowView();
-            SyncModeChrome();
+            SyncModeChrome(animateLens: false);
             SyncStatus();
         }
 
         internal DisplayMode CurrentMode => _mode;
         internal ReportsWindowState State => _state;
+        internal ReportsPalette Palette => _palette;
+        internal bool IsDarkTheme => _palette.IsDark;
         internal FrameworkElement View => _view;
         internal ToggleButton WideButton => _wideButton;
         internal ToggleButton CompactButton => _compactButton;
@@ -209,19 +323,51 @@ namespace RvtMcp.Plugin.Reports.Views
         internal Button MaximizeButton => _maximizeButton;
         internal Button CloseButton => _closeButton;
         internal TextBlock TitleText => _title;
+        internal TextBlock TitleSuffixText => _titleSuffix;
+        internal TextBlock TitleHostText => _titleHost;
+        /// <summary>The caption the user reads once the hover transition settles.</summary>
+        internal string CaptionText =>
+            string.Concat(_title.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text))
+            + (_mode == DisplayMode.Wide || !_captionHovered ? _titleSuffix.Text : "")
+            + (_captionHovered ? _titleHost.Text : "");
         internal FrameworkElement CaptionArea => _caption;
         internal string HostDetailsText => AutomationProperties.GetHelpText(this);
         internal Border StatusBar => _status;
+        internal FrameworkElement StatusContent => _statusContent;
+        internal bool IsStatusMessageFaded => _statusFaded;
         internal Ellipse StatusDot => _statusDot;
         internal TextBlock StatusText => _statusText;
         internal Border Frame => _frame;
-        internal ToggleButton TextSizeButton => _textSizeButton;
-        internal Popup TextSizePopup => _textSizePopup;
+        internal ToggleButton SettingsButton => _settingsButton;
+        internal Popup SettingsPopup => _settingsPopup;
+        internal ToggleButton TextSizeButton => _settingsButton;
+        internal Popup TextSizePopup => _settingsPopup;
         internal TextBlock TextSizeValue => _textSizeValue;
         internal Button SmallerButton => _smallerButton;
         internal Button LargerButton => _largerButton;
         internal Button ResetTextSizeButton => _resetTextSizeButton;
+        internal TextBlock ZoomValue => _zoomValue;
+        internal Button ZoomWiderButton => _zoomWiderButton;
+        internal Button ZoomTighterButton => _zoomTighterButton;
+        internal Button ResetZoomButton => _resetZoomButton;
         internal double ContentScale => (_viewHost.LayoutTransform as ScaleTransform)?.ScaleX ?? 1;
+
+        /// <summary>Live theme switch (Light Sculpted Glass ↔ Dark Smoked Glass) preserving selection and scroll position.</summary>
+        internal void SetDarkTheme(bool isDark)
+        {
+            if (_disposed || _palette.IsDark == isDark) return;
+            _palette = ReportsPalette.For(isDark);
+            (_view as ReportsCompactView)?.CaptureReadingPosition();
+            (_view as ReportsWideView)?.CaptureReadingPosition();
+            Resources.MergedDictionaries.Clear();
+            Resources.MergedDictionaries.Add(ReportsStyles.DictionaryFor(_palette));
+            ApplyPaletteToChrome();
+            ReportsScreen.ApplyThemeChrome(this, isDark);
+            SyncHostTitle();
+            ShowView();
+            SyncModeChrome(animateLens: false);
+            SyncStatus(restartTimer: false);
+        }
 
         /// <summary>Saves the state and closes for real; plain Close and Alt+F4 only hide the window.</summary>
         public void CloseForShutdown()
@@ -235,6 +381,10 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             if (_disposed) return;
             _disposed = true;
+            _statusFadeTimer.Stop();
+            _statusFadeTimer.Tick -= OnStatusFadeTimerTick;
+            _deleteConfirmTimer.Stop();
+            _deleteConfirmTimer.Tick -= OnDeleteConfirmTimerTick;
             _vm.PropertyChanged -= OnViewModelChanged;
             L.Changed -= OnLanguageChanged;
             IsVisibleChanged -= OnVisibleChanged;
@@ -255,6 +405,7 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             base.OnSourceInitialized(e);
             ReportsScreen.RoundCorners(this);
+            ReportsScreen.ApplyThemeChrome(this, _palette.IsDark);
             var mode = Config(_mode);
             var saved = _state.BoundsFor(mode);
             Place(mode, saved, saved == null ? (ToastBounds?)null : Rect(saved));
@@ -279,22 +430,70 @@ namespace RvtMcp.Plugin.Reports.Views
             Dispose();
         }
 
+        private void ApplyPaletteToChrome()
+        {
+            var dict = ReportsStyles.DictionaryFor(_palette);
+            Foreground = _palette.Text;
+            Background = _palette.Surface;
+            _frame.Background = _palette.Surface;
+            _frame.BorderBrush = _palette.BorderStrongBrush;
+            _titleBar.Background = _palette.TitleBarBrush;
+            _titleBar.BorderBrush = _palette.BorderBrush;
+            _titleTopHighlight.Background = _palette.GlassInnerTopHighlight;
+            _status.BorderBrush = _palette.BorderBrush;
+
+            _modeTrack.Background = _palette.LensTrackBackground;
+            _modeTrack.BorderBrush = _palette.LensTrackBorder;
+            _modeLens.Background = _palette.LensSurfaceBrush;
+            _modeLens.BorderBrush = _palette.LensBorder;
+
+            _wideButton.Style = (Style)dict[ReportsStyles.ModeButtonKey];
+            _compactButton.Style = (Style)dict[ReportsStyles.ModeButtonKey];
+            _settingsButton.Style = (Style)dict[ReportsStyles.TitleIconButtonKey];
+            _minimizeButton.Style = (Style)dict[ReportsStyles.CaptionButtonKey];
+            _maximizeButton.Style = (Style)dict[ReportsStyles.CaptionButtonKey];
+            _closeButton.Style = (Style)dict[ReportsStyles.CloseButtonKey];
+
+            _settingsCard.Background = _palette.TooltipBackground;
+            _settingsCard.BorderBrush = _palette.TooltipBorder;
+            _settingsCard.Effect = new DropShadowEffect
+            {
+                Color = _palette.ShadowColor, Direction = 270, ShadowDepth = 2, BlurRadius = 12, Opacity = _palette.ShadowOpacity
+            };
+            _settingsDivider.Background = _palette.BorderBrush;
+            _textSizeTitle.Foreground = _palette.Text;
+            _textSizeValue.Foreground = _palette.Text;
+            _zoomTitle.Foreground = _palette.Text;
+            _zoomValue.Foreground = _palette.Text;
+            _zoomHintWider.Foreground = _palette.TextSecondary;
+            _zoomHintTighter.Foreground = _palette.TextSecondary;
+
+            var iconStyle = (Style)dict[BimwrightStyles.IconButtonKey];
+            var toolbarStyle = (Style)dict[BimwrightStyles.ToolbarButtonKey];
+            _smallerButton.Style = iconStyle;
+            _largerButton.Style = iconStyle;
+            _zoomWiderButton.Style = iconStyle;
+            _zoomTighterButton.Style = iconStyle;
+            _resetTextSizeButton.Style = toolbarStyle;
+            _resetZoomButton.Style = toolbarStyle;
+        }
+
         private ToggleButton ModeButton(Geometry icon, DisplayMode mode)
         {
-            var button = new ToggleButton { Style = (Style)ReportsStyles.Dictionary[ReportsStyles.ModeButtonKey] };
-            button.Content = Glyph(icon, button, 16, 14, 1.4);
+            var button = new ToggleButton();
+            button.Content = Glyph(icon, button, 16, 13.5, 1.35);
             WindowChrome.SetIsHitTestVisibleInChrome(button, true);
             button.Click += (s, e) =>
             {
                 _vm.Mode = mode;
-                SyncModeChrome(); // a click on the checked button toggles it off; put it back.
+                SyncModeChrome(animateLens: true); // a click on the checked button toggles it off; put it back.
             };
             return button;
         }
 
         private static Button CaptionButton(Geometry icon, string styleKey, out Path glyph)
         {
-            var button = new Button { Style = (Style)ReportsStyles.Dictionary[styleKey], VerticalAlignment = VerticalAlignment.Top };
+            var button = new Button { VerticalAlignment = VerticalAlignment.Top };
             var box = Glyph(icon, button, 10, 10, 1.1);
             glyph = (Path)((Canvas)box.Child).Children[0];
             button.Content = box;
@@ -320,18 +519,25 @@ namespace RvtMcp.Plugin.Reports.Views
             Describe(_compactButton, L.T("reports.mode.compact"));
             Describe(_minimizeButton, L.T("reports.window.minimize"));
             Describe(_closeButton, L.T("reports.window.close"));
-            Describe(_textSizeButton, L.T("reports.textSize.tooltip"));
+            Describe(_settingsButton, L.T("reports.settings.tooltip"));
             Describe(_smallerButton, L.T("reports.textSize.smaller"));
             Describe(_largerButton, L.T("reports.textSize.larger"));
             _textSizeTitle.Text = L.T("reports.textSize.title");
             _resetTextSizeButton.Content = L.T("reports.textSize.reset");
+            Describe(_zoomWiderButton, L.T("reports.zoom.wider"));
+            Describe(_zoomTighterButton, L.T("reports.zoom.tighter"));
+            _zoomTitle.Text = L.T("reports.zoom.title");
+            _zoomHintWider.Text = L.T("reports.zoom.hintWider");
+            _zoomHintTighter.Text = L.T("reports.zoom.hintTighter");
+            _resetZoomButton.Content = L.T("reports.zoom.reset");
             SyncMaximizeButton();
             SyncTextScale();
+            SyncZoomPercent();
         }
 
-        private static Button TextSizeStep(string glyph, Action step)
+        private static Button StepButton(string glyph, Action step)
         {
-            var button = new Button { Style = (Style)ReportsStyles.Dictionary[BimwrightStyles.IconButtonKey], Content = glyph, Margin = new Thickness(0) };
+            var button = new Button { Content = glyph, Margin = new Thickness(0) };
             button.Click += (s, e) => step();
             return button;
         }
@@ -345,6 +551,16 @@ namespace RvtMcp.Plugin.Reports.Views
             SaveState();
         }
 
+        private void SetZoomPercent(int percent)
+        {
+            if (_disposed || ReportsZoomScale.Normalize(percent) == _state.ZoomPercent) return;
+            CaptureState();
+            _state = _state.WithZoomPercent(percent);
+            _vm.ZoomPercent = _state.ZoomPercent;
+            SyncZoomPercent();
+            SaveState();
+        }
+
         /// <summary>Scales the content area like browser zoom (the title and status bars keep their size) and syncs the card.</summary>
         private void SyncTextScale()
         {
@@ -354,6 +570,16 @@ namespace RvtMcp.Plugin.Reports.Views
             _smallerButton.IsEnabled = percent > ReportsTextScale.Steps[0];
             _largerButton.IsEnabled = percent < ReportsTextScale.Steps[ReportsTextScale.Steps.Count - 1];
             _resetTextSizeButton.IsEnabled = percent != ReportsTextScale.Default;
+        }
+
+        private void SyncZoomPercent()
+        {
+            var percent = _state.ZoomPercent;
+            _vm.ZoomPercent = percent;
+            _zoomValue.Text = L.T("reports.zoom.value", ("percent", percent));
+            _zoomWiderButton.IsEnabled = percent > ReportsZoomScale.Steps[0];
+            _zoomTighterButton.IsEnabled = percent < ReportsZoomScale.Steps[ReportsZoomScale.Steps.Count - 1];
+            _resetZoomButton.IsEnabled = percent != ReportsZoomScale.Default;
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -402,21 +628,32 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             (_view as IDisposable)?.Dispose();
             _view = _mode == DisplayMode.Compact
-                ? (FrameworkElement)new ReportsCompactView(_vm)
-                : new ReportsWideView(_vm, _wideChangesExpanded, expanded => _wideChangesExpanded = expanded);
+                ? (FrameworkElement)new ReportsCompactView(_vm, _palette)
+                : new ReportsWideView(_vm, _wideChangesExpanded, expanded => _wideChangesExpanded = expanded, _palette);
             _viewHost.Child = _view;
         }
 
-        private void SyncModeChrome()
+        private void SyncModeChrome(bool animateLens = true)
         {
             _wideButton.IsChecked = _mode == DisplayMode.Wide;
             _compactButton.IsChecked = _mode == DisplayMode.Compact;
             SyncHostTitle();
             // Compact is a side column with a maximum width; maximizing it would only pin a narrow window to a corner.
             _maximizeButton.Visibility = _mode == DisplayMode.Compact ? Visibility.Collapsed : Visibility.Visible;
+            SyncModeLens(animateLens);
         }
 
-        private void SyncHostTitle()
+        private void SyncModeLens(bool animate)
+        {
+            var target = _mode == DisplayMode.Compact ? _compactButton : _wideButton;
+            if (!target.IsLoaded || target.ActualWidth <= 0) return;
+            var x = target.TranslatePoint(new Point(0, 0), _modeGrid).X;
+            ReportMotion.SlideLens(_modeLens, x, target.ActualWidth, animate);
+        }
+
+        private void SyncHostTitle() => SyncHostTitle(animate: false);
+
+        private void SyncHostTitle(bool animate)
         {
             var feature = L.T("reports.window.title");
             var status = _vm.HostStatus;
@@ -426,34 +663,48 @@ namespace RvtMcp.Plugin.Reports.Views
             var details = Title + Environment.NewLine + host;
             AutomationProperties.SetHelpText(this, details);
             AutomationProperties.SetHelpText(_caption, details);
-            _title.FontSize = _captionHovered ? 10.5 : 12.5;
+            var compact = _mode == DisplayMode.Compact;
             _title.Inlines.Clear();
-            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkLeft) { Foreground = ReportAssets.Navy });
-            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkRight) { Foreground = ReportAssets.Green });
-            var suffix = " - " + feature;
-            if (_captionHovered)
-            {
-                var connection = status.Endpoint != null ? status.Transport + ": " + status.Endpoint
-                    : L.T(status.Running ? "reports.host.unavailable" : "reports.host.stopped");
-                // Compact prioritizes PID/transport over repeating the feature name.
-                suffix = (_mode == DisplayMode.Wide ? suffix : "") + " - PID " + status.Pid + " - " + connection;
-            }
-            _title.Inlines.Add(new System.Windows.Documents.Run(suffix));
-            AutomationProperties.SetName(_caption, BrandAssets.Wordmark + suffix);
+            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkLeft) { Foreground = _palette.BrandBim });
+            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkRight) { Foreground = _palette.BrandWright });
+            var baseSuffix = " - " + feature;
+            _titleSuffix.Text = baseSuffix;
+            _titleSuffix.Foreground = _palette.Text;
+            var connection = status.Endpoint != null ? status.Transport + ": " + status.Endpoint
+                : L.T(status.Running ? "reports.host.unavailable" : "reports.host.stopped");
+            var hostSegment = " - PID " + status.Pid + " - " + connection;
+            _titleHost.Text = hostSegment;
+            _titleHost.Foreground = _palette.TextSecondary;
+            _titleHost.FontFamily = compact ? ReportsStyles.Ui : ReportsStyles.Mono;
+            _titleHost.FontSize = compact ? 10.5 : 11.0;
+            // Wide: suffix keeps its own column and details follow it. Compact: suffix and details share the
+            // remaining width, so the details crossfade over the suffix and both trim at the minimum width.
+            _titleSuffixColumn.Width = compact ? new GridLength(0) : GridLength.Auto;
+            Grid.SetColumn(_titleSuffix, compact ? 2 : 1);
+            AutomationProperties.SetName(_caption, !_captionHovered ? BrandAssets.Wordmark + baseSuffix
+                : BrandAssets.Wordmark + (compact ? "" : baseSuffix) + hostSegment);
+            // Text, theme or host updates keep a running hover transition; only a changed hover or mode moves the layers.
+            var showHost = _captionHovered;
+            var showSuffix = !(compact && _captionHovered);
+            if (!animate && _titleHostShown == showHost && _titleSuffixShown == showSuffix) return;
+            _titleHostShown = showHost;
+            _titleSuffixShown = showSuffix;
+            ReportMotion.Reveal(_titleHost, showHost, hiddenOffsetX: 6, animate);
+            ReportMotion.Reveal(_titleSuffix, showSuffix, hiddenOffsetX: -6, animate);
         }
 
         private void OnCaptionMouseEnter(object sender, MouseEventArgs e)
         {
-            if (_disposed) return;
+            if (_disposed || _captionHovered) return;
             _captionHovered = true;
-            SyncHostTitle();
+            SyncHostTitle(animate: true);
         }
 
         private void OnCaptionMouseLeave(object sender, MouseEventArgs e)
         {
-            if (_disposed) return;
+            if (_disposed || !_captionHovered) return;
             _captionHovered = false;
-            SyncHostTitle();
+            SyncHostTitle(animate: true);
         }
 
         private void OnCaptionMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -483,24 +734,71 @@ namespace RvtMcp.Plugin.Reports.Views
             Describe(_maximizeButton, L.T(maximized ? "reports.window.restore" : "reports.window.maximize"));
         }
 
-        private void SyncStatus()
+        private void SyncStatus(bool restartTimer = true)
         {
             var hint = string.IsNullOrEmpty(_vm.StatusText);
-            var colors = ReportsStyles.Status(hint ? ReportStatusTone.Neutral : _vm.StatusTone);
+            if (!restartTimer && _statusFaded && !hint)
+            {
+                _status.Background = _palette.Status(ReportStatusTone.Neutral).Background;
+                return;
+            }
+            _statusFadeTimer.Stop();
+            _statusFaded = false;
+            _statusContent.BeginAnimation(OpacityProperty, null);
+            _statusContent.Opacity = 1;
+
+            var colors = _palette.Status(hint ? ReportStatusTone.Neutral : _vm.StatusTone);
             var text = hint ? L.T("reports.status.hint") : _vm.StatusText;
             _status.Background = colors.Background;
             _statusDot.Fill = colors.Dot;
             _statusText.Foreground = colors.Text;
             _statusText.Text = text;
             _statusText.ToolTip = text;
+
+            if (!hint && restartTimer)
+            {
+                _statusFadeTimer.Interval = StatusAutoHideDelayForTests ?? DefaultStatusAutoHideDelay;
+                _statusFadeTimer.Start();
+            }
+        }
+
+        private void OnStatusFadeTimerTick(object sender, EventArgs e)
+        {
+            _statusFadeTimer.Stop();
+            if (_disposed || string.IsNullOrEmpty(_vm.StatusText)) return;
+            _statusFaded = true;
+            ReportMotion.FadeOut(_statusContent, () =>
+            {
+                if (!_disposed && _statusFaded)
+                    _status.Background = _palette.Status(ReportStatusTone.Neutral).Background;
+            });
+        }
+
+        private void OnDeleteConfirmTimerTick(object sender, EventArgs e)
+        {
+            _deleteConfirmTimer.Stop();
+            if (!_disposed && _vm.IsDeleteConfirmationPending)
+                _vm.CancelDeleteConfirmation();
         }
 
         private void OnViewModelChanged(object sender, PropertyChangedEventArgs e)
         {
             if (_disposed) return;
             if (e.PropertyName == nameof(ReportsViewModel.Mode)) SwitchMode(_vm.Mode);
-            else if (e.PropertyName == nameof(ReportsViewModel.StatusText) || e.PropertyName == nameof(ReportsViewModel.StatusTone)) SyncStatus();
+            else if (e.PropertyName == nameof(ReportsViewModel.StatusText)
+                || e.PropertyName == nameof(ReportsViewModel.StatusTone)
+                || e.PropertyName == nameof(ReportsViewModel.StatusSequence))
+                SyncStatus();
             else if (e.PropertyName == nameof(ReportsViewModel.HostStatus)) SyncHostTitle();
+            else if (e.PropertyName == nameof(ReportsViewModel.IsDeleteConfirmationPending))
+            {
+                _deleteConfirmTimer.Stop();
+                if (_vm.IsDeleteConfirmationPending)
+                {
+                    _deleteConfirmTimer.Interval = DeleteConfirmTimeoutForTests ?? DefaultDeleteConfirmTimeout;
+                    _deleteConfirmTimer.Start();
+                }
+            }
         }
 
         /// <summary>
@@ -531,7 +829,7 @@ namespace RvtMcp.Plugin.Reports.Views
             }
             else ApplyDefaultSize(newMode);
             ShowView();
-            SyncModeChrome();
+            SyncModeChrome(animateLens: true);
             SaveState();
         }
 
@@ -629,7 +927,7 @@ namespace RvtMcp.Plugin.Reports.Views
             ApplyLocalization();
             _vm.RefreshDates();
             ShowView();
-            SyncStatus();
+            SyncStatus(restartTimer: false);
         }
 
         /// <summary>

@@ -203,6 +203,7 @@ namespace RvtMcp.Plugin.Infrastructure.UI
             var normalized = PreferenceValues.ToastTheme(theme);
             if (_app.Config != null) _app.Config.ToastTheme = normalized;
             _app.ToastNotifier?.SetToastTheme(normalized, showPreview: true);
+            Reports.Revit.ReportsModule.SetTheme(normalized);
             string error;
             var saved = RvtMcpConfig.TrySaveToastTheme(normalized, out error);
             if (!saved) App.DebugLog("Settings save toastTheme failed: " + error);

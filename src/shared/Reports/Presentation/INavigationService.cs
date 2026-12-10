@@ -9,6 +9,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
         void Navigate(ReportNavigationRequest request);
         event EventHandler<ReportNavigationRequest> Started;
         event EventHandler<ReportNavigationResult> Completed;
+        void ToggleQuickPreview(ReportQuickPreviewRequest request);
+        event EventHandler<ReportQuickPreviewResult> QuickPreviewChanged;
     }
 
     public sealed class ReportNavigationRequest : EventArgs
@@ -18,6 +20,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public ReportDocument Document { get; set; }
         public IReadOnlyList<ReportElement> Elements { get; set; }
         public ReportView ViewHint { get; set; }
+        public double ZoomFactor { get; set; } = 1.0;
     }
 
     public enum ReportNavigationOutcome
@@ -31,5 +34,32 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public int SelectedCount { get; set; }
         public int MissingCount { get; set; }
         public string ViewName { get; set; }
+    }
+
+    public sealed class ReportQuickPreviewRequest : EventArgs
+    {
+        internal long TraceId { get; set; }
+        internal long QueuedTimestamp { get; set; }
+        public string ReportId { get; set; }
+        public ReportDocument Document { get; set; }
+        public IReadOnlyList<ReportElement> Elements { get; set; }
+        public double ZoomFactor { get; set; } = 1.0;
+        public bool RestoreOnly { get; set; }
+    }
+
+    public enum ReportQuickPreviewOutcome
+    {
+        Isolated, Restored, NoVisibleElements, UnsupportedView, NotMatched, Failed
+    }
+
+    public sealed class ReportQuickPreviewResult : EventArgs
+    {
+        public ReportQuickPreviewOutcome Outcome { get; set; }
+        public string ReportId { get; set; }
+        public int IsolatedCount { get; set; }
+        public int MissingCount { get; set; }
+        public string ViewName { get; set; }
+        public bool IsActive { get; set; }
+        public bool Silent { get; set; }
     }
 }

@@ -35,9 +35,10 @@ internal static class ReportsChecks
             var chip = Visuals<Border>(view).FirstOrDefault(b => (b.Tag as string) == "SelfReported");
             Expect(chip != null && Texts(chip).Contains(L.T("reports.detail.unverifiedShort")) && (chip.ToolTip as string) == L.T("reports.detail.unverified"),
                 "header meta line ends with the short self-reported label; its tooltip says it is not verified");
-            Expect(view.CopyButton.Content as string == "" && (view.CopyButton.ToolTip as string) == L.T("reports.copy.button")
-                && System.Windows.Automation.AutomationProperties.GetName(view.CopyButton) == L.T("reports.copy.button"),
-                "Copy is an icon button with a tooltip and a name");
+            Expect((view.QuickPreviewButton.ToolTip as string) == L.T("reports.preview.isolate")
+                && System.Windows.Automation.AutomationProperties.GetName(view.QuickPreviewButton) == L.T("reports.preview.isolate")
+                && view.QuickPreviewButton.IsEnabled,
+                "QuickPreview is a toggle button with a tooltip and accessible name");
             Expect(view.Changes.IsExpanded, "actual changes start open");
             Expect(w.Title == "BIMwright - Agent report" && w.HostDetailsText.Contains(s.Runtime.HostStatus.Display),
                 "short caption keeps host details in accessibility help");
@@ -54,15 +55,15 @@ internal static class ReportsChecks
             w.Left = 300; w.Top = 100; w.Width = 800; w.Height = 560;
             Pump();
             Click(s.Wide.AllFilterButton);
-            s.Select("r02");
-            Click(s.Wide.CopyButton);
+            s.Select("r01");
+            Click(s.Wide.QuickPreviewButton);
             var status = s.ViewModel.StatusText;
-            Expect(status == L.T("reports.status.copied"), "copy sets a status before the switch");
+            Expect(s.ViewModel.IsQuickPreviewActive && !string.IsNullOrEmpty(status), "quick preview sets a status before the switch");
 
             Click(w.CompactButton);
             Expect(s.ViewModel.Mode == DisplayMode.Compact && w.CurrentMode == DisplayMode.Compact && s.Compact != null, "compact button switches the mode");
             Expect(Bounds(w, 834, 36, 390, 608), "compact default bounds at the owner's right edge, got " + Describe(w));
-            Expect(s.ViewModel.SelectedReport?.ReportId == "r02", "selection survives the switch");
+            Expect(s.ViewModel.SelectedReport?.ReportId == "r01", "selection survives the switch");
             var card = Cards(s.Compact).FirstOrDefault(c => ReferenceEquals(c.DataContext, s.ViewModel.SelectedReport));
             Expect(card != null && card.IsOpen, "the selected report's card is open");
             Expect(s.ViewModel.Filter == ReportFilter.All && s.Compact.Filter.SelectedIndex == 1, "filter survives the switch");
@@ -79,7 +80,7 @@ internal static class ReportsChecks
             Click(w.WideButton);
             Expect(w.CurrentMode == DisplayMode.Wide && s.Wide != null, "wide button switches back");
             Expect(Bounds(w, 300, 100, 800, 560), "wide comes back to its earlier bounds, got " + Describe(w));
-            Expect(s.ViewModel.SelectedReport?.ReportId == "r02" && ReferenceEquals(s.Wide.List.SelectedItem, s.ViewModel.SelectedReport),
+            Expect(s.ViewModel.SelectedReport?.ReportId == "r01" && ReferenceEquals(s.Wide.List.SelectedItem, s.ViewModel.SelectedReport),
                 "selection survives the way back");
             Expect(s.Saved.Count == 2 && s.Saved[1].Mode == ReportsWindowMode.Wide && Same(s.Saved[1].Wide, 300, 100, 800, 560)
                 && Same(s.Saved[1].Compact, 834, 36, 390, 608), "second switch saves the mode and both bounds once");
@@ -137,8 +138,8 @@ internal static class ReportsChecks
             Click(w.CompactButton);
             Expect(w.WindowState == WindowState.Normal && w.CurrentMode == DisplayMode.Compact, "switching while maximized goes back to Normal");
             Expect(Bounds(w, 834, 36, 390, 608), "compact bounds after the switch, got " + Describe(w));
-            Expect(w.MinWidth == 360 && w.MinHeight == 460 && w.MaxWidth == 560 && w.MaximizeButton.Visibility == Visibility.Collapsed,
-                $"compact limits: min 360×460, max width 560, no maximize button (got {w.MinWidth}×{w.MinHeight}, max {w.MaxWidth})");
+            Expect(w.MinWidth == 360 && w.MinHeight == 460 && w.MaxWidth == 672 && w.MaximizeButton.Visibility == Visibility.Collapsed,
+                $"compact limits: min 360×460, max width 672, no maximize button (got {w.MinWidth}×{w.MinHeight}, max {w.MaxWidth})");
             w.WindowState = WindowState.Maximized;
             Expect(WaitFor(() => w.WindowState == WindowState.Normal) && Bounds(w, 834, 36, 390, 608),
                 "compact refuses a maximize from another route (caption double-click, Win+Up) and keeps its bounds, got " + Describe(w));
@@ -161,14 +162,15 @@ internal static class ReportsChecks
         {
             var w = s.Window;
             ExpectStatus(w, L.T("reports.status.hint"), 0x64748B, 0x94A3B8, 0xF7F8FA, "hint");
-            Click(s.Wide.CopyButton);
-            ExpectStatus(w, L.T("reports.status.copied"), 0x00548C, 0x007ACC, 0xF7F8FA, "success");
+            Click(s.Wide.QuickPreviewButton);
+            ExpectStatus(w, L.T("reports.preview.isolated", ("count", 12), ("view", "Level 2 - Mechanical")), 0x00548C, 0x007ACC, 0xF7F8FA, "success");
             s.Navigation.Next = new ReportNavigationResult { Outcome = ReportNavigationOutcome.ElementsGone };
             Click(BodyLinks(s.Wide.Body).First());
             ExpectStatus(w, L.T("reports.navigation.elementsGone"), 0x92400E, 0xD97706, 0xFFFBEB, "warning");
-            s.Runtime.CopyResult = false;
-            Click(s.Wide.CopyButton);
-            ExpectStatus(w, L.T("reports.status.copyFailed"), 0xB91C1C, 0xDC2626, 0xFEF2F2, "error");
+            s.Navigation.NextPreview = new ReportQuickPreviewResult { Outcome = ReportQuickPreviewOutcome.Failed, IsActive = true, ReportId = "r01" };
+            Click(s.Wide.QuickPreviewButton);
+            ExpectStatus(w, L.T("reports.preview.failed"), 0xB91C1C, 0xDC2626, 0xFEF2F2, "error");
+            s.Navigation.NextPreview = null;
             s.Select("r04");
             ExpectStatus(w, L.T("reports.status.hint"), 0x64748B, 0x94A3B8, 0xF7F8FA, "hint after a new selection");
             Expect(w.StatusText.TextTrimming == TextTrimming.CharacterEllipsis && (w.StatusText.ToolTip as string) == w.StatusText.Text,
@@ -269,7 +271,7 @@ internal static class ReportsChecks
             Expect(reached.Contains(w.WideButton) && reached.Contains(w.CompactButton), "Tab reaches both mode buttons");
             Expect(reached.Contains(view.ActiveFilterButton) && reached.Contains(view.AllFilterButton), "Tab reaches the filter");
             Expect(reached.OfType<ListBoxItem>().Any(item => ItemsControl.ItemsControlFromItemContainer(item) == view.List), "Tab reaches the list");
-            Expect(reached.Contains(view.CopyButton) && reached.Contains(view.DeleteButton), "Tab reaches Copy and Delete");
+            Expect(reached.Contains(view.QuickPreviewButton) && reached.Contains(view.DeleteButton), "Tab reaches QuickPreview and Delete");
 
             var first = (ListBoxItem)view.List.ItemContainerGenerator.ContainerFromItem(s.ViewModel.Reports[0]);
             Expect(first.Focus(), "the selected row takes focus");
@@ -300,9 +302,9 @@ internal static class ReportsChecks
             var w = s.Window;
             Expect(w.ContentScale == 1 && w.TextSizeValue.Text == L.T("reports.textSize.value", ("percent", 100)) && !w.ResetTextSizeButton.IsEnabled,
                 "starts at 100 % with Reset disabled");
-            Expect((w.TextSizeButton.ToolTip as string) == L.T("reports.textSize.tooltip"), "Aa names the shortcuts in its tooltip");
-            Click(w.TextSizeButton);
-            Expect(WaitFor(() => w.TextSizePopup.IsOpen), "Aa opens the text size card");
+            Expect((w.SettingsButton.ToolTip as string) == L.T("reports.settings.tooltip"), "Settings button has Report settings tooltip");
+            Click(w.SettingsButton);
+            Expect(WaitFor(() => w.SettingsPopup.IsOpen), "Settings button opens the report settings popover");
             Click(w.LargerButton);
             Expect(Math.Abs(w.ContentScale - 1.1) < 0.001 && s.Saved.Last().TextScale == 110 && w.TextSizeValue.Text == L.T("reports.textSize.value", ("percent", 110)),
                 "Larger: 110 %, applied and saved");
