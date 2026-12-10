@@ -147,6 +147,15 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Add_schedule_field_names_the_json_problem_when_field_is_a_plain_name()
+        {
+            // Live Revit 2022 (2026-12-10): field="Mark" returned only Newtonsoft's "Unexpected character encountered while parsing value: M."
+            var response = await ScheduleTools.AddScheduleField("Mark", 5);
+            Assert.StartsWith("Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON", response);
+            Assert.Contains("not a plain name or number", response);
+        }
+
+        [Fact]
         public async Task Update_schedule_field_parses_ref_and_changes()
         {
             var sent = await Capture.Send(() => ScheduleTools.UpdateScheduleField(
