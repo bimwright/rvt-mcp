@@ -173,6 +173,9 @@ namespace RvtMcp.Plugin.Handlers
                         Element refOwner = null;
                         try { refOwner = refConn.Owner; } catch { }
                         if (refOwner == null) continue;
+                        // AllRefs also lists the connector's MEPSystem, which is not a connected element
+                        // (live Revit 2027, 2026-12-10: is_connected=false yet the system id was listed).
+                        if (refOwner is MEPSystem) continue;
 
                         long refId = RevitCompat.GetId(refOwner.Id);
                         if (refId <= 0) continue;          // skip logical / pseudo-connector refs
