@@ -6490,7 +6490,7 @@
     },
     {
       "name": "revit_project_point_onto_face",
-      "description_hash": "sha256:24699aaa3cadf040d2cba17b58cefff19d63e5b520913ff1a0bd6e08bce3e18a",
+      "description_hash": "sha256:773282136db55e49f0e1217266ae631df1c08a1bd30fe37df7cfb6408a37f64f",
       "inputSchema": {
         "properties": {
           "detailLevel": {
@@ -6502,8 +6502,8 @@
             "type": "Int64"
           },
           "faceIndex": {
-            "description": "",
-            "type": "Int32"
+            "description": "0-based index among the element's solid faces; omit to use the face nearest to the point.",
+            "type": "Nullable`1"
           },
           "x": {
             "description": "",

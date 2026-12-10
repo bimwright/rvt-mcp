@@ -3920,7 +3920,7 @@
       "calls": [
         {
           "command": "project_point_onto_face",
-          "params": "{\"element_id\":1,\"x\":1.0,\"y\":1.0,\"z\":1.0,\"face_index\":0,\"detail_level\":\"Medium\"}",
+          "params": "{\"element_id\":1,\"x\":1.0,\"y\":1.0,\"z\":1.0,\"face_index\":null,\"detail_level\":\"Medium\"}",
           "timeout": null
         }
       ],
@@ -3930,7 +3930,7 @@
       "calls": [
         {
           "command": "project_point_onto_face",
-          "params": "{\"element_id\":1,\"x\":1.0,\"y\":1.0,\"z\":1.0,\"face_index\":0,\"detail_level\":\"Medium\"}",
+          "params": "{\"element_id\":1,\"x\":1.0,\"y\":1.0,\"z\":1.0,\"face_index\":null,\"detail_level\":\"Medium\"}",
           "timeout": null
         }
       ],

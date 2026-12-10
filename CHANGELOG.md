@@ -85,6 +85,7 @@ Changes queued since `v2.5.3`.
 - `revit_auto_create_rooms_from_walls` in dry run lists the first `limit` circuits and reports how many a real run needs, instead of refusing.
 - `revit_set_project_base_point` warns in the preview when a move exceeds 16 km, the distance at which Revit asks the user to confirm.
 - `revit_export_fbx` takes `timeout_seconds` (1-900, default 600); a full-model FBX can take several minutes.
+- `revit_project_point_onto_face` without `faceIndex` projects onto the face nearest to the point. It used face 0, an arbitrary face, so a point beside an element was often not projected.
 - `revit_export_image` writes the image to the requested `outputPath`. Revit added " - <view type> - <view name>" to the file name, and the tool returned that name.
 - `revit_analyze_sheet_layout` lists at most 200 overlapping viewport pairs and adds `box_overlap_count` and `box_overlaps_truncated`.
 - `revit_get_element_relationships` no longer lists the element as its own dependent. `revit_get_type_parameters` and `revit_set_type_parameter_values` return the family name of system types, and `dataType` is null for a parameter without a data type.

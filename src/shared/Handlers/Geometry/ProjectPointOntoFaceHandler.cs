@@ -19,7 +19,7 @@ namespace RvtMcp.Plugin.Handlers
     ""x"": { ""type"": ""number"" },
     ""y"": { ""type"": ""number"" },
     ""z"": { ""type"": ""number"" },
-    ""face_index"": { ""type"": ""integer"", ""default"": 0, ""minimum"": 0 },
+    ""face_index"": { ""type"": [""integer"", ""null""], ""minimum"": 0, ""description"": ""Omit to use the face nearest to the point."" },
     ""detail_level"": { ""type"": ""string"", ""enum"": [""Coarse"", ""Medium"", ""Fine""], ""default"": ""Medium"" }
   }
 }";
@@ -60,9 +60,10 @@ namespace RvtMcp.Plugin.Handlers
             double y = yToken.Value<double>();
             double z = zToken.Value<double>();
 
+            // Live Revit 2027 (2026-12-10): face 0 was an arbitrary face, so a point beside a duct was not projected.
             var faceIndexToken = request["face_index"] ?? request["faceIndex"];
-            int faceIndex = faceIndexToken != null ? faceIndexToken.Value<int>() : 0;
-            if (faceIndex < 0)
+            int? requestedFace = faceIndexToken == null || faceIndexToken.Type == JTokenType.Null ? (int?)null : faceIndexToken.Value<int>();
+            if (requestedFace < 0)
                 return CommandResult.Fail("face_index must be non-negative.");
 
             var detailLevelStr = (request["detail_level"] ?? request["detailLevel"])?.Value<string>() ?? "Medium";
@@ -100,21 +101,40 @@ namespace RvtMcp.Plugin.Handlers
             if (faces.Count == 0)
                 return CommandResult.Fail($"No solid faces found for element {id}.");
 
-            if (faceIndex >= faces.Count)
-                return CommandResult.Fail($"face_index {faceIndex} is out of range. This element only has {faces.Count} faces (0 to {faces.Count - 1}).");
+            if (requestedFace >= faces.Count)
+                return CommandResult.Fail($"face_index {requestedFace} is out of range. This element only has {faces.Count} faces (0 to {faces.Count - 1}).");
 
-            Face selectedFace = faces[faceIndex];
             XYZ pointFeet = new XYZ(x / FeetToMm, y / FeetToMm, z / FeetToMm);
 
+            int faceIndex;
             IntersectionResult result = null;
-            try
+            if (requestedFace.HasValue)
             {
-                result = selectedFace.Project(pointFeet);
+                faceIndex = requestedFace.Value;
+                try
+                {
+                    result = faces[faceIndex].Project(pointFeet);
+                }
+                catch (Exception ex)
+                {
+                    return CommandResult.Fail("Projection failed: " + ex.Message);
+                }
             }
-            catch (Exception ex)
+            else
             {
-                return CommandResult.Fail("Projection failed: " + ex.Message);
+                var results = new List<IntersectionResult>();
+                var distances = new List<double?>();
+                foreach (var face in faces)
+                {
+                    IntersectionResult r = null;
+                    try { r = face.Project(pointFeet); } catch { }
+                    results.Add(r);
+                    distances.Add(r == null ? (double?)null : pointFeet.DistanceTo(r.XYZPoint));
+                }
+                faceIndex = NearestFace.Index(distances);
+                if (faceIndex >= 0) result = results[faceIndex];
             }
+            var faceSelection = requestedFace.HasValue ? "requested" : "nearest";
 
             if (result == null)
             {
@@ -123,14 +143,17 @@ namespace RvtMcp.Plugin.Handlers
                     unit = "mm",
                     element_id = id,
                     input_point = new { x = Math.Round(x, 3), y = Math.Round(y, 3), z = Math.Round(z, 3) },
-                    face_index = faceIndex,
+                    face_index = faceIndex >= 0 ? (int?)faceIndex : null,
+                    face_selection = faceSelection,
                     face_count = faces.Count,
                     projected = false,
                     projected_point = (object)null,
                     distance = (object)null,
                     uv = (object)null,
                     normal = (object)null,
-                    error = "Point could not be projected onto the selected face."
+                    error = requestedFace.HasValue
+                        ? "Point could not be projected onto the selected face."
+                        : $"Point could not be projected onto any of the element's {faces.Count} faces."
                 });
             }
 
@@ -141,7 +164,7 @@ namespace RvtMcp.Plugin.Handlers
 
             try
             {
-                normal = selectedFace.ComputeNormal(uv);
+                normal = faces[faceIndex].ComputeNormal(uv);
             }
             catch {}
 
@@ -151,6 +174,7 @@ namespace RvtMcp.Plugin.Handlers
                 element_id = id,
                 input_point = new { x = Math.Round(x, 3), y = Math.Round(y, 3), z = Math.Round(z, 3) },
                 face_index = faceIndex,
+                face_selection = faceSelection,
                 face_count = faces.Count,
                 projected = true,
                 projected_point = new

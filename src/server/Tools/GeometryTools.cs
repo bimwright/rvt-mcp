@@ -100,8 +100,10 @@ namespace RvtMcp.Server
                 detail_level = detailLevel
             });
 
-        [McpServerTool(Name = "revit_project_point_onto_face", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Project a 3D point onto a specific face of a Revit element")]
-        public static async Task<string> ProjectPointOntoFace(long elementId, double x, double y, double z, int faceIndex = 0, string detailLevel = "Medium")
+        [McpServerTool(Name = "revit_project_point_onto_face", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Project a 3D point onto a face of a Revit element: the face given by faceIndex, or the face nearest to the point when faceIndex is omitted.")]
+        public static async Task<string> ProjectPointOntoFace(long elementId, double x, double y, double z,
+            [System.ComponentModel.Description("0-based index among the element's solid faces; omit to use the face nearest to the point.")] int? faceIndex = null,
+            string detailLevel = "Medium")
             => await ToolGateway.CallAsync("project_point_onto_face", new
             {
                 element_id = elementId,
