@@ -34,7 +34,7 @@ namespace RvtMcp.Server
 
         [McpServerTool(Name = "revit_create_schedule", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a new schedule from a declarative spec. Supports two field kinds in one transaction: parameter (existing Revit param) and combined (concatenated parameters with separators); formula fields cannot be created through the Revit API. Optional filters, sort/group, and isItemized.")]
         public static async Task<string> CreateSchedule(string category, string name,
-            [System.ComponentModel.Description("JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}].")] string fields,
+            [System.ComponentModel.Description("JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}]. A combined field needs at least two segments.")] string fields,
             [System.ComponentModel.Description("JSON array of {fieldName,operator,value}; the field must be in fields. ElementId fields such as Level accept names or numeric IDs.")] string filters = null,
             [System.ComponentModel.Description("JSON array of {fieldName,ascending}; ascending is boolean. order/sortOrder also accept Ascending or Descending; conflicting values are rejected.")] string sortGroup = null,
             bool isItemized = true,
@@ -49,7 +49,7 @@ namespace RvtMcp.Server
 
         [McpServerTool(Name = "revit_add_schedule_field", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Add one new field to an existing schedule. Supports parameter or combined-parameter kinds via a discriminated-union spec; formula fields cannot be created through the Revit API. Optional insertIndex, columnHeading, hidden, columnWidth (mm).")]
         public static async Task<string> AddScheduleField(
-            [System.ComponentModel.Description("JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}.")] string field,
+            [System.ComponentModel.Description("JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}. A combined field needs at least two segments.")] string field,
             long? scheduleId = null, string scheduleName = "", int? insertIndex = null, string columnHeading = "", bool hidden = false, double? columnWidth = null)
             => await ToolGateway.CallWithParamsAsync("add_schedule_field", () =>
             {
@@ -57,7 +57,7 @@ namespace RvtMcp.Server
                 return new { scheduleId, scheduleName, field = parsedField, insertIndex, columnHeading, hidden, columnWidth };
             });
 
-        [McpServerTool(Name = "revit_update_schedule_field", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Modify existing schedule fields; restore them with Revit Undo. Modify an existing schedule field's properties: columnHeading, hidden, columnWidth, horizontalAlignment, headingOrientation, combinedParameters (only if combined), isTotal, isPercentage, displayType. The Revit API cannot change a calculated field's formula. Cannot change the underlying parameter of a parameter field — use remove + add instead. Call revit_survey_change_impact first and read back the result.")]
+        [McpServerTool(Name = "revit_update_schedule_field", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Modify existing schedule fields; restore them with Revit Undo. Modify an existing schedule field's properties: columnHeading, hidden, columnWidth, horizontalAlignment, headingOrientation, combinedParameters (only if combined; at least two segments), isTotal, isPercentage, displayType. The Revit API cannot change a calculated field's formula. Cannot change the underlying parameter of a parameter field — use remove + add instead. Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> UpdateScheduleField(
             [System.ComponentModel.Description("JSON object identifying a field, e.g. {\"fieldName\":\"Level\"} or {\"fieldIndex\":3}; not a plain name or number.")] string fieldRef,
             [System.ComponentModel.Description("JSON object of changes, e.g. {\"hidden\":true}.")] string changes,

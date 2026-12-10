@@ -14,7 +14,7 @@ namespace RvtMcp.Plugin.Handlers
 
         public string Description =>
             "Modify an existing schedule field's properties: columnHeading, hidden, columnWidth, " +
-            "horizontalAlignment, headingOrientation, combinedParameters (only if combined), isTotal, " +
+            "horizontalAlignment, headingOrientation, combinedParameters (only if combined; at least two segments), isTotal, " +
             "isPercentage, displayType. The Revit API cannot change a calculated field's formula. Cannot change " +
             "the underlying parameter of a parameter field — use remove + add instead.";
 

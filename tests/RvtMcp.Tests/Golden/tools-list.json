@@ -66,7 +66,7 @@
             "type": "Nullable`1"
           },
           "field": {
-            "description": "JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}.",
+            "description": "JSON object with a type: {\"type\":\"parameter\",\"parameterName\":\"Mark\"} or {\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}. A combined field needs at least two segments.",
             "type": "String"
           },
           "hidden": {
@@ -2429,7 +2429,7 @@
             "type": "String"
           },
           "fields": {
-            "description": "JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}].",
+            "description": "JSON array of field objects, e.g. [{\"parameterName\":\"Number\"},{\"type\":\"combined\",\"name\":\"Tag\",\"segments\":[{\"parameterName\":\"Mark\",\"separator\":\"-\"},{\"parameterName\":\"Comments\"}]}]. A combined field needs at least two segments.",
             "type": "String"
           },
           "filters": {
@@ -8694,7 +8694,7 @@
     },
     {
       "name": "revit_update_schedule_field",
-      "description_hash": "sha256:5d1368b6b849ec53854941358e10cc741babdca49e57972a67daffa23af004fa",
+      "description_hash": "sha256:e1d36bc1296eaac00df9f2784c1c626aa1f8d2f6dc7ab10c15956394129b018f",
       "inputSchema": {
         "properties": {
           "changes": {
