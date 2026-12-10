@@ -90,7 +90,7 @@ namespace RvtMcp.Server
             return await ToolGateway.CallAsync("activate_view", new { view_id, view_name });
         }
 
-        [McpServerTool(Name = "revit_show_element_in_view", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Activate view, select elements, zoom to elements. UI-only. Params: element_ids (required), view_id (optional), activate_view (default true), select (default true), zoom (default true).")]
+        [McpServerTool(Name = "revit_show_element_in_view", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Activate view, select elements, zoom to elements. UI-only. Params: element_ids (required), view_id (optional), activate_view (default true), select (default true), zoom (default true). Zooms only to elements the active view shows; the others are returned in not_visible_in_view_ids, so pass view_id of a view that shows them.")]
         public static async Task<string> ShowElementInView(
             long[] element_ids,
             long? view_id = null, bool activate_view = true, bool select = true, bool zoom = true)
