@@ -23,8 +23,8 @@ namespace RvtMcp.Server
             => mcp.WithRequestFilters(filters => filters.AddCallToolFilter(next => async (request, ct) =>
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                // The toast names the agent. Track per-request on TargetCallContext so concurrent or
-                // anonymous stateless HTTP requests never inherit another client's identity.
+                // The toast names the agent. Track it per request on TargetCallContext so a concurrent
+                // call, or one without client info, never inherits another call's client name.
                 var clientName = request.Server?.ClientInfo?.Name;
                 var normalizedClient = string.IsNullOrWhiteSpace(clientName) ? null : clientName;
                 ToolGateway.ClientName = normalizedClient;
