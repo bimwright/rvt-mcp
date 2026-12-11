@@ -14,12 +14,46 @@ internal static class PositionVisualTests
     public static void Run(bool includeNativeDrag = true)
     {
         CheckAnchorsAndExpansion();
+        CheckMoveEndsOnTargetAfterDroppedFrames();
         CheckBottomLiveTail();
         if (includeNativeDrag) CheckDragAndClick();
         CheckMotionAndCleanup();
         Console.WriteLine(includeNativeDrag
-            ? "PASS: four corners, fixed expansion edge, opposite-side fallback, relative drag/reset, click threshold, owner reflow and motion cleanup"
-            : "PASS: positioning layout and motion cleanup; native drag/click was not exercised");
+            ? "PASS: four corners, fixed expansion edge, opposite-side fallback, moves land on target after dropped frames, relative drag/reset, click threshold, owner reflow and motion cleanup"
+            : "PASS: positioning layout, moves land on target after dropped frames, and motion cleanup; native drag/click was not exercised");
+    }
+
+    /// <summary>
+    /// WPF writes each rendered frame's rounded window position back into Top/Left. A move whose last frames are
+    /// dropped must still end on its target, not where the last rendered frame left the window. No manager here,
+    /// so nothing repositions the card afterwards.
+    /// </summary>
+    private static void CheckMoveEndsOnTargetAfterDroppedFrames()
+    {
+        var window = new McpToastWindow(Activity().TakeRender().Card, null, null, null, null, null, motionEnabled: () => true);
+        window.SetPosition(400, 700);
+        window.Show(); Pump(60);
+        var stalledAt = double.NaN;
+        EventHandler stall = null;
+        // Stall inside a frame, not after a timer: a DispatcherTimer yields to rendering and can wake after the move.
+        stall = (_, __) =>
+        {
+            if (!double.IsNaN(stalledAt) || !(window.Left > 130 && window.Left < 650)) return;
+            stalledAt = window.Left;
+            CompositionTarget.Rendering -= stall;
+            // Render nothing until the 260 ms move is over, like a long dropped-frame gap.
+            System.Threading.Thread.Sleep(320);
+        };
+        try
+        {
+            CompositionTarget.Rendering += stall;
+            window.MoveTo(172, 116);
+            for (var i = 0; i < 50 && (double.IsNaN(stalledAt) || window.IsPositionAnimating); i++) Pump(20);
+            if (double.IsNaN(stalledAt)) throw new Exception("The move never rendered a part-way frame.");
+            if (window.IsPositionAnimating) throw new Exception("Position animation did not settle.");
+            Near(window.Left, 116); Near(window.Top, 172);
+        }
+        finally { CompositionTarget.Rendering -= stall; window.CloseImmediate(); }
     }
 
     private static void CheckAnchorsAndExpansion()
