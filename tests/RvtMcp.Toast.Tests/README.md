@@ -20,6 +20,7 @@ Exit code 0 requires all checks to pass:
 - Show a frosted glass pill highlight on × hover (restoring transparent on leave), and crossfade the two wordmark layers only inside the moving hover band without dimming the whole logo.
 - Honor Windows reduced-motion preferences and release counter/brand/thumbnail animation clocks on close.
 - Create the first card through `ActivityAggregator → McpToastManager`, proving the manager sets finite coordinates before `Show` and never animates from WPF's default `NaN` position.
+- A slide to a new position ends exactly on its target even when its last frames are dropped (WPF writes each frame's rounded window position back into `Top`/`Left`).
 - Filter a stationary pointer baseline, deliver 100 results into one card, update it without replaying the enter animation, replace a card during its fade, and close it synchronously.
 - Park the card while the owner frame is unusable, restore it when usable, and turn it off during a fade without leaving a topmost window behind.
 - Render a status card in the shared slot, exercise the × control, route a card click to the host callback, and dismiss the card after the callback.

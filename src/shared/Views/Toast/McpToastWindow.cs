@@ -1004,7 +1004,15 @@ namespace RvtMcp.Plugin.Views.Toast
             var duration = TimeSpan.FromMilliseconds(260);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             var move = new DoubleAnimation(fromTop, top, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-            move.Completed += (_, __) => { if (generation == _positionGeneration) IsPositionAnimating = false; };
+            move.Completed += (_, __) =>
+            {
+                if (generation != _positionGeneration) return;
+                IsPositionAnimating = false;
+                // WPF writes each rendered frame's rounded window position back into Top/Left, so once the clocks
+                // stop the card would stay where the last rendered frame left it; set the target again.
+                Top = top;
+                Left = left;
+            };
             BeginAnimation(TopProperty, move);
             BeginAnimation(LeftProperty, new DoubleAnimation(fromLeft, left, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
         }
