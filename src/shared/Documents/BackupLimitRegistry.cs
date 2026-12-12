@@ -145,8 +145,17 @@ namespace RvtMcp.Plugin.Documents
                     stream.Write(bytes, 0, bytes.Length);
                     stream.Flush(true);
                 }
-                try { File.Move(temporary, _path); }
-                catch (IOException) { File.Replace(temporary, _path, null); }
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(_path)) File.Replace(temporary, _path, null);
+                        else File.Move(temporary, _path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                    catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                }
             }
             finally
             {
