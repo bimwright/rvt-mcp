@@ -332,6 +332,70 @@ public sealed class BoundedLogTests : IDisposable
         finally { DiagnosticLog.LocalAppDataOverride = previous; }
     }
 
+    [Fact]
+    public void CompactDiagnostics_retries_when_log_is_briefly_held_open()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "rvt-mcp.log");
+        const long budget = 64 * 1024;
+        var original = BuildOversizedLogBytes(out var lastLine);
+        File.WriteAllBytes(path, original);
+        Assert.True(original.Length > budget);
+
+        using (var opened = new ManualResetEventSlim())
+        {
+            var holder = new Thread(() =>
+            {
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    opened.Set();
+                    Thread.Sleep(30);
+                }
+            }) { IsBackground = true };
+            holder.Start();
+            try
+            {
+                Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+                BoundedLogFile.CompactDiagnostics(path, budget);
+            }
+            finally { holder.Join(TimeSpan.FromSeconds(5)); }
+        }
+
+        Assert.InRange(new FileInfo(path).Length, 1, budget);
+        Assert.EndsWith(lastLine + "\n", File.ReadAllText(path, new UTF8Encoding(false)));
+        Assert.Empty(Directory.GetFiles(_root, "*.compact-*"));
+    }
+
+    [Fact]
+    public void CompactDiagnostics_throws_and_keeps_log_when_log_stays_held_open()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "rvt-mcp.log");
+        const long budget = 64 * 1024;
+        var original = BuildOversizedLogBytes(out _);
+        File.WriteAllBytes(path, original);
+        Assert.True(original.Length > budget);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Throws<IOException>(() => BoundedLogFile.CompactDiagnostics(path, budget));
+
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(_root, "*.compact-*"));
+    }
+
+    private static byte[] BuildOversizedLogBytes(out string lastLine)
+    {
+        var pad = new string('x', 40);
+        var sb = new StringBuilder(110 * 1024);
+        lastLine = string.Empty;
+        for (var i = 1; i <= 2000; i++)
+        {
+            lastLine = $"line-{i:D5} {pad}";
+            sb.Append(lastLine).Append('\n');
+        }
+        return new UTF8Encoding(false).GetBytes(sb.ToString());
+    }
+
     private sealed class CleanupClock : IDisposable
     {
         private readonly string _previousRoot = DiagnosticLog.LocalAppDataOverride;
