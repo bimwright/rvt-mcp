@@ -47,6 +47,10 @@ Changes queued since `v2.5.3`.
 - Setup ZIP packaging now ships `install-contract.ps1` and the `uninstall.ps1` wrapper in the ZIP root, adds `packedYears` and `supportedYears` to `manifest.json`, validates missing, extra and changed payload files before changing anything (exit 20), and copies `manifest.json` to `server\current\manifest.json` as an install receipt. Updates refresh every managed Revit year and drop managed years the new package lacks (`MANAGED_YEAR_DROPPED`); `-PruneOldServers` runs after client wiring and keeps copies that are running or still referenced by a client.
 - Add the shared installer contract test suite (`tests/installer/InstallerContract.Tests.ps1`) to CI on both Windows PowerShell 5.1 and PowerShell 7.
 
+### Security
+
+- `SecretMasker` now masks session `auth_token`/`token` and `secret`/`access_token`/`client_secret`/`refresh_token` values in JSON (including escaped JSON strings) and unquoted snake_case `key=value`/`key: value` pairs (`auth_token`, `access_token`, `refresh_token`, `client_secret`, `api_key`) with `[REDACTED]` while keeping keys intact, protecting diagnostics logs, reports, toast text, failure records, and bake redaction without rejecting ordinary C# code such as `var token = cancellationToken;`.
+
 ### MCP 2026-07-28, Tasks, and Skills
 
 - Upgrade `ModelContextProtocol` to `2.4.1` (MCP `2026-07-28` while staying compatible with `2025-11-25` clients) on the `stdio`-only server, adding `ModelContextProtocol.Extensions.Tasks` and `ModelContextProtocol.Extensions.Skills`.

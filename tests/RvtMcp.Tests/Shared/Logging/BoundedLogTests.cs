@@ -313,6 +313,25 @@ public sealed class BoundedLogTests : IDisposable
         finally { DiagnosticLog.LocalAppDataOverride = previous; }
     }
 
+    [Fact]
+    public void Diagnostics_masks_discovery_descriptor_auth_token()
+    {
+        var previous = DiagnosticLog.LocalAppDataOverride;
+        try
+        {
+            DiagnosticLog.LocalAppDataOverride = _root;
+            var descriptor = "{\"schema_version\":3,\"host_app\":\"revit\",\"host_year\":2026,\"target_id\":\"revit-2026-12345\",\"auth_token\":\"abc123def456\"}";
+            DiagnosticLog.Write("Discovery", "Read descriptor: " + descriptor, "2026");
+            Assert.True(DiagnosticLog.Flush(5000));
+            var path = Path.Combine(_root, "Bimwright", "rvt-mcp", "rvt-mcp.log");
+            var log = File.ReadAllText(path);
+            Assert.DoesNotContain("abc123def456", log);
+            Assert.Contains("\"auth_token\":\"[REDACTED]\"", log);
+            Assert.Contains("\"target_id\":\"revit-2026-12345\"", log);
+        }
+        finally { DiagnosticLog.LocalAppDataOverride = previous; }
+    }
+
     private sealed class CleanupClock : IDisposable
     {
         private readonly string _previousRoot = DiagnosticLog.LocalAppDataOverride;
