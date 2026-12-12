@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -125,8 +126,17 @@ namespace RvtMcp.Failures
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temp, FailureJson.Serialize(data), new UTF8Encoding(false));
-            if (File.Exists(path)) File.Replace(temp, path, null);
-            else File.Move(temp, path);
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(path)) File.Replace(temp, path, null);
+                    else File.Move(temp, path);
+                    break;
+                }
+                catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+            }
         }
 
         public static TaskDialogEntry FindDialog(RevitMessageCatalogData data, string code)

@@ -51,6 +51,10 @@ Changes queued since `v2.5.3`.
 
 - `SecretMasker` now masks session `auth_token`/`token` and `secret`/`access_token`/`client_secret`/`refresh_token` values in JSON (including escaped JSON strings) and unquoted snake_case `key=value`/`key: value` pairs (`auth_token`, `access_token`, `refresh_token`, `client_secret`, `api_key`) with `[REDACTED]` while keeping keys intact, protecting diagnostics logs, reports, toast text, failure records, and bake redaction without rejecting ordinary C# code such as `var token = cancellationToken;`.
 
+### Fixes
+
+- Saving settings (`rvtmcp.config.json`), agent task reports, checkpoint indexes, and the Revit message catalog now retries the temp-file swap up to five times on `IOException` or `UnauthorizedAccessException` (as the discovery file already does), so saves are no longer lost when another reader briefly holds the destination file open.
+
 ### MCP 2026-07-28, Tasks, and Skills
 
 - Upgrade `ModelContextProtocol` to `2.4.1` (MCP `2026-07-28` while staying compatible with `2025-11-25` clients) on the `stdio`-only server, adding `ModelContextProtocol.Extensions.Tasks` and `ModelContextProtocol.Extensions.Skills`.

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using ModelContextProtocol.Protocol;
 using Newtonsoft.Json.Linq;
@@ -117,6 +118,55 @@ namespace RvtMcp.Tests
             Assert.Null(RevitMessageLookup.Read(path));
             File.WriteAllText(path, "not json");
             Assert.Null(RevitMessageLookup.Read(path));
+        }
+
+        [Fact]
+        public void Catalogue_write_retries_when_destination_is_briefly_held_open_for_read()
+        {
+            var path = RevitMessageLookup.CachePath(2099);
+            RevitMessageLookup.Write(path, Sample());
+            var updated = Sample();
+            updated.Build = "updated-build";
+
+            using (var opened = new ManualResetEventSlim())
+            {
+                var holder = new Thread(() =>
+                {
+                    using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        opened.Set();
+                        Thread.Sleep(30);
+                    }
+                }) { IsBackground = true };
+                holder.Start();
+                try
+                {
+                    Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+                    RevitMessageLookup.Write(path, updated);
+                }
+                finally { holder.Join(TimeSpan.FromSeconds(5)); }
+            }
+
+            var read = RevitMessageLookup.Read(path);
+            Assert.NotNull(read);
+            Assert.Equal("updated-build", read.Build);
+            Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)));
+        }
+
+        [Fact]
+        public void Catalogue_write_throws_and_preserves_old_content_when_destination_stays_locked()
+        {
+            var path = RevitMessageLookup.CachePath(2099);
+            RevitMessageLookup.Write(path, Sample());
+            var original = File.ReadAllText(path);
+            var updated = Sample();
+            updated.Build = "updated-build";
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<IOException>(() => RevitMessageLookup.Write(path, updated));
+
+            Assert.Equal(original, File.ReadAllText(path));
+            Assert.Equal("test-build", RevitMessageLookup.Read(path).Build);
         }
 
         [Fact]
