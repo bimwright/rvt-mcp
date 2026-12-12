@@ -427,8 +427,9 @@ function Move-ToRollback([string]$Path) {
 # the current on-disk path.
 function Get-RvtProcessImagePath($Process) {
     if ($Process -is [Diagnostics.Process]) {
-        if (-not ('RvtInstallerNative' -as [type])) {
-            Add-Type -TypeDefinition @"
+        if (-not ('RvtInstallerNative' -as [type]) -and -not $script:rvtNativePathFailed) {
+            try {
+                Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -450,11 +451,14 @@ public static class RvtInstallerNative {
     }
 }
 "@
+            } catch { $script:rvtNativePathFailed = $true }
         }
-        try {
-            $live = [RvtInstallerNative]::GetProcessPath($Process.Id)
-            if ($live) { return $live }
-        } catch { }
+        if ('RvtInstallerNative' -as [type]) {
+            try {
+                $live = [RvtInstallerNative]::GetProcessPath($Process.Id)
+                if ($live) { return $live }
+            } catch { }
+        }
     }
     try { return $Process.Path } catch { return $null }
 }

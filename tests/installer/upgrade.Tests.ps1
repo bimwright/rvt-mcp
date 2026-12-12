@@ -1173,6 +1173,42 @@ try {
             Remove-Item -LiteralPath $toml, "$toml.bak", $claudeJson, "$claudeJson.bak" -Force -ErrorAction SilentlyContinue
         }
     }
+    Test 'Get-RvtProcessImagePath falls back to Process.Path when Add-Type is blocked' {
+        $dir = Join-Path $testRoot ('addtype-' + [guid]::NewGuid().ToString('N'))
+        $proc = Start-ServerStub $dir
+        try {
+            $exe = Join-Path $dir 'rvt-mcp.exe'
+            $otherExe = Join-Path $dir 'other\rvt-mcp.exe'
+            # Run in a fresh child shell so RvtInstallerNative is not already
+            # loaded in the AppDomain and Add-Type is actually reached.
+            $shell = (Get-Process -Id $PID).Path
+            $scriptPath = (Resolve-Path $installer).Path
+            $childScript = Join-Path $dir 'check-addtype-fallback.ps1'
+            [IO.File]::WriteAllText($childScript, @"
+`$ErrorActionPreference = 'Stop'
+`$tokens = `$null; `$errs = `$null
+`$ast = [System.Management.Automation.Language.Parser]::ParseFile('$($scriptPath.Replace("'", "''"))', [ref]`$tokens, [ref]`$errs)
+foreach (`$fn in `$ast.FindAll({ param(`$n) `$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and `$n.Name -in @('Get-RvtProcessImagePath', 'Test-RvtExecutableRunning') }, `$true)) {
+    . ([scriptblock]::Create(`$fn.Extent.Text))
+}
+`$script:addTypeCalls = 0
+function Add-Type { `$script:addTypeCalls++; throw 'Add-Type blocked by policy' }
+`$running = Test-RvtExecutableRunning '$($exe.Replace("'", "''"))'
+`$missing = Test-RvtExecutableRunning '$($otherExe.Replace("'", "''"))'
+if (-not `$running) { throw 'Expected Test-RvtExecutableRunning to return true via Process.Path fallback' }
+if (`$missing) { throw 'Expected Test-RvtExecutableRunning to return false for another path' }
+if (`$script:addTypeCalls -lt 1) { throw 'Shadowed Add-Type was not called' }
+if ('RvtInstallerNative' -as [type]) { throw 'RvtInstallerNative unexpectedly loaded' }
+"@)
+            $ErrorActionPreference = 'Continue'
+            $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $childScript 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            Assert ($code -eq 0) "Child fallback check failed (exit $code): $out"
+        } finally {
+            Stop-ServerStubs
+        }
+    }
 } finally {
     Stop-ServerStubs
     $env:USERPROFILE = $savedUserProfile

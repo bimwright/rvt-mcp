@@ -34,9 +34,10 @@ function New-ProductAddinXml([int]$Year) {
 function New-ProductSetup([string]$Root, [string]$ServerStub) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     New-Item -ItemType Directory -Path $Root -Force | Out-Null
-    foreach ($name in 'install.ps1', 'install-contract.ps1', 'uninstall-all.ps1') {
+    foreach ($name in 'install.ps1', 'install-contract.ps1', 'uninstall.ps1', 'uninstall-all.ps1') {
         Copy-Item -LiteralPath (Join-Path $productRepo "scripts/$name") -Destination (Join-Path $Root $name) -Force
     }
+    Copy-Item -LiteralPath (Join-Path $productRepo 'AGENTS.md') -Destination (Join-Path $Root 'AGENTS.md') -Force
     $pluginsDir = Join-Path $Root 'plugins'
     New-Item -ItemType Directory -Path $pluginsDir -Force | Out-Null
     foreach ($year in $Product.PackedYears) {

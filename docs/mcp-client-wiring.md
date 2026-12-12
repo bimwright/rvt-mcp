@@ -1,19 +1,20 @@
 # Wiring rvt-mcp into MCP clients
 
-Procedure for connecting `rvt-mcp` to a user's MCP client. Since v0.8.1 the
-installer implements this same procedure: every run wires each detected client
-(`-Client <names>` limits it; `-Client none` skips it; `-WhatIf` previews;
-`-Uninstall -Client <names>` unwires) - this document remains the reference for the
-manual path, for clients the installer does not know, and for understanding
-what `-Client` does under the hood. Last live-machine verification:
-2026-09-25 (documentation changes do not extend that tested scope).
+Procedure for connecting `rvt-mcp` to a user's MCP client. `install.ps1`
+implements this same procedure when you pass `-Client <names>` (or `-Client all`
+for every detected supported client); omitting `-Client` or passing `-Client none`
+leaves client configs untouched (`-WhatIf` previews; `-Uninstall -Client <names>`
+unwires) - this document remains the reference for the manual path, for clients
+the installer does not know, and for understanding what `-Client` does under the
+hood. Last live-machine verification: 2026-09-25 (documentation changes do not
+extend that tested scope).
 
 **Agent-assisted installs:** configure only the user's requested target client(s),
-which may differ from the client hosting the installer agent. Always pass an
-explicit `-Client` selection. **`claude` means Claude Code; `claude-desktop` means
-Claude Desktop.** For Desktop, direct config is the default; MCPB is an optional
-UI-based alternative. Inspect existing config and extension registrations before
-choosing one route. See [Desktop routes](install.md#claude-desktop-choose-one-registration-route).
+which may differ from the client hosting the installer agent. Pass `-Client <names>`
+only for the requested client(s); `claude` means Claude Code. **Claude Desktop uses
+the `.mcpb` extension** (`install.ps1` refuses `-Client claude-desktop` with exit 2).
+Inspect existing config and extension registrations before choosing one route. See
+[Desktop routes](install.md#claude-desktop-choose-one-registration-route).
 
 ## The contract (same for every client)
 
@@ -111,9 +112,12 @@ claude mcp get rvt-mcp     # expect Scope: User config, Status: Connected
 
 ### Claude Desktop (file)
 
-This is the **direct-config route**, not the MCPB extension route. Preview with
-`install.ps1 -WhatIf -Client claude-desktop`, then apply the same selection after
-approval. Do not pass `-Client claude` (that configures Claude Code).
+This is the **manual direct-config route**, not the recommended MCPB extension
+route. `install.ps1` refuses `-Client claude-desktop` with exit 2 (use the `.mcpb`
+extension from the release, or edit `claude_desktop_config.json` manually below).
+Do not pass `-Client claude` (that configures Claude Code). `-Inspect` and
+`uninstall.ps1` / `uninstall-all.ps1` still recognize and can remove an existing
+`rvt-mcp` entry in `claude_desktop_config.json`.
 
 Inspect both the active config below and Desktop's installed extensions first.
 If the gateway already has an MCPB registration, keep that route or obtain consent
