@@ -226,6 +226,10 @@ namespace RvtMcp.Plugin.Handlers
             if (string.Equals(trimmed, "batch_execute", StringComparison.OrdinalIgnoreCase))
                 return "Nested batch_execute is not supported.";
 
+            // A preview rolls its own groups back and reports on the state before them.
+            if (string.Equals(trimmed, "preview_changes", StringComparison.OrdinalIgnoreCase))
+                return "preview_changes cannot be invoked through batch_execute; call it directly, then run the approved commands.";
+
             if (string.Equals(trimmed, "run_baked_tool", StringComparison.OrdinalIgnoreCase))
                 return RunBakedToolNotSupportedMessage();
 

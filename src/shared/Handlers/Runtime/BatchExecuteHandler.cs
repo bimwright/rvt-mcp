@@ -65,24 +65,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 tg.Start();
 
-                var outcome = BatchExecutor.Run(commandsArr, continueOnError, (cmdName, subParams) =>
-                {
-                    var documentError = ToolReadPolicy.DocumentRejection(cmdName, expectedDocument,
-                        DocumentTargetGuard.Capture(app).Value<string>("document_id"));
-                    if (documentError != null) return BatchExecutor.InvokeResult.Fail(documentError);
-                    var handler = _dispatcher.GetCommand(cmdName);
-                    if (handler == null) return BatchExecutor.InvokeResult.Unknown();
-                    var validation = SchemaValidator.Validate(
-                        handler.ParametersSchema,
-                        subParams,
-                        rejectUnknownKeys: !ToolReadPolicy.IsReadOnly(cmdName),
-                        rejectSafetyScopeKeys: true);
-                    if (!validation.IsValid) return BatchExecutor.InvokeResult.Fail(validation.Error);
-                    var r = handler.Execute(app, subParams);
-                    return r.Success
-                        ? BatchExecutor.InvokeResult.Ok(r.Data)
-                        : BatchExecutor.InvokeResult.Fail(r.Error, r.Data);
-                }, _dispatcher.IsBakedCommand, () => FailureControl.IsStopped, runtimeConfig: effectiveConfig);
+                var outcome = RunCommands(app, _dispatcher, commandsArr, continueOnError, expectedDocument, effectiveConfig);
 
                 bool rolledBack;
                 if (outcome.ShouldRollBack(continueOnError) || FailureControl.IsStopped)
@@ -111,6 +94,33 @@ namespace RvtMcp.Plugin.Handlers
 
                 return CommandResult.Ok(new { results = outcome.Results, rolledBack });
             }
+        }
+
+        /// <summary>
+        /// Runs the commands with batch_execute's checks, inside the caller's batch marker and transaction group.
+        /// preview_changes uses it too, so what was previewed is what batch_execute later runs.
+        /// </summary>
+        internal static BatchExecutor.Outcome RunCommands(UIApplication app, CommandDispatcher dispatcher, JArray commandsArr,
+            bool continueOnError, string expectedDocument, RvtMcpConfig config)
+        {
+            return BatchExecutor.Run(commandsArr, continueOnError, (cmdName, subParams) =>
+            {
+                var documentError = ToolReadPolicy.DocumentRejection(cmdName, expectedDocument,
+                    DocumentTargetGuard.Capture(app).Value<string>("document_id"));
+                if (documentError != null) return BatchExecutor.InvokeResult.Fail(documentError);
+                var handler = dispatcher.GetCommand(cmdName);
+                if (handler == null) return BatchExecutor.InvokeResult.Unknown();
+                var validation = SchemaValidator.Validate(
+                    handler.ParametersSchema,
+                    subParams,
+                    rejectUnknownKeys: !ToolReadPolicy.IsReadOnly(cmdName),
+                    rejectSafetyScopeKeys: true);
+                if (!validation.IsValid) return BatchExecutor.InvokeResult.Fail(validation.Error);
+                var r = handler.Execute(app, subParams);
+                return r.Success
+                    ? BatchExecutor.InvokeResult.Ok(r.Data)
+                    : BatchExecutor.InvokeResult.Fail(r.Error, r.Data);
+            }, dispatcher.IsBakedCommand, () => FailureControl.IsStopped, runtimeConfig: config);
         }
     }
 }
