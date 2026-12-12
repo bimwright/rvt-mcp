@@ -1,0 +1,451 @@
+#Requires -Version 5.1
+# Installer contract tests, BW-INSTALL-001 revision 1.4. This file is identical
+# in rvt-mcp, dwg-mcp, nwd-mcp and ipt-mcp; product values and the setup
+# fixture live in InstallerContract.Product.ps1.
+#
+# Each case runs install.ps1 / uninstall-all.ps1 as a real child process from
+# a synthetic setup root, with USERPROFILE, APPDATA, LOCALAPPDATA, TEMP,
+# ProgramData, CODEX_HOME and PATH pointed at a throwaway folder whose name
+# has non-ASCII characters. No real installation, client config or host app
+# is touched. No Pester dependency.
+[CmdletBinding()]
+param([string]$ResultPath, [string]$TestRootParent = [IO.Path]::GetTempPath(), [string]$NamePattern = '.*')
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'InstallerContract.Product.ps1')
+
+$shell = (Get-Process -Id $PID).Path
+$testRoot = Join-Path $TestRootParent ('bw-installer-contract-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $testRoot | Out-Null
+$results = New-Object System.Collections.Generic.List[object]
+$savedEnv = @{}
+foreach ($name in 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'ProgramData', 'CODEX_HOME', 'PATH') { $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name) }
+
+if (@(Get-Process -Name $Product.HostProcess -ErrorAction SilentlyContinue).Count) {
+    throw "$($Product.HostProcess) is running on this machine. Close it before running the installer contract tests."
+}
+
+# Stub servers: exit 0 (healthy) or 1 (blocked by policy) whatever the arguments.
+function New-StubExe([string]$Path, [int]$ExitCode) {
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $source = $Path + '.cs'
+    [IO.File]::WriteAllText($source, "class P { static int Main(string[] a) { return $ExitCode; } }")
+    & $csc /nologo /target:exe "/out:$Path" $source | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Path)) { throw "Could not build the stub server with $csc" }
+}
+$stubOk = Join-Path $testRoot 'stub-ok.exe'
+$stubFail = Join-Path $testRoot 'stub-fail.exe'
+New-StubExe $stubOk 0
+New-StubExe $stubFail 1
+
+function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+function Assert-SameTree([string]$Before, [string]$Message) {
+    $after = Get-Tree
+    if ($after -ceq $Before) { return }
+    $diff = @(Compare-Object @($Before -split "`n") @($after -split "`n") | Select-Object -First 8 | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject })
+    throw ($Message + ":`n" + ($diff -join "`n"))
+}
+function Test([string]$Name, [scriptblock]$Body) {
+    if ($Name -notmatch $NamePattern) { return }
+    try { & $Body; $results.Add([pscustomobject]@{ name = $Name; passed = $true }); Write-Host "PASS $Name" }
+    catch { $results.Add([pscustomobject]@{ name = $Name; passed = $false; error = $_.Exception.Message; stack = $_.ScriptStackTrace }); Write-Host "FAIL $Name : $_" }
+    finally { Restore-Env }
+}
+
+function Restore-Env { foreach ($name in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $savedEnv[$name]) } }
+
+# A fresh case: sandbox profile under a non-ASCII folder name, and a setup root.
+function New-Case([string]$ServerStub = $stubOk) {
+    $script:case = Join-Path $testRoot ([guid]::NewGuid().ToString('N') + '\Ng' + [char]0x01B0 + [char]0x1EDD + 'i d' + [char]0x00F9 + 'ng')
+    $script:profileRoot = Join-Path $script:case 'profile'
+    $script:setup = Join-Path $script:case 'setup'
+    $env:USERPROFILE = Join-Path $script:profileRoot 'user'
+    $env:APPDATA = Join-Path $script:profileRoot 'roaming'
+    $env:LOCALAPPDATA = Join-Path $script:profileRoot 'local'
+    $env:TEMP = Join-Path $script:profileRoot 'temp'; $env:TMP = $env:TEMP
+    $env:ProgramData = Join-Path $script:profileRoot 'programdata'
+    $env:CODEX_HOME = Join-Path $env:USERPROFILE '.codex'
+    # No client CLI (claude, codex, grok, dotnet) can be found and run for real.
+    $env:PATH = (Join-Path $env:WINDIR 'System32') + ';' + $env:WINDIR
+    foreach ($dir in $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP, $env:ProgramData) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    New-ProductSetup $script:setup $ServerStub
+    $script:serverExe = Join-Path $env:LOCALAPPDATA ("Bimwright\{0}\server\current\{1}" -f $Product.Id, $Product.ServerExe)
+    $script:dataRoot = Join-Path $env:LOCALAPPDATA ("Bimwright\{0}" -f $Product.Id)
+    $script:cursor = Join-Path $env:USERPROFILE '.cursor\mcp.json'
+}
+
+# Run a setup script as a child process; return exit code, parsed result and raw text.
+function Invoke-Setup([string]$Script, [string[]]$Arguments, [switch]$NoResultPath) {
+    # Windows PowerShell 5.1 turns a child's stderr line into a terminating error under Stop.
+    $ErrorActionPreference = 'Continue'
+    $resultFile = Join-Path $script:case ('result-' + [guid]::NewGuid().ToString('N') + '.json')
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:setup $Script)) + $Arguments
+    if (-not $NoResultPath) { $all += @('-ResultPath', $resultFile) }
+    $output = & $shell @all 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $raw = if ([IO.File]::Exists($resultFile)) { [IO.File]::ReadAllText($resultFile) } else { $null }
+    return [pscustomobject]@{ Code = $code; Raw = $raw; Result = $(if ($raw) { $raw | ConvertFrom-Json } else { $null }); Output = $output }
+}
+
+# Run a setup script through -Command after defining $Prelude, so a function
+# can stand in for a cmdlet (functions win over cmdlets) and inject a failure.
+function Invoke-SetupWithPrelude([string]$Script, [string]$Prelude, [string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    $resultFile = Join-Path $script:case ('result-' + [guid]::NewGuid().ToString('N') + '.json')
+    # Parameter names stay bare; values are quoted.
+    $quoted = @($Arguments | ForEach-Object { if ($_ -match '^-[A-Za-z]+$') { $_ } else { "'" + $_.Replace("'", "''") + "'" } }) -join ' '
+    $command = "$Prelude; & '$((Join-Path $script:setup $Script).Replace("'", "''"))' $quoted -ResultPath '$($resultFile.Replace("'", "''"))'; exit `$LASTEXITCODE"
+    $output = & $shell -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $raw = if ([IO.File]::Exists($resultFile)) { [IO.File]::ReadAllText($resultFile) } else { $null }
+    return [pscustomobject]@{ Code = $code; Raw = $raw; Result = $(if ($raw) { $raw | ConvertFrom-Json } else { $null }); Output = $output }
+}
+
+# A process with the host's name, for host-running cases.
+function Start-FakeHost {
+    $fakeHost = Join-Path $script:case ($Product.HostProcess + '.exe')
+    Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\PING.EXE') -Destination $fakeHost
+    return Start-Process -FilePath $fakeHost -ArgumentList '-n', '120', '127.0.0.1' -WindowStyle Hidden -PassThru
+}
+function Stop-FakeHost($Process) { Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue; $Process.WaitForExit(5000) | Out-Null }
+
+# A client CLI on the sandbox PATH that fails every command.
+function Add-FailingCli([string]$Name) {
+    $bin = Join-Path $script:case 'bin'
+    New-Item -ItemType Directory -Path $bin -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $bin "$Name.cmd"), "@echo $Name fixture failure 1>&2`r`n@exit /b 1`r`n")
+    $env:PATH = $bin + ';' + $env:PATH
+}
+
+function Get-ClientResult($Run, [string]$Id) { return @($Run.Result.clients | Where-Object { $_.id -eq $Id }) | Select-Object -First 1 }
+
+# Every file under the sandbox profile with its hash: equal trees mean nothing
+# changed. Windows and PowerShell keep their own caches in TEMP, ProgramData,
+# AppData\...\Microsoft and the profile's AppData (StartupProfileData,
+# cversions.db); an installer never writes there, so those are left out.
+$treeNoise = '^(temp|programdata)(\\|$)|^user\\AppData(\\|$)|^(local|roaming)\\Microsoft(\\|$)'
+function Get-Tree {
+    if (-not (Test-Path -LiteralPath $script:profileRoot)) { return '' }
+    $prefix = $script:profileRoot.TrimEnd('\') + '\'
+    return (@(Get-ChildItem -LiteralPath $script:profileRoot -Recurse -Force | Sort-Object FullName | ForEach-Object {
+        $relative = $_.FullName.Substring($prefix.Length)
+        if ($relative -notmatch $treeNoise) {
+            $relative + '|' + $(if ($_.PSIsContainer) { 'dir' } else { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash })
+        }
+    }) -join "`n")
+}
+
+function Write-Text([string]$Path, [string]$Text) {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
+    [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding($false)))
+}
+
+function Assert-Outcome($Run, [int]$Code, [string]$Outcome) {
+    Assert ($Run.Code -eq $Code) ("Expected exit {0}, got {1}. Output:`n{2}" -f $Code, $Run.Code, $Run.Output)
+    Assert ($null -ne $Run.Result) "No result file. Output:`n$($Run.Output)"
+    Assert ($Run.Result.schema -eq 'bimwright.install/v1') "Wrong schema: $($Run.Result.schema)"
+    Assert ($Run.Result.outcome -eq $Outcome -and $Run.Result.exit_code -eq $Code) "Expected outcome $Outcome/$Code, got $($Run.Result.outcome)/$($Run.Result.exit_code)"
+    Assert ($Run.Raw -notmatch '[^\x00-\x7F]') 'Result file has non-ASCII characters (IC-OUT-03)'
+}
+
+function Has-NextStep($Run, [string]$Code) { return @($Run.Result.next_steps | Where-Object { $_.code -eq $Code }).Count -gt 0 }
+
+$year = $Product.PackedYears[0]
+try {
+    Test 'IC-INS-01 Inspect changes nothing and reports the plan' {
+        New-Case; New-Item -ItemType Directory -Path (Split-Path -Parent $script:cursor) -Force | Out-Null
+        $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $run 0 'ok'
+        Assert-SameTree $before 'Inspect changed the profile'
+        Assert ($run.Result.mode -eq 'inspect' -and $run.Result.product -eq $Product.Id) 'Wrong mode/product'
+        Assert ($run.Result.mcp_entry.command -eq $script:serverExe) "mcp_entry is $($run.Result.mcp_entry.command), expected $script:serverExe (IC-OUT-03 round trip)"
+        Assert (@($run.Result.plugins | Where-Object { $_.year -eq $year -and $_.action -eq 'installed' }).Count -eq 1) 'Plan lacks the plug-in'
+        Assert (@($run.Result.clients | Where-Object { $_.id -eq 'cursor' -and $_.detected -and -not $_.has_entry }).Count -eq 1) 'Detected client missing'
+        Assert (Has-NextStep $run 'CONFIGURE_CLIENT') 'No CONFIGURE_CLIENT step'
+        foreach ($field in 'package', 'host', 'installed_before', 'server', 'data', 'legacy_roots', 'warnings', 'errors') {
+            Assert ($run.Result.PSObject.Properties.Name -contains $field) "Missing field $field (IC-OUT-05)"
+        }
+    }
+    Test 'IC-OUT-01 WhatIf changes nothing' {
+        New-Case; $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-WhatIf')
+        Assert-Outcome $run 0 'ok'
+        Assert ($run.Result.dry_run -eq $true) 'dry_run not set'
+        Assert-SameTree $before 'WhatIf changed the profile'
+    }
+    Test 'IC-PAR-02 A parameter binding error exits 1 without a result file' {
+        New-Case
+        $run = Invoke-Setup 'install.ps1' @('-NoSuchParameter', 'x')
+        Assert ($run.Code -eq 1 -and $null -eq $run.Raw) "Expected exit 1 and no result file, got $($run.Code)"
+    }
+    Test 'IC-CLI-01 Fresh install without -Client changes no client config' {
+        New-Case; Write-Text $script:cursor '{ "mcpServers": { "other": { "command": "keep" } } }'
+        $cursorBefore = (Get-FileHash -LiteralPath $script:cursor).Hash
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $run 0 'ok'
+        Assert (Test-Path -LiteralPath $script:serverExe) 'Server not at server\current'
+        Assert (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $script:serverExe) 'manifest.json')) 'No install receipt (IC-PKG-06)'
+        Assert (Test-Path -LiteralPath (Get-ProductPluginPath $year)) 'Plug-in not installed'
+        Assert ($run.Result.server.smoke_test -eq 'pass') 'Smoke test not reported'
+        Assert ((Get-FileHash -LiteralPath $script:cursor).Hash -eq $cursorBefore) 'Client config changed without -Client'
+        Assert (-not (Test-Path -LiteralPath ($script:cursor + '.bak'))) 'Client backup written without -Client'
+        Assert ((Has-NextStep $run 'CONFIGURE_CLIENT') -and (Has-NextStep $run 'RUN_HEALTH_CHECK')) 'Missing next steps (IC-OUT-06)'
+    }
+    Test 'IC-PAR-01 IC-CLI-03 A -Client list passed through -File configures exactly those clients' {
+        New-Case; Write-Text $script:cursor '{ "mcpServers": { "other": { "command": "keep" } } }'
+        $cline = Join-Path $env:APPDATA 'Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json'
+        Write-Text $cline '{ "mcpServers": {} }'
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'cursor,cline')
+        Assert-Outcome $run 0 'ok'
+        $cursorConfig = [IO.File]::ReadAllText($script:cursor) | ConvertFrom-Json
+        Assert ($cursorConfig.mcpServers.other.command -eq 'keep') 'Other cursor entry lost'
+        Assert ($cursorConfig.mcpServers.($Product.Id).command -eq $script:serverExe) 'Cursor not configured'
+        Assert ((([IO.File]::ReadAllText($cline)) | ConvertFrom-Json).mcpServers.($Product.Id).command -eq $script:serverExe) 'Cline not configured'
+        Assert (@($run.Result.clients | Where-Object { $_.action -eq 'added' }).Count -eq 2) 'Client results not reported'
+    }
+    Test 'IC-CLI-02 -Client all skips a detected CLI client that is not usable instead of failing' {
+        New-Case; New-Item -ItemType Directory -Path (Join-Path $env:USERPROFILE '.grok') -Force | Out-Null
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'all')
+        Assert-Outcome $run 0 'ok'
+        Assert (@($run.Result.clients | Where-Object { $_.id -eq 'grok' -and $_.action -eq 'skipped' }).Count -eq 1) 'grok not reported as skipped'
+    }
+    Test 'IC-CLI-06 Claude Desktop is refused with exit 2 and nothing changes' {
+        New-Case; $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'claude-desktop')
+        Assert-Outcome $run 2 'invalid_arguments'
+        Assert-SameTree $before 'Profile changed'
+    }
+    Test 'IC-HST-01 A running host blocks the install with exit 10' {
+        New-Case; $before = Get-Tree
+        $process = Start-FakeHost
+        try {
+            $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+            Assert-Outcome $run 10 'host_running'
+            Assert (Has-NextStep $run 'CLOSE_HOST') 'No CLOSE_HOST step'
+            Assert-SameTree $before 'Profile changed while the host ran'
+        } finally { Stop-FakeHost $process }
+    }
+    Test 'IC-PKG-04 A tampered payload exits 20 and nothing changes' {
+        New-Case; $before = Get-Tree
+        [IO.File]::AppendAllText((Get-ProductPayloadFile $script:setup), 'tampered')
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $run 20 'package_invalid'
+        Assert-SameTree $before 'Profile changed'
+    }
+    Test 'IC-YRS-01 A year the package does not ship exits 30' {
+        New-Case; $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$($Product.NotPackedYear)")
+        Assert-Outcome $run 30 'no_compatible_host'
+        Assert-SameTree $before 'Profile changed'
+    }
+    Test 'IC-OUT-04 A failed smoke test rolls back and exits 50' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $before = Get-Tree
+        New-ProductSetup $script:setup $stubFail
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $run 50 'failed_rolled_back'
+        Assert-SameTree $before 'Rollback left changes behind'
+    }
+    Test 'IC-YRS-02 IC-YRS-03 IC-UNI-04 Update keeps data, reads the receipt and drops a year the package lacks' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $userData = Join-Path $script:dataRoot 'user-data.txt'
+        Write-Text $userData 'keep me'
+        Add-ProductManagedYear $Product.ExtraManagedYear
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $run 0 'ok'
+        Assert ([IO.File]::ReadAllText($userData) -eq 'keep me') 'User data changed'
+        Assert ($run.Result.installed_before.version -eq '99.0.0' -and $run.Result.installed_before.source -eq 'receipt') 'Receipt not read'
+        Assert ($run.Result.server.action -eq 'updated') "Server action $($run.Result.server.action)"
+        Assert (@($run.Result.plugins | Where-Object { $_.year -eq $Product.ExtraManagedYear -and $_.action -eq 'dropped' }).Count -eq 1) 'Dropped year not reported'
+        Assert (@($run.Result.warnings | Where-Object { $_.code -eq 'MANAGED_YEAR_DROPPED' }).Count -eq 1) 'No MANAGED_YEAR_DROPPED warning'
+        Assert (-not (Test-Path -LiteralPath (Get-ProductPluginPath $Product.ExtraManagedYear))) 'Dropped year still installed'
+    }
+    Test 'IC-CLI-05 IC-LAY-04 A client that starts an old server copy gets REPOINT_CLIENT' {
+        New-Case
+        $old = Join-Path $script:dataRoot ("server\0.5.0\{0}" -f $Product.ServerExe)
+        Write-Text $old 'old server'
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $old.Replace('\', '\\') + '" } } }')
+        $run = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $run 0 'ok'
+        Assert (@($run.Result.clients | Where-Object { $_.id -eq 'cursor' -and $_.has_entry -and $_.points_to_current -eq $false }).Count -eq 1) 'Stale entry not reported'
+        Assert (Has-NextStep $run 'REPOINT_CLIENT') 'No REPOINT_CLIENT step'
+        Assert (@($run.Result.server.old_copies | Where-Object { @($_.referenced_by) -contains 'cursor' }).Count -eq 1) 'Old copy not linked to cursor'
+    }
+    Test 'IC-UNI-01 install.ps1 -Uninstall removes the plug-in and keeps server and client entries' {
+        New-Case; New-Item -ItemType Directory -Path (Split-Path -Parent $script:cursor) -Force | Out-Null
+        $null = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'cursor')
+        $run = Invoke-Setup 'install.ps1' @('-Uninstall')
+        Assert-Outcome $run 0 'ok'
+        Assert (-not (Test-Path -LiteralPath (Get-ProductPluginPath $year))) 'Plug-in still installed'
+        Assert (Test-Path -LiteralPath $script:serverExe) 'Server removed'
+        Assert (([IO.File]::ReadAllText($script:cursor)) -match [regex]::Escape($Product.Id)) 'Client entry removed'
+    }
+    Test 'IC-UNI-03 A plug-in file that cannot be removed gives exit 40 and a failed plug-in' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $locked = Get-ChildItem -LiteralPath (Get-ProductPluginPath $year) -File | Select-Object -First 1
+        $stream = [IO.File]::Open($locked.FullName, 'Open', 'Read', 'None')
+        try {
+            $run = Invoke-Setup 'install.ps1' @('-Uninstall')
+            Assert-Outcome $run 40 'partial'
+            Assert (@($run.Result.plugins | Where-Object { $_.year -eq $year -and $_.action -eq 'failed' }).Count -eq 1) 'Plug-in not reported failed'
+            Assert (@($run.Result.errors | Where-Object { $_.code -eq 'REMOVE_FAILED' }).Count -ge 1) 'No REMOVE_FAILED error'
+        } finally { $stream.Dispose() }
+    }
+    Test 'IC-PAR-03 uninstall-all without -Yes exits 2 and removes nothing' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $before = Get-Tree
+        $run = Invoke-Setup 'uninstall-all.ps1' @()
+        Assert-Outcome $run 2 'invalid_arguments'
+        Assert-SameTree $before 'Profile changed without -Yes'
+        Assert ($run.Result.dry_run -eq $true) 'Plan is not marked dry_run'
+        Assert (@($run.Result.plugins | Where-Object { $_.year -eq $year -and $_.action -eq 'removed' }).Count -eq 1) 'Plan does not list the plug-in to remove'
+        Assert ($run.Result.server.path -eq $script:serverExe) 'Plan does not name the server'
+        Assert (@($run.Result.errors | Where-Object { $_.code -eq 'CONFIRMATION_REQUIRED' }).Count -eq 1) 'No CONFIRMATION_REQUIRED error'
+    }
+    Test 'IC-UNI-02 IC-CLI-07 uninstall-all -Yes removes plug-in, server and client entries and keeps data' {
+        New-Case; New-Item -ItemType Directory -Path (Split-Path -Parent $script:cursor) -Force | Out-Null
+        $null = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'cursor')
+        $userData = Join-Path $script:dataRoot 'user-data.txt'
+        Write-Text $userData 'keep me'
+        $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+        Assert-Outcome $run 0 'ok'
+        Assert (-not (Test-Path -LiteralPath (Get-ProductPluginPath $year))) 'Plug-in still installed'
+        Assert (-not (Test-Path -LiteralPath $script:serverExe)) 'Server still installed'
+        Assert (([IO.File]::ReadAllText($script:cursor)) -notmatch [regex]::Escape('"' + $Product.Id + '"')) 'Client entry kept'
+        Assert ([IO.File]::ReadAllText($userData) -eq 'keep me') 'User data removed without -Purge'
+        Assert ($run.Result.data.action -eq 'kept') "data.action $($run.Result.data.action)"
+    }
+    Test 'IC-PAR-02 A -ResultPath inside the setup folder exits 2, writes nothing there, and a later install works' {
+        New-Case; $before = Get-Tree
+        $inside = Join-Path $script:setup 'plan.json'
+        $run = Invoke-Setup 'install.ps1' @('-Inspect', '-ResultPath', $inside) -NoResultPath
+        Assert ($run.Code -eq 2) "Expected exit 2, got $($run.Code). Output:`n$($run.Output)"
+        Assert (-not (Get-ChildItem -LiteralPath $script:setup -Filter 'plan.json*' -Force)) 'A result file was written inside the setup folder'
+        Assert-SameTree $before 'Profile changed'
+        $next = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $next 0 'ok'
+    }
+    Test 'IC-PAR-01 A -Years list passed through -File keeps both years' {
+        New-Case; $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year,$($Product.NotPackedYear)")
+        Assert-Outcome $run 30 'no_compatible_host'
+        $error30 = @($run.Result.errors | Where-Object { $_.code -eq 'YEAR_NOT_IN_PACKAGE' }) | Select-Object -First 1
+        Assert ($error30 -and $error30.message -match "$($Product.NotPackedYear)" -and $error30.message -notmatch "$year$($Product.NotPackedYear)") "Years list not split: $($error30.message)"
+        Assert-SameTree $before 'Profile changed'
+    }
+    Test 'IC-INS-04 Inspect with a year the package lacks warns like the install would' {
+        New-Case
+        $run = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$($Product.NotPackedYear)")
+        Assert-Outcome $run 0 'ok'
+        Assert (@($run.Result.warnings | Where-Object { $_.code -eq 'YEAR_NOT_IN_PACKAGE' }).Count -eq 1) 'No YEAR_NOT_IN_PACKAGE warning'
+    }
+    Test 'IC-OUT-02 An unexpected error still writes a result with outcome error' {
+        New-Case
+        $run = Invoke-SetupWithPrelude 'install.ps1' 'function Get-Process { throw ''injected failure'' }' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $run 1 'error'
+        Assert (@($run.Result.errors | Where-Object { $_.message -match 'injected failure' }).Count -eq 1) 'Injected error not recorded'
+    }
+    Test 'IC-CLI-02 A named client that is not usable exits 2 and nothing changes' {
+        New-Case; $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'cursor')
+        Assert-Outcome $run 2 'invalid_arguments'
+        Assert (@($run.Result.errors | Where-Object { $_.code -eq 'CLIENT_UNAVAILABLE' }).Count -eq 1) 'No CLIENT_UNAVAILABLE error'
+        Assert-SameTree $before 'Profile changed'
+    }
+    Test 'IC-CLI-05 IC-CLI-03 -Client repoints an entry for an old server copy and keeps a custom launcher' {
+        New-Case
+        $old = Join-Path $script:dataRoot ("server\0.5.0\{0}" -f $Product.ServerExe)
+        Write-Text $old 'old server'
+        Write-Text $script:cursor ('{ "mcpServers": { "other": { "command": "keep" }, "' + $Product.Id + '": { "command": "' + $old.Replace('\', '\\') + '" } } }')
+        $cline = Join-Path $env:APPDATA 'Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json'
+        $customText = '{ "mcpServers": { "' + $Product.Id + '": { "command": "C:\\tools\\wrapper.exe" } } }'
+        Write-Text $cline $customText
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'cursor,cline')
+        Assert-Outcome $run 0 'ok'
+        $config = [IO.File]::ReadAllText($script:cursor) | ConvertFrom-Json
+        Assert ($config.mcpServers.($Product.Id).command -eq $script:serverExe) "Cursor entry not repointed: $($config.mcpServers.($Product.Id).command)"
+        Assert ($config.mcpServers.other.command -eq 'keep') 'Other cursor entry lost'
+        Assert (Test-Path -LiteralPath ($script:cursor + '.bak')) 'No cursor backup (IC-CLI-03)'
+        $cursorResult = Get-ClientResult $run 'cursor'
+        Assert ($cursorResult.action -eq 'repointed' -and $cursorResult.points_to_current -eq $true -and $cursorResult.detected -eq $true) "Cursor result: $($cursorResult | ConvertTo-Json -Compress)"
+        Assert ([IO.File]::ReadAllText($cline) -ceq $customText) 'Custom launcher entry changed'
+        Assert ((Get-ClientResult $run 'cline').action -eq 'skipped') 'Custom entry not reported as skipped'
+    }
+    Test 'IC-LAY-02 A failed first install rolls back fully and a retry installs' {
+        New-Case $stubFail; $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $run 50 'failed_rolled_back'
+        Assert-SameTree $before 'Rollback left folders behind'
+        New-ProductSetup $script:setup $stubOk
+        $retry = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $retry 0 'ok'
+    }
+    Test 'IC-HST-01 A running host blocks -Uninstall and uninstall-all with exit 10 and CLOSE_HOST' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $before = Get-Tree
+        $process = Start-FakeHost
+        try {
+            foreach ($run in @((Invoke-Setup 'install.ps1' @('-Uninstall')), (Invoke-Setup 'uninstall-all.ps1' @('-Yes')))) {
+                Assert-Outcome $run 10 'host_running'
+                Assert (Has-NextStep $run 'CLOSE_HOST') "No CLOSE_HOST step in $($run.Result.mode)"
+            }
+            Assert-SameTree $before 'Profile changed while the host ran'
+        } finally { Stop-FakeHost $process }
+    }
+    Test 'IC-CLI-07 uninstall-all removes a Codex entry from config.toml when the codex CLI is missing' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $toml = Join-Path $env:CODEX_HOME 'config.toml'
+        Write-Text $toml ("model = ""x""`n`n[mcp_servers.$($Product.Id)]`ncommand = ""$($script:serverExe.Replace('\', '\\'))""`n`n[mcp_servers.$($Product.Id).env]`nA = ""1""`n`n# other server`n[mcp_servers.other]`ncommand = ""keep""`n")
+        $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+        Assert-Outcome $run 0 'ok'
+        $text = [IO.File]::ReadAllText($toml)
+        Assert ($text -notmatch [regex]::Escape("mcp_servers.$($Product.Id)")) "Codex table kept:`n$text"
+        Assert ($text -match '\[mcp_servers\.other\]' -and $text -match '# other server' -and $text -match 'model = "x"') "Other TOML content lost:`n$text"
+        Assert (Test-Path -LiteralPath ($toml + '.bak')) 'No codex backup'
+        Assert ((Get-ClientResult $run 'codex').action -eq 'removed') 'Codex not reported removed'
+    }
+    Test 'IC-CLI-07 A client entry that cannot be removed gives exit 40 and UNCONFIGURE_CLIENT' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $claudeJson = Join-Path $env:USERPROFILE '.claude.json'
+        Write-Text $claudeJson ('{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $script:serverExe.Replace('\', '\\') + '" } } }')
+        Set-ItemProperty -LiteralPath $claudeJson -Name IsReadOnly -Value $true
+        Add-FailingCli 'claude'
+        $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+        Assert-Outcome $run 40 'partial'
+        Assert ((Get-ClientResult $run 'claude').action -eq 'failed') 'claude not reported failed'
+        Assert (Has-NextStep $run 'UNCONFIGURE_CLIENT') 'No UNCONFIGURE_CLIENT step'
+    }
+    Test 'IC-CLI-07 A failing client CLI does not read as removed; the entry is cut from the file' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $claudeJson = Join-Path $env:USERPROFILE '.claude.json'
+        Write-Text $claudeJson ('{ "mcpServers": { "other": { "command": "keep" }, "' + $Product.Id + '": { "command": "' + $script:serverExe.Replace('\', '\\') + '" } } }')
+        Add-FailingCli 'claude'
+        $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+        Assert-Outcome $run 0 'ok'
+        $config = [IO.File]::ReadAllText($claudeJson) | ConvertFrom-Json
+        Assert (-not $config.mcpServers.PSObject.Properties[$Product.Id] -and $config.mcpServers.other.command -eq 'keep') 'claude entry not removed from ~/.claude.json'
+    }
+    if ($Product.LegacyRoot) {
+        Test 'IC-LAY-03 An unmarked legacy root next to the current root blocks with exit 11' {
+            New-Case
+            Write-Text (Join-Path $env:LOCALAPPDATA ($Product.LegacyRoot + '\old.txt')) 'old'
+            Write-Text (Join-Path $script:dataRoot 'new.txt') 'new'
+            $before = Get-Tree
+            $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+            Assert-Outcome $run 11 'blocked'
+            Assert-SameTree $before 'Profile changed'
+        }
+    }
+} finally {
+    Restore-Env
+    Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if ($ResultPath) {
+    $report = [ordered]@{ powershell = $PSVersionTable.PSVersion.ToString(); spec = 'BW-INSTALL-001 1.4'; results = @($results.ToArray()) }
+    [IO.File]::WriteAllText($ResultPath, ($report | ConvertTo-Json -Depth 6))
+}
+$failed = @($results | Where-Object { -not $_.passed })
+Write-Host ("{0} passed, {1} failed" -f ($results.Count - $failed.Count), $failed.Count)
+if ($failed.Count) { exit 1 }
+exit 0
