@@ -703,7 +703,7 @@
     },
     {
       "name": "revit_batch_execute",
-      "description_hash": "sha256:580c595b110aee530249fa4aa03af8d8fc86b485f6130e5b79638ea6e87aa59a",
+      "description_hash": "sha256:f0672499715de9280428e11cf440e5cd9564f416484f4e3b781fa5b0fe762dae",
       "inputSchema": {
         "properties": {
           "commands": {

@@ -371,7 +371,7 @@ namespace RvtMcp.Server
             "'[{\"command\":\"create_level\",\"params\":{\"elevation\":3000}}, " +
             "{\"command\":\"create_grid\",\"params\":{\"startX\":0,\"startY\":0,\"endX\":5000,\"endY\":0}}]'. " +
             "On any failure the whole group rolls back unless continueOnError=true. " +
-            "Returns: {results: [{index, ok, data|error}], rolledBack}. output=file writes NDJSON to a local same-machine absolute path with bounded preview; remote clients receive preview only. " +
+            "Returns: {results: [{index, ok, data|error}], rolledBack}. With inline output a failed command makes the call an error (success=false, BATCH_ROLLED_BACK, or BATCH_STEP_FAILED when continueOnError kept the other commands' changes) that still lists every result. output=file writes NDJSON to a local same-machine absolute path with bounded preview (check each command's ok there); remote clients receive preview only. " +
             "Check revit_get_operation_status before retrying after a timeout. Call revit_survey_change_impact before modifying existing elements and read back the result.")]
         public static async Task<string> BatchExecute(string commands, bool continueOnError = false, string output = "inline")
         {
@@ -427,9 +427,41 @@ namespace RvtMcp.Server
                 }
 
                 var result = await ToolGateway.SendToRevit("batch_execute", new { commands = parsed, continueOnError, output });
+                MarkFailedBatch(result, parsed);
                 return JsonConvert.SerializeObject(result, Formatting.Indented);
             }
             catch (Exception ex) { return $"Error: {ex.Message}"; }
+        }
+
+        /// <summary>
+        /// Q1/A2: a batch with a failed command is a failed call, rolled back or not. The add-in
+        /// answers with its own per-command results ({index, ok, data|error}) and rolledBack; any
+        /// ok=false or rolledBack=true makes the outer result success=false with a BATCH_ROLLED_BACK
+        /// or BATCH_STEP_FAILED error. The results and receipts stay as they are. A command's own
+        /// data is never read: an ok field inside it is host data, not a batch failure.
+        /// </summary>
+        private static void MarkFailedBatch(JObject result, JArray commands)
+        {
+            // Already a failure (failure-policy stop, transport or pending receipt).
+            if (result == null || result.Value<bool?>("success") == false) return;
+            if (!(result["results"] is JArray results)) return;
+            var failed = results.OfType<JObject>()
+                .Where(step => step["ok"]?.Type == JTokenType.Boolean && !step.Value<bool>("ok")).ToList();
+            var rolledBack = result["rolledBack"]?.Type == JTokenType.Boolean && result.Value<bool>("rolledBack");
+            if (failed.Count == 0 && !rolledBack) return;
+
+            var first = failed.FirstOrDefault();
+            var index = first?["index"]?.Type == JTokenType.Integer ? first.Value<int>("index") : -1;
+            var name = index >= 0 && index < commands.Count ? commands[index]?.Value<string>("command") : null;
+            var step = first == null ? "a command" : name == null ? $"command index {index}" : $"command index {index} ('{name}')";
+            var notRun = Math.Max(0, commands.Count - results.Count);
+            var error = rolledBack
+                ? $"BATCH_ROLLED_BACK: {step} failed, so the TransactionGroup was rolled back and no command's changes were kept; {notRun} command(s) did not run."
+                : $"BATCH_STEP_FAILED: {failed.Count} of {results.Count} command(s) failed, first {step}; the changes of the other commands were kept.";
+            result.Remove("success");
+            result.Remove("error");
+            result.AddFirst(new JProperty("error", error + " Each command's outcome is in results."));
+            result.AddFirst(new JProperty("success", false));
         }
 
         private static string ValidateBatchSubcommands(JArray parsed)

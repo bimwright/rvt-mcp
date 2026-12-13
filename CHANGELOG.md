@@ -36,6 +36,7 @@ Changes queued since `v2.5.3`.
 
 - Catalog counts: `--toolsets all` **260**, adaptive bake **263**, and bare defaults **66**.
 - **Behaviour change:** `revit_create_mep_fitting` now advertises `destructiveHint=true`: it connects the existing pipes or ducts it joins and may trim or extend them. Tools that delete or overwrite existing data are marked destructive even when Revit Undo can restore them; `revit_send_code_to_revit` still carries no annotations, which MCP clients treat as destructive. MCP clients may ask for confirmation more often.
+- **Behaviour change:** a `revit_batch_execute` with a failed command is now a failed call, as in dwg-mcp. When any entry in `results` has `ok: false` or `rolledBack` is `true`, the result has `success: false` and MCP `isError: true`, with `BATCH_ROLLED_BACK` (the first failure stopped the batch and the TransactionGroup was rolled back) or `BATCH_STEP_FAILED` (`continueOnError=true`: the other commands' changes were kept). `results`, `rolledBack` and the receipts stay in the result, and the batch is never sent again. Before, such a batch was reported as a success. A batch stopped by the failure policy keeps its `REVIT_FAILURE_ROLLED_BACK` error. With `output=file` the per-command results are only in the file, so check each command's `ok` there. `revit_batch_execute` stays synchronous, also for clients that ask for an MCP task.
 
 ### Installer
 
