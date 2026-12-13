@@ -58,6 +58,7 @@ Changes queued since `v2.5.3`.
 
 - Saving settings (`rvtmcp.config.json`), agent task reports, checkpoint indexes, and the Revit message catalog now retries the temp-file swap up to five times on `IOException` or `UnauthorizedAccessException` (as the discovery file already does), so saves are no longer lost when another reader briefly holds the destination file open.
 - Diagnostic log compaction (`BoundedLogFile.CompactDiagnostics`) now retries the temp-file swap up to five times on `IOException` or `UnauthorizedAccessException` when the log is briefly held open by another process, so log lines are no longer dropped and legacy cleanup no longer waits 30 seconds on a transient antivirus or indexer handle.
+- Diagnostic log compaction now moves the kept tail into place when the log is gone during a retry (Windows had already removed it in a failed swap, or another process deleted it). Before, every later attempt failed and the tail was deleted with the temp file, so both the log and its tail were lost.
 - Saving the backup-limit registry (`BackupLimitRegistry.Write`) now retries the temp-file swap up to five times on `IOException` or `UnauthorizedAccessException`, so recording a model is no longer lost when another reader briefly holds the registry open.
 
 ### MCP 2026-07-28, Tasks, and Skills

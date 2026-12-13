@@ -367,6 +367,100 @@ public sealed class BoundedLogTests : IDisposable
     }
 
     [Fact]
+    public void CompactDiagnostics_moves_tail_into_place_when_log_vanishes_during_retry()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "rvt-mcp.log");
+        const long budget = 64 * 1024;
+        var original = BuildOversizedLogBytes(out var lastLine);
+        File.WriteAllBytes(path, original);
+        Assert.True(original.Length > budget);
+
+        using var held = new ManualResetEventSlim(false);
+        using var compactionFinished = new ManualResetEventSlim(false);
+        Exception holderError = null;
+        var holder = new Thread(() =>
+        {
+            FileStream logHold = null;
+            FileStream tempHold = null;
+            try
+            {
+                // Hold the log with FileShare.Read so CompactDiagnostics can read it and write
+                // its .compact-* tail, while File.Replace fails on attempt 1.
+                logHold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                held.Set();
+
+                // Once CompactDiagnostics finishes writing and closes its .compact-* file, hold
+                // that temp file too so neither File.Replace nor File.Move can succeed while we
+                // remove the log: there is no window where the log exists unlocked.
+                var deadline = Stopwatch.StartNew();
+                var spin = new SpinWait();
+                while (tempHold == null && !compactionFinished.IsSet && deadline.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    foreach (var candidate in Directory.GetFiles(_root, "*.compact-*"))
+                    {
+                        try
+                        {
+                            tempHold = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.Read);
+                            break;
+                        }
+                        catch (IOException) { }
+                    }
+                    if (tempHold == null) spin.SpinOnce();
+                }
+
+                if (tempHold == null)
+                    throw new TimeoutException("Timed out waiting to hold the .compact-* temp file.");
+
+                // Hold briefly so attempt 1 fails against the open handles, then delete the log
+                // before releasing tempHold.
+                Thread.Sleep(20);
+
+                logHold.Dispose();
+                logHold = null;
+
+                var deleteDeadline = Stopwatch.StartNew();
+                while (File.Exists(path) && deleteDeadline.Elapsed < TimeSpan.FromSeconds(2))
+                {
+                    try { File.Delete(path); }
+                    catch (IOException) { spin.SpinOnce(); }
+                }
+                if (File.Exists(path))
+                    throw new IOException("Expected log file to be deleted before releasing the temp file.");
+            }
+            catch (Exception ex)
+            {
+                holderError = ex;
+                held.Set();
+            }
+            finally
+            {
+                logHold?.Dispose();
+                tempHold?.Dispose();
+            }
+        }) { IsBackground = true };
+
+        holder.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            Assert.Null(holderError);
+            BoundedLogFile.CompactDiagnostics(path, budget);
+        }
+        finally
+        {
+            compactionFinished.Set();
+            Assert.True(holder.Join(TimeSpan.FromSeconds(5)));
+        }
+
+        Assert.Null(holderError);
+        Assert.True(File.Exists(path));
+        Assert.InRange(new FileInfo(path).Length, 1, budget);
+        Assert.EndsWith(lastLine + "\n", File.ReadAllText(path, new UTF8Encoding(false)));
+        Assert.Empty(Directory.GetFiles(_root, "*.compact-*"));
+    }
+
+    [Fact]
     public void CompactDiagnostics_throws_and_keeps_log_when_log_stays_held_open()
     {
         Directory.CreateDirectory(_root);
