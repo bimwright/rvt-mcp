@@ -427,7 +427,7 @@ namespace RvtMcp.Plugin.Views.Settings
                 Row(enabledLabel, RowCaption("settings.toast.enabled.help", "Takes effect immediately."), _toastEnabled, "enableToast"),
                 Row(snoozeLabel, RowCaption("settings.toast.snooze.help", "Hides activity notifications in every Revit on this computer until midnight. Turn off to show them again now."), _toastSnoozed, "toastSnoozedDate"),
                 Row(brandLabel, RowCaption("settings.toast.brand.help", "Appears when you point at the activity card. Applies immediately and is remembered after Revit restarts."), _showBranding, "showBranding"),
-                Row(themeLabel, RowCaption("settings.toast.theme.help", "Follows Revit's theme by default, or pins Dark Smoked / Sculpted Light glass. Previews live on the card and saves immediately."), _toastTheme, "toastTheme"),
+                Row(themeLabel, RowCaption("settings.toast.theme.help", "Uses Sculpted Light glass by default, or Dark Smoked glass. Applies to both the toast and Reports window, previews live, and saves immediately."), _toastTheme, "toastTheme"),
                 Row(opacityLabel, RowCaption("settings.toast.opacity.help", "Adjusts the frosted glass background while keeping text crisp. Previews live on the card and saves on release."), opacityControl, "toastOpacity"),
                 Row(horizontalLabel,
                     RowCaption("settings.toast.position.help", "Applies and saves immediately. Changing a corner clears the saved drag position."),
@@ -445,17 +445,14 @@ namespace RvtMcp.Plugin.Views.Settings
 
         private ComboBox ThemeChoice(TextBlock label)
         {
-            var auto = new ComboBoxItem { Tag = PreferenceValues.ToastThemeAuto };
             var light = new ComboBoxItem { Tag = PreferenceValues.ToastThemeLight };
             var dark = new ComboBoxItem { Tag = PreferenceValues.ToastThemeDark };
-            var choice = new ComboBox { Width = 176 };
-            choice.Items.Add(auto);
+            var choice = new ComboBox { Width = 140 };
             choice.Items.Add(light);
             choice.Items.Add(dark);
             NameFromLabel(choice, label);
             _localizedText.Add(() =>
             {
-                auto.Content = SettingsText.Text("settings.toast.theme.auto", "Auto (follow Revit)");
                 light.Content = SettingsText.Text("settings.toast.theme.light", "Light");
                 dark.Content = SettingsText.Text("settings.toast.theme.dark", "Dark");
             });

@@ -238,7 +238,7 @@ namespace RvtMcp.Plugin
         [JsonProperty("toastOpacity")]
         public int? ToastOpacity { get; set; }
 
-        /// <summary>Toast glass appearance: "auto" (follows Revit theme), "light" or "dark".</summary>
+        /// <summary>Toast and Reports appearance: "light" (default) or "dark".</summary>
         [JsonProperty("toastTheme")]
         public string ToastTheme { get; set; }
 

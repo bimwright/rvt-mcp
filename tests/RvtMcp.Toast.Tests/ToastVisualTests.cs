@@ -146,7 +146,7 @@ internal static class ToastVisualTests
         Console.WriteLine("PASS: odometer digits widen gradually, only changed digits roll, and a roll continues on retarget");
     }
 
-    private const double ThumbnailRow = 126; // 6 gap + 120 frame
+    private const double ThumbnailRow = 162; // 6 gap + 156 frame
 
     /// <summary>Sample rendered frames, rather than timer ticks between WPF animation-clock updates.</summary>
     private static List<double> Sample(Func<double> read, Func<bool> done, int maxMilliseconds = 2000)
@@ -233,27 +233,36 @@ internal static class ToastVisualTests
             window.Show();
             Pump(50);
             var host = Field<Border>(window, "_thumbnailHost");
+            var imageFrame = Field<Border>(window, "_thumbnailImageFrame");
+            var backFrame = Field<Border>(window, "_thumbnailBackFrame");
             var image = Field<Image>(window, "_thumbnailImage");
+            if (host.Background != Brushes.Transparent)
+                throw new Exception("Thumbnail slot background must stay transparent so narrow/portrait captures never show dark side bars.");
             Size? frame = null;
             double? cardHeight = null;
             foreach (var path in new[] { wide, tall })
             {
                 window.Update(CaptureSnapshot(path));
                 window.UpdateLayout();
+                if (backFrame.Visibility != Visibility.Collapsed)
+                    throw new Exception("Resting thumbnail must collapse the back cross-fade frame.");
                 var centre = image.TranslatePoint(new Point(image.ActualWidth / 2, image.ActualHeight / 2), host);
                 if (Math.Abs(centre.X - host.ActualWidth / 2) > 0.6 || Math.Abs(centre.Y - host.ActualHeight / 2) > 0.6)
                     throw new Exception($"The capture must be centred on both axes: image centre {centre}, frame {host.ActualWidth}x{host.ActualHeight}.");
-                var padding = host.Padding.Left + host.BorderThickness.Left;
-                if (image.ActualWidth > host.ActualWidth - 2 * padding + 0.5 || image.ActualHeight > host.ActualHeight - 2 * padding + 0.5)
-                    throw new Exception("The capture must fit inside the frame.");
+                var border = imageFrame.BorderThickness.Left;
+                if (Math.Abs(imageFrame.ActualWidth - (image.ActualWidth + 2 * border)) > 0.6
+                    || Math.Abs(imageFrame.ActualHeight - (image.ActualHeight + 2 * border)) > 0.6)
+                    throw new Exception("The hairline border frame must hug the image tightly with zero side bars.");
+                if (imageFrame.ActualWidth > host.ActualWidth + 0.5 || imageFrame.ActualHeight > host.ActualHeight + 0.5)
+                    throw new Exception("The capture must fit inside the slot.");
                 // Letterboxed, not stretched: the wide one fills the width, the tall one the height.
-                var fillsWidth = Math.Abs(image.ActualWidth - (host.ActualWidth - 2 * padding)) < 0.6;
-                var fillsHeight = Math.Abs(image.ActualHeight - (host.ActualHeight - 2 * padding)) < 0.6;
+                var fillsWidth = Math.Abs(imageFrame.ActualWidth - host.ActualWidth) < 0.6;
+                var fillsHeight = Math.Abs(imageFrame.ActualHeight - host.ActualHeight) < 0.6;
                 if (path == wide ? !fillsWidth || fillsHeight : fillsWidth || !fillsHeight)
-                    throw new Exception("The capture must keep its aspect ratio inside the frame.");
+                    throw new Exception("The capture must keep its aspect ratio inside the slot.");
                 var size = new Size(host.ActualWidth, host.ActualHeight);
                 if (frame != null && (Math.Abs(frame.Value.Width - size.Width) > 0.1 || Math.Abs(frame.Value.Height - size.Height) > 0.1))
-                    throw new Exception("The frame must keep one size for every capture shape.");
+                    throw new Exception("The slot must keep one size for every capture shape.");
                 if (cardHeight != null && Math.Abs(cardHeight.Value - window.ActualHeight) > 0.1)
                     throw new Exception("The card must not change height between capture shapes.");
                 frame = size;
@@ -261,7 +270,7 @@ internal static class ToastVisualTests
             }
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: thumbnail is centred on both axes in one fixed frame, whatever the capture shape");
+        Console.WriteLine("PASS: thumbnail is centred with a tight hairline border over transparent glass, whatever the capture shape");
     }
 
     internal static void CheckThumbnailMotion()
@@ -277,11 +286,14 @@ internal static class ToastVisualTests
             Pump(350);
             var row = Field<Border>(window, "_thumbnailRow");
             var host = Field<Border>(window, "_thumbnailHost");
+            var frontFrame = Field<Border>(window, "_thumbnailImageFrame");
+            var backFrame = Field<Border>(window, "_thumbnailBackFrame");
             var front = Field<Image>(window, "_thumbnailImage");
             var back = Field<Image>(window, "_thumbnailBack");
             window.UpdateLayout();
             var closed = window.ActualHeight;
             bool Animated() => row.HasAnimatedProperties || host.HasAnimatedProperties
+                || frontFrame.HasAnimatedProperties || backFrame.HasAnimatedProperties
                 || front.HasAnimatedProperties || back.HasAnimatedProperties;
             double CardHeight() { window.UpdateLayout(); return window.ActualHeight; }
 
@@ -310,14 +322,14 @@ internal static class ToastVisualTests
                 if (back.Source != null)
                 {
                     backSeen = true;
-                    backFade.Add(back.Opacity);
+                    backFade.Add(backFrame.Opacity);
                 }
-                return front.Opacity;
+                return frontFrame.Opacity;
             }, () => !Animated());
             AssertGradual(incoming, 0, 1, "The new capture fading in");
             // Sampled only while the old capture is on screen, so the last sample is just short of 0.
             AssertGradual(backFade, 1, 0, "The old capture fading out", endTolerance: 0.25);
-            if (!backSeen || back.Source != null || front.Source == null || front.Opacity != 1)
+            if (!backSeen || back.Source != null || backFrame.Visibility != Visibility.Collapsed || front.Source == null || frontFrame.Opacity != 1)
                 throw new Exception("The cross-fade did not settle on the new capture.");
             if (drift > 0.5)
                 throw new Exception("Swapping captures resized the card.");
@@ -486,14 +498,15 @@ internal static class ToastVisualTests
 
             cursor = new Point(22, 10);
             RaisePointer(window, Mouse.MouseEnterEvent);
-            Pump(180);
+            WaitUntil(() => footer.Visibility == Visibility.Visible, 500);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Visible)
                 throw new Exception("Hover must reveal the wordmark when branding is enabled.");
 
             cursor = new Point(80, 80);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(420);
+            WaitUntil(() => footer.Visibility == Visibility.Collapsed && !window.HasExpandedRows
+                && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
             window.SetShowBranding(false);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle
@@ -510,7 +523,7 @@ internal static class ToastVisualTests
 
             cursor = new Point(90, 90);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(420);
+            WaitUntil(() => !window.HasExpandedRows && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
             window.SetShowBranding(true);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle || tool.Text != "Capture View"
@@ -1351,6 +1364,13 @@ internal static class ToastVisualTests
 
     private static T Field<T>(object owner, string name) => (T)owner.GetType()
         .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(owner);
+
+    private static void WaitUntil(Func<bool> condition, int maxMilliseconds)
+    {
+        var start = Environment.TickCount;
+        while (!condition() && unchecked(Environment.TickCount - start) < maxMilliseconds)
+            Pump(20);
+    }
 
     private static void Pump(int milliseconds)
     {

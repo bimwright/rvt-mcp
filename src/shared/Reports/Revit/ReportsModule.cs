@@ -23,17 +23,15 @@ namespace RvtMcp.Plugin.Reports.Revit
         private static ActiveDocumentTracker _tracker;
         private static ReportsViewModel _viewModel;
         private static ReportsWindow _window;
-        private static Func<bool> _hostDarkThemeProvider;
-        private static string _themePreference = PreferenceValues.ToastThemeAuto;
+        private static string _themePreference = PreferenceValues.DefaultToastTheme;
 
         /// <summary>Add-in startup: a valid API context for the ExternalEvent. Old reports are removed in the background.</summary>
-        internal static void Initialize(UIControlledApplication application, RvtMcpConfig config, Func<bool> hostDarkThemeProvider = null)
+        internal static void Initialize(UIControlledApplication application, RvtMcpConfig config)
         {
             try
             {
                 _application = application;
-                _hostDarkThemeProvider = hostDarkThemeProvider;
-                _themePreference = config?.ToastThemeOrDefault ?? PreferenceValues.ToastThemeAuto;
+                _themePreference = config?.ToastThemeOrDefault ?? PreferenceValues.DefaultToastTheme;
                 _runtime = new RevitReportsRuntime(Dispatcher.CurrentDispatcher);
                 _navigation = new NavigationEventHandler();
                 _tracker = new ActiveDocumentTracker(application, _runtime.SetActiveDocument);
@@ -48,7 +46,7 @@ namespace RvtMcp.Plugin.Reports.Revit
             }
         }
 
-        /// <summary>Updates the shared Appearance preference ("auto" | "light" | "dark") and re-themes an open window immediately.</summary>
+        /// <summary>Updates the shared Appearance preference ("light" | "dark") and re-themes an open window immediately.</summary>
         internal static void SetTheme(string theme)
         {
             _themePreference = PreferenceValues.ToastTheme(theme);
@@ -59,13 +57,7 @@ namespace RvtMcp.Plugin.Reports.Revit
             else window.Dispatcher.BeginInvoke(new Action(() => window.SetDarkTheme(isDark)));
         }
 
-        internal static bool ResolveIsDark()
-        {
-            if (string.Equals(_themePreference, PreferenceValues.ToastThemeDark, StringComparison.OrdinalIgnoreCase)) return true;
-            if (string.Equals(_themePreference, PreferenceValues.ToastThemeLight, StringComparison.OrdinalIgnoreCase)) return false;
-            try { return _hostDarkThemeProvider != null && _hostDarkThemeProvider(); }
-            catch { return false; }
-        }
+        internal static bool ResolveIsDark() => PreferenceValues.ResolveToastDark(_themePreference);
 
         /// <summary>Create the window on first use, then show, restore and activate it.</summary>
         /// <param name="app">Given by the ribbon command, so the active document is re-read in a valid API context.</param>
@@ -123,7 +115,6 @@ namespace RvtMcp.Plugin.Reports.Revit
             _navigation = null;
             _runtime = null;
             _application = null;
-            _hostDarkThemeProvider = null;
         }
 
         private static void OnViewActivated(object sender, ViewActivatedEventArgs e)

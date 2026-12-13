@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -32,12 +33,15 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly Func<ToastPositionOptions> _positionOptions;
         private readonly Action<ToastPositionOptions> _positionChanged;
         private readonly Func<Tuple<ToastBounds, ToastBounds>> _geometry;
+        private readonly Func<IReadOnlyList<ToastBounds>> _workAreas;
         private readonly Func<Point> _cursorPosition;
         private readonly Func<bool> _isPaused;
         private readonly Func<bool, bool> _setPaused;
         private double _compactHeight;
         private bool _growUp;
-        private ToastBounds? _dragWorkArea;
+        private IReadOnlyList<ToastBounds> _dragWorkAreas;
+        private IReadOnlyList<ToastBounds> _dragMonitorsPx;
+        private bool _renderDeferredDuringDrag;
 
         /// <param name="isFrameUsable">
         /// Returns whether the owner frame can display an activity card. The callback is
@@ -72,7 +76,8 @@ namespace RvtMcp.Plugin.Views.Toast
             Func<bool, bool> setPaused = null,
             Func<int> glassOpacity = null,
             Func<bool> darkTheme = null,
-            Action onOpenSettings = null)
+            Action onOpenSettings = null,
+            Func<IReadOnlyList<ToastBounds>> workAreas = null)
         {
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
@@ -87,6 +92,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _positionOptions = positionOptions ?? (() => new ToastPositionOptions());
             _positionChanged = positionChanged;
             _geometry = geometry;
+            _workAreas = workAreas;
             _cursorPosition = cursorPosition;
             _isPaused = isPaused;
             _setPaused = setPaused;
@@ -147,6 +153,17 @@ namespace RvtMcp.Plugin.Views.Toast
             EnsureDispatcher();
 
             var render = _aggregator.TakeRender();
+            if (_window != null && _window.IsDragging)
+            {
+                if (render.Phase == ActivityCardPhase.Visible && render.Card != null && _window.CardId == render.Card.CardId)
+                {
+                    ReconcileVisible(render.Card);
+                    return;
+                }
+                // Never destroy or park the window while the user is dragging it; reconcile on drag end.
+                _renderDeferredDuringDrag = true;
+                return;
+            }
             switch (render.Phase)
             {
                 case ActivityCardPhase.Visible:
@@ -176,9 +193,6 @@ namespace RvtMcp.Plugin.Views.Toast
 
             if (_aggregator.Tick(frameUsable))
                 Render();
-            // Follow live Revit theme changes when toastTheme is "auto".
-            if (_window != null)
-                _window.SetDarkTheme(_darkTheme());
             // Follow the owner when it moves or resizes, except while the user is dragging.
             if (_window != null && !_window.IsDragging && !_window.IsPositionAnimating)
                 PositionWindow(_window);
@@ -193,7 +207,9 @@ namespace RvtMcp.Plugin.Views.Toast
             EnsureDispatcher();
 
             _timer.Stop();
-            _dragWorkArea = null;
+            _dragWorkAreas = null;
+            _dragMonitorsPx = null;
+            _renderDeferredDuringDrag = false;
             var window = _window;
             _window = null; // Ignore the close callback from this forced close.
 
@@ -293,12 +309,15 @@ namespace RvtMcp.Plugin.Views.Toast
             window.SetGlassOpacity(_glassOpacity());
             var surface = (FrameworkElement)window.Content;
             surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            _compactHeight = surface.DesiredSize.Height;
+            _compactHeight = window.CompactHeight > 0 ? window.CompactHeight : surface.DesiredSize.Height;
             _growUp = _positionOptions().Bottom;
             window.PrepareExpansion = extra => PrepareExpansion(window, extra);
-            window.DragStarted = () => _dragWorkArea = GetGeometry().Item2;
+            window.DragStarted = () => OnDragStarted(window);
             window.ConstrainDrag = point => ConstrainDrag(window, point);
+            if (_geometry == null)
+                window.ConstrainDragPixels = (pointPx, pointerPx) => ConstrainDragPixels(window, pointPx, pointerPx);
             window.DragCompleted = point => SaveDrag(window, point);
+            window.DragEnded = () => OnDragEnded(window);
             window.SizeChanged += OnWindowSizeChanged;
             AttachOwner(window);
 
@@ -307,6 +326,8 @@ namespace RvtMcp.Plugin.Views.Toast
             PositionWindow(window);
             window.CapturePointerBaseline();
             window.Show();
+            if (_geometry == null)
+                PositionWindow(window);
             window.PlayEnterAnimation();
             EnsureTimer();
         }
@@ -357,7 +378,9 @@ namespace RvtMcp.Plugin.Views.Toast
                 return;
 
             window.SizeChanged -= OnWindowSizeChanged;
-            _dragWorkArea = null;
+            _dragWorkAreas = null;
+            _dragMonitorsPx = null;
+            _renderDeferredDuringDrag = false;
             _window = null;
             _aggregator.CardClosed(cardId);
             StopTimerIfNoWindow();
@@ -394,7 +417,9 @@ namespace RvtMcp.Plugin.Views.Toast
                 return;
 
             _window = null;
-            _dragWorkArea = null;
+            _dragWorkAreas = null;
+            _dragMonitorsPx = null;
+            _renderDeferredDuringDrag = false;
             window.SizeChanged -= OnWindowSizeChanged;
             try { window.CloseImmediate(); }
             catch { }
@@ -492,17 +517,27 @@ namespace RvtMcp.Plugin.Views.Toast
 
             var options = _positionOptions();
             window.SetPositionPreferences(options.DragEnabled, options.Right, _growUp);
+
+            if (_geometry == null && TryGetOwnerGeometryPx(out var ownerPx, out var ownerWorkPx, out var ownerDipPerPx))
+            {
+                PositionWindowPixels(window, options, ownerPx, ownerWorkPx, ownerDipPerPx, animate);
+                return;
+            }
+
             var geometry = GetGeometry();
             var width = WindowWidth(window);
             var height = WindowHeight(window);
             var basis = _compactHeight > 0 ? _compactHeight : height;
+            var workAreas = GetWorkAreasDip(geometry.Item2);
 
             // Anchor with the compact height so the fixed edge stays put while the card
             // grows; growing upward then lifts the top by the extra height. Non-finite
             // owner/DPI data is replaced by the work-area corner inside Clamp.
-            var anchor = ToastPlacement.Clamp(ToastPlacement.Anchor(geometry.Item1, width, basis, options), geometry.Item2);
+            var rawAnchor = ToastPlacement.Anchor(geometry.Item1, width, basis, options);
+            var targetWork = ToastPlacement.NearestWorkArea(rawAnchor, workAreas, geometry.Item2);
+            var anchor = ToastPlacement.Clamp(rawAnchor, targetWork);
             var bounds = ToastPlacement.Clamp(new ToastBounds(anchor.Left,
-                anchor.Top - (_growUp ? height - basis : 0), width, height), geometry.Item2);
+                anchor.Top - (_growUp ? height - basis : 0), width, height), targetWork);
 
             // Height may still be animating when a corner changes. Retarget the move
             // from its current position instead of cancelling it with a jump.
@@ -513,37 +548,279 @@ namespace RvtMcp.Plugin.Views.Toast
                 window.SetPosition(bounds.Top, bounds.Left);
         }
 
+        private void PositionWindowPixels(McpToastWindow window, ToastPositionOptions options,
+            ToastBounds ownerPx, ToastBounds ownerWorkPx, double ownerDipPerPx, bool animate)
+        {
+            var ownerPxPerDip = ownerDipPerPx > 0 ? 1.0 / ownerDipPerPx : 1.0;
+            var winPxPerDip = GetWindowPxPerDip(window, ownerPxPerDip);
+            double widthPx, heightPx;
+            if (window.TryGetWindowDeviceRect(out _, out var liveSizePx))
+            {
+                widthPx = liveSizePx.Width;
+                heightPx = liveSizePx.Height;
+            }
+            else
+            {
+                widthPx = WindowWidth(window) * winPxPerDip;
+                heightPx = WindowHeight(window) * winPxPerDip;
+            }
+            var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
+            var basisPx = basisDip * winPxPerDip;
+
+            var rawAnchorPx = AnchorPx(ownerPx, widthPx, basisPx, ownerPxPerDip, options);
+            var allMonitorsPx = GetAllMonitorWorkAreasPx();
+            var destWorkPx = ToastPlacement.NearestWorkArea(rawAnchorPx, allMonitorsPx, ownerWorkPx);
+            var anchorPx = ToastPlacement.Clamp(rawAnchorPx, destWorkPx);
+            var boundsPx = ToastPlacement.Clamp(new ToastBounds(anchorPx.Left,
+                anchorPx.Top - (_growUp ? heightPx - basisPx : 0), widthPx, heightPx), destWorkPx);
+
+            if ((animate || window.IsPositionAnimating) && window.IsVisible)
+            {
+                var source = PresentationSource.FromVisual(window);
+                if (source?.CompositionTarget != null)
+                {
+                    var dip = source.CompositionTarget.TransformFromDevice.Transform(new Point(boundsPx.Left, boundsPx.Top));
+                    window.MoveTo(dip.Y, dip.X);
+                    return;
+                }
+            }
+
+            if (window.IsVisible)
+            {
+                window.SetPositionPixels((int)Math.Round(boundsPx.Left), (int)Math.Round(boundsPx.Top));
+            }
+            else
+            {
+                var targetLeft = boundsPx.Left * ownerDipPerPx;
+                var targetTop = boundsPx.Top * ownerDipPerPx;
+                if (!IsFinite(window.Top) || !IsFinite(window.Left)
+                    || Math.Abs(window.Top - targetTop) > .1 || Math.Abs(window.Left - targetLeft) > .1)
+                    window.SetPosition(targetTop, targetLeft);
+            }
+        }
+
+        private static ToastBounds AnchorPx(ToastBounds ownerPx, double widthPx, double heightPx,
+            double ownerPxPerDip, ToastPositionOptions options)
+        {
+            var marginPx = ToastPlacement.Margin * ownerPxPerDip;
+            var clearancePx = ToastPlacement.RibbonClearance * ownerPxPerDip;
+            var left = options.Right ? ownerPx.Right - marginPx - widthPx : ownerPx.Left + marginPx;
+            var top = options.Bottom ? ownerPx.Bottom - marginPx - heightPx : ownerPx.Top + marginPx + clearancePx;
+            if (options.DragEnabled && options.HasOffset)
+            {
+                left += options.OffsetX.Value * ownerPxPerDip;
+                top += options.OffsetY.Value * ownerPxPerDip;
+            }
+            return new ToastBounds(left, top, widthPx, heightPx);
+        }
+
         private void PrepareExpansion(McpToastWindow window, double extra)
         {
             if (!ReferenceEquals(window, _window) || window.IsDragging || window.HasExpandedRows)
                 return;
+            if (_geometry == null && window.TryGetWindowDeviceRect(out var topLeftPx, out var sizePx)
+                && TryGetOwnerGeometryPx(out _, out var ownerWorkPx, out var ownerDipPerPx))
+            {
+                var winPxPerDip = GetWindowPxPerDip(window, ownerDipPerPx > 0 ? 1.0 / ownerDipPerPx : 1.0);
+                var currentPx = new ToastBounds(topLeftPx.X, topLeftPx.Y, sizePx.Width, sizePx.Height);
+                var destWorkPx = ToastPlacement.NearestWorkArea(currentPx, GetAllMonitorWorkAreasPx(), ownerWorkPx);
+                _growUp = ToastPlacement.GrowUp(currentPx, destWorkPx, extra * winPxPerDip, _positionOptions().Bottom);
+                PositionWindow(window);
+                return;
+            }
             var geometry = GetGeometry();
             var current = new ToastBounds(window.Left, window.Top, WindowWidth(window), WindowHeight(window));
-            _growUp = ToastPlacement.GrowUp(current, geometry.Item2, extra, _positionOptions().Bottom);
+            var work = ToastPlacement.NearestWorkArea(current, GetWorkAreasDip(geometry.Item2), geometry.Item2);
+            _growUp = ToastPlacement.GrowUp(current, work, extra, _positionOptions().Bottom);
             PositionWindow(window);
+        }
+
+        private void OnDragStarted(McpToastWindow window)
+        {
+            if (!ReferenceEquals(window, _window))
+                return;
+            if (_geometry == null)
+                _dragMonitorsPx = GetAllMonitorWorkAreasPx();
+            else
+                _dragWorkAreas = GetWorkAreasDip(GetGeometry().Item2);
+        }
+
+        private void OnDragEnded(McpToastWindow window)
+        {
+            _dragWorkAreas = null;
+            _dragMonitorsPx = null;
+            if (_renderDeferredDuringDrag && ReferenceEquals(_window, window))
+            {
+                _renderDeferredDuringDrag = false;
+                Render();
+            }
         }
 
         private Point ConstrainDrag(McpToastWindow window, Point point)
         {
-            var work = _dragWorkArea ?? GetGeometry().Item2;
-            var bounds = ToastPlacement.Clamp(new ToastBounds(point.X, point.Y, WindowWidth(window), WindowHeight(window)), work);
+            var workAreas = _dragWorkAreas ?? GetWorkAreasDip(GetGeometry().Item2);
+            var fallback = workAreas.Count > 0 ? workAreas[0] : GetGeometry().Item2;
+            var bounds = ToastPlacement.ClampToMonitors(
+                new ToastBounds(point.X, point.Y, WindowWidth(window), WindowHeight(window)),
+                workAreas, fallback);
+            return new Point(bounds.Left, bounds.Top);
+        }
+
+        private Point ConstrainDragPixels(McpToastWindow window, Point pointPx, Point pointerPx)
+        {
+            var monitors = _dragMonitorsPx ?? GetAllMonitorWorkAreasPx();
+            var fallback = monitors.Count > 0 ? monitors[0] : PrimaryWorkAreaPx();
+            double widthPx, heightPx;
+            if (window.TryGetWindowDeviceRect(out _, out var sizePx))
+            {
+                widthPx = sizePx.Width;
+                heightPx = sizePx.Height;
+            }
+            else
+            {
+                var scale = GetWindowPxPerDip(window, 1.0);
+                widthPx = WindowWidth(window) * scale;
+                heightPx = WindowHeight(window) * scale;
+            }
+            var bounds = ToastPlacement.ClampToMonitors(
+                new ToastBounds(pointPx.X, pointPx.Y, widthPx, heightPx),
+                monitors, fallback, pointerPx.X, pointerPx.Y);
             return new Point(bounds.Left, bounds.Top);
         }
 
         private void SaveDrag(McpToastWindow window, Point point)
         {
-            _dragWorkArea = null;
+            _dragWorkAreas = null;
+            _dragMonitorsPx = null;
             if (!ReferenceEquals(window, _window))
                 return;
             var options = _positionOptions();
-            // Dragging collapses details; thumbnail/branding may still occupy space.
-            _compactHeight = WindowHeight(window);
             _growUp = options.Bottom;
-            var anchor = ToastPlacement.Anchor(GetGeometry().Item1, WindowWidth(window), _compactHeight,
+
+            if (_geometry == null && window.TryGetWindowDeviceRect(out var winTopLeftPx, out var winSizePx)
+                && TryGetOwnerGeometryPx(out var ownerPx, out _, out var ownerDipPerPx))
+            {
+                var ownerPxPerDip = ownerDipPerPx > 0 ? 1.0 / ownerDipPerPx : 1.0;
+                var winPxPerDip = GetWindowPxPerDip(window, ownerPxPerDip);
+                var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
+                var basisPx = basisDip * winPxPerDip;
+                var anchorPx = AnchorPx(ownerPx, winSizePx.Width, basisPx, ownerPxPerDip,
+                    new ToastPositionOptions(options.Right, options.Bottom));
+                var offsetX = (winTopLeftPx.X - anchorPx.Left) * ownerDipPerPx;
+                var offsetY = (winTopLeftPx.Y + (_growUp ? winSizePx.Height - basisPx : 0) - anchorPx.Top) * ownerDipPerPx;
+                _positionChanged?.Invoke(options.WithOffset(offsetX, offsetY));
+                PositionWindow(window);
+                return;
+            }
+
+            var width = WindowWidth(window);
+            var height = WindowHeight(window);
+            var basis = _compactHeight > 0 ? _compactHeight : height;
+            var anchor = ToastPlacement.Anchor(GetGeometry().Item1, width, basis,
                 new ToastPositionOptions(options.Right, options.Bottom));
-            _positionChanged?.Invoke(options.WithOffset(point.X - anchor.Left, point.Y - anchor.Top));
+            var dy = point.Y + (_growUp ? height - basis : 0) - anchor.Top;
+            _positionChanged?.Invoke(options.WithOffset(point.X - anchor.Left, dy));
             PositionWindow(window);
         }
+
+        private IReadOnlyList<ToastBounds> GetWorkAreasDip(ToastBounds fallback)
+        {
+            var custom = _workAreas?.Invoke();
+            if (custom != null && custom.Count > 0)
+                return custom;
+            if (_geometry != null)
+                return new[] { fallback };
+
+            var monitorsPx = GetAllMonitorWorkAreasPx();
+            if (monitorsPx.Count == 0)
+                return new[] { fallback };
+            var scale = 1.0;
+            var owner = GetValidOwnerHandle();
+            if (owner != IntPtr.Zero)
+                GetOwnerDpiScale(owner, out scale, out _);
+            else if (_window != null)
+            {
+                var pxPerDip = GetWindowPxPerDip(_window, 1.0);
+                if (pxPerDip > 0) scale = 1.0 / pxPerDip;
+            }
+            var result = new List<ToastBounds>(monitorsPx.Count);
+            for (var i = 0; i < monitorsPx.Count; i++)
+            {
+                var m = monitorsPx[i];
+                result.Add(new ToastBounds(m.Left * scale, m.Top * scale, m.Width * scale, m.Height * scale));
+            }
+            return result;
+        }
+
+        private bool TryGetOwnerGeometryPx(out ToastBounds ownerPx, out ToastBounds ownerWorkPx, out double ownerDipPerPx)
+        {
+            ownerPx = default(ToastBounds);
+            ownerWorkPx = default(ToastBounds);
+            ownerDipPerPx = 1.0;
+            var owner = GetValidOwnerHandle();
+            if (owner == IntPtr.Zero || !GetWindowRect(owner, out var rect))
+                return false;
+            var w = rect.Right - rect.Left;
+            var h = rect.Bottom - rect.Top;
+            if (w <= 0 || h <= 0)
+                return false;
+            GetOwnerDpiScale(owner, out ownerDipPerPx, out _);
+            ownerPx = new ToastBounds(rect.Left, rect.Top, w, h);
+            var monitor = MonitorFromWindow(owner, 2);
+            var info = new MONITORINFO { Size = Marshal.SizeOf(typeof(MONITORINFO)) };
+            if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+                ownerWorkPx = new ToastBounds(info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
+            else
+                ownerWorkPx = PrimaryWorkAreaPx();
+            return true;
+        }
+
+        private static double GetWindowPxPerDip(McpToastWindow window, double fallback)
+        {
+            try
+            {
+                var source = window != null ? PresentationSource.FromVisual(window) : null;
+                if (source?.CompositionTarget != null && source.CompositionTarget.TransformToDevice.M11 > 0)
+                    return source.CompositionTarget.TransformToDevice.M11;
+            }
+            catch { }
+            return fallback > 0 ? fallback : 1.0;
+        }
+
+        private static IReadOnlyList<ToastBounds> GetAllMonitorWorkAreasPx()
+        {
+            var list = new List<ToastBounds>();
+            try
+            {
+                EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMonitor, IntPtr hdc, ref RECT lprc, IntPtr data) =>
+                {
+                    var info = new MONITORINFO { Size = Marshal.SizeOf(typeof(MONITORINFO)) };
+                    if (GetMonitorInfo(hMonitor, ref info))
+                    {
+                        var w = info.Work.Right - info.Work.Left;
+                        var h = info.Work.Bottom - info.Work.Top;
+                        if (w > 0 && h > 0)
+                            list.Add(new ToastBounds(info.Work.Left, info.Work.Top, w, h));
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            if (list.Count == 0)
+                list.Add(PrimaryWorkAreaPx());
+            return list;
+        }
+
+        private static ToastBounds PrimaryWorkAreaPx()
+        {
+            var work = SystemParameters.WorkArea;
+            return new ToastBounds(work.Left, work.Top, work.Width, work.Height);
+        }
+
+        private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct MONITORINFO

@@ -18,7 +18,7 @@ namespace RvtMcp.Plugin.Views.Settings
         bool ShowBranding { get; set; }
         /// <summary>Frosted glass background opacity (70-100%, step 2). Previews live while dragging; saved once on commit.</summary>
         int ToastOpacity { get; set; }
-        /// <summary>Toast glass appearance: "auto" (follow Revit), "light", or "dark". Applies and saves immediately with live preview.</summary>
+        /// <summary>Toast and Reports glass appearance: "light" (default) or "dark". Applies and saves immediately with live preview.</summary>
         string ToastTheme { get; set; }
         /// <summary>Pause activity toasts in every Revit until local midnight. Applied and saved immediately.</summary>
         bool ToastSnoozed { get; set; }
