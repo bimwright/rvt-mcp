@@ -35,6 +35,7 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 Changes queued since `v2.5.3`.
 
 - Catalog counts: `--toolsets all` **260**, adaptive bake **263**, and bare defaults **66**.
+- **Behaviour change:** `revit_create_mep_fitting` now advertises `destructiveHint=true`: it connects the existing pipes or ducts it joins and may trim or extend them. Tools that delete or overwrite existing data are marked destructive even when Revit Undo can restore them; `revit_send_code_to_revit` still carries no annotations, which MCP clients treat as destructive. MCP clients may ask for confirmation more often.
 
 ### Installer
 
