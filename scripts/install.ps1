@@ -890,6 +890,7 @@ function Get-McpEntryText([string]$EntryKind, [string]$Exe) {
 }
 
 # Next index in $Text that is not whitespace or a // / /* */ comment.
+# Never past $Text.Length, so callers can Substring the span they get.
 function Skip-JsonSpace([string]$Text, [int]$i) {
     while ($i -lt $Text.Length) {
         $c = $Text[$i]
@@ -901,7 +902,8 @@ function Skip-JsonSpace([string]$Text, [int]$i) {
         if ($c -eq '/' -and $i + 1 -lt $Text.Length -and $Text[$i + 1] -eq '*') {
             $i += 2
             while ($i + 1 -lt $Text.Length -and -not ($Text[$i] -eq '*' -and $Text[$i + 1] -eq '/')) { $i++ }
-            $i += 2
+            # An unterminated /* runs to the end of the text.
+            $i = [Math]::Min($i + 2, $Text.Length)
             continue
         }
         break
@@ -1410,16 +1412,18 @@ function Remove-CliClientEntry {
         }
     }
     $after = Get-RvtClientEntry $Spec
+    $fileStatus = $null
     if ($after.HasEntry -and $after.Path) {
-        if ($after.Path -match '(?i)\.toml$') { $null = Remove-TomlMcpTable -Path $after.Path }
-        else { $null = Set-McpConfigEntry -Path $after.Path -RootKey $Spec.RootKey -EntryKind $Spec.EntryKind -Remove }
+        if ($after.Path -match '(?i)\.toml$') { $fileStatus = Remove-TomlMcpTable -Path $after.Path }
+        else { $fileStatus = Set-McpConfigEntry -Path $after.Path -RootKey $Spec.RootKey -EntryKind $Spec.EntryKind -Remove }
         $after = Get-RvtClientEntry $Spec
     }
     if ($after.HasEntry -eq $false) {
         $Report.Add("$($Spec.Name): removed")
         Add-BwClientResult $Spec.Name 'removed' $after.Path $null
     } else {
-        $reason = if ($Cli) { "$($Spec.Cli) mcp remove left the rvt-mcp entry in place" } else { "$($Spec.Cli) CLI not on PATH and the entry could not be removed from the file" }
+        $reason = if ($null -eq $after.HasEntry -or $fileStatus -eq 'skipped') { 'config file could not be read; cannot confirm the rvt-mcp entry is removed' }
+            elseif ($Cli) { "$($Spec.Cli) mcp remove left the rvt-mcp entry in place" } else { "$($Spec.Cli) CLI not on PATH and the entry could not be removed from the file" }
         $Report.Add("$($Spec.Name): failed - $reason")
         Add-BwClientResult $Spec.Name 'failed' $after.Path $reason
     }
@@ -1533,7 +1537,12 @@ function Invoke-McpClientWiring {
                     }
                     $status = Set-McpConfigEntry -Path $path -RootKey $spec.RootKey -EntryKind $spec.EntryKind -Exe $Exe -Remove:($Mode -eq 'Remove')
                     $report.Add("$($spec.Name): $status -> $path")
-                    Add-BwClientResult $spec.Name (ConvertTo-BwClientAction $status) $path $(if ($status -eq 'custom') { 'custom entry left unchanged' } elseif ($status -eq 'skipped') { 'config is not valid JSON' } else { $null })
+                    if ($Mode -eq 'Remove' -and $status -eq 'skipped' -and -not $WhatIfPreference) {
+                        # IC-CLI-07: an unreadable config cannot confirm the entry is gone.
+                        Add-BwClientResult $spec.Name 'failed' $path 'config file could not be read; cannot confirm the rvt-mcp entry is removed'
+                    } else {
+                        Add-BwClientResult $spec.Name (ConvertTo-BwClientAction $status) $path $(if ($status -eq 'custom') { 'custom entry left unchanged' } elseif ($status -eq 'skipped') { 'config is not valid JSON' } else { $null })
+                    }
                     # Some apps (Claude Desktop) persist their config from
                     # memory on quit - an edit made while the app runs can be
                     # overwritten. Surface it instead of silently losing the entry.
@@ -2092,7 +2101,8 @@ function Get-RvtClientStates([string]$Exe) {
         if (-not $detected -and -not $entry.HasEntry) { continue }
         $points = if ($entry.HasEntry -and $entry.Command) { Test-SamePath $entry.Command $Exe } elseif ($entry.HasEntry) { $false } else { $null }
         [ordered]@{ id = $spec.Name; detected = $detected; has_entry = $entry.HasEntry; points_to_current = $points
-            command = $entry.Command; action = 'skipped'; scope = 'user'; path = $entry.Path; reason = 'not requested' }
+            command = $entry.Command; action = 'skipped'; scope = 'user'; path = $entry.Path
+            reason = $(if ($entry.UnreadableReason) { $entry.UnreadableReason } else { 'not requested' }) }
     }
 }
 
@@ -2576,8 +2586,10 @@ if ($script:bwResult) {
     }
     if (-not $clientRequested) { foreach ($state in $states) { Add-BwResultItem 'clients' $state } }
     elseif ($Uninstall) {
-        $left = @($states | Where-Object { $_.has_entry })
-        if ($left.Count) { Add-BwNextStep 'UNCONFIGURE_CLIENT' ("These clients still have an rvt-mcp entry: {0}" -f (($left | ForEach-Object { $_.id }) -join ', ')) }
+        # IC-CLI-07: a failed client (for example one whose config could not be read) may still have its entry.
+        $left = @(@($states | Where-Object { $_.has_entry } | ForEach-Object { $_.id }) +
+            @($script:bwResult.clients | Where-Object { $_.action -eq 'failed' } | ForEach-Object { $_.id }) | Select-Object -Unique)
+        if ($left.Count) { Add-BwNextStep 'UNCONFIGURE_CLIENT' ("These clients still have an rvt-mcp entry, or their config could not be read: {0}" -f ($left -join ', ')) }
     }
     if (@($script:bwResult.clients | Where-Object { $_.action -eq 'failed' }).Count -or
         @($script:bwResult.plugins | Where-Object { $_.action -eq 'failed' }).Count -or

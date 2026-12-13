@@ -665,6 +665,136 @@ try {
         Assert (-not (Test-Path -LiteralPath $old.Dir)) '0.5.0 was kept because of 0.5.01 prefix'
         Assert (-not (Has-Warning $prune 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Prune'
     }
+    Test 'IC-LAY-04 Inspect reads /*, */, // and # inside JSON and TOML strings as data' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        # Launchers whose args name the old copy: the copy is linked only when
+        # the args after a comment marker inside a string are read.
+        $jsonCommand = 'C:/tools/*cache/run//wrapper.exe'
+        $jsonc = "{`n  /* real block comment */`n  `"mcpServers`": {`n    `"$($Product.Id)`": {`n      // real line comment`n      `"command`": `"$jsonCommand`",`n      `"args`": [`"--url=http://x/*/y`", `"$($old.Exe.Replace('\', '/'))`"]`n    }`n  }`n}`n"
+        Write-Text $script:cursor $jsonc
+        $tomlCommand = 'C:\tools\wrapper#1.exe'
+        Write-Text (Join-Path $env:CODEX_HOME 'config.toml') ("[mcp_servers.$($Product.Id)] # real comment`ncommand = `"$($tomlCommand.Replace('\', '\\'))`" # real comment`nargs = [`"--tag=#x`", '$($old.Exe)'] # real comment`n")
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $cursorClient = Get-ClientResult $inspect 'cursor'
+        Assert ($cursorClient.command -ceq $jsonCommand) "JSON command not read exactly: $($cursorClient | ConvertTo-Json -Compress)"
+        $codexClient = Get-ClientResult $inspect 'codex'
+        Assert ($codexClient.command -ceq $tomlCommand) "TOML command not read exactly: $($codexClient | ConvertTo-Json -Compress)"
+        $copy = Get-OldCopy $inspect $old.Dir
+        Assert ($copy -and @($copy.referenced_by) -contains 'cursor' -and @($copy.referenced_by) -contains 'codex') "Args after a comment marker were not read: $($inspect.Raw)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) "Unexpected CLIENT_REFERENCE_UNKNOWN: $($inspect.Raw)"
+    }
+    Test 'IC-LAY-04 Prune and Inspect keep old copies and warn when an unterminated /* opens an entry value' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        # Not valid JSONC: the block comment never closes.
+        $cfgText = '{ "mcpServers": { "' + $Product.Id + '": /* "C:/tools/*cache" { "command": "' + $old.Exe.Replace('\', '\\') + '" } } }'
+        Write-Text $script:cursor $cfgText
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect did not keep old copy on an unreadable entry: $($inspect.Raw)"
+        $inspectWarns = @($inspect.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($inspectWarns.Count -eq 1 -and $inspectWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Inspect: $($inspect.Raw)"
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy was deleted despite an unreadable entry'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+        $pruneWarns = @($prune.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($pruneWarns.Count -eq 1 -and $pruneWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Prune: $($prune.Raw)"
+        Assert ([IO.File]::ReadAllText($script:cursor) -ceq $cfgText) 'Cursor config changed without -Client'
+    }
+    Test 'IC-LAY-04 Prune and Inspect keep old copies and warn when a single-quoted /* value breaks an OpenCode entry' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        # Not valid JSON: the single-quoted value leaves /* outside any string.
+        $opencode = Join-Path $env:USERPROFILE '.config\opencode\opencode.json'
+        $cfgText = '{ "mcp": { "' + $Product.Id + '": { "type": "local", "command": ["' + $old.Exe.Replace('\', '\\') + '", ''C:/tools/*cache''], "enabled": true } } }'
+        Write-Text $opencode $cfgText
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'opencode') "Inspect did not keep old copy on an unreadable entry: $($inspect.Raw)"
+        $inspectWarns = @($inspect.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($inspectWarns.Count -eq 1 -and $inspectWarns[0].message -match '^opencode:') "Expected one opencode CLIENT_REFERENCE_UNKNOWN warning on Inspect: $($inspect.Raw)"
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy was deleted despite an unreadable entry'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'opencode') "Prune result disagrees with Inspect: $($prune.Raw)"
+        $pruneWarns = @($prune.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($pruneWarns.Count -eq 1 -and $pruneWarns[0].message -match '^opencode:') "Expected one opencode CLIENT_REFERENCE_UNKNOWN warning on Prune: $($prune.Raw)"
+        Assert ([IO.File]::ReadAllText($opencode) -ceq $cfgText) 'OpenCode config changed without -Client'
+    }
+    Test 'IC-INS-01 Inspect reports a client config it cannot read as has_entry null with the reason' {
+        New-Case
+        $broken = '{ "mcpServers": { "other": { "command": "keep" } '
+        Write-Text $script:cursor $broken
+        $before = Get-Tree
+        $run = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $run 0 'ok'
+        $cursorClient = Get-ClientResult $run 'cursor'
+        Assert ($cursorClient -and $cursorClient.detected -eq $true -and $null -eq $cursorClient.has_entry -and $cursorClient.reason -match 'not valid JSON') "Broken config not reported with has_entry null and a reason: $($cursorClient | ConvertTo-Json -Compress)"
+        Assert-SameTree $before 'Inspect changed the profile'
+    }
+    Test 'IC-UNI-01 install.ps1 -Uninstall is not stopped or failed by client configs it cannot read' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        # An unterminated /* inside the entry, and a truncated file with no entry.
+        $cursorText = '{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $script:serverExe.Replace('\', '\\') + '" /* open } } }'
+        Write-Text $script:cursor $cursorText
+        $gemini = Join-Path $env:USERPROFILE '.gemini\settings.json'
+        $geminiText = '{ "mcpServers": { "other": { "command": "keep" } '
+        Write-Text $gemini $geminiText
+        $run = Invoke-Setup 'install.ps1' @('-Uninstall')
+        Assert-Outcome $run 0 'ok'
+        Assert (@($run.Result.clients | Where-Object { $_.action -eq 'failed' }).Count -eq 0) "A client was reported failed: $($run.Raw)"
+        Assert (-not (Has-NextStep $run 'UNCONFIGURE_CLIENT')) 'UNCONFIGURE_CLIENT reported although -Uninstall keeps client entries'
+        Assert (-not (Test-Path -LiteralPath (Get-ProductPluginPath $year))) 'Plug-in still installed'
+        Assert (Test-Path -LiteralPath $script:serverExe) 'Server removed'
+        Assert ([IO.File]::ReadAllText($script:cursor) -ceq $cursorText) 'Cursor config changed'
+        Assert ([IO.File]::ReadAllText($gemini) -ceq $geminiText) 'Gemini config changed'
+    }
+    Test 'IC-CLI-07 IC-UNI-02 uninstall-all reports a client config it cannot read as failed, leaves it unchanged and removes the rest' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $entry = '"' + $Product.Id + '": { "command": "' + $script:serverExe.Replace('\', '\\') + '" }'
+        $gemini = Join-Path $env:USERPROFILE '.gemini\settings.json'
+        Write-Text $gemini ('{ "mcpServers": { "other": { "command": "keep" }, ' + $entry + ' } }')
+        $claudeJson = Join-Path $env:USERPROFILE '.claude.json'
+        Write-Text $claudeJson ('{ "mcpServers": { ' + $entry + ' } }')
+        $broken = '{ "mcpServers": { "other": { "command": "keep" } '
+        Write-Text $script:cursor $broken
+        $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+        Assert-Outcome $run 40 'partial'
+        $cursorClient = Get-ClientResult $run 'cursor'
+        Assert ($cursorClient.action -eq 'failed' -and $cursorClient.reason -match 'could not be read') "Unreadable cursor config not reported failed: $($cursorClient | ConvertTo-Json -Compress)"
+        Assert (Has-NextStep $run 'UNCONFIGURE_CLIENT') 'No UNCONFIGURE_CLIENT step'
+        Assert ([IO.File]::ReadAllText($script:cursor) -ceq $broken) 'Unreadable cursor config was written'
+        Assert (@(Get-ChildItem -LiteralPath (Split-Path -Parent $script:cursor) -Force -Filter 'mcp.json.bak*').Count -eq 0) 'Backup written beside the unreadable cursor config'
+        Assert (-not (Test-Path -LiteralPath $script:serverExe)) 'Server still installed'
+        Assert (-not (Test-Path -LiteralPath (Get-ProductPluginPath $year))) 'Plug-in still installed'
+        foreach ($id in 'gemini', 'claude') { Assert ((Get-ClientResult $run $id).action -eq 'removed') "$id entry not reported removed: $($run.Raw)" }
+        $geminiConfig = [IO.File]::ReadAllText($gemini) | ConvertFrom-Json
+        Assert (-not $geminiConfig.mcpServers.PSObject.Properties[$Product.Id] -and $geminiConfig.mcpServers.other.command -eq 'keep') 'gemini entry not removed'
+        Assert (-not ([IO.File]::ReadAllText($claudeJson) | ConvertFrom-Json).mcpServers.PSObject.Properties[$Product.Id]) 'claude entry not removed'
+    }
+    Test 'IC-CLI-07 uninstall-all reports an unreadable ~/.claude.json as failed when the claude CLI is missing' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $claudeJson = Join-Path $env:USERPROFILE '.claude.json'
+        $broken = '{ "projects": {}, "mcpServers": '
+        Write-Text $claudeJson $broken
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $script:serverExe.Replace('\', '\\') + '" } } }')
+        $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+        Assert-Outcome $run 40 'partial'
+        $claudeClient = Get-ClientResult $run 'claude'
+        Assert ($claudeClient.action -eq 'failed' -and $claudeClient.reason -match 'could not be read') "Unreadable ~/.claude.json not reported failed with its reason: $($claudeClient | ConvertTo-Json -Compress)"
+        Assert (Has-NextStep $run 'UNCONFIGURE_CLIENT') 'No UNCONFIGURE_CLIENT step'
+        Assert ([IO.File]::ReadAllText($claudeJson) -ceq $broken) 'Unreadable ~/.claude.json was written'
+        Assert (@(Get-ChildItem -LiteralPath $env:USERPROFILE -Force -Filter '.claude.json.bak*').Count -eq 0) 'Backup written beside the unreadable ~/.claude.json'
+        Assert ((Get-ClientResult $run 'cursor').action -eq 'removed') "cursor entry not reported removed: $($run.Raw)"
+        Assert (-not (Test-Path -LiteralPath $script:serverExe)) 'Server still installed'
+    }
     Test 'IC-CLI-03 Repointing a client keeps an existing .bak byte-identical and writes a new backup beside it' {
         New-Case
         $old = New-OldServerCopy '0.5.0'
