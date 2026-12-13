@@ -421,46 +421,11 @@ function Move-ToRollback([string]$Path) {
     $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$backup;InPlace=$false})
 }
 
-# Live image path of a running process. Windows caches the launch path in
-# Process.Path (PEB), so a running server exe that was moved into a rollback
-# folder still reports its old path there; QueryFullProcessImageName returns
-# the current on-disk path.
+# Live image path of a running process: a running server exe that was moved
+# into a rollback folder still reports its old launch path in Process.Path.
+# The lookup lives in install-contract.ps1 (Get-BwProcessImagePath).
 function Get-RvtProcessImagePath($Process) {
-    if ($Process -is [Diagnostics.Process]) {
-        if (-not ('RvtInstallerNative' -as [type]) -and -not $script:rvtNativePathFailed) {
-            try {
-                Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class RvtInstallerNative {
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool CloseHandle(IntPtr hObject);
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
-    public static string GetProcessPath(int pid) {
-        IntPtr h = OpenProcess(0x1000u, false, pid);
-        if (h == IntPtr.Zero) return null;
-        try {
-            var sb = new StringBuilder(2048);
-            int sz = sb.Capacity;
-            return QueryFullProcessImageName(h, 0, sb, ref sz) ? sb.ToString() : null;
-        } finally { CloseHandle(h); }
-    }
-}
-"@
-            } catch { $script:rvtNativePathFailed = $true }
-        }
-        if ('RvtInstallerNative' -as [type]) {
-            try {
-                $live = [RvtInstallerNative]::GetProcessPath($Process.Id)
-                if ($live) { return $live }
-            } catch { }
-        }
-    }
-    try { return $Process.Path } catch { return $null }
+    Get-BwProcessImagePath $Process
 }
 
 function Test-RvtExecutableRunning([string]$Path) {
