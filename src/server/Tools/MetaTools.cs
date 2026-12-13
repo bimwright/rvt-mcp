@@ -94,6 +94,16 @@ namespace RvtMcp.Server
             };
         }
 
+        /// <summary>FC-TGT-01: a failed verification put back the state from before the switch.</summary>
+        private static string SelectionUnchanged(BindingSnapshot before)
+        {
+            var record = before.Record;
+            if (before.State != BindingState.Bound || record == null)
+                return $"The selection is unchanged: no Revit instance is selected (selector {before.Selector.Canonical}).";
+            return $"The selection is unchanged: this session still uses {record.TargetId}" +
+                (string.IsNullOrEmpty(record.DocumentId) ? "." : $" with confirmed document {record.DocumentId}.");
+        }
+
         /// <summary>§6.10 rvt envelope around a target payload: {success:false, error:"CODE: …", target:{…}}.</summary>
         internal static JObject TargetEnvelope(TargetPayload payload, JObject operation = null, bool? discoveryEmpty = null)
         {
@@ -311,9 +321,12 @@ namespace RvtMcp.Server
                     if (!verified)
                     {
                         var activeDocument = stamp?.Value<string>("document_id");
-                        verification["verifyError"] = probe["error"] ?? (expectedDocument != null && !string.IsNullOrEmpty(activeDocument) && activeDocument != expectedDocument
+                        var verifyError = probe["error"] ?? (expectedDocument != null && !string.IsNullOrEmpty(activeDocument) && activeDocument != expectedDocument
                             ? $"DOCUMENT_CHANGED: the active document {stamp.Value<string>("document_title")} ({activeDocument}) does not match the confirmed or expected document {expectedDocument}. Review it and provide expectedDocumentId or rebind=true to confirm a different document. No model write was sent."
                             : "DOCUMENT_UNCONFIRMED: the selected instance's active document could not be verified. Open the intended model and call revit_switch_target(verify=true) again.");
+                        verification["verifyError"] = restored && verifyError.Type == JTokenType.String
+                            ? verifyError.Value<string>() + " " + SelectionUnchanged(snapBefore)
+                            : verifyError;
                         SafetyResponseMetadata.Attach(verification, probe);
                     }
                     // The probe is a real Revit call: what it reports once (dialogs the user handled,
@@ -334,12 +347,12 @@ namespace RvtMcp.Server
                         binding = BindingJson(RevitTargetBinding.Snapshot(), live),
                         verified = false,
                         restored_previous = restored,
-                        verifyError = verifyEx.Message,
+                        verifyError = restored ? verifyEx.Message + " " + SelectionUnchanged(snapBefore) : verifyEx.Message,
                         verify_target = (verifyEx as TargetException)?.Payload is { } vp
                             ? MetaTools.TargetEnvelope(vp)["target"] : null,
                         previousTarget,
                         newTarget,
-                        note = restored ? "Verification failed; the previous live binding was restored."
+                        note = restored ? "Verification failed. " + SelectionUnchanged(snapBefore)
                             : "Verification failed; the current binding is reported above. Writes require a confirmed document."
                     });
                     if (verifyEx is TargetException targetEx && targetEx.Operation != null)

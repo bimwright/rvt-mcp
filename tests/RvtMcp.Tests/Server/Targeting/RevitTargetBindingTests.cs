@@ -242,6 +242,34 @@ namespace RvtMcp.Tests
             Assert.False(RevitTargetBinding.Binding.CanSend(provisional, live, out _));
         }
 
+        // FC-TGT-01: with nothing selected, a failed verification selects nothing. A call still
+        // pinned to the provisional generation is not sent, and the next first binding neither
+        // reuses that generation nor stops a call that arrived with nothing selected from adopting it.
+        [Fact]
+        public void Failed_verification_from_no_selection_returns_to_none_and_never_reissues_the_provisional_generation()
+        {
+            var onlyB = new[] { Candidate(PidB, 2024, StartB, "Revit B") };
+            var before = RevitTargetBinding.Snapshot();
+            Assert.Equal(BindingState.None, before.State);
+            var provisional = RevitTargetBinding.Switch(TargetSelector.ForPid(PidB), onlyB).Current.Generation;
+
+            Assert.True(RevitTargetBinding.Binding.RestoreAfterFailedVerification(before, provisional));
+
+            Assert.Equal(before, RevitTargetBinding.Snapshot());
+            var stale = Assert.IsType<FailPlan>(RevitTargetBinding.Binding.PlanCall(provisional, onlyB));
+            Assert.Equal(TargetCode.TargetChanged, stale.Payload.Code);
+            Assert.False(stale.Payload.Sent);
+            var first = Assert.IsType<ConnectPlan>(RevitTargetBinding.Binding.PlanCall(0, onlyB));
+            Assert.Equal(PidB, first.FirstCandidate.Pid);
+            Assert.True(RevitTargetBinding.Binding.TryCommitFirst(0, first.FirstCandidate, out var generation, out _));
+            Assert.True(generation > provisional);
+            Assert.Equal(BindingKind.Implicit, RevitTargetBinding.Snapshot().Record.Kind);
+            Assert.False(RevitTargetBinding.Binding.CanSend(provisional, onlyB, out _));
+            Assert.IsType<FailPlan>(RevitTargetBinding.Binding.PlanCall(provisional, onlyB));
+            var adopted = Assert.IsType<ConnectPlan>(RevitTargetBinding.Binding.PlanCall(0, onlyB));
+            Assert.Equal(generation, adopted.EffectiveGeneration);
+        }
+
         [Fact]
         public void Selecting_the_same_process_requires_fresh_document_verification()
         {

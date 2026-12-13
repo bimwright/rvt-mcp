@@ -8,6 +8,7 @@ using Bimwright.Targeting;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RvtMcp.Plugin;
+using RvtMcp.Server;
 using Xunit;
 
 namespace RvtMcp.Tests
@@ -207,6 +208,193 @@ namespace RvtMcp.Tests
             Assert.Equal(requestsAtB, hostB?.Requests.Count ?? 0);
             Assert.Equal(connectionsAtB, hostB?.Connections ?? 0);
             AssertSameBinding(before, await CurrentTarget(rpc), "get_current_target after the write");
+        }
+
+        // B as a live instance whose verification fails the given way; null host when nothing listens.
+        private FakeTcpHost StartUnverifiableB(string failure)
+        {
+            FakeTcpHost hostB = null;
+            int portB;
+            if (failure == "unreachable")
+            {
+                var closed = new TcpListener(IPAddress.Loopback, 0);
+                closed.Start();
+                portB = ((IPEndPoint)closed.LocalEndpoint).Port;
+                closed.Stop();
+            }
+            else
+            {
+                hostB = new FakeTcpHost
+                {
+                    TargetStamp = Stamp(PidB, failure == "no_document" ? null : DocB),
+                    AnswerHandshake = failure != "handshake_timeout"
+                };
+                if (failure == "probe_timed_out")
+                    hostB.ResponseOverride = request => new JObject
+                    {
+                        ["id"] = request["id"], ["success"] = false, ["error"] = "REVIT_OPERATION_TIMED_OUT",
+                        ["_target"] = Stamp(PidB, DocB),
+                        ["_operation"] = new JObject
+                        {
+                            ["operationId"] = request["operation_id"], ["execution"] = "timed_out_running",
+                            ["outcome"] = "unknown", ["complete"] = false, ["mutationApplied"] = null
+                        }
+                    };
+                portB = hostB.Port;
+            }
+            _probe.Set(PidB, ProcessState.Running, StartB, "Revit B");
+            WritePerInstanceDescriptor(PidB, 2024, StartB, "tcp", portB, null, "tok-b");
+            if (failure == "older_plugin") RemoveCapability(PidB, "document_target_v1");
+            return hostB;
+        }
+
+        private static void AssertUnbound(JToken block, string selector, string where)
+        {
+            Assert.True(block.Value<string>("binding_state") == "none" && block.Value<string>("binding") == "none"
+                && block.Value<long>("generation") == 0 && block["bound_pid"].Type == JTokenType.Null
+                && block.Value<string>("selector") == selector,
+                where + ": expected no binding with selector " + selector + " but was " + BindingFields(block).ToString(Formatting.None));
+        }
+
+        // FC-TGT-01: with nothing selected, a switch to B whose verification fails selects nothing.
+        // The refusal keeps its code and says the selection is unchanged; the next call is refused
+        // as with no selection (two instances, auto selector) and reaches neither instance.
+        [Theory]
+        [InlineData("unreachable", "TARGET_UNAVAILABLE")]
+        [InlineData("handshake_timeout", "TARGET_BUSY")]
+        [InlineData("older_plugin", "PAIRING_REQUIRED")]
+        [InlineData("no_document", "DOCUMENT_UNCONFIRMED")]
+        [InlineData("probe_timed_out", "REVIT_OPERATION_TIMED_OUT")]
+        public async Task FC_TGT_01_failed_verification_from_no_selection_leaves_nothing_selected(string failure, string code)
+        {
+            using var hostA = StartConfirmableA();
+            using var hostB = StartUnverifiableB(failure);
+            await using var rpc = await ToolArgumentGuardTests.Harness.StartAsync(SwitchMcpConfig(), useGateway: true);
+            var before = await CurrentTarget(rpc);
+            AssertUnbound(before, "auto", "before the switch");
+
+            var result = await SwitchTo(rpc, PidB);
+
+            Assert.True(result.IsError, result.Text);
+            Assert.False(result.Data.Value<bool>("ok"));
+            Assert.False(result.Data.Value<bool>("verified"));
+            Assert.True(result.Data.Value<bool>("restored_previous"));
+            Assert.StartsWith(code, result.Data.Value<string>("verifyError"));
+            Assert.Contains("The selection is unchanged: no Revit instance is selected", result.Data.Value<string>("verifyError"));
+            AssertSameBinding(BindingFields(before), result.Data["binding"], "switch response binding");
+            AssertSameBinding(BindingFields(before), await CurrentTarget(rpc), "get_current_target after the failed switch");
+            var requestsAtB = hostB?.Requests.Count ?? 0;
+            var connectionsAtB = hostB?.Connections ?? 0;
+
+            var read = await rpc.CallAsync("revit_get_current_view_info", "{}");
+
+            Assert.True(read.IsError, read.Text);
+            Assert.StartsWith("AMBIGUOUS_TARGET:", read.Data.Value<string>("error"));
+            Assert.Empty(hostA.Requests);
+            Assert.Equal(requestsAtB, hostB?.Requests.Count ?? 0);
+            Assert.Equal(connectionsAtB, hostB?.Connections ?? 0);
+            AssertUnbound(await CurrentTarget(rpc), "auto", "get_current_target after the refused read");
+
+            // A later successful verification binds as usual.
+            var confirmed = await SwitchTo(rpc, PidA);
+            Assert.False(confirmed.IsError, confirmed.Text);
+            Assert.True(confirmed.Data.Value<bool>("verified"));
+            var write = await CreateLevel(rpc);
+            Assert.False(write.IsError, write.Text);
+            Assert.Equal(new[] { "get_current_view_info", "create_level" }, hostA.Commands);
+            Assert.Equal(DocA, hostA.Requests.Last().Value<string>("expected_document_id"));
+            Assert.Equal(requestsAtB, hostB?.Requests.Count ?? 0);
+        }
+
+        // FC-TGT-01: with A confirmed, a failed verification of B keeps A and says so, whether the
+        // probe answered (no_document) or never reached B (unreachable).
+        [Theory]
+        [InlineData("no_document", "DOCUMENT_UNCONFIRMED")]
+        [InlineData("unreachable", "TARGET_UNAVAILABLE")]
+        public async Task FC_TGT_01_failed_verification_of_B_says_A_stays_selected_with_its_document(string failure, string code)
+        {
+            using var hostA = StartConfirmableA();
+            using var hostB = StartUnverifiableB(failure);
+            await using var rpc = await ToolArgumentGuardTests.Harness.StartAsync(SwitchMcpConfig(), useGateway: true);
+            var before = await ConfirmA(rpc);
+
+            var result = await SwitchTo(rpc, PidB, rebind: true);
+
+            Assert.True(result.IsError, result.Text);
+            Assert.True(result.Data.Value<bool>("restored_previous"));
+            Assert.StartsWith(code, result.Data.Value<string>("verifyError"));
+            Assert.EndsWith($"The selection is unchanged: this session still uses revit-2024-{PidA} with confirmed document {DocA}.",
+                result.Data.Value<string>("verifyError"));
+            AssertSameBinding(before, await CurrentTarget(rpc), "get_current_target after the failed switch");
+        }
+
+        // FC-TGT-01: after a failed verification from no selection, the first call auto-binds again
+        // (implicit, unconfirmed: writes are refused before sending) under a new generation, and a
+        // later verification of the same instance confirms it.
+        [Fact]
+        public async Task FC_TGT_01_after_a_failed_verification_from_no_selection_the_first_call_auto_binds_as_before()
+        {
+            using var hostB = StartUnverifiableB("no_document");
+            await using var rpc = await ToolArgumentGuardTests.Harness.StartAsync(SwitchMcpConfig(), useGateway: true);
+            var before = BindingFields(await CurrentTarget(rpc));
+
+            var result = await SwitchTo(rpc, PidB);
+
+            Assert.True(result.IsError, result.Text);
+            Assert.StartsWith("DOCUMENT_UNCONFIRMED:", result.Data.Value<string>("verifyError"));
+            AssertSameBinding(before, await CurrentTarget(rpc), "get_current_target after the failed switch");
+
+            var read = await rpc.CallAsync("revit_get_current_view_info", "{}");
+
+            Assert.False(read.IsError, read.Text);
+            var current = await CurrentTarget(rpc);
+            Assert.Equal("implicit", current.Value<string>("binding"));
+            Assert.Equal(PidB, current.Value<int>("bound_pid"));
+            Assert.False(current.Value<bool>("selection_confirmed"));
+            // The failed switch used generation 1; the auto-binding does not reuse it.
+            Assert.True(current.Value<long>("generation") > 1, current.ToString(Formatting.None));
+            var refused = await CreateLevel(rpc);
+            Assert.True(refused.IsError, refused.Text);
+            Assert.StartsWith("TARGET_UNCONFIRMED:", refused.Data.Value<string>("error"));
+            Assert.DoesNotContain("create_level", hostB.Commands);
+
+            hostB.TargetStamp = Stamp(PidB, DocB);
+            var confirmed = await SwitchTo(rpc, PidB);
+            Assert.False(confirmed.IsError, confirmed.Text);
+            Assert.True(confirmed.Data.Value<bool>("verified"));
+            var write = await CreateLevel(rpc);
+            Assert.False(write.IsError, write.Text);
+            Assert.Equal("create_level", hostB.Commands.Last());
+            Assert.Equal(DocB, hostB.Requests.Last().Value<string>("expected_document_id"));
+        }
+
+        // FC-TGT-01: a failed verification from no selection keeps the start-up --target selector,
+        // so the next call binds the instance it names, not the one that failed verification.
+        [Fact]
+        public async Task FC_TGT_01_after_a_failed_verification_from_no_selection_the_start_up_target_applies_again()
+        {
+            RevitTargetBinding.ResetForTests(_probe, TargetSelector.ForPid(PidA));
+            using var hostA = StartConfirmableA();
+            using var hostB = StartUnverifiableB("no_document");
+            await using var rpc = await ToolArgumentGuardTests.Harness.StartAsync(SwitchMcpConfig(), useGateway: true);
+            AssertUnbound(await CurrentTarget(rpc), "pid:" + PidA, "before the switch");
+
+            var result = await SwitchTo(rpc, PidB);
+
+            Assert.True(result.IsError, result.Text);
+            Assert.Contains("The selection is unchanged: no Revit instance is selected (selector pid:" + PidA + ")",
+                result.Data.Value<string>("verifyError"));
+            AssertUnbound(await CurrentTarget(rpc), "pid:" + PidA, "get_current_target after the failed switch");
+            var requestsAtB = hostB.Requests.Count;
+
+            var read = await rpc.CallAsync("revit_get_current_view_info", "{}");
+
+            Assert.False(read.IsError, read.Text);
+            Assert.Equal(new[] { "get_current_view_info" }, hostA.Commands);
+            Assert.Equal(requestsAtB, hostB.Requests.Count);
+            var current = await CurrentTarget(rpc);
+            Assert.Equal("explicit", current.Value<string>("binding"));
+            Assert.Equal(PidA, current.Value<int>("bound_pid"));
         }
 
         [Fact]
