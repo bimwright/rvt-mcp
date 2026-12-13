@@ -148,6 +148,13 @@ function Assert-Outcome($Run, [int]$Code, [string]$Outcome) {
 }
 
 function Has-NextStep($Run, [string]$Code) { return @($Run.Result.next_steps | Where-Object { $_.code -eq $Code }).Count -gt 0 }
+function Has-Warning($Run, [string]$Code) { return @($Run.Result.warnings | Where-Object { $_.code -eq $Code }).Count -gt 0 }
+function Get-OldCopy($Run, [string]$Dir) {
+    $norm = [IO.Path]::GetFullPath($Dir).TrimEnd('\')
+    return @($Run.Result.server.old_copies | Where-Object {
+        $_.path -and [string]::Equals([IO.Path]::GetFullPath([string]$_.path).TrimEnd('\'), $norm, [StringComparison]::OrdinalIgnoreCase)
+    }) | Select-Object -First 1
+}
 function New-OldServerCopy([string]$Version = '0.5.0') {
     $dir = Join-Path $script:dataRoot ("server\$Version")
     $exe = Join-Path $dir $Product.ServerExe
@@ -449,6 +456,214 @@ try {
             Assert-Outcome $run 11 'blocked'
             Assert-SameTree $before 'Profile changed'
         }
+    }
+    Test 'IC-LAY-04 IC-CLI-05 Prune and Inspect keep an old copy when env precedes command' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $cfgText = '{ "mcpServers": { "' + $Product.Id + '": { "env": { "HELPER": "C:\\tools\\helper.exe" }, "command": "' + $old.Exe.Replace('\', '\\') + '" } } }'
+        Write-Text $script:cursor $cfgText
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect missed cursor reference: $($inspect.Raw)"
+        $inspectClient = Get-ClientResult $inspect 'cursor'
+        Assert ($inspectClient.command -eq $old.Exe -and $inspectClient.points_to_current -eq $false) "Inspect read wrong command: $($inspectClient | ConvertTo-Json -Compress)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy was deleted despite cursor reference'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+        Assert ([IO.File]::ReadAllText($script:cursor) -ceq $cfgText) 'Cursor config changed without -Client'
+        Assert (-not (Has-Warning $prune 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Prune'
+    }
+    Test 'IC-LAY-04 IC-CLI-05 Prune and Inspect keep an old copy when command uses forward slashes' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $slashPath = $old.Exe.Replace('\', '/')
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $slashPath + '" } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect missed forward-slash reference: $($inspect.Raw)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy with forward-slash reference was deleted'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+    }
+    Test 'IC-LAY-04 Prune and Inspect keep an old copy in JSONC with comments and trailing comma' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $jsonc = "// top comment`n{`n  /* block comment */`n  `"mcpServers`": {`n    `"$($Product.Id)`": {`n      // ignore `"C:\\tools\\comment.exe`"`n      `"command`": `"$($old.Exe.Replace('\', '\\'))`",`n      `"args`": [`"--read-only`",],`n    },`n  },`n}`n"
+        Write-Text $script:cursor $jsonc
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect missed JSONC reference: $($inspect.Raw)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy referenced in JSONC was deleted'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+    }
+    Test 'IC-LAY-04 IC-CLI-05 Prune and Inspect keep an old copy referenced by a Codex TOML entry' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $toml = Join-Path $env:CODEX_HOME 'config.toml'
+        Write-Text $toml ("[mcp_servers.$($Product.Id)]`ncommand = `"$($old.Exe.Replace('\', '\\'))`"`nargs = ['--read-only']`n")
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'codex') "Inspect missed codex reference: $($inspect.Raw)"
+        $inspectClient = Get-ClientResult $inspect 'codex'
+        Assert ($inspectClient.command -eq $old.Exe -and $inspectClient.points_to_current -eq $false) "Inspect codex state wrong: $($inspectClient | ConvertTo-Json -Compress)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy referenced by Codex was deleted'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'codex') "Prune result disagrees with Inspect: $($prune.Raw)"
+    }
+    Test 'IC-LAY-04 IC-CLI-05 Prune and Inspect keep an old copy referenced by an OpenCode array command' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $opencode = Join-Path $env:USERPROFILE '.config\opencode\opencode.json'
+        Write-Text $opencode ('{ "mcp": { "' + $Product.Id + '": { "type": "local", "command": ["' + $old.Exe.Replace('\', '\\') + '", "--read-only"], "enabled": true } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'opencode') "Inspect missed opencode reference: $($inspect.Raw)"
+        $inspectClient = Get-ClientResult $inspect 'opencode'
+        Assert ($inspectClient.command -eq $old.Exe -and $inspectClient.points_to_current -eq $false) "Inspect opencode state wrong: $($inspectClient | ConvertTo-Json -Compress)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy referenced by opencode was deleted'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'opencode') "Prune result disagrees with Inspect: $($prune.Raw)"
+    }
+    Test 'IC-LAY-04 IC-CLI-05 Prune and Inspect keep an old copy referenced by a Zed object command' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $zed = Join-Path $env:APPDATA 'Zed\settings.json'
+        Write-Text $zed ('{ "context_servers": { "' + $Product.Id + '": { "command": { "path": "' + $old.Exe.Replace('\', '\\') + '", "args": ["--read-only"] } } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'zed') "Inspect missed zed reference: $($inspect.Raw)"
+        $inspectClient = Get-ClientResult $inspect 'zed'
+        Assert ($inspectClient.command -eq $old.Exe -and $inspectClient.points_to_current -eq $false) "Inspect zed state wrong: $($inspectClient | ConvertTo-Json -Compress)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy referenced by zed was deleted'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'zed') "Prune result disagrees with Inspect: $($prune.Raw)"
+    }
+    Test 'IC-LAY-04 Prune and Inspect keep an old copy passed in a launcher args list' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "C:\\tools\\wrapper.exe", "args": ["--server", "' + $old.Exe.Replace('\', '\\') + '"] } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect missed launcher-arg reference: $($inspect.Raw)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN when args name a product path'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy referenced via launcher args was deleted'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+        Assert (-not (Has-Warning $prune 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Prune'
+    }
+    Test 'IC-LAY-04 Prune and Inspect keep old copies and warn on an unknown launcher' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "C:\\tools\\wrapper.exe", "args": ["--custom"] } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect did not mark old copy referenced by unknown launcher: $($inspect.Raw)"
+        $inspectWarns = @($inspect.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($inspectWarns.Count -eq 1 -and $inspectWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Inspect: $($inspect.Raw)"
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy was deleted despite unknown launcher'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+        $pruneWarns = @($prune.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($pruneWarns.Count -eq 1 -and $pruneWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Prune: $($prune.Raw)"
+    }
+    Test 'IC-LAY-04 Prune and Inspect keep old copies and warn when an entry cannot be parsed' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "C:\\tools\\broken" oops } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect did not keep old copy on unparseable entry: $($inspect.Raw)"
+        $inspectWarns = @($inspect.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($inspectWarns.Count -eq 1 -and $inspectWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Inspect: $($inspect.Raw)"
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy was deleted despite unparseable entry'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+        $pruneWarns = @($prune.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($pruneWarns.Count -eq 1 -and $pruneWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Prune: $($prune.Raw)"
+    }
+    Test 'IC-LAY-04 Prune removes an unreferenced old copy when client points at current' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $script:serverExe.Replace('\', '\\') + '" } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by).Count -eq 0) "Inspect falsely linked current-pointing client to old copy: $($inspect.Raw)"
+        Assert ((Get-ClientResult $inspect 'cursor').points_to_current -eq $true) 'Cursor not reported pointing to current'
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (-not (Test-Path -LiteralPath $old.Dir)) 'Unreferenced old server copy was not pruned'
+        Assert ($null -eq (Get-OldCopy $prune $old.Dir)) "Pruned copy still listed in old_copies: $($prune.Raw)"
+        Assert (-not (Has-Warning $prune 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Prune'
+    }
+    Test 'IC-LAY-04 IC-HST-03 Prune and Inspect keep a running old server copy' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\PING.EXE') -Destination $old.Exe -Force
+        $proc = Start-Process -FilePath $old.Exe -ArgumentList '-n', '120', '127.0.0.1' -WorkingDirectory $script:case -WindowStyle Hidden -PassThru
+        try {
+            Start-Sleep -Milliseconds 300
+            Assert (-not $proc.HasExited) 'Fake old server process exited early'
+            $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+            Assert-Outcome $inspect 0 'ok'
+            $inspectCopy = Get-OldCopy $inspect $old.Dir
+            Assert ($inspectCopy -and $inspectCopy.running -eq $true) "Inspect did not report running old copy: $($inspect.Raw)"
+            $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+            Assert-Outcome $prune 0 'ok'
+            Assert (Test-Path -LiteralPath $old.Exe) 'Running old server copy was deleted'
+            $pruneCopy = Get-OldCopy $prune $old.Dir
+            Assert ($pruneCopy -and $pruneCopy.running -eq $true) "Prune did not report running old copy: $($prune.Raw)"
+        } finally { Stop-FakeHost $proc }
+    }
+    Test 'IC-LAY-04 Prune and Inspect match copy folders by full segment so 0.5.01 does not match 0.5.0' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $siblingExe = Join-Path $script:dataRoot ("server\0.5.01\{0}" -f $Product.ServerExe)
+        Write-Text $script:cursor ('{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $siblingExe.Replace('\', '\\') + '" } } }')
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -notcontains 'cursor') "0.5.01 falsely matched 0.5.0 on Inspect: $($inspect.Raw)"
+        Assert (-not (Has-Warning $inspect 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Inspect'
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (-not (Test-Path -LiteralPath $old.Dir)) '0.5.0 was kept because of 0.5.01 prefix'
+        Assert (-not (Has-Warning $prune 'CLIENT_REFERENCE_UNKNOWN')) 'Unexpected CLIENT_REFERENCE_UNKNOWN on Prune'
     }
     Test 'IC-CLI-03 Repointing a client keeps an existing .bak byte-identical and writes a new backup beside it' {
         New-Case
