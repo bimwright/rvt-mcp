@@ -65,14 +65,16 @@ namespace RvtMcp.Tests
             SnapshotSerializer.VerifyGolden(StructuralGoldenPath, captured, "ToolsListSnapshot");
         }
 
+        // Q9 9.4 (owner decision 2026-12-13): the suggestion tools follow the toolbaker toolset, so
+        // --toolsets all exposes them while adaptive bake (usage recording) stays off.
         [Fact]
-        public void Default_tools_snapshot_does_not_expose_adaptive_bake_suggestions()
+        public void All_toolsets_expose_bake_suggestion_tools_while_adaptive_bake_is_off()
         {
             var captured = CaptureToolsList(AllToolsetsConfig(enableAdaptiveBake: false));
 
-            Assert.DoesNotContain("\"name\": \"revit_list_bake_suggestions\"", captured);
-            Assert.DoesNotContain("\"name\": \"revit_accept_bake_suggestion\"", captured);
-            Assert.DoesNotContain("\"name\": \"revit_dismiss_bake_suggestion\"", captured);
+            Assert.Contains("\"name\": \"revit_list_bake_suggestions\"", captured);
+            Assert.Contains("\"name\": \"revit_accept_bake_suggestion\"", captured);
+            Assert.Contains("\"name\": \"revit_dismiss_bake_suggestion\"", captured);
         }
 
         [Fact]

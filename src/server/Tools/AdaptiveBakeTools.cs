@@ -10,13 +10,21 @@ namespace RvtMcp.Server
     public class AdaptiveBakeTools
     {
         internal static Func<BakeDb> AcceptStoreFactory = () => new BakeDb(new BakePaths());
+        // Test seam: list and dismiss use the bake store under these paths.
+        internal static Func<BakePaths> PathsFactory = () => new BakePaths();
+
         [McpServerTool(Name = "revit_list_bake_suggestions", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description(
-            "List bounded adaptive ToolBaker suggestions. Filter by state and page with startIndex + limit (hard max 500).")]
+            "List bounded adaptive ToolBaker suggestions. Filter by state and page with startIndex + limit (hard max 500)." +
+            " While adaptive bake is off (the default) nothing is recorded, so the list is empty and says how to turn it on.")]
         public static string ListBakeSuggestions(string state = "", int startIndex = 0, int limit = 100)
         {
             try
             {
-                var paths = new BakePaths();
+                // Q9 9.4: registered with the toolbaker toolset; usage recording stays opt-in, and while it is
+                // off the bake store is not opened at all.
+                if (ServerState.Config?.EnableAdaptiveBakeOrDefault != true)
+                    return ListBakeSuggestionsHandler.HandleAdaptiveBakeOff(startIndex, limit);
+                var paths = PathsFactory();
                 using var db = new BakeDb(paths);
                 db.Migrate();
                 return ListBakeSuggestionsHandler.Handle(db, ToolGateway.UsageLogger, state, startIndex, limit);
@@ -53,7 +61,7 @@ namespace RvtMcp.Server
         {
             try
             {
-                var paths = new BakePaths();
+                var paths = PathsFactory();
                 using var db = new BakeDb(paths);
                 db.Migrate();
                 var revitVersion = ToolGateway.CurrentRevitVersion ?? "unknown";

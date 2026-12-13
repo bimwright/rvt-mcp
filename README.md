@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-versions"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-263%20tools-6C47FF" alt="MCP 263 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | Host application | Autodesk Revit 2022-2027 (Windows desktop; mm at tool boundary) |
 | Architecture | .NET 10 MCP stdio server + in-process per-year Revit add-in |
 | Local transport | Loopback TCP (2022-2024) and Named Pipe (2025-2027), token-authenticated |
-| Tool surface | 260 typed tools across 24 toolsets (263 with adaptive bake, 66 bare default) |
+| Tool surface | 263 typed tools across 24 toolsets (66 bare default) |
 | Safety controls | `--read-only` (106 tools), PID/document pinning, rollback-on-warning, atomic batching |
 | MCP protocol | MCP 2026-07-28 stdio (Tools, Tasks, Skills, Prompts, Resources, permission hints, response budgets) |
 | License | Apache-2.0 |
@@ -155,9 +155,9 @@ Full Revit desktop only (Revit Viewer is not supported). Release Setup ZIPs pack
 | `workflows` | Optional | 1 | 8 | `revit_workflow_clash_review`, `revit_workflow_model_audit`, `revit_workflow_sheet_set` |
 | `lint` | Optional | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | Optional | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
-| `toolbaker` | Optional | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool` (+3 adaptive bake tools) |
+| `toolbaker` | Optional | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
 
-Bare startup registers **66** tools (38 read-only). `install.ps1` seeds `"toolsets": ["all"]` for **260** standard tools (106 read-only), or **263** with `--enable-adaptive-bake` (+3 suggestion tools). Complete catalog: [docs/tools.md](docs/tools.md) | Prompts and workflows: [docs/workflows.md](docs/workflows.md).
+Bare startup registers **66** tools (38 read-only). `install.ps1` seeds `"toolsets": ["all"]` for **263** tools (106 read-only), including the 3 bake suggestion tools; suggestions stay empty until you opt in with `--enable-adaptive-bake`. Complete catalog: [docs/tools.md](docs/tools.md) | Prompts and workflows: [docs/workflows.md](docs/workflows.md).
 
 ## Safety and Permissions
 

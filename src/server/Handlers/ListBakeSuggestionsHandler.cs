@@ -29,10 +29,7 @@ namespace RvtMcp.Server.Handlers
         {
             if (db == null)
                 throw new ArgumentNullException(nameof(db));
-            if (startIndex < 0)
-                throw new ArgumentOutOfRangeException(nameof(startIndex), "startIndex must be at least 0.");
-            if (limit < 1 || limit > 500)
-                throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and the hard maximum of 500.");
+            ValidatePaging(startIndex, limit);
 
             if (candidates != null)
             {
@@ -86,6 +83,37 @@ namespace RvtMcp.Server.Handlers
         {
             var candidates = usageLogger?.RefreshCandidates(now);
             return Handle(db, candidates, state, startIndex, limit, proposer, now);
+        }
+
+        internal const string AdaptiveBakeOffMessage =
+            "Adaptive bake is off (the default), so no tool usage is recorded and there are no suggestions. " +
+            "To turn it on, start the server with --enable-adaptive-bake, set BIMWRIGHT_ENABLE_ADAPTIVE_BAKE=1, " +
+            "or set \"enableAdaptiveBake\": true in rvtmcp.config.json, then restart the MCP server.";
+
+        // Q9 9.4: the list result while adaptive bake is off. It has the normal fields, is always empty, says how
+        // to turn adaptive bake on, and never reads the bake store, so suggestions from an earlier opt-in stay hidden.
+        public static string HandleAdaptiveBakeOff(int startIndex, int limit)
+        {
+            ValidatePaging(startIndex, limit);
+            return new JObject
+            {
+                ["count"] = 0,
+                ["start_index"] = startIndex,
+                ["returned_count"] = 0,
+                ["truncated"] = false,
+                ["next_index"] = JValue.CreateNull(),
+                ["suggestions"] = new JArray(),
+                ["adaptive_bake_enabled"] = false,
+                ["message"] = AdaptiveBakeOffMessage
+            }.ToString(Formatting.None);
+        }
+
+        private static void ValidatePaging(int startIndex, int limit)
+        {
+            if (startIndex < 0)
+                throw new ArgumentOutOfRangeException(nameof(startIndex), "startIndex must be at least 0.");
+            if (limit < 1 || limit > 500)
+                throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and the hard maximum of 500.");
         }
 
         private static JObject ToResponse(BakeSuggestionRecord suggestion)

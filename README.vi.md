@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#phiên-bản-hỗ-trợ"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
+  <a href="#công-cụ"><img src="https://img.shields.io/badge/MCP-263%20tools-6C47FF" alt="MCP 263 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | Ứng dụng host | Autodesk Revit 2022-2027 (Windows desktop; đơn vị mm ở ranh giới công cụ) |
 | Kiến trúc | MCP stdio server .NET 10 + add-in in-process theo từng năm Revit |
 | Kênh cục bộ | Loopback TCP (2022-2024) và Named Pipe (2025-2027), xác thực bằng token |
-| Bề mặt công cụ | 260 công cụ trên 24 toolset (263 khi bật adaptive bake, 66 mặc định) |
+| Bề mặt công cụ | 263 công cụ trên 24 toolset (66 mặc định) |
 | Kiểm soát an toàn | `--read-only` (106 công cụ), ghim PID/mô hình, rollback khi có cảnh báo, batch nguyên tử |
 | Giao thức MCP | MCP 2026-07-28 stdio (Tools, Tasks, Skills, Prompts, Resources, gợi ý phân quyền, ngân sách phản hồi) |
 | Giấy phép | Apache-2.0 |
@@ -155,9 +155,9 @@ Chỉ hỗ trợ Revit desktop đầy đủ (không hỗ trợ Revit Viewer). G�
 | `workflows` | Tùy chọn | 1 | 8 | `revit_workflow_clash_review`, `revit_workflow_model_audit`, `revit_workflow_sheet_set` |
 | `lint` | Tùy chọn | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | Tùy chọn | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
-| `toolbaker` | Tùy chọn | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool` (+3 công cụ adaptive bake) |
+| `toolbaker` | Tùy chọn | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
 
-Khởi chạy trần bật **66** công cụ (38 chỉ đọc). `install.ps1` cài sẵn `"toolsets": ["all"]` với **260** công cụ chuẩn (106 chỉ đọc), hoặc **263** khi bật `--enable-adaptive-bake` (+3 công cụ đề xuất). Danh mục đầy đủ: [docs/tools.md](docs/tools.md) | Prompt và quy trình: [docs/workflows.md](docs/workflows.md).
+Khởi chạy trần bật **66** công cụ (38 chỉ đọc). `install.ps1` cài sẵn `"toolsets": ["all"]` với **263** công cụ (106 chỉ đọc), gồm cả 3 công cụ đề xuất bake; danh sách đề xuất để trống cho đến khi bạn bật `--enable-adaptive-bake`. Danh mục đầy đủ: [docs/tools.md](docs/tools.md) | Prompt và quy trình: [docs/workflows.md](docs/workflows.md).
 
 ## An toàn và phân quyền
 

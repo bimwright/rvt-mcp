@@ -45,6 +45,7 @@ If the user explicitly says "skip the prompts, just install", still preview chan
 When the user's request may match a personal baked tool, call list_baked_tools first.
 In v0.3.x baked tools never appear directly in native tools/list.
 Run accepted tools through run_baked_tool name=<tool_name>.
+The bake suggestion tools (list_bake_suggestions, accept_bake_suggestion, dismiss_bake_suggestion) come with the toolbaker toolset, but suggestions stay empty until the user opts in to adaptive bake, which records local tool usage. Leave that opt-in to the user.
 
 ---
 

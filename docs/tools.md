@@ -7,8 +7,8 @@ Complete reference for all **263** built-in MCP tools registered by `rvt-mcp` ac
 | Mode | Tools | Read-only | Notes |
 |---|---:|---:|---|
 | Bare `rvt-mcp.exe` | **66** | 38 | Default toolsets: `query`, `create`, `view`, `meta` |
-| `--toolsets all` | **260** | 106 | Full standard catalog; seeded by `install.ps1` in `rvtmcp.config.json` |
-| `all` + adaptive bake | **263** | 106 | Adds 3 suggestion-lifecycle tools via `--enable-adaptive-bake` |
+| `--toolsets all` | **263** | 106 | Full standard catalog, including the 3 bake suggestion tools; seeded by `install.ps1` in `rvtmcp.config.json` |
+| `all` + adaptive bake | **263** | 106 | Same tools; `--enable-adaptive-bake` only turns on the local usage recording that produces suggestions |
 | `--toolsets all --read-only` | **106** | 106 | Strips all write, file-export, and code-execution tools |
 
 Personal baked tools created with ToolBaker are additional to these built-in counts. Lengths are millimetres at the tool boundary. Pass `--toolsets <csv>` or configure `toolsets` in `rvtmcp.config.json` to narrow or expand the exposed surface. See [configuration.md](configuration.md) and [safety.md](safety.md).
@@ -434,7 +434,7 @@ Structural columns, beams, walls, isolated/wall foundations, rebar sets/stirrups
 
 ## toolbaker (Optional) - 5 tools (1 read-only)
 
-Baked tool listing and execution, plus 3 adaptive bake suggestion tools enabled by --enable-adaptive-bake; see [bake.md](bake.md).
+Baked tool listing and execution, plus 3 adaptive bake suggestion tools. The suggestion list stays empty until adaptive bake is turned on with `--enable-adaptive-bake`; see [bake.md](bake.md).
 
 | Tool | Read-only | Purpose |
 |---|---:|---|

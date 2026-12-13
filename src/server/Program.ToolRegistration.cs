@@ -128,8 +128,9 @@ namespace RvtMcp.Server
             if (enabled.Contains("workflows"))    types.Add(typeof(WorkflowsTools));
             if (enabled.Contains("documents"))    types.Add(typeof(DocumentTools));
             if (enabled.Contains("toolbaker"))  types.Add(typeof(ToolbakerTools));
-            if (enabled.Contains("toolbaker") && config?.EnableAdaptiveBakeOrDefault == true)
-                types.Add(typeof(AdaptiveBakeTools));
+            // Q9 9.4: the suggestion tools belong to the toolbaker toolset, as in dwg/ipt/nwd-mcp.
+            // Adaptive bake only decides whether usage is recorded (opt-in); while it is off the list is empty.
+            if (enabled.Contains("toolbaker"))  types.Add(typeof(AdaptiveBakeTools));
             if (IncludeSendCode(enabled, config)) types.Add(typeof(SendCodeTools));
             if (enabled.Contains("meta"))       types.Add(typeof(MetaTools));
             if (enabled.Contains("meta"))       types.Add(typeof(ReportTools));
