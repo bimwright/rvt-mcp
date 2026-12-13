@@ -8,7 +8,7 @@ Client machines should use the setup ZIP from [GitHub Releases](https://github.c
 
 The installer detects Revit 2022-2027 (a year counts when its `Revit.exe` exists), installs the matching add-ins and the server at the fixed path `%LOCALAPPDATA%\Bimwright\rvt-mcp\server\current\rvt-mcp.exe`, checks that the server starts and verifies the add-ins against the package. It also seeds `%LOCALAPPDATA%\Bimwright\rvt-mcp\rvtmcp.config.json` with `"toolsets": ["all"]` when the file doesn't already set `toolsets` - so a fresh install exposes the full tool surface, while your own `toolsets` choice survives upgrades (a bare `rvt-mcp.exe` without the file still defaults to `query,create,view,meta`).
 
-Without `-Client`, it wires every MCP client it detects. **For agent-assisted installs, explicitly select only the user's requested target(s):** `claude` means Claude Code, **`claude-desktop` means Claude Desktop**. The installer agent may run in a different client and need not configure itself. `-Client none` leaves client configs untouched, `-WhatIf` previews, and `-Uninstall -Client <names>` removes just the selected client's `rvt-mcp` entry. It applies [mcp-client-wiring.md](mcp-client-wiring.md): `.bak` backup before each edit, minimal text edits that keep JSONC comments, repointing old versioned paths, and reporting (never replacing) custom launchers and legacy `bimwright-rvt*` entries.
+Without `-Client` (or with `-Client none`), it leaves MCP client configs untouched and reports the detected clients and server path. Pass `-Client <names>` (for example `claude,codex`) to configure only the requested client(s), or `-Client all` for every detected supported client; `claude` means Claude Code, while Claude Desktop uses the `.mcpb` extension (`-Client claude-desktop` is refused with exit 2). `-Inspect` reports the plan as JSON (`-ResultPath`), `-WhatIf` previews, and `-Uninstall -Client <names>` removes just the selected client's `rvt-mcp` entry. It applies [mcp-client-wiring.md](mcp-client-wiring.md): `.bak` backup before each edit, minimal text edits that keep JSONC comments, repointing old versioned paths, and reporting (never replacing) custom launchers and legacy `bimwright-rvt*` entries.
 
 Do **not** install v0.5.0 or earlier ZIPs. Do **not** `dotnet tool install -g Bimwright.Rvt.Server` (legacy 0.1-0.3). Do **not** use NuGet instead of this ZIP on a Revit client machine - the tool package has no add-in.
 
@@ -16,9 +16,9 @@ On a fresh machine, follow the [README verification steps](../README.md#quick-st
 
 ## Claude Desktop: choose one registration route
 
-**Default for agent-assisted installs: direct config.** Fully quit Desktop (tray included) and close Revit, then preview `install.ps1 -WhatIf -Client claude-desktop` and apply `install.ps1 -Client claude-desktop` after approval. The installer supports classic and MSIX config paths; see [Desktop wiring](mcp-client-wiring.md#claude-desktop-file). Restart Desktop before testing. No `.mcpb` is needed for this route.
+**Recommended route: MCPB extension.** Run Setup without `-Client` (or with `-Client none`) and install the matching `.mcpb` from the same GitHub release using the procedure below. `install.ps1` refuses `-Client claude-desktop` with exit 2.
 
-**Alternative: MCPB extension.** Choose it when the user wants Desktop's extension/settings UI. Use `-Client none` and the procedure below. Existing registrations must be inspected first; switching routes requires consent to remove/disable the old registration. Do not enable both for the same gateway.
+**Manual alternative: direct config.** If you prefer editing `claude_desktop_config.json` by hand instead of using `.mcpb`, see [Desktop wiring](mcp-client-wiring.md#claude-desktop-file) for the classic and MSIX paths. Existing registrations must be inspected first; switching routes requires consent to remove/disable the old registration. Do not enable both for the same gateway.
 
 ## Claude Desktop MCPB
 
@@ -98,11 +98,12 @@ and MCPB from the same release and follow this sequence:
    `%LOCALAPPDATA%\RvtMcp\` still exists, back it up too. If both roots contain
    data, preserve both and resolve the [migration conflict](#upgrade-troubleshooting)
    before retrying installation. Do not use `-Purge` during an upgrade.
-3. Preview and apply with the same explicit client selection. For Desktop direct
-   config, use `install.ps1 -WhatIf -Client claude-desktop`, then
-   `install.ps1 -Client claude-desktop`. For an existing MCPB installation, use
-   `install.ps1 -WhatIf -Client none`, then `install.ps1 -Client none`; keep the
-   extension route and avoid adding a second Desktop registration.
+3. Preview and apply with the same explicit client selection (for example
+   `install.ps1 -WhatIf -Client claude,codex`, then
+   `install.ps1 -Client claude,codex`). For Claude Desktop (MCPB), run
+   `install.ps1` without `-Client` (or with `-Client none`) because
+   `-Client claude-desktop` is refused; keep the extension route and avoid
+   adding a second Desktop registration.
 4. For MCPB, install the matching new `.mcpb` through Desktop's Extensions UI.
    The extension ID remains `rvt-mcp-desktop`. Check that Desktop shows the
    selected release version, then review `toolsets`, `read_only`, `send_code`,
@@ -174,7 +175,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\uninstall-all.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\scripts\uninstall-all.ps1 -Yes
 ```
 
-Removes the add-ins for every Revit year 2022-2027 (including Bimwright-era copies), the self-contained server, both legacy `revit-YYYY.json` and per-instance `revit-YYYY-PID.json` discovery files, and the spill cache. Both descriptor formats are removed regardless of the installed version, under the current `%LOCALAPPDATA%\Bimwright\rvt-mcp\` root and any leftover legacy `%LOCALAPPDATA%\RvtMcp\` root. MCP client configs are not touched - use `install.ps1 -Uninstall -Client <names>` to strip just the `rvt-mcp` entry, or remove it from your clients yourself. A server copy that a running MCP client still uses is kept; close the client and run again. Everything else under `%LOCALAPPDATA%\Bimwright\rvt-mcp` (settings, translations, ToolBaker data, firm profiles, shared parameters, logs, captures) is kept. `-Purge` deletes the whole folder; `-Purge -KeepLogs` keeps logs.
+Removes the add-ins for every Revit year 2022-2027 (including Bimwright-era copies), the self-contained server, both legacy `revit-YYYY.json` and per-instance `revit-YYYY-PID.json` discovery files, the spill cache, and the `rvt-mcp` entry from every MCP client that has one (Claude Desktop included; entries that cannot be removed are reported with exit 40). Both descriptor formats are removed regardless of the installed version, under the current `%LOCALAPPDATA%\Bimwright\rvt-mcp\` root and any leftover legacy `%LOCALAPPDATA%\RvtMcp\` root. `uninstall.ps1` / `uninstall-all.ps1` never prompt and require `-Yes` (without `-Yes`, even with `-Purge`, they only report the plan and exit 2); if Revit is running they exit 10 without removing anything. Use `install.ps1 -Uninstall` if you want to remove add-ins only and keep the server and client entries. A server copy that a running MCP client still uses is kept; close the client and run again. Everything else under `%LOCALAPPDATA%\Bimwright\rvt-mcp` (settings, translations, ToolBaker data, firm profiles, shared parameters, logs, captures) is kept. `-Yes -Purge` deletes the whole folder; `-Yes -Purge -KeepLogs` keeps logs.
 
 ## Developer install
 

@@ -260,5 +260,47 @@ namespace RvtMcp.Tests
             Assert.Equal(ScriptErrorCodes.ModuleLimitExceeded,(await Assert.ThrowsAsync<ScriptContractException>(()=>Save("root",requires:Enumerable.Range(0,33).Select(i=>"m"+i).ToArray()))).ErrorCode);
             Assert.Empty(Store.List());
         }
+
+        [Fact]
+        public async Task Persistence_allows_ordinary_token_and_secret_code_and_rejects_json_auth_token()
+        {
+            const string safeSource =
+                "using System.Threading;\n" +
+                "public class Helper {\n" +
+                "    public void Run(CancellationToken cancellationToken) {\n" +
+                "        var token = cancellationToken;\n" +
+                "        token.ThrowIfCancellationRequested();\n" +
+                "        var secret = GetSecret();\n" +
+                "        int tokenCount = 3;\n" +
+                "        string msg = \"Token budget exceeded\";\n" +
+                "        string meta = \"{\\\"token_is_appcontainer\\\": true, \\\"tokens\\\": 12, \\\"page_token\\\": \\\"next-2\\\"}\";\n" +
+                "    }\n" +
+                "    public void DefaultToken() { CancellationToken token = default; }\n" +
+                "    private static string GetSecret() => \"\";\n" +
+                "}\n";
+
+            var stored = await Save("safe_helper", safeSource);
+            Assert.Equal(safeSource, stored.Record.Revision.Code);
+            Assert.Single(Store.List());
+
+            var rejectedSources = new[]
+            {
+                "class Bad { string json = \"{\\\"auth_token\\\": \\\"abc123def456\\\"}\"; }",
+                "class Bad { string json = \"{\\\"token\\\": \\\"abc123def456\\\"}\"; }",
+                "class Bad { string url = \"https://example.test/?auth_token=abc123def456\"; }",
+                "class Bad { string password = \"x\"; }",
+                "class Bad { string json = \"{\\\"api_key\\\": \\\"x\\\"}\"; }",
+                "class Bad { string header = \"Bearer abc123def456\"; }"
+            };
+
+            foreach (var badSource in rejectedSources)
+            {
+                var error = await Assert.ThrowsAsync<ScriptContractException>(() => Save("bad_helper", badSource));
+                Assert.Equal(ScriptErrorCodes.SourceNotStorable, error.ErrorCode);
+                Assert.DoesNotContain("abc123def456", error.Message);
+            }
+
+            Assert.Single(Store.List());
+        }
     }
 }

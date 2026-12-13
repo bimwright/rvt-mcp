@@ -28,6 +28,10 @@ if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
 foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
+# Contract helpers (result file, exit codes). The main body ends with
+# Complete-BwInstall, which exits; here it only records the outcome.
+. (Join-Path $PSScriptRoot '../../scripts/install-contract.ps1')
+function Complete-BwInstall([string]$Outcome, [string]$ResultPath) { $script:lastOutcome = $Outcome }
 # Real client CLIs find their config through the OS profile folder, not the
 # redirected USERPROFILE: a real `codex mcp add rvt-mcp -- x` from a direct
 # Invoke-McpClientWiring call rewrote the user's own ~/.codex/config.toml.
@@ -44,6 +48,31 @@ function claude { $realCliCalls.Add('claude ' + ($args -join ' ')) }
 function codex { $realCliCalls.Add('codex ' + ($args -join ' ')) }
 function grok { $realCliCalls.Add('grok ' + ($args -join ' ')) }
 $results = New-Object System.Collections.Generic.List[object]
+# Stub server (IC-HST-03): with --sleep it keeps running and holds its own exe
+# open (read, share read+delete) like the .NET single-file host of rvt-mcp.exe.
+$stubExe = Join-Path $testRoot 'stub-server.exe'
+$stubSource = Join-Path $testRoot 'stub-server.cs'
+[IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") { using (new System.IO.FileStream(System.Reflection.Assembly.GetEntryAssembly().Location, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read | System.IO.FileShare.Delete)) System.Threading.Thread.Sleep(120000); } return 0; } }')
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stubExe" $stubSource | Out-Null
+if (-not (Test-Path -LiteralPath $stubExe)) { throw 'Could not build the stub server' }
+$script:stubs = New-Object System.Collections.Generic.List[object]
+# Runs the stub as rvt-mcp.exe in $Dir with $Dir as its working directory, the
+# way Claude Desktop starts the server: that folder then cannot be renamed.
+function Start-ServerStub([string]$Dir) {
+    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+    $exe = Join-Path $Dir 'rvt-mcp.exe'
+    Copy-Item -LiteralPath $stubExe -Destination $exe -Force
+    $proc = Start-Process -FilePath $exe -ArgumentList '--sleep' -WorkingDirectory $Dir -WindowStyle Hidden -PassThru
+    $script:stubs.Add($proc)
+    Start-Sleep -Milliseconds 500
+    Assert (-not $proc.HasExited) 'Stub server did not keep running'
+    return $proc
+}
+# Only the stub processes this script started.
+function Stop-ServerStubs {
+    foreach ($proc in $script:stubs) { if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(10000) } }
+    $script:stubs.Clear()
+}
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 function Test([string]$Name, [scriptblock]$Body) {
     if ($TestNameFilter -and $Name -notmatch $TestNameFilter) { return }
@@ -55,7 +84,7 @@ function Assert-Throws([scriptblock]$Body, [string]$Pattern) {
     try { & $Body | Out-Null } catch { $message = $_.Exception.Message }
     Assert ($null -ne $message -and $message -match $Pattern) "Expected error matching '$Pattern', got '$message'"
 }
-$mainStatement = $ast.EndBlock.Statements | Where-Object { $_.Extent.Text.StartsWith('if (-not $Years -or') } | Select-Object -First 1
+$mainStatement = $ast.EndBlock.Statements | Where-Object { $_.Extent.Text.StartsWith('$agentsGuide =') } | Select-Object -First 1
 $mainBody = [scriptblock]::Create((Get-Content -LiteralPath $installer -Raw).Substring($mainStatement.Extent.StartOffset))
 function New-AddinXml([int]$Year, [string]$Marker, [string]$Assembly = 'RvtMcp\RvtMcp.Plugin.dll', [string]$Id) {
     if (-not $Id) { $Id = Get-RvtMcpAddinId $Year }
@@ -99,7 +128,7 @@ function New-SetupFixture([string]$Parent = $testRoot) {
 }
 function Invoke-FixtureSetup {
     [CmdletBinding(SupportsShouldProcess=$true)]
-    param($Fixture, [string[]]$Client=@(), [string]$WireClient, [switch]$PruneOldServers, [switch]$Uninstall, [int[]]$Years=@(2026,2027), [string]$ServerInstallRoot)
+    param($Fixture, [string[]]$Client=@(), [string]$WireClient, [switch]$PruneOldServers, [switch]$Uninstall, [switch]$Inspect, [object[]]$Years=@(2026,2027), [string]$ServerInstallRoot)
     # Only OS boundaries are redirected. Main control flow, ZIP extraction,
     # directory replacement and rollback are production code.
     function Get-AddinsRoot([int]$year) { Join-Path $Fixture.Root "addins/$year" }
@@ -108,7 +137,13 @@ function Invoke-FixtureSetup {
         if ($Name -eq 'claude' -and $Fixture.PSObject.Properties['ClaudeRunning'] -and $Fixture.ClaudeRunning) {
             return [pscustomobject]@{Name='claude';Id=99;Path='C:\Program Files\WindowsApps\Claude_9.9_x64__testpfn\app\claude.exe'}
         }
-        if ($Fixture.Running) { [pscustomobject]@{Name='Revit';Id=1234} }
+        if ($Name -eq 'Revit') {
+            if ($Fixture.Running) { return [pscustomobject]@{Name='Revit';Id=1234} }
+            return
+        }
+        if (@($Name | Where-Object { $_ -in @('rvt-mcp', 'RvtMcp.Server') }).Count) {
+            return Microsoft.PowerShell.Management\Get-Process @PSBoundParameters
+        }
     }
     function Test-ServerExecutable { param([string]$Path, [int]$TimeoutSeconds) if ($Fixture.SmokeFails) { throw 'Server executable could not start (stub). Antivirus or policy may have blocked it.' } }
     if ($Fixture.PSObject.Properties['VerificationFails'] -and $Fixture.VerificationFails) {
@@ -133,12 +168,21 @@ function Invoke-FixtureSetup {
             # Optional CliStderr @{ 'mcp remove' = '...' } writes to the error stream like the real CLI's stderr.
             if ($Fixture.PSObject.Properties['CliStderr'] -and $Fixture.CliStderr.ContainsKey($key)) { Write-Error $Fixture.CliStderr[$key] }
         }
-        function codex { $Fixture.CliCalls.Add('codex ' + ($args -join ' ')) }
-        function grok { $Fixture.CliCalls.Add('grok ' + ($args -join ' ')) }
+        function codex {
+            $Fixture.CliCalls.Add('codex ' + ($args -join ' '))
+            $key = "$($args[0]) $($args[1])"
+            if ($Fixture.PSObject.Properties['CliOutput'] -and $Fixture.CliOutput.ContainsKey($key)) { $Fixture.CliOutput[$key] }
+        }
+        function grok {
+            $Fixture.CliCalls.Add('grok ' + ($args -join ' '))
+            $key = "$($args[0]) $($args[1])"
+            if ($Fixture.PSObject.Properties['CliOutput'] -and $Fixture.CliOutput.ContainsKey($key)) { $Fixture.CliOutput[$key] }
+        }
     }
     $SourceDir=$Fixture.Source; $pluginSourceDir=Join-Path $SourceDir 'plugins'; $serverSourceDir=Join-Path $SourceDir 'server'
     if (-not $ServerInstallRoot) { $ServerInstallRoot=Join-Path $Fixture.Root 'server\current' }
-    $manifest=$Fixture.Manifest; $setupVersion='0.6.3'
+    $manifest=$Fixture.Manifest; $setupVersion='0.6.3'; $ResultPath=$null
+    $script:bwResult = New-BwInstallResult 'rvt-mcp' $(if ($Inspect) { 'inspect' } elseif ($Uninstall) { 'uninstall' } else { 'install' })
     & $mainBody
 }
 function New-LegacyRootFixture {
@@ -550,7 +594,9 @@ try {
         $res = Invoke-McpClientWiring -Clients 'cursor' -Exe 'x' -Mode Add 3>&1 | Out-String
         Assert ($res -match 'not valid JSON') "expected malformed report, got: $res"
         Assert ((Get-Content -LiteralPath $cursor -Raw).Contains('oops')) 'malformed file clobbered'
-        Invoke-FixtureSetup $fixture -Client 'cursor' -WhatIf | Out-Null
+        # IC-CLI-02: named malformed client is refused before changing anything; -Client all skips it.
+        Assert-Throws { Invoke-FixtureSetup $fixture -Client 'cursor' -WhatIf } 'not valid JSON'
+        Invoke-FixtureSetup $fixture -Client 'all' -WhatIf 3>&1 6>&1 | Out-Null
         Assert ((Get-Content -LiteralPath $cursor -Raw).Contains('oops')) 'WhatIf wrote client config'
     }
     Test 'Client wiring: CLI clients detected only via PATH and invoked through their CLI' {
@@ -622,31 +668,34 @@ try {
         Remove-Item -LiteralPath "$sandboxLocalAppData\Packages" -Recurse -Force -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Path "$sandboxAppData\Claude" -Force | Out-Null
         New-Item -ItemType Directory -Path "$sandboxLocalAppData\Packages\Anthropic.Claude_9zz\LocalCache\Roaming\Claude" -Force | Out-Null
-        $res = Invoke-McpClientWiring -Clients 'auto' -Exe 'x' -Mode Add
-        Assert ($res -match 'claude-desktop') "auto did not pick up the MSIX package: $res"
+        # IC-CLI-06: auto skips claude-desktop (uses .mcpb); MSIX cache still resolves directly.
+        $autoRes = Invoke-McpClientWiring -Clients 'auto' -Exe 'x' -Mode Add
+        Assert (-not ($autoRes -match 'claude-desktop')) "auto wired claude-desktop despite IC-CLI-06: $autoRes"
+        $res = Invoke-McpClientWiring -Clients 'claude-desktop' -Exe 'x' -Mode Add
+        Assert ($res -match 'claude-desktop') "claude-desktop did not pick up the MSIX package: $res"
         $expected = "$sandboxLocalAppData\Packages\Anthropic.Claude_9zz\LocalCache\Roaming\Claude\claude_desktop_config.json"
         Assert (Test-Path -LiteralPath $expected) 'entry not created inside the MSIX cache'
         Assert (-not (Test-Path "$sandboxAppData\Claude\claude_desktop_config.json")) 'wrote to the Roaming dir the MSIX app ignores'
         Remove-Item -LiteralPath "$sandboxAppData\Claude" -Recurse -Force
     }
-    Test 'Client wiring: claude-desktop warns when the app is running and reports not-detected cleanly' {
+    Test 'Client wiring: claude-desktop is refused on install (IC-CLI-06) and warns when running during direct removal' {
         $fixture = New-SetupFixture
         Remove-Item -LiteralPath "$sandboxLocalAppData\Packages" -Recurse -Force -ErrorAction SilentlyContinue
         $fixture | Add-Member -NotePropertyName ClaudeRunning -NotePropertyValue $true
         $pkgDir = "$sandboxLocalAppData\Packages\Claude_pfn2\LocalCache\Roaming\Claude"
         New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
         $cfg = "$pkgDir\claude_desktop_config.json"
-        Set-Content -LiteralPath $cfg -Value '{ "mcpServers": {} }'
-        $output = Invoke-FixtureSetup $fixture -Client 'claude-desktop' 6>&1 | Out-String -Width 4096
-        Assert ($output -match 'claude-desktop:.*app is running') "running-app warning missing: $output"
-        Assert ((Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).mcpServers.'rvt-mcp') 'entry not written while app running'
-        $f2 = New-SetupFixture
+        Set-Content -LiteralPath $cfg -Value '{ "mcpServers": { "rvt-mcp": { "command": "C:\\old\\rvt-mcp.exe" } } }'
+        Assert-Throws { Invoke-FixtureSetup $fixture -Client 'claude-desktop' } '\.mcpb'
+        $outRemove = Invoke-FixtureSetup $fixture -Uninstall -Client 'claude-desktop' 6>&1 | Out-String -Width 4096
+        Assert ($outRemove -match 'claude-desktop:.*app is running') "running-app warning missing: $outRemove"
+        Assert (-not (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).mcpServers.PSObject.Properties['rvt-mcp']) 'entry not removed on -Uninstall -Client claude-desktop'
         Remove-Item -LiteralPath "$sandboxLocalAppData\Packages" -Recurse -Force -ErrorAction SilentlyContinue
-        $out2 = Invoke-FixtureSetup $f2 -Client 'claude-desktop' 6>&1 | Out-String -Width 4096
-        Assert ($out2 -match 'claude-desktop: not detected') 'not-detected report missing on a clean machine'
+        $resNotDet = Invoke-McpClientWiring -Clients 'claude-desktop' -Exe 'x' -Mode Add
+        Assert ($resNotDet -match 'claude-desktop: not detected') 'not-detected report missing on a clean machine'
         Assert (-not (Test-Path "$sandboxAppData\Claude\claude_desktop_config.json")) 'created a config for an undetected client'
     }
-    Test 'Client wiring: default wires detected clients; -Client none and a plain uninstall leave configs alone' {
+    Test 'Client wiring: IC-CLI-01 default install and -Client none leave configs alone; plain uninstall keeps wired entry' {
         Remove-Item -LiteralPath "$sandboxUserProfile\.cursor" -Recurse -Force -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Path "$sandboxUserProfile\.cursor" -Force | Out-Null
         $cursor = "$sandboxUserProfile\.cursor\mcp.json"
@@ -657,8 +706,12 @@ try {
         Assert ($output -match 'wire with -Client') 'detection hint missing'
         $fixture = New-SetupFixture
         $output = Invoke-FixtureSetup $fixture 6>&1 | Out-String -Width 4096
+        Assert ((Get-Content -LiteralPath $cursor -Raw).Trim() -eq '{ "mcpServers": {} }') "IC-CLI-01: default install touched cursor config: $output"
+        Assert (-not (Test-Path -LiteralPath "$cursor.bak")) 'IC-CLI-01: backup created without -Client'
+        Assert ($output -match 'wire with -Client') 'IC-CLI-01: detection hint missing on default install'
+        Invoke-FixtureSetup $fixture -Client 'cursor' 6>&1 | Out-Null
         $c = Get-Content -LiteralPath $cursor -Raw | ConvertFrom-Json
-        Assert ($c.mcpServers.'rvt-mcp'.command -match 'server[\\/]+current[\\/]+rvt-mcp\.exe$') "default install did not wire cursor: $output"
+        Assert ($c.mcpServers.'rvt-mcp'.command -match 'server[\\/]+current[\\/]+rvt-mcp\.exe$') 'explicit -Client cursor did not wire cursor'
         Invoke-FixtureSetup $fixture -Uninstall 6>&1 | Out-Null
         Assert ((Get-Content -LiteralPath $cursor -Raw | ConvertFrom-Json).mcpServers.'rvt-mcp') 'plain uninstall removed the client entry'
     }
@@ -760,7 +813,8 @@ try {
         $new = Join-Path $sandboxLocalAppData 'Bimwright\rvt-mcp'
         New-Item -ItemType Directory -Path $new -Force | Out-Null
         $fixture = New-SetupFixture
-        $output = Invoke-FixtureSetup $fixture -Client 'codex' -WhatIf 3>&1 6>&1 | Out-String -Width 4096
+        # IC-CLI-02: named unavailable client stops before preview; -Client all previews without failing.
+        $output = Invoke-FixtureSetup $fixture -Client 'all' -WhatIf 3>&1 6>&1 | Out-String -Width 4096
         Assert ($output -match 'Client\s*:') 'conflict prevented the client preview'
         Assert ($output -match 'migration.*blocked') 'migration conflict not reported'
         Assert (Test-Path -LiteralPath "$old/baked/x/tool.json") 'WhatIf changed legacy tools'
@@ -859,6 +913,7 @@ try {
     Test 'Current-profile upgrades from v1.0.x and v1.1.0 preserve personal data and client args/env' {
         foreach ($version in '1.0.1', '1.1.0') {
             Clear-ProductRoots
+            Remove-Item -LiteralPath "$sandboxUserProfile\.cursor" -Recurse -Force -ErrorAction SilentlyContinue
             $fixture = New-SetupFixture
             $current = Join-Path $sandboxLocalAppData 'Bimwright\rvt-mcp'
             New-Item -ItemType Directory -Path "$current/server/current", "$current/baked/personal", "$sandboxUserProfile/.cursor" -Force | Out-Null
@@ -951,7 +1006,237 @@ try {
             }
         }
     }
+    Test 'IC-HST-03 Upgrade while a client runs the server from server\current swaps files, reports running in old_copies, and sweeps once free' {
+        $fixture = New-SetupFixture
+        $proc = Start-ServerStub "$($fixture.Root)\server\current"
+        try {
+            $oldHash = (Get-FileHash -LiteralPath "$($fixture.Root)/server/current/rvt-mcp.exe" -Algorithm SHA256).Hash
+            $output = Invoke-FixtureSetup $fixture 3>&1 6>&1 | Out-String -Width 4096
+            Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/current/rvt-mcp.exe" -Raw).Trim() -eq 'new-server') 'Server not upgraded'
+            $kept = @(Get-ChildItem -LiteralPath "$($fixture.Root)/server" -Directory | Where-Object Name -like 'current.rvtmcp-rollback-*')
+            Assert ($kept.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $kept[0].FullName 'rvt-mcp.exe'))) 'Running copy was not kept whole'
+            Assert ((Get-FileHash -LiteralPath (Join-Path $kept[0].FullName 'rvt-mcp.exe') -Algorithm SHA256).Hash -eq $oldHash) 'Kept copy is not the running server'
+            Assert ($output -match 'In use\s*:') 'In-use copy not reported'
+            Assert ($null -ne $script:bwResult -and @($script:bwResult.server.old_copies | Where-Object { $_.path -eq $kept[0].FullName -and $_.running -eq $true }).Count -eq 1) "Old copy not reported as running in old_copies: $($script:bwResult.server.old_copies | ConvertTo-Json -Compress)"
+            Assert (@($script:bwResult.next_steps | Where-Object { $_.code -eq 'RESTART_CLIENT' }).Count -eq 1) 'Missing RESTART_CLIENT next step'
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally { Stop-ServerStubs }
+        Start-Sleep -Milliseconds 300
+        Invoke-FixtureSetup $fixture | Out-Null
+        Assert (@(Get-ChildItem -LiteralPath "$($fixture.Root)/server" -Directory | Where-Object Name -like 'current.rvtmcp-rollback-*').Count -eq 0) 'Leftover not swept after the process exited'
+    }
+    Test 'IC-HST-03 Failed upgrade while old server runs from server\current restores old server in place' {
+        $fixture = New-SetupFixture; $fixture.SmokeFails = $true
+        $proc = Start-ServerStub "$($fixture.Root)\server\current"
+        try {
+            $oldHash = (Get-FileHash -LiteralPath "$($fixture.Root)/server/current/rvt-mcp.exe" -Algorithm SHA256).Hash
+            $before = @(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Force | Where-Object { $_.FullName -notlike "$($fixture.Source)*" } | ForEach-Object { $_.FullName.Substring($fixture.Root.Length) } | Sort-Object)
+            Assert-Throws { Invoke-FixtureSetup $fixture } 'could not start'
+            $after = @(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Force | Where-Object { $_.FullName -notlike "$($fixture.Source)*" } | ForEach-Object { $_.FullName.Substring($fixture.Root.Length) } | Sort-Object)
+            Assert (($after -join '|') -eq ($before -join '|')) "Rollback did not restore the tree: $(Compare-Object $before $after | Out-String)"
+            Assert ((Get-FileHash -LiteralPath "$($fixture.Root)/server/current/rvt-mcp.exe" -Algorithm SHA256).Hash -eq $oldHash) 'Old server not back in server\current'
+            Assert (@(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Filter '*.rvtmcp-rollback-*').Count -eq 0) 'Rollback left backups behind'
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally { Stop-ServerStubs }
+    }
+    Test 'IC-LAY-03 IC-HST-03 Server running from legacy root blocks relocation with LEGACY_ROOT_IN_USE' {
+        Clear-ProductRoots
+        $fixture = New-SetupFixture
+        $old = New-LegacyRootFixture
+        $new = Join-Path $sandboxLocalAppData 'Bimwright\rvt-mcp'
+        $proc = Start-ServerStub (Join-Path $old 'rvt\server\current')
+        try {
+            $err = $null
+            try { Invoke-FixtureSetup $fixture -ServerInstallRoot "$new/server/current" | Out-Null } catch { $err = $_.Exception }
+            Assert ($err -and $err.Data['BwCode'] -eq 'LEGACY_ROOT_IN_USE' -and $err.Data['BwOutcome'] -eq 'blocked') "Expected blocked LEGACY_ROOT_IN_USE; got '$(if ($err) { $err.Data['BwCode'] })': $(if ($err) { $err.Message })"
+            Assert (Test-Path -LiteralPath "$old/rvtmcp.config.json") 'Legacy root was touched'
+            Assert (-not (Test-Path -LiteralPath $new)) 'New root was created despite LEGACY_ROOT_IN_USE'
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally {
+            Stop-ServerStubs
+            Clear-ProductRoots
+        }
+    }
+    Test 'IC-CLI-04 Codex command-only repoint preserves env, args and comments without calling codex mcp add' {
+        $fixture = New-SetupFixture
+        $fixture | Add-Member -NotePropertyName FakeCli -NotePropertyValue $true
+        $codexDir = $env:CODEX_HOME
+        New-Item -ItemType Directory -Path $codexDir -Force | Out-Null
+        $toml = Join-Path $codexDir 'config.toml'
+        $oldExe = 'C:\\Users\\Someone\\AppData\\Local\\RvtMcp\\rvt\\server\\0.6.2\\rvt-mcp.exe'
+        $orig = "# header`r`n[mcp_servers.rvt-mcp]`r`ncommand = `"$oldExe`" # keep`r`nargs = [`"--read-only`"]`r`n[mcp_servers.rvt-mcp.env]`r`nBIMWRIGHT_ENABLE_SEND_CODE = `"0`"`r`n[other]`r`nx = 1`r`n"
+        [IO.File]::WriteAllText($toml, $orig, (New-Object Text.UTF8Encoding($false)))
+        try {
+            $output = Invoke-FixtureSetup $fixture -Client 'codex' 6>&1 | Out-String -Width 4096
+            Assert ($output -match 'codex: repointed') "codex not repointed: $output"
+            Assert (@($fixture.CliCalls | Where-Object { $_ -like 'codex mcp add*' }).Count -eq 0) "codex mcp add was called over existing entry: $($fixture.CliCalls -join ';')"
+            $updated = [IO.File]::ReadAllText($toml)
+            $expectedExe = ("$($fixture.Root)\server\current\rvt-mcp.exe" | ConvertTo-Json -Compress)
+            Assert ($updated.Contains("command = $expectedExe")) "codex command not updated:`n$updated"
+            Assert ($updated.Contains('args = ["--read-only"]') -and $updated.Contains('BIMWRIGHT_ENABLE_SEND_CODE = "0"') -and $updated.Contains('# keep') -and $updated.Contains('[other]')) "codex TOML data lost:`n$updated"
+            Assert (Test-Path -LiteralPath "$toml.bak") 'codex .bak not written'
+        } finally {
+            Remove-Item -LiteralPath $toml, "$toml.bak" -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Test 'IC-CLI-04 Claude user-scope add never runs mcp remove -s local and warns PROJECT_ENTRY_SHADOWS' {
+        $fixture = New-SetupFixture
+        $fixture | Add-Member -NotePropertyName FakeCli -NotePropertyValue $true
+        $fixture | Add-Member -NotePropertyName CliOutput -NotePropertyValue @{ 'mcp get' = "rvt-mcp:`n  Scope: Local config" }
+        Remove-Item -LiteralPath "$sandboxUserProfile\.claude.json" -Force -ErrorAction SilentlyContinue
+        $output = Invoke-FixtureSetup $fixture -Client 'claude' 6>&1 | Out-String -Width 4096
+        Assert (@($fixture.CliCalls | Where-Object { $_ -like 'claude mcp remove*-s local*' }).Count -eq 0) "claude silently removed local entry: $($fixture.CliCalls -join ';')"
+        Assert (@($fixture.CliCalls | Where-Object { $_ -like 'claude mcp add -s user rvt-mcp*' }).Count -eq 1) "claude user add missing: $($fixture.CliCalls -join ';')"
+        Assert (@($script:bwResult.warnings | Where-Object { $_.code -eq 'PROJECT_ENTRY_SHADOWS' }).Count -eq 1) 'PROJECT_ENTRY_SHADOWS warning missing for claude'
+    }
+    Test 'IC-CLI-04 Grok add passes --scope user and warns PROJECT_ENTRY_SHADOWS on project shadow' {
+        $fixture = New-SetupFixture
+        $fixture | Add-Member -NotePropertyName FakeCli -NotePropertyValue $true
+        $fixture | Add-Member -NotePropertyName CliOutput -NotePropertyValue @{ 'mcp list' = 'rvt-mcp (project)' }
+        $output = Invoke-FixtureSetup $fixture -Client 'grok' 6>&1 | Out-String -Width 4096
+        Assert (@($fixture.CliCalls | Where-Object { $_ -like 'grok mcp add --scope user --transport stdio rvt-mcp *' }).Count -eq 1) "grok --scope user add missing: $($fixture.CliCalls -join ';')"
+        Assert (@($script:bwResult.warnings | Where-Object { $_.code -eq 'PROJECT_ENTRY_SHADOWS' }).Count -eq 1) 'PROJECT_ENTRY_SHADOWS warning missing for grok'
+    }
+    Test 'IC-CLI-03 Client write failure during install rolls back plugins, server and config with CLIENT_FAILED' {
+        $fixture = New-SetupFixture
+        New-Item -ItemType Directory -Path "$sandboxUserProfile\.cursor" -Force | Out-Null
+        $cursor = "$sandboxUserProfile\.cursor\mcp.json"
+        Set-Content -LiteralPath $cursor -Value '{ "mcpServers": {} }'
+        Set-ItemProperty -LiteralPath $cursor -Name IsReadOnly -Value $true
+        try {
+            $err = $null
+            try { Invoke-FixtureSetup $fixture -Client 'cursor' | Out-Null } catch { $err = $_.Exception }
+            Assert ($err -and $err.Data['BwOutcome'] -eq 'failed_rolled_back' -and $err.Data['BwCode'] -eq 'CLIENT_FAILED') "Expected failed_rolled_back/CLIENT_FAILED, got $(if ($err) { $err.Data['BwOutcome'] + '/' + $err.Data['BwCode'] }): $(if ($err) { $err.Message })"
+            Assert-OldInstall $fixture
+            Assert (-not (Test-Path -LiteralPath "$cursor.bak")) 'Client .bak left behind after rollback'
+        } finally {
+            Set-ItemProperty -LiteralPath $cursor -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $cursor, "$cursor.bak" -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Test 'IC-LAY-04 PruneOldServers runs after client wiring and keeps copies still referenced by another client' {
+        $fixture = New-SetupFixture
+        # Place the fixture root under a directory named rvt-mcp so its paths
+        # match the real %LOCALAPPDATA%\Bimwright\rvt-mcp\server\<ver>\ shape.
+        $rvtRoot = Join-Path $fixture.Root 'rvt-mcp'
+        New-Item -ItemType Directory -Path $rvtRoot -Force | Out-Null
+        foreach ($sub in 'server', 'addins', 'machine') { Move-Item -LiteralPath (Join-Path $fixture.Root $sub) -Destination (Join-Path $rvtRoot $sub) }
+        $fixture.Root = $rvtRoot
+        New-Item -ItemType Directory -Path "$sandboxUserProfile\.cursor", "$sandboxAppData\Devin" -Force | Out-Null
+        $old061 = Join-Path $fixture.Root 'server\0.6.1\rvt-mcp.exe'
+        $old060Dir = Join-Path $fixture.Root 'server\0.6.0'
+        New-Item -ItemType Directory -Path $old060Dir -Force | Out-Null
+        $old060 = Join-Path $old060Dir 'rvt-mcp.exe'
+        Set-Content -LiteralPath $old060 'old-server-060'
+        $cursor = "$sandboxUserProfile\.cursor\mcp.json"
+        $devin = "$sandboxAppData\Devin\mcp_config.json"
+        Set-Content -LiteralPath $cursor ('{ "mcpServers": { "rvt-mcp": { "command": "' + $old061.Replace('\', '\\') + '" } } }')
+        Set-Content -LiteralPath $devin ('{ "mcpServers": { "rvt-mcp": { "command": "' + $old060.Replace('\', '\\') + '" } } }')
+        try {
+            # Repoint cursor (0.6.1 -> current), leave devin pointing at 0.6.0:
+            # 0.6.1 should now be pruned (no longer referenced), 0.6.0 kept (still referenced by devin).
+            Invoke-FixtureSetup $fixture -Client 'cursor' -PruneOldServers 3>&1 6>&1 | Out-Null
+            Assert (-not (Test-Path -LiteralPath (Split-Path -Parent $old061))) '0.6.1 was not pruned after cursor repointed'
+            Assert (Test-Path -LiteralPath $old060) '0.6.0 was pruned while devin still referenced it'
+            Assert (@($script:bwResult.server.old_copies | Where-Object { @($_.referenced_by) -contains 'devin' }).Count -eq 1) '0.6.0 not reported with referenced_by devin'
+        } finally {
+            Remove-Item -LiteralPath $cursor, "$cursor.bak", $devin, "$devin.bak" -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Test 'IC-YRS-02 Update refreshes an already-managed year not passed in -Years' {
+        $fixture = New-SetupFixture
+        # Request only 2026; 2027 is already managed and packed, so it must be refreshed.
+        Invoke-FixtureSetup $fixture -Years @(2026) | Out-Null
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2026/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'new-plugin-2026') 'Selected 2026 not updated'
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2027/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'new-plugin-2027') 'Managed 2027 not refreshed'
+        Assert (@($script:bwResult.plugins | Where-Object { $_.year -eq 2026 -and $_.action -eq 'updated' }).Count -eq 1) '2026 not reported updated'
+        Assert (@($script:bwResult.plugins | Where-Object { $_.year -eq 2027 -and $_.action -eq 'refreshed' }).Count -eq 1) '2027 not reported refreshed'
+    }
+    Test 'IC-CLI-07 install.ps1 -Uninstall -Client removes Codex TOML entry without CLI and cuts Claude JSON on failing CLI' {
+        $fixture = New-SetupFixture
+        $codexDir = $env:CODEX_HOME
+        New-Item -ItemType Directory -Path $codexDir -Force | Out-Null
+        $toml = Join-Path $codexDir 'config.toml'
+        $exeEsc = ("$($fixture.Root)\server\current\rvt-mcp.exe").Replace('\', '\\')
+        [IO.File]::WriteAllText($toml, "model = `"x`"`n`n[mcp_servers.rvt-mcp]`ncommand = `"$exeEsc`"`n[mcp_servers.rvt-mcp.env]`nA = `"1`"`n`n# keep`n[mcp_servers.other]`ncommand = `"keep`"`n", (New-Object Text.UTF8Encoding($false)))
+        $claudeJson = "$sandboxUserProfile\.claude.json"
+        [IO.File]::WriteAllText($claudeJson, ('{ "mcpServers": { "other": { "command": "keep" }, "rvt-mcp": { "command": "' + $exeEsc + '" } } }'), (New-Object Text.UTF8Encoding($false)))
+        $fixture | Add-Member -NotePropertyName FakeCli -NotePropertyValue $true
+        try {
+            Invoke-FixtureSetup $fixture -Uninstall -Client 'codex,claude' | Out-Null
+            $tomlText = [IO.File]::ReadAllText($toml)
+            Assert ($tomlText -notmatch 'mcp_servers\.rvt-mcp') "Codex entry survived: $tomlText"
+            Assert ($tomlText -match '\[mcp_servers\.other\]' -and $tomlText -match '# keep') "Other TOML content lost: $tomlText"
+            $cj = [IO.File]::ReadAllText($claudeJson) | ConvertFrom-Json
+            Assert (-not $cj.mcpServers.PSObject.Properties['rvt-mcp'] -and $cj.mcpServers.other.command -eq 'keep') 'Claude entry not cut from file when fake CLI did not edit disk'
+            Assert ($script:lastOutcome -eq 'ok') "Expected ok, got $script:lastOutcome"
+        } finally {
+            Remove-Item -LiteralPath $toml, "$toml.bak", $claudeJson, "$claudeJson.bak" -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Test 'IC-CLI-03 Client write failure with an existing .bak preserves it and removes the extra .bak.* on rollback' {
+        $fixture = New-SetupFixture
+        Remove-Item -LiteralPath "$sandboxUserProfile\.cursor" -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path "$sandboxUserProfile\.cursor" -Force | Out-Null
+        $cursor = "$sandboxUserProfile\.cursor\mcp.json"
+        $origBak = "$cursor.bak"
+        Set-Content -LiteralPath $cursor -Value '{ "mcpServers": {} }'
+        Set-Content -LiteralPath $origBak -Value '{"keep":"existing-bak"}'
+        $origBakHash = (Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash
+        Set-ItemProperty -LiteralPath $cursor -Name IsReadOnly -Value $true
+        try {
+            $err = $null
+            try { Invoke-FixtureSetup $fixture -Client 'cursor' | Out-Null } catch { $err = $_.Exception }
+            Assert ($err -and $err.Data['BwOutcome'] -eq 'failed_rolled_back' -and $err.Data['BwCode'] -eq 'CLIENT_FAILED') "Expected failed_rolled_back/CLIENT_FAILED, got $(if ($err) { $err.Data['BwOutcome'] + '/' + $err.Data['BwCode'] }): $(if ($err) { $err.Message })"
+            Assert-OldInstall $fixture
+            Assert ((Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash -eq $origBakHash) 'Existing .bak changed on rollback'
+            $extras = @(Get-ChildItem -LiteralPath "$sandboxUserProfile\.cursor" -File -Force | Where-Object { $_.Name -ne 'mcp.json.bak' -and $_.Name -like 'mcp.json.bak.*' })
+            Assert ($extras.Count -eq 0) "Extra backup left behind after rollback: $($extras.Name -join ', ')"
+        } finally {
+            Set-ItemProperty -LiteralPath $cursor -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath "$sandboxUserProfile\.cursor" -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Test 'Get-RvtProcessImagePath falls back to Process.Path when the native lookup cannot be built' {
+        $dir = Join-Path $testRoot ('addtype-' + [guid]::NewGuid().ToString('N'))
+        $proc = Start-ServerStub $dir
+        try {
+            $exe = Join-Path $dir 'rvt-mcp.exe'
+            $otherExe = Join-Path $dir 'other\rvt-mcp.exe'
+            # Run in a fresh child shell so the native lookup is not already
+            # built and its builder is actually reached.
+            $shell = (Get-Process -Id $PID).Path
+            $scriptPath = (Resolve-Path $installer).Path
+            $contractPath = Join-Path (Split-Path $scriptPath) 'install-contract.ps1'
+            $childScript = Join-Path $dir 'check-addtype-fallback.ps1'
+            [IO.File]::WriteAllText($childScript, @"
+`$ErrorActionPreference = 'Stop'
+. '$($contractPath.Replace("'", "''"))'
+`$tokens = `$null; `$errs = `$null
+`$ast = [System.Management.Automation.Language.Parser]::ParseFile('$($scriptPath.Replace("'", "''"))', [ref]`$tokens, [ref]`$errs)
+foreach (`$fn in `$ast.FindAll({ param(`$n) `$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and `$n.Name -in @('Get-RvtProcessImagePath', 'Test-RvtExecutableRunning') }, `$true)) {
+    . ([scriptblock]::Create(`$fn.Extent.Text))
+}
+`$script:buildCalls = 0
+function New-BwNativePathType { `$script:buildCalls++; throw 'Blocked by policy' }
+`$running = Test-RvtExecutableRunning '$($exe.Replace("'", "''"))'
+`$missing = Test-RvtExecutableRunning '$($otherExe.Replace("'", "''"))'
+if (-not `$running) { throw 'Expected Test-RvtExecutableRunning to return true via Process.Path fallback' }
+if (`$missing) { throw 'Expected Test-RvtExecutableRunning to return false for another path' }
+if (`$script:buildCalls -lt 1) { throw 'Shadowed New-BwNativePathType was not called' }
+if (`$script:bwNativeType) { throw 'The native lookup unexpectedly loaded' }
+"@)
+            $ErrorActionPreference = 'Continue'
+            $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $childScript 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            Assert ($code -eq 0) "Child fallback check failed (exit $code): $out"
+        } finally {
+            Stop-ServerStubs
+        }
+    }
 } finally {
+    Stop-ServerStubs
     $env:USERPROFILE = $savedUserProfile
     $env:APPDATA = $savedAppData
     $env:LOCALAPPDATA = $savedLocalAppData

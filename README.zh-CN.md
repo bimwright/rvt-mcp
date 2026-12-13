@@ -81,9 +81,11 @@ Check the current version of Revit in this PC and install the BIMwright rvt-mcp 
 2. **运行安装脚本：** 关闭 Revit，在解压目录打开 PowerShell，先用 `-WhatIf` 预览再安装：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf -Client <name>
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Client <name>
 ```
+
+将 `<name>` 替换为要配置的 MCP 客户端（例如 `claude,codex`；Claude Desktop 请使用 `.mcpb` 扩展）；不传 `-Client` 时不会修改任何客户端配置。
 
 3. **或从源码构建安装：** 关闭 Revit，克隆仓库并构建解决方案（自动部署对应年份插件）：
 

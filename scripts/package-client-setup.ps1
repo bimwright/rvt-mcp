@@ -7,7 +7,7 @@
   Produces a single client-facing archive that contains:
     - a self-contained win-x64 MCP server executable under server/
     - per-Revit plugin ZIPs under plugins/
-    - install.ps1 and uninstall.ps1 entrypoints
+    - install.ps1, install-contract.ps1, uninstall.ps1 and uninstall-all.ps1 entrypoints
     - manifest.json with file hashes and release metadata
 
   This is the client installer path. It does not require the target machine to
@@ -139,9 +139,10 @@ foreach ($zip in $pluginZips) {
 }
 
 Copy-Item -Path (Join-Path $RepoRoot 'scripts\install.ps1') -Destination (Join-Path $stageRoot 'install.ps1') -Force
+Copy-Item -Path (Join-Path $RepoRoot 'scripts\install-contract.ps1') -Destination (Join-Path $stageRoot 'install-contract.ps1') -Force
 Copy-Item -Path (Join-Path $RepoRoot 'AGENTS.md') -Destination (Join-Path $stageRoot 'AGENTS.md') -Force
 Copy-Item -Path (Join-Path $RepoRoot 'CHANGELOG.md') -Destination (Join-Path $stageRoot 'CHANGELOG.md') -Force
-Copy-Item -Path (Join-Path $RepoRoot 'scripts\uninstall-all.ps1') -Destination (Join-Path $stageRoot 'uninstall.ps1') -Force
+Copy-Item -Path (Join-Path $RepoRoot 'scripts\uninstall.ps1') -Destination (Join-Path $stageRoot 'uninstall.ps1') -Force
 Copy-Item -Path (Join-Path $RepoRoot 'scripts\uninstall-all.ps1') -Destination (Join-Path $stageRoot 'uninstall-all.ps1') -Force
 
 function Get-RelativePackagePath {
@@ -186,6 +187,9 @@ foreach ($file in @(Get-ChildItem -Path $stageRoot -File -Recurse | Sort-Object 
     }
 }
 
+$packedYears = @($pluginManifest | ForEach-Object { $_.year } | Sort-Object -Unique)
+$supportedYears = @(2022, 2023, 2024, 2025, 2026, 2027)
+
 $manifest = [ordered]@{
     name = 'RvtMcp.Setup'
     version = $Version
@@ -193,7 +197,9 @@ $manifest = [ordered]@{
     commit = $commit
     dirty = $dirty
     platform = 'win-x64'
-    supportedRevitYears = @(2022, 2023, 2024, 2025, 2026, 2027)
+    packedYears = @($packedYears)
+    supportedYears = @($supportedYears)
+    supportedRevitYears = @($supportedYears)
     server = [ordered]@{
         command = 'server/rvt-mcp.exe'
         selfContained = $true

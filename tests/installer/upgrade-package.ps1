@@ -37,7 +37,10 @@ if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
 foreach ($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
-$start=$ast.EndBlock.Statements | Where-Object { $_.Extent.Text.StartsWith('if (-not $Years -or') } | Select-Object -First 1
+# Contract helpers; the main body ends with Complete-BwInstall, which exits.
+. (Join-Path $NewPackage 'install-contract.ps1')
+function Complete-BwInstall([string]$Outcome,[string]$ResultPath) { $script:lastOutcome=$Outcome; if ($Outcome -ne 'ok') { throw "Install outcome $Outcome" } }
+$start=$ast.EndBlock.Statements | Where-Object { $_.Extent.Text.StartsWith('$agentsGuide =') } | Select-Object -First 1
 $main=[scriptblock]::Create((Get-Content $installer -Raw).Substring($start.Extent.StartOffset))
 
 # Only these OS boundaries differ from a real user installation. The real
@@ -86,7 +89,8 @@ $manifest=Get-Content (Join-Path $NewPackage 'manifest.json') -Raw | ConvertFrom
 $setupVersion=[string]$manifest.version
 $newRoot=Join-Path $sandboxLocalAppData 'Bimwright\rvt-mcp'
 $ServerInstallRoot=Join-Path $newRoot 'server\current'
-$Years=@(2022..2027); $Client='cursor'; $Uninstall=$false; $WireClient=$null
+$Years=@(2022..2027); $Client='cursor'; $Uninstall=$false; $WireClient=$null; $Inspect=$false; $ResultPath=$null
+$script:bwResult=New-BwInstallResult 'rvt-mcp' 'install'
 & $main
 
 $pluginResults=@()

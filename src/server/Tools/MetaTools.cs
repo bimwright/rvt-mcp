@@ -94,6 +94,16 @@ namespace RvtMcp.Server
             };
         }
 
+        /// <summary>FC-TGT-01: a failed verification put back the state from before the switch.</summary>
+        private static string SelectionUnchanged(BindingSnapshot before)
+        {
+            var record = before.Record;
+            if (before.State != BindingState.Bound || record == null)
+                return $"The selection is unchanged: no Revit instance is selected (selector {before.Selector.Canonical}).";
+            return $"The selection is unchanged: this session still uses {record.TargetId}" +
+                (string.IsNullOrEmpty(record.DocumentId) ? "." : $" with confirmed document {record.DocumentId}.");
+        }
+
         /// <summary>§6.10 rvt envelope around a target payload: {success:false, error:"CODE: …", target:{…}}.</summary>
         internal static JObject TargetEnvelope(TargetPayload payload, JObject operation = null, bool? discoveryEmpty = null)
         {
@@ -311,9 +321,12 @@ namespace RvtMcp.Server
                     if (!verified)
                     {
                         var activeDocument = stamp?.Value<string>("document_id");
-                        verification["verifyError"] = probe["error"] ?? (expectedDocument != null && !string.IsNullOrEmpty(activeDocument) && activeDocument != expectedDocument
+                        var verifyError = probe["error"] ?? (expectedDocument != null && !string.IsNullOrEmpty(activeDocument) && activeDocument != expectedDocument
                             ? $"DOCUMENT_CHANGED: the active document {stamp.Value<string>("document_title")} ({activeDocument}) does not match the confirmed or expected document {expectedDocument}. Review it and provide expectedDocumentId or rebind=true to confirm a different document. No model write was sent."
                             : "DOCUMENT_UNCONFIRMED: the selected instance's active document could not be verified. Open the intended model and call revit_switch_target(verify=true) again.");
+                        verification["verifyError"] = restored && verifyError.Type == JTokenType.String
+                            ? verifyError.Value<string>() + " " + SelectionUnchanged(snapBefore)
+                            : verifyError;
                         SafetyResponseMetadata.Attach(verification, probe);
                     }
                     // The probe is a real Revit call: what it reports once (dialogs the user handled,
@@ -334,12 +347,12 @@ namespace RvtMcp.Server
                         binding = BindingJson(RevitTargetBinding.Snapshot(), live),
                         verified = false,
                         restored_previous = restored,
-                        verifyError = verifyEx.Message,
+                        verifyError = restored ? verifyEx.Message + " " + SelectionUnchanged(snapBefore) : verifyEx.Message,
                         verify_target = (verifyEx as TargetException)?.Payload is { } vp
                             ? MetaTools.TargetEnvelope(vp)["target"] : null,
                         previousTarget,
                         newTarget,
-                        note = restored ? "Verification failed; the previous live binding was restored."
+                        note = restored ? "Verification failed. " + SelectionUnchanged(snapBefore)
                             : "Verification failed; the current binding is reported above. Writes require a confirmed document."
                     });
                     if (verifyEx is TargetException targetEx && targetEx.Operation != null)
@@ -358,7 +371,7 @@ namespace RvtMcp.Server
             "'[{\"command\":\"create_level\",\"params\":{\"elevation\":3000}}, " +
             "{\"command\":\"create_grid\",\"params\":{\"startX\":0,\"startY\":0,\"endX\":5000,\"endY\":0}}]'. " +
             "On any failure the whole group rolls back unless continueOnError=true. " +
-            "Returns: {results: [{index, ok, data|error}], rolledBack}. output=file writes NDJSON to a local same-machine absolute path with bounded preview; remote clients receive preview only. " +
+            "Returns: {results: [{index, ok, data|error}], rolledBack}. With inline output a failed command makes the call an error (success=false, BATCH_ROLLED_BACK, or BATCH_STEP_FAILED when continueOnError kept the other commands' changes) that still lists every result. output=file writes NDJSON to a local same-machine absolute path with bounded preview (check each command's ok there); remote clients receive preview only. " +
             "Check revit_get_operation_status before retrying after a timeout. Call revit_survey_change_impact before modifying existing elements and read back the result.")]
         public static async Task<string> BatchExecute(string commands, bool continueOnError = false, string output = "inline")
         {
@@ -414,9 +427,41 @@ namespace RvtMcp.Server
                 }
 
                 var result = await ToolGateway.SendToRevit("batch_execute", new { commands = parsed, continueOnError, output });
+                MarkFailedBatch(result, parsed);
                 return JsonConvert.SerializeObject(result, Formatting.Indented);
             }
             catch (Exception ex) { return $"Error: {ex.Message}"; }
+        }
+
+        /// <summary>
+        /// Q1/A2: a batch with a failed command is a failed call, rolled back or not. The add-in
+        /// answers with its own per-command results ({index, ok, data|error}) and rolledBack; any
+        /// ok=false or rolledBack=true makes the outer result success=false with a BATCH_ROLLED_BACK
+        /// or BATCH_STEP_FAILED error. The results and receipts stay as they are. A command's own
+        /// data is never read: an ok field inside it is host data, not a batch failure.
+        /// </summary>
+        private static void MarkFailedBatch(JObject result, JArray commands)
+        {
+            // Already a failure (failure-policy stop, transport or pending receipt).
+            if (result == null || result.Value<bool?>("success") == false) return;
+            if (!(result["results"] is JArray results)) return;
+            var failed = results.OfType<JObject>()
+                .Where(step => step["ok"]?.Type == JTokenType.Boolean && !step.Value<bool>("ok")).ToList();
+            var rolledBack = result["rolledBack"]?.Type == JTokenType.Boolean && result.Value<bool>("rolledBack");
+            if (failed.Count == 0 && !rolledBack) return;
+
+            var first = failed.FirstOrDefault();
+            var index = first?["index"]?.Type == JTokenType.Integer ? first.Value<int>("index") : -1;
+            var name = index >= 0 && index < commands.Count ? commands[index]?.Value<string>("command") : null;
+            var step = first == null ? "a command" : name == null ? $"command index {index}" : $"command index {index} ('{name}')";
+            var notRun = Math.Max(0, commands.Count - results.Count);
+            var error = rolledBack
+                ? $"BATCH_ROLLED_BACK: {step} failed, so the TransactionGroup was rolled back and no command's changes were kept; {notRun} command(s) did not run."
+                : $"BATCH_STEP_FAILED: {failed.Count} of {results.Count} command(s) failed, first {step}; the changes of the other commands were kept.";
+            result.Remove("success");
+            result.Remove("error");
+            result.AddFirst(new JProperty("error", error + " Each command's outcome is in results."));
+            result.AddFirst(new JProperty("success", false));
         }
 
         private static string ValidateBatchSubcommands(JArray parsed)

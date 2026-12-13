@@ -18,12 +18,32 @@ namespace RvtMcp.Plugin
             new Regex(@"(?i)""password""\s*:\s*""[^""]+""", RegexOptions.Compiled),
         };
 
+        // JSON string fields for session tokens and secrets (keep key, mask value)
+        private static readonly Regex JsonSecretField = new Regex(
+            @"(""(?:auth_token|token|access_token|refresh_token|secret|client_secret)""\s*:\s*"")(?:\\.|[^""\\\r\n])+("")",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // Escaped JSON string fields (e.g. JSON logged inside a JSON string)
+        private static readonly Regex EscapedJsonSecretField = new Regex(
+            @"(\\""(?:auth_token|token|access_token|refresh_token|secret|client_secret)\\""\s*:\s*\\"")(?:\\[^""\r\n]|[^""\\\r\n])+(\\"")",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // Unquoted snake_case key=value / key: value pairs (e.g. log lines or URL queries).
+        // The separator must touch the key, so a spaced C# assignment such as
+        // `var api_key = Environment.GetEnvironmentVariable("K");` stays readable and storable.
+        private static readonly Regex KeyValueSecret = new Regex(
+            @"(\b(?:auth_token|access_token|refresh_token|client_secret|api_key)\b(?::(?!:)[ \t]*|=(?!=)))[^\s,&;'""()\[\]{}<>\\]+",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         public static string Mask(string input)
         {
             if (string.IsNullOrEmpty(input)) return input;
             var result = input;
             foreach (var rx in Patterns)
                 result = rx.Replace(result, "[REDACTED]");
+            result = JsonSecretField.Replace(result, "$1[REDACTED]$2");
+            result = EscapedJsonSecretField.Replace(result, "$1[REDACTED]$2");
+            result = KeyValueSecret.Replace(result, "$1[REDACTED]");
             return result;
         }
     }

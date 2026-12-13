@@ -263,6 +263,28 @@ try {
         Assert (Test-Path -LiteralPath "$fam/Bimwright/rvt-mcp/rvtmcp.config.json") 'personal data removed'
         Assert ((Get-Content -LiteralPath "$fam/Bimwright/ipt-mcp/keep.txt" -Raw).Trim() -eq 'k') 'sibling product touched'
     }
+    Test 'IC-PKG-02 uninstall.ps1 wrapper forwards parameters and exit code to uninstall-all.ps1' {
+        $wrapDir = Join-Path $testRoot ('wrap-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $wrapDir -Force | Out-Null
+        $wrapperSrc = Join-Path $PSScriptRoot '../../scripts/uninstall.ps1'
+        Copy-Item -LiteralPath $wrapperSrc -Destination (Join-Path $wrapDir 'uninstall.ps1') -Force
+        $captureFile = Join-Path $wrapDir 'captured.json'
+        [IO.File]::WriteAllText((Join-Path $wrapDir 'uninstall-all.ps1'), @"
+[CmdletBinding(SupportsShouldProcess = `$true)]
+param([switch]`$Yes, [switch]`$KeepLogs, [switch]`$Purge, [string]`$ResultPath)
+`$json = [ordered]@{ Yes = [bool]`$Yes; KeepLogs = [bool]`$KeepLogs; Purge = [bool]`$Purge; WhatIf = [bool]`$WhatIfPreference; ResultPath = `$ResultPath } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText('$($captureFile.Replace("'", "''"))', `$json)
+exit 42
+"@)
+        $shell = (Get-Process -Id $PID).Path
+        $ErrorActionPreference = 'Continue'
+        $out = & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $wrapDir 'uninstall.ps1') -Yes -KeepLogs -Purge -WhatIf -ResultPath 'C:\temp\out.json' 2>&1 | Out-String
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        Assert ($code -eq 42) "Expected wrapper exit 42, got $code. Output: $out"
+        $cap = Get-Content -LiteralPath $captureFile -Raw | ConvertFrom-Json
+        Assert ($cap.Yes -and $cap.KeepLogs -and $cap.Purge -and $cap.WhatIf -and $cap.ResultPath -eq 'C:\temp\out.json') "Wrapper dropped parameters: $($cap | ConvertTo-Json -Compress)"
+    }
 } finally {
     $env:USERPROFILE = $savedUserProfile
     $env:APPDATA = $savedAppData

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using RvtMcp.Plugin;
 using RvtMcp.Plugin.Reports.Model;
@@ -174,6 +175,53 @@ namespace RvtMcp.Tests.Shared.Reports
                     Assert.Single(store.LoadNewest());
             });
             await Task.WhenAll(writer, reader);
+        }
+
+        [Fact]
+        public void Save_retries_when_destination_is_briefly_held_open_for_read()
+        {
+            var store = new ReportStore(dir);
+            store.Save(Report("a", "first"));
+            var path = Directory.GetFiles(dir, "*.json").Single();
+
+            using (var opened = new ManualResetEventSlim())
+            {
+                var holder = new Thread(() =>
+                {
+                    using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        opened.Set();
+                        Thread.Sleep(30);
+                    }
+                }) { IsBackground = true };
+                holder.Start();
+                try
+                {
+                    Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+                    var result = store.Save(Report("a", "second"));
+                    Assert.True(result.Replaced);
+                }
+                finally { holder.Join(TimeSpan.FromSeconds(5)); }
+            }
+
+            Assert.Equal("second", Assert.Single(store.LoadNewest()).Summary);
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+        }
+
+        [Fact]
+        public void Save_throws_and_cleans_temp_file_when_destination_stays_locked()
+        {
+            var store = new ReportStore(dir);
+            store.Save(Report("a", "first"));
+            var path = Directory.GetFiles(dir, "*.json").Single();
+            var original = File.ReadAllText(path);
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<IOException>(() => store.Save(Report("a", "second")));
+
+            Assert.Equal(original, File.ReadAllText(path));
+            Assert.Equal("first", Assert.Single(store.LoadNewest()).Summary);
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
         }
     }
 }

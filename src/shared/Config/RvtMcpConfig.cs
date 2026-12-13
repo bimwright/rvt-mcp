@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RvtMcp.Failures;
@@ -1546,10 +1547,19 @@ namespace RvtMcp.Plugin
                     stream.Flush(true);
                 }
 
-                if (File.Exists(path))
-                    File.Replace(tempPath, path, destinationBackupFileName: null);
-                else
-                    File.Move(tempPath, path);
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                            File.Replace(tempPath, path, destinationBackupFileName: null);
+                        else
+                            File.Move(tempPath, path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                    catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                }
                 tempPath = null;
                 return true;
             }

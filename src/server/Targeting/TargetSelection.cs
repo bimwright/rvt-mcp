@@ -933,6 +933,13 @@ namespace Bimwright.Targeting
         private BindingState _state = BindingState.None;
         private TargetSelector _selector;
         private long _generation;
+        // Highest generation ever issued. A failed verification goes back to an earlier
+        // generation, so new ones count from here: a provisional generation is never reused.
+        private long _issuedGeneration;
+        // Generation of the binding made from state None. A call that arrived with nothing
+        // selected may adopt only that binding. It is 1 unless a failed verification already
+        // used 1 and went back to None.
+        private long _firstGeneration = 1;
         private BindingRecord? _record;
         private SwitchInfo? _lastSwitch;
 
@@ -983,7 +990,11 @@ namespace Bimwright.Targeting
                 if (_state == BindingState.Lost && _record != null)
                     return new FailPlan(LostPayload(liveOrdered));
 
-                // None.
+                // None. A call pinned to a generation that no longer exists (a switch whose
+                // verification failed and went back to None) is not sent anywhere (FC-TGT-01).
+                if (pinnedGeneration != _generation)
+                    return new FailPlan(Payload(TargetCode.TargetChanged, null, null,
+                        CandidatesFor(_selector, liveOrdered), generationChanged: true));
                 var matches = TargetScan.Filter(_selector, liveOrdered);
                 if (matches.Count == 0)
                     return new FailPlan(Payload(TargetCode.NoTarget, null, null,
@@ -1015,9 +1026,11 @@ namespace Bimwright.Targeting
                         return false;
                     }
                     var start = probe.State == ProcessState.Running ? probe.StartUtc : null;
-                    _generation = 1;
+                    // 1 in a new session; never a generation a failed verification already used.
+                    _generation = NextGeneration();
+                    _firstGeneration = _generation;
                     _record = new BindingRecord(
-                        1,
+                        _generation,
                         _selector.IsExplicit ? BindingKind.Explicit : BindingKind.Implicit,
                         _selector,
                         candidate.TargetId,
@@ -1027,20 +1040,20 @@ namespace Bimwright.Targeting
                         candidate.IdentityVerified && start != null,
                         _utcNow()) { SelectionConfirmed = _selector.IsExplicit };
                     _state = BindingState.Bound;
-                    effectiveGeneration = 1;
+                    effectiveGeneration = _generation;
                     failure = null;
                     return true;
                 }
                 // Adopt a concurrent first binding only if it is demonstrably the same instance:
                 // same pid and both start times known and within tolerance. Anything else fails
                 // (a retry is cheap; misrouting is not).
-                if (_state == BindingState.Bound && _generation == 1 && _record != null
+                if (_state == BindingState.Bound && _generation == _firstGeneration && _record != null
                     && _record.Pid == candidate.Pid
                     && _record.ObservedStartUtc != null
                     && candidate.ObservedStartUtc != null
                     && SameStart(_record.ObservedStartUtc, candidate.ObservedStartUtc))
                 {
-                    effectiveGeneration = 1;
+                    effectiveGeneration = _firstGeneration;
                     failure = null;
                     return true;
                 }
@@ -1096,7 +1109,7 @@ namespace Bimwright.Targeting
                     || string.IsNullOrWhiteSpace(documentId)) return false;
                 if (_record.ExpectedDocumentId != null
                     && !string.Equals(_record.ExpectedDocumentId, documentId, StringComparison.Ordinal)) return false;
-                if (!string.Equals(_record.DocumentId, documentId, StringComparison.Ordinal)) _generation++;
+                if (!string.Equals(_record.DocumentId, documentId, StringComparison.Ordinal)) _generation = NextGeneration();
                 _record = _record with { Generation = _generation, SelectionConfirmed = true, DocumentId = documentId, ExpectedDocumentId = null };
                 return true;
             }
@@ -1107,13 +1120,18 @@ namespace Bimwright.Targeting
             lock (_gate)
             {
                 // Never overwrite a concurrent switch or resurrect a lost/replaced process.
-                if (_generation != provisionalGeneration || previous.State != BindingState.Bound || previous.Record == null
+                if (_generation != provisionalGeneration) return false;
+                if (previous.State != BindingState.None && (previous.State != BindingState.Bound || previous.Record == null
                     || LivenessEvaluator.Evaluate(previous.Record.ObservedStartUtc,
-                        _probe.Probe(previous.Record.Pid)).Liveness == Liveness.ProvenDead) return false;
-                _generation++;
-                _record = previous.Record with { Generation = _generation };
+                        _probe.Probe(previous.Record.Pid)).Liveness == Liveness.ProvenDead)) return false;
+                // The previous state comes back exactly (FC-TGT-01): the binding with its document and
+                // generation, or no binding when nothing was selected, so the start-up selector applies
+                // again. NextGeneration never issues the provisional generation again.
+                _issuedGeneration = Math.Max(_issuedGeneration, _generation);
+                _generation = previous.Generation;
+                _record = previous.Record;
                 _selector = previous.Selector;
-                _state = BindingState.Bound;
+                _state = previous.State;
                 _lastSwitch = previous.LastSwitch;
                 return true;
             }
@@ -1243,7 +1261,7 @@ namespace Bimwright.Targeting
                     && SameStart(previous.ObservedStartUtc, chosen.ObservedStartUtc))
                 {
                     _selector = selector;
-                    _generation++; // Every accepted switch is a new intent, including same-PID confirmation.
+                    _generation = NextGeneration(); // Every accepted switch is a new intent, including same-PID confirmation.
                     _record = previous with
                     {
                         Generation = _generation,
@@ -1258,7 +1276,7 @@ namespace Bimwright.Targeting
 
                 var start = probe.State == ProcessState.Running ? probe.StartUtc : null;
                 var record = new BindingRecord(
-                    _generation + 1,
+                    NextGeneration(),
                     selector.IsExplicit ? BindingKind.Explicit : BindingKind.Implicit,
                     selector,
                     chosen.TargetId,
@@ -1268,6 +1286,7 @@ namespace Bimwright.Targeting
                     chosen.IdentityVerified && start != null,
                     _utcNow()) { SelectionConfirmed = true, ExpectedDocumentId = expectedDocumentId };
 
+                if (_state == BindingState.None) _firstGeneration = record.Generation;
                 _generation = record.Generation;
                 _record = record;
                 _selector = selector;
@@ -1301,12 +1320,20 @@ namespace Bimwright.Targeting
 
         // ---- helpers (all called under _gate) ----
 
+        private long NextGeneration() => _issuedGeneration = Math.Max(_issuedGeneration, _generation) + 1;
+
         private long EffectiveGeneration(long pinned)
         {
             if (pinned != 0)
                 return pinned;
-            // A call that arrived in state None may adopt only the first binding of the session.
-            return _generation <= 1 ? _generation : 1;
+            // A call that arrived in state None may adopt only the binding made from None.
+            return _generation <= _firstGeneration ? _generation : _firstGeneration;
+        }
+
+        /// <summary>Generation a call that arrived with nothing selected may adopt.</summary>
+        internal long FirstGeneration
+        {
+            get { lock (_gate) return _firstGeneration; }
         }
 
         private bool SameStart(DateTime? a, DateTime? b)

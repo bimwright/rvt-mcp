@@ -81,9 +81,11 @@ Check the current version of Revit in this PC and install the BIMwright rvt-mcp 
 2. **Chạy bộ cài:** đóng Revit, mở PowerShell tại thư mục vừa giải nén, xem trước với `-WhatIf` rồi cài đặt:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf -Client <name>
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Client <name>
 ```
+
+Thay `<name>` bằng MCP client muốn cấu hình (ví dụ `claude,codex`; Claude Desktop dùng gói mở rộng `.mcpb`); nếu bỏ `-Client` thì không có cấu hình client nào bị thay đổi.
 
 3. **Hoặc cài từ mã nguồn:** đóng Revit, clone kho mã nguồn và build solution (tự triển khai add-in theo từng năm):
 

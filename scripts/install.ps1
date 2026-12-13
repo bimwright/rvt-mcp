@@ -17,17 +17,26 @@
   MCP clients using rvt-mcp must be closed); when both folders exist the
   install stops so nothing is merged silently.
 
-  It then wires every detected MCP client (-Client <names> limits this,
-  -Client none skips it) with the procedures in docs/mcp-client-wiring.md -
-  minimal text edits (JSONC comments survive), a <config>.bak backup first,
-  client-native verification where available, custom launchers and legacy
-  bimwright-rvt* entries reported but never replaced. Updating keeps the
-  server path, so wired clients only need a restart.
+  It changes MCP client configs only for the clients named with -Client
+  (BW-INSTALL-001): without -Client it reports the detected clients and the
+  server path to configure. Config edits are minimal text edits (JSONC comments
+  survive) with a <config>.bak backup first; custom launchers and legacy
+  bimwright-rvt* entries are reported but never replaced. Updating keeps the
+  server path, so configured clients only need a restart.
+
+  -Inspect reports the machine state and the install plan without changing
+  anything. -ResultPath writes a JSON result (schema bimwright.install/v1);
+  the exit code says what happened: 0 ok, 1 error, 2 invalid arguments,
+  10 Revit running, 11 blocked, 20 package invalid, 30 no compatible Revit
+  year, 40 partial, 50 failed and rolled back, 60 needs repair.
 
   Every replacement is recorded and rolled back on error. Other add-in
   manifests carrying RvtMcp's AddInId (Bimwright-era copies) are removed; a
-  machine-wide copy blocks the install. The installed add-ins are verified
-  against the package and the server is started once with --help.
+  machine-wide copy blocks the install. Every installed Revit year stays
+  aligned with the package: managed years not in -Years are refreshed from the
+  package, or dropped with a warning when the package lacks them. The installed
+  add-ins are verified against the package and the server is started once with
+  --help.
 
   It also remains compatible with the older plugin-only release layout where
   per-Revit plugin ZIPs sit beside this script.
@@ -43,47 +52,57 @@
   stay; use uninstall-all.ps1 for a full removal.
 
 .PARAMETER Client
-  MCP clients to wire after installing. Omitted: every detected client
-  (same as 'auto'/'all'). A comma list of client names (claude, codex,
-  cursor, vscode, ...) wires only those; 'none' leaves client configs
-  untouched. Every edit is previewed under -WhatIf and backed up to
-  <config>.bak first. With -Uninstall, removes the rvt-mcp entry from the
-  named clients; without -Client, uninstall leaves client configs alone.
+  MCP clients to configure after installing: a comma list of client names
+  (claude, codex, grok, cursor, vscode, ...), or 'all' (alias 'auto') for
+  every detected client. Omitted or 'none': no client config is changed.
+  Claude Desktop uses the .mcpb extension instead. Every edit is previewed
+  under -WhatIf and backed up to <config>.bak first. With -Uninstall, removes
+  the rvt-mcp entry from the named clients.
 
 .PARAMETER WireClient
   Deprecated alias of -Client; merged into the client list if passed.
 
 .PARAMETER PruneOldServers
   Remove legacy version-named server copies (for example 0.6.2\) beside
-  current\ after a successful install. Repoint clients that still use them
-  first.
+  current\ after a successful install. Copies that are running or still
+  referenced by a client are kept.
+
+.PARAMETER Inspect
+  Report the machine state and the install plan; change nothing.
+
+.PARAMETER ResultPath
+  Write the result as JSON (schema bimwright.install/v1) to this file, outside
+  the setup folder.
 
 .EXAMPLE
+  pwsh .\install.ps1 -Inspect -ResultPath $env:TEMP\rvt-mcp-plan.json
   pwsh .\install.ps1 -WhatIf
-  pwsh .\install.ps1                        # add-ins, server, every detected MCP client
-  pwsh .\install.ps1 -Client cursor,claude  # wire specific clients only
-  pwsh .\install.ps1 -Client none           # leave client configs untouched
-  pwsh .\install.ps1 -Years 2024
+  pwsh .\install.ps1                        # add-ins and server; no client config change
+  pwsh .\install.ps1 -Client cursor,claude  # also configure specific clients
+  pwsh .\install.ps1 -Client all            # configure every detected client
+  pwsh .\install.ps1 -Years 2024,2025
   pwsh .\install.ps1 -Uninstall -Client cursor
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$SourceDir,
     [switch]$Uninstall,
-    [ValidateRange(2022, 2027)][int[]]$Years,
-    [ValidateSet('none', 'auto', 'all',
-        'claude', 'claude-desktop', 'codex', 'grok',
-        'cursor', 'cline', 'gemini', 'antigravity', 'devin', 'lmstudio',
-        'kiro', 'qwen', 'windsurf', 'opencode', 'kilo', 'vscode', 'kun',
-        'zed', 'cherry-studio')]
-    [string[]]$Client = @(),
-    [ValidateSet('opencode', 'codex', 'kilo')]
+    [string[]]$Years,          # 2022-2027; validated by Resolve-YearsArgument
+    [string[]]$Client = @(),   # validated by Resolve-ClientArgument
     [string]$WireClient,
     [string]$ServerInstallRoot,
-    [switch]$PruneOldServers
+    [switch]$PruneOldServers,
+    [switch]$Inspect,
+    [string]$ResultPath
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'install-contract.ps1')
+$script:bwResult = New-BwInstallResult 'rvt-mcp' $(if ($Inspect) { 'inspect' } elseif ($Uninstall) { 'uninstall' } else { 'install' })
+# Every terminating error ends here: record it, write -ResultPath, exit with its code.
+trap { Complete-BwInstallFailure $_ $ResultPath }
+Assert-BwResultPathOutside $PSScriptRoot
+if ($Inspect -and $Uninstall) { throw (New-BwInstallError 'invalid_arguments' 'INVALID_ARGUMENT' 'Use -Inspect without -Uninstall.') }
 
 if (-not $SourceDir) {
     $hasSetupLayout = (Test-Path (Join-Path $PSScriptRoot 'server')) -or (Test-Path (Join-Path $PSScriptRoot 'plugins'))
@@ -97,6 +116,7 @@ if (-not $SourceDir) {
 
 if (Test-Path $SourceDir) {
     $SourceDir = (Resolve-Path $SourceDir).Path
+    Assert-BwResultPathOutside $SourceDir
 }
 
 $pluginSourceDir = if (Test-Path (Join-Path $SourceDir 'plugins')) {
@@ -119,11 +139,11 @@ if (Test-Path $manifestPath) {
         $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
         if ($manifest.version) { $setupVersion = [string]$manifest.version }
     } catch {
-        throw ("[setup] could not parse manifest.json: {0}" -f $_.Exception.Message)
+        throw (New-BwInstallError 'package_invalid' 'PACKAGE_INVALID' ("[setup] could not parse manifest.json: {0}" -f $_.Exception.Message))
     }
 }
 if ($setupVersion -notmatch '^v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$' -and $setupVersion -ne 'dev') {
-    throw '[setup] Invalid version in manifest.json.'
+    throw (New-BwInstallError 'package_invalid' 'PACKAGE_INVALID' '[setup] Invalid version in manifest.json.')
 }
 
 # Fixed path for every version: MCP clients are configured once and an update
@@ -252,10 +272,20 @@ function Get-AgentsGuidePath([string]$ScriptRoot) {
     return 'https://github.com/bimwright/rvt-mcp/blob/master/AGENTS.md'
 }
 
+# Refuse linked paths (junctions/symlinks) when mutating install targets or configs.
+function Assert-SetupPlainPath([string]$Path) {
+    for ($at = [IO.Path]::GetFullPath($Path); $at; $at = [IO.Path]::GetDirectoryName($at)) {
+        if ((Test-Path -LiteralPath $at) -and (([IO.File]::GetAttributes($at) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+            throw "Setup refuses linked paths: $at"
+        }
+    }
+}
+
 # Every backup is beside its target. Never delete a caller-supplied directory
 # unless it is a recorded target of this transaction or our unique staging area.
 function Remove-InstallPath([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path)
+    Assert-SetupPlainPath $full
     $allowed = @($script:installStage)
     foreach ($change in $script:installChanges) { $allowed += $change.Path; $allowed += $change.Backup }
     if ($full -notin $allowed -or $full.TrimEnd('\') -eq [IO.Path]::GetPathRoot($full).TrimEnd('\')) {
@@ -264,25 +294,168 @@ function Remove-InstallPath([string]$Path) {
     if (Test-Path -LiteralPath $full) { Remove-Item -LiteralPath $full -Recurse -Force }
 }
 
+# Create a missing parent chain and record each directory it creates: a failed
+# first install removes them again once empty (IC-LAY-02).
+function New-InstallParent([string]$Directory) {
+    $created = @()
+    $dir = $Directory
+    while ($dir -and -not (Test-Path -LiteralPath $dir)) { $created += $dir; $dir = Split-Path -Parent $dir }
+    New-Item -ItemType Directory -Path $Directory -Force | Out-Null
+    if ($null -eq $script:installChanges) { return }
+    for ($i = $created.Count - 1; $i -ge 0; $i--) {
+        $script:installChanges.Add([pscustomobject]@{Kind='CreatedDir'; Path=$created[$i]; Backup=$null})
+    }
+}
+
+# Moves every entry of $From into $To one by one; a running server exe can be
+# renamed even when its folder cannot. On failure the entries already moved go
+# back, a $To created here is removed again, and the error is rethrown.
+function Move-DirectoryContents([string]$From, [string]$To) {
+    Assert-SetupPlainPath $From
+    Assert-SetupPlainPath $To
+    $created = -not (Test-Path -LiteralPath $To)
+    New-Item -ItemType Directory -Path $To -Force | Out-Null
+    $moved = @()
+    try {
+        foreach ($entry in @([IO.Directory]::GetFileSystemEntries($From))) {
+            Assert-SetupPlainPath $entry
+            $target = Join-Path $To ([IO.Path]::GetFileName($entry))
+            Move-Item -LiteralPath $entry -Destination $target -ErrorAction Stop
+            $moved += ,@($entry, $target)
+        }
+    } catch {
+        for ($i = $moved.Count - 1; $i -ge 0; $i--) {
+            try { Move-Item -LiteralPath $moved[$i][1] -Destination $moved[$i][0] -ErrorAction Stop } catch { Write-Warning "Could not move $($moved[$i][1]) back: $_" }
+        }
+        if ($created -and -not @([IO.Directory]::GetFileSystemEntries($To)).Count) { [IO.Directory]::Delete($To) }
+        throw
+    }
+}
+
 function Set-InstallPath([string]$Source, [string]$Destination) {
     $full = [IO.Path]::GetFullPath($Destination)
+    Assert-SetupPlainPath $Source
+    Assert-SetupPlainPath $full
     if ($full.TrimEnd('\') -eq [IO.Path]::GetPathRoot($full).TrimEnd('\')) { throw 'Cannot install into a drive root.' }
-    $parent = Split-Path -Parent $full
-    New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    New-InstallParent (Split-Path -Parent $full)
     $backup = $null
+    $inPlace = $false
     if (Test-Path -LiteralPath $full) {
         $backup = $full + '.rvtmcp-rollback-' + [guid]::NewGuid().ToString('N')
-        Move-Item -LiteralPath $full -Destination $backup
+        try { Move-Item -LiteralPath $full -Destination $backup -ErrorAction Stop }
+        catch {
+            # A client that starts the server with server\current as its working
+            # directory (Claude Desktop) holds that folder: it cannot be renamed or
+            # deleted while the server runs, but the files in it can move
+            # (IC-HST-03). Keep the folder and swap its content instead.
+            if (-not [IO.Directory]::Exists($full) -or (Test-Path -LiteralPath $backup)) { throw }
+            Move-DirectoryContents $full $backup
+            $inPlace = $true
+        }
     }
-    $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$backup})
-    Move-Item -LiteralPath $Source -Destination $full
+    $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$backup;InPlace=$inPlace})
+    if ($inPlace) {
+        Move-DirectoryContents $Source $full
+        [IO.Directory]::Delete($Source)
+    } else {
+        Move-Item -LiteralPath $Source -Destination $full
+    }
+}
+
+# Uninstall has no transaction: a locked file must not stop the run half way.
+# Record it; the result reports the year as failed and the run as partial.
+function Remove-UninstallPath([string]$Path) {
+    try { Remove-Item -LiteralPath $Path -Recurse -Force }
+    catch { Add-BwResultItem 'errors' ([ordered]@{ code = 'REMOVE_FAILED'; message = "Could not fully remove ${Path}: $($_.Exception.Message)" }) }
+}
+
+# File snapshots do not move an active config out of place. Preserve bytes and
+# attributes, and keep unique recovery copies until the whole install succeeds.
+function Register-InstallFile([string]$Path) {
+    if ($null -eq $script:installChanges) { return }
+    $full = [IO.Path]::GetFullPath($Path)
+    Assert-SetupPlainPath $full
+    if (@($script:installChanges | Where-Object { $_.PSObject.Properties['Kind'] -and $_.Kind -eq 'File' -and $_.Path -eq $full }).Count) { return }
+    $backup = $null; $hash = $null; $attributes = $null
+    if (Test-Path -LiteralPath $full) {
+        if (-not [IO.File]::Exists($full)) { throw "Expected a config file: $full" }
+        $backup = $full + '.rvtmcp-rollback-' + [guid]::NewGuid().ToString('N')
+        Copy-Item -LiteralPath $full -Destination $backup
+        $hash = Get-FileSha256 $backup
+        $attributes = [IO.File]::GetAttributes($full)
+    }
+    $script:installChanges.Add([pscustomobject]@{Kind='File';Path=$full;Backup=$backup;Hash=$hash;Attributes=$attributes})
+}
+
+function Write-InstallText([string]$Path, [string]$Text) {
+    $full = [IO.Path]::GetFullPath($Path)
+    Assert-SetupPlainPath $full
+    New-InstallParent (Split-Path -Parent $full)
+    Register-InstallFile $full
+    $temporary = $full + '.tmp-' + [guid]::NewGuid().ToString('N')
+    try {
+        [IO.File]::WriteAllText($temporary, $Text, (New-Object Text.UTF8Encoding($false)))
+        if ([IO.File]::Exists($full)) {
+            if (([IO.File]::GetAttributes($full) -band [IO.FileAttributes]::ReadOnly) -ne 0) {
+                throw (New-Object System.UnauthorizedAccessException "File is read-only: $full")
+            }
+            $replaced = $false
+            for ($attempt = 0; $attempt -lt 6 -and -not $replaced; $attempt++) {
+                try {
+                    [IO.File]::Replace($temporary, $full, [System.Management.Automation.Language.NullString]::Value)
+                    $replaced = $true
+                } catch [System.IO.IOException] {
+                    if ($attempt -ge 5) { throw }
+                    Start-Sleep -Milliseconds (50 * ($attempt + 1))
+                }
+            }
+        } else { [IO.File]::Move($temporary, $full) }
+    } finally { if ([IO.File]::Exists($temporary)) { Remove-Item -LiteralPath $temporary -Force } }
 }
 
 function Move-ToRollback([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path)
+    Assert-SetupPlainPath $full
     $backup = $full + '.rvtmcp-rollback-' + [guid]::NewGuid().ToString('N')
     Move-Item -LiteralPath $full -Destination $backup
-    $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$backup})
+    $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$backup;InPlace=$false})
+}
+
+# Live image path of a running process: a running server exe that was moved
+# into a rollback folder still reports its old launch path in Process.Path.
+# The lookup lives in install-contract.ps1 (Get-BwProcessImagePath).
+function Get-RvtProcessImagePath($Process) {
+    Get-BwProcessImagePath $Process
+}
+
+function Test-RvtExecutableRunning([string]$Path) {
+    if (-not $Path) { return $false }
+    $name = [IO.Path]::GetFileNameWithoutExtension($Path)
+    $full = [IO.Path]::GetFullPath($Path)
+    foreach ($process in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+        $processPath = Get-RvtProcessImagePath $process
+        if ($processPath -and [string]::Equals([IO.Path]::GetFullPath($processPath), $full, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+# Executables of rvt-mcp servers running from a folder under $Root. Such a
+# server keeps the folder from being moved, and would keep writing its data
+# there while it moves (IC-HST-03).
+function Get-ServerProcessPathsUnder([string]$Root) {
+    $prefix = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    @(foreach ($process in @(Get-Process -Name 'rvt-mcp', 'RvtMcp.Server' -ErrorAction SilentlyContinue)) {
+        $path = Get-RvtProcessImagePath $process
+        if ($path -and ([IO.Path]::GetFullPath($path)).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $path }
+    }) | Sort-Object -Unique
+}
+
+function Complete-LegacyMigration {
+    if (-not $script:legacyRootRelocated) { return }
+    $marker = Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp\.migrated-from-rvtmcp-v2'
+    if (-not (Test-Path -LiteralPath $marker)) {
+        Write-InstallText $marker ([DateTime]::UtcNow.ToString('o'))
+    }
 }
 
 # Pre-rename installs kept every per-user file under %LOCALAPPDATA%\RvtMcp\,
@@ -297,6 +470,8 @@ function Move-LegacyProductRoot {
     param([string]$LocalAppData = $env:LOCALAPPDATA)
     $oldRoot = Join-Path $LocalAppData 'RvtMcp'
     $newRoot = Join-Path $LocalAppData 'Bimwright\rvt-mcp'
+    Assert-SetupPlainPath $oldRoot
+    Assert-SetupPlainPath $newRoot
     if (-not (Test-Path -LiteralPath $oldRoot -PathType Container)) { return }
     if (Test-Path -LiteralPath $newRoot) {
         # Runtime migration copies user data and retains the source as recovery data.
@@ -306,9 +481,20 @@ function Move-LegacyProductRoot {
         }
         if ($WhatIfPreference) {
             Write-Warning "[migration] blocked: both $oldRoot and $newRoot exist without a completed migration marker. Actual installation will stop; continuing the client preview without changing data."
+            Add-BwWarning 'LEGACY_ROOT_CONFLICT' "Both $oldRoot and $newRoot exist without a completed migration marker; an install would stop with exit code 11."
             return
         }
-        throw "Both $oldRoot and $newRoot exist. Move or remove one of them manually, then run the installer again - nothing was changed."
+        throw (New-BwInstallError 'blocked' 'LEGACY_ROOT_CONFLICT' "Both $oldRoot and $newRoot exist. Move or remove one of them manually, then run the installer again - nothing was changed.")
+    }
+    $running = @(Get-ServerProcessPathsUnder $oldRoot)
+    if ($running.Count) {
+        Add-BwNextStep 'RESTART_CLIENT' "Close the MCP clients that run rvt-mcp from $oldRoot, then run the installer again."
+        if ($WhatIfPreference) {
+            Write-Warning "[migration] blocked: an rvt-mcp server is running from $oldRoot ($($running -join ', ')). Close MCP clients using rvt-mcp before running the real install."
+            Add-BwWarning 'LEGACY_ROOT_IN_USE' ("An rvt-mcp server is running from {0}; an install would stop with exit code 11 until the MCP clients that use it are closed." -f $oldRoot)
+            return
+        }
+        throw (New-BwInstallError 'blocked' 'LEGACY_ROOT_IN_USE' ("An rvt-mcp server is running from {0} ({1}), so that folder cannot be moved to {2}. Close the MCP clients that use rvt-mcp, then run the installer again - nothing was changed." -f $oldRoot, ($running -join ', '), $newRoot))
     }
     $nestedServer = Join-Path $newRoot 'rvt\server'
     $flatServer = Join-Path $newRoot 'server'
@@ -329,6 +515,7 @@ function Move-LegacyProductRoot {
         throw ("Could not move {0} to {1}: {2} {3} Nothing was changed." -f $oldRoot, $newRoot, $_.Exception.Message, $closeHint)
     }
     $script:installChanges.Add([pscustomobject]@{Kind='Relocate'; From=$oldRoot; To=$newRoot; CreatedParent=$(if ($createdFamilyParent) { $familyParent } else { $null })})
+    $script:legacyRootRelocated = $true
     Write-Host ("[migrate] moved {0} -> {1}" -f $oldRoot, $newRoot)
     if ((Test-Path -LiteralPath $nestedServer -PathType Container) -and -not (Test-Path -LiteralPath $flatServer)) {
         try {
@@ -345,8 +532,9 @@ function Undo-InstallChanges {
     $failures = @()
     for ($i = $script:installChanges.Count - 1; $i -ge 0; $i--) {
         $change = $script:installChanges[$i]
+        $kind = if ($change.PSObject.Properties['Kind']) { $change.Kind } else { $null }
         try {
-            if ($change.PSObject.Properties['Kind'] -and $change.Kind -eq 'Relocate') {
+            if ($kind -eq 'Relocate') {
                 if (Test-Path -LiteralPath $change.To) { Move-Item -LiteralPath $change.To -Destination $change.From }
                 # Roll back a family parent we created once it is empty again;
                 # sibling products or pre-existing content keep it alive.
@@ -355,12 +543,38 @@ function Undo-InstallChanges {
                     @(Get-ChildItem -LiteralPath $change.CreatedParent -Force -ErrorAction SilentlyContinue).Count -eq 0) {
                     Remove-Item -LiteralPath $change.CreatedParent -Recurse -Force
                 }
+            } elseif ($kind -eq 'CreatedDir') {
+                # Only an empty directory goes: anything left in it is someone's.
+                if ((Test-Path -LiteralPath $change.Path -PathType Container) -and
+                    @(Get-ChildItem -LiteralPath $change.Path -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                    Remove-Item -LiteralPath $change.Path -Force
+                }
+            } elseif ($kind -eq 'File') {
+                Assert-SetupPlainPath $change.Path
+                if ($change.Backup) {
+                    Assert-SetupPlainPath $change.Backup
+                    if ((Get-FileSha256 $change.Backup) -ne $change.Hash) { throw 'Recovery backup checksum mismatch; target was not overwritten.' }
+                    if (-not [IO.File]::Exists($change.Path) -or (Get-FileSha256 $change.Path) -ne $change.Hash) {
+                        Copy-Item -LiteralPath $change.Backup -Destination $change.Path -Force
+                    }
+                    [IO.File]::SetAttributes($change.Path, $change.Attributes)
+                    if ((Get-FileSha256 $change.Path) -ne $change.Hash) { throw 'Restored file hash mismatch.' }
+                    Remove-InstallPath $change.Backup
+                } else { Remove-InstallPath $change.Path }
+            } elseif ($change.PSObject.Properties['InPlace'] -and $change.InPlace) {
+                # The folder stays (a client may run the server from it): swap the content back.
+                foreach ($entry in @([IO.Directory]::GetFileSystemEntries($change.Path))) {
+                    Assert-SetupPlainPath $entry
+                    Remove-Item -LiteralPath $entry -Recurse -Force
+                }
+                Move-DirectoryContents $change.Backup $change.Path
+                [IO.Directory]::Delete($change.Backup)
             } else {
                 Remove-InstallPath $change.Path
                 if ($change.Backup) { Move-Item -LiteralPath $change.Backup -Destination $change.Path }
             }
         } catch {
-            if ($change.PSObject.Properties['Kind'] -and $change.Kind -eq 'Relocate') {
+            if ($kind -eq 'Relocate') {
                 $failures += "$($change.To): $_ (restore to $($change.From))"
             } else {
                 $failures += "$($change.Path): $_ (backup: $($change.Backup))"
@@ -372,7 +586,8 @@ function Undo-InstallChanges {
 
 function Assert-RevitClosed {
     if (@(Get-Process -Name Revit -ErrorAction SilentlyContinue).Count) {
-        throw 'Revit running. Close every Revit window before installing or uninstalling plugins; no files have been replaced.'
+        Add-BwNextStep 'CLOSE_HOST' 'Close every Revit window, then run the installer again.'
+        throw (New-BwInstallError 'host_running' 'HOST_RUNNING' 'Revit running. Close every Revit window before installing or uninstalling plugins; no files have been replaced.')
     }
 }
 
@@ -422,11 +637,25 @@ function Assert-SetupManifest([string]$Root, $Manifest) {
             throw "Setup checksum failed: $($file.path). Download and extract the setup ZIP again."
         }
     }
+    # A file the manifest does not list is not from this release (IC-PKG-04).
+    $listed = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in $Manifest.files) { [void]$listed.Add(([string]$file.path).Replace('\', '/')) }
+    foreach ($file in @(Get-ChildItem -LiteralPath $Root -File -Recurse -Force)) {
+        $relative = $file.FullName.Substring($prefix.Length).Replace('\', '/')
+        if ($relative -ne 'manifest.json' -and -not $listed.Contains($relative)) {
+            throw "Unlisted Setup file: $relative. Extract the setup ZIP into an empty folder."
+        }
+    }
 }
 
 function Get-StreamSha256($Stream) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { return [BitConverter]::ToString($sha.ComputeHash($Stream)).Replace('-', '') } finally { $sha.Dispose() }
+}
+
+function Get-FileSha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    try { return Get-StreamSha256 $stream } finally { $stream.Dispose() }
 }
 
 # The installed add-in must be exactly what the package holds, and it must be
@@ -540,12 +769,25 @@ function Get-LeftoverServerCopies([string]$ServerParent) {
 function Remove-StaleServerVersions {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$InstallRoot)
-    foreach ($dir in Get-OtherServerVersions -InstallRoot $InstallRoot) {
+    $dirs = @(Get-OtherServerVersions -InstallRoot $InstallRoot)
+    if ($dirs.Count -eq 0) { return }
+    $refsByCopy = Get-RvtOldServerReferences -InstallRoot $InstallRoot -CopyDirs @($dirs | ForEach-Object { $_.FullName })
+    foreach ($dir in $dirs) {
+        # IC-LAY-04: a copy a client still names, or one that runs, stays.
+        $normDir = ConvertTo-RvtNormalizedPath $dir.FullName
+        $refs = @()
+        if ($normDir -and $refsByCopy.ContainsKey($normDir)) { $refs = @($refsByCopy[$normDir].ToArray()) }
+        $isRunning = (Test-RvtExecutableRunning (Join-Path $dir.FullName 'rvt-mcp.exe')) -or
+            (Test-RvtExecutableRunning (Join-Path $dir.FullName 'RvtMcp.Server.exe'))
+        if ($refs.Count -or $isRunning) {
+            Write-Warning ("[server] kept {0}: {1}" -f $dir.FullName, $(if ($refs.Count) { "still used by $($refs -join ', ')" } else { 'running' }))
+            continue
+        }
         if ($PSCmdlet.ShouldProcess($dir.FullName, 'Remove stale server version')) {
             $backup = "$($dir.FullName).rvtmcp-rollback-$([guid]::NewGuid().ToString('N'))"
             try {
                 Move-Item -LiteralPath $dir.FullName -Destination $backup
-                $script:installChanges.Add([pscustomobject]@{Path=$dir.FullName;Backup=$backup})
+                $script:installChanges.Add([pscustomobject]@{Path=$dir.FullName;Backup=$backup;InPlace=$false})
                 Write-Host ("[server] removed stale version -> {0}" -f $dir.FullName)
             } catch {
                 Write-Warning ("[server] could not remove stale version {0}: {1}" -f $dir.FullName, $_.Exception.Message)
@@ -570,10 +812,11 @@ function Remove-StaleServerVersions {
 # %USERPROFILE%/%APPDATA%/%LOCALAPPDATA% so tests can sandbox them.
 function Get-McpClientSpecs {
     $up = $env:USERPROFILE; $la = $env:LOCALAPPDATA; $ra = $env:APPDATA
+    $codexRoot = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $up '.codex' }
     @(
         [pscustomobject]@{ Name='claude';    Kind='cli'; Cli='claude'; DetectPaths=@((Join-Path $up '.claude.json')); Paths=@((Join-Path $up '.claude.json')); RootKey='mcpServers'; EntryKind='standard' }
-        [pscustomobject]@{ Name='codex';     Kind='cli'; Cli='codex';  DetectPaths=@((Join-Path $up '.codex')) }
-        [pscustomobject]@{ Name='grok';      Kind='cli'; Cli='grok';   DetectPaths=@((Join-Path $up '.grok')) }
+        [pscustomobject]@{ Name='codex';     Kind='cli'; Cli='codex';  Paths=@((Join-Path $codexRoot 'config.toml')); DetectPaths=@($codexRoot) }
+        [pscustomobject]@{ Name='grok';      Kind='cli'; Cli='grok';   Paths=@((Join-Path $up '.grok\config.toml')); DetectPaths=@((Join-Path $up '.grok')) }
         # claude-desktop: MSIX keeps its virtualized Roaming under the package
         # LocalCache - the package family name varies by install channel, so
         # glob any name. Classic/native installers use %APPDATA%\Claude; the
@@ -612,6 +855,7 @@ function Get-McpEntryText([string]$EntryKind, [string]$Exe) {
 }
 
 # Next index in $Text that is not whitespace or a // / /* */ comment.
+# Never past $Text.Length, so callers can Substring the span they get.
 function Skip-JsonSpace([string]$Text, [int]$i) {
     while ($i -lt $Text.Length) {
         $c = $Text[$i]
@@ -623,7 +867,8 @@ function Skip-JsonSpace([string]$Text, [int]$i) {
         if ($c -eq '/' -and $i + 1 -lt $Text.Length -and $Text[$i + 1] -eq '*') {
             $i += 2
             while ($i + 1 -lt $Text.Length -and -not ($Text[$i] -eq '*' -and $Text[$i + 1] -eq '/')) { $i++ }
-            $i += 2
+            # An unterminated /* runs to the end of the text.
+            $i = [Math]::Min($i + 2, $Text.Length)
             continue
         }
         break
@@ -644,7 +889,7 @@ function Get-JsonValueEnd([string]$Text, [int]$i) {
             if ($Text[$i] -eq '"') { return $i + 1 }
             $i++
         }
-        return $i
+        return [Math]::Min($i, $Text.Length)
     }
     if ($Text[$i] -eq '{' -or $Text[$i] -eq '[') {
         $open = $Text[$i]; $close = $(if ($open -eq '{') { '}' } else { ']' })
@@ -673,6 +918,7 @@ function Get-JsonMemberSpan([string]$Text, [int]$ObjOpen, [string]$Name) {
         if ($Text[$i] -eq '"') {
             $strStart = $i
             $i = Get-JsonValueEnd $Text $i
+            if ($i -le $strStart + 1 -or $Text[$i - 1] -ne '"') { return $null }
             $member = $Text.Substring($strStart + 1, $i - $strStart - 2)
             $afterColon = Skip-JsonSpace $Text $i
             if ($member -eq $Name -and $afterColon -lt $Text.Length -and $Text[$afterColon] -eq ':') {
@@ -728,22 +974,40 @@ function Skip-JsonSpaceBack([string]$Text, [int]$i) {
     return $i
 }
 
-# Strips // and /* */ comments so ConvertFrom-Json can verify JSONC files.
+# Strips // and /* */ comments and valid trailing commas so ConvertFrom-Json
+# can parse JSONC files on both Windows PowerShell 5.1 and PowerShell 7.
 function ConvertFrom-JsoncText([string]$Text) {
     $out = New-Object Text.StringBuilder
+    $lastSig = [char]0
     $i = 0
     while ($i -lt $Text.Length) {
         $c = $Text[$i]
         if ($c -eq '"') {
             $end = Get-JsonValueEnd $Text $i
-            [void]$out.Append($Text.Substring($i, $end - $i)); $i = $end; continue
+            [void]$out.Append($Text.Substring($i, $end - $i)); $lastSig = '"'; $i = $end; continue
         }
-        if ($c -eq '/' -and $i + 1 -lt $Text.Length -and ($Text[$i + 1] -eq '/' -or $Text[$i + 1] -eq '*')) {
-            $i = Skip-JsonSpace $Text $i; continue
+        if ($c -eq '/' -and $i + 1 -lt $Text.Length -and $Text[$i + 1] -eq '/') {
+            while ($i -lt $Text.Length -and $Text[$i] -ne "`n") { $i++ }
+            [void]$out.Append(' '); continue
         }
+        if ($c -eq '/' -and $i + 1 -lt $Text.Length -and $Text[$i + 1] -eq '*') {
+            $close = $Text.IndexOf('*/', $i + 2)
+            if ($close -lt 0) { throw 'Unterminated block comment in JSONC.' }
+            $i = $close + 2
+            [void]$out.Append(' '); continue
+        }
+        if ($c -eq ',') {
+            $next = Skip-JsonSpace $Text ($i + 1)
+            if ($next -lt $Text.Length -and ($Text[$next] -eq '}' -or $Text[$next] -eq ']') -and
+                $lastSig -ne [char]0 -and $lastSig -ne ',' -and $lastSig -ne '{' -and $lastSig -ne '[') {
+                $i++; continue
+            }
+        }
+        if ($c -ne ' ' -and $c -ne "`t" -and $c -ne "`r" -and $c -ne "`n") { $lastSig = $c }
         [void]$out.Append($c); $i++
     }
     $json = $out.ToString()
+    if ($json -notmatch '\S') { throw 'Empty JSON document.' }
     try { return ($json | ConvertFrom-Json) }
     catch {
         # Keys that differ only in case (Claude Code's per-project Windows
@@ -757,17 +1021,25 @@ function ConvertFrom-JsoncText([string]$Text) {
     }
 }
 
-# Back up, write, and parse-verify a config edit; a failed parse restores
-# the .bak so a bad edit can never leave a broken client config behind.
+# Back up, write, and parse-verify a config edit; a failed parse throws before
+# touching disk, and Save-ClientConfigText writes through the install transaction.
 function Save-McpConfigText([string]$Path, [string]$NewText, [string]$OldText) {
+    $null = ConvertFrom-JsoncText $NewText
+    Save-ClientConfigText $Path $NewText $OldText
+}
+
+# Any client config edit (JSON or TOML): refuse when the file changed since it
+# was read, keep an existing <file>.bak, then write through the install transaction.
+function Save-ClientConfigText([string]$Path, [string]$NewText, [string]$OldText) {
+    Assert-SetupPlainPath $Path
+    if ([IO.File]::ReadAllText($Path) -cne $OldText) { throw "Client config changed since it was read; no edit applied: $Path" }
     $bak = "$Path.bak"
-    Copy-Item -LiteralPath $Path -Destination $bak -Force
-    try { $null = ConvertFrom-JsoncText $NewText }
-    catch {
-        Copy-Item -LiteralPath $bak -Destination $Path -Force
-        throw "Edit produced invalid JSON for $Path - restored backup. ($($_.Exception.Message))"
-    }
-    [IO.File]::WriteAllText($Path, $NewText)
+    if (Test-Path -LiteralPath $bak) { $bak += '.' + [guid]::NewGuid().ToString('N') }
+    Assert-SetupPlainPath $bak
+    Register-InstallFile $Path
+    Register-InstallFile $bak
+    Copy-Item -LiteralPath $Path -Destination $bak
+    Write-InstallText $Path $NewText
 }
 
 # True when the config's top-level <RootKey> object has an rvt-mcp member.
@@ -803,8 +1075,7 @@ function Set-McpConfigEntry {
         if ($Remove) { return 'absent' }
         $body = '{ "' + $RootKey + '": { "rvt-mcp": ' + $entryText + ' } }'
         if ($PSCmdlet.ShouldProcess($full, 'Wire rvt-mcp into client config')) {
-            New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force | Out-Null
-            [IO.File]::WriteAllText($full, $body)
+            Write-InstallText $full $body
             return 'created'
         }
         return 'previewed'
@@ -939,6 +1210,90 @@ function Read-CodexEntryArgs([string]$TomlPath) {
     return @([regex]::Matches($a.Groups[1].Value, '"((?:[^"\\]|\\.)*)"') | ForEach-Object { $_.Groups[1].Value -replace '\\(.)', '$1' })
 }
 
+function Set-CodexConfigCommand {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Path, [string]$Exe)
+    if (-not [IO.File]::Exists($Path)) { return $null }
+    $text = [IO.File]::ReadAllText($Path)
+    $table = [regex]::Match($text, '(?ms)^\[mcp_servers\.rvt-mcp\][ \t]*\r?$\r?\n(?<body>.*?)(?=^\[|\z)')
+    if (-not $table.Success) {
+        # Quoted/inline TOML tables need a parser; never replace a possible
+        # existing entry via `mcp add` just because this minimal edit cannot read it.
+        if ($text -match 'rvt-mcp') { return 'custom' }
+        return $null
+    }
+    $commands = [regex]::Matches($table.Groups['body'].Value, '(?m)^[ \t]*command[ \t]*=[ \t]*(?<value>"(?:[^"\\]|\\.)*"|''[^'']*'')[ \t]*(?:#.*)?\r?$')
+    if ($commands.Count -ne 1) { return 'custom' }
+    $value = $commands[0].Groups['value']
+    $command = try { if ($value.Value.StartsWith('"')) { $value.Value | ConvertFrom-Json } else { $value.Value.Substring(1, $value.Value.Length - 2) } } catch { return 'custom' }
+    if (Test-SamePath $command $Exe) { return 'already' }
+    if ($command -notmatch '(?i)(?:[\\/]RvtMcp[\\/]rvt|[\\/]Bimwright[\\/]rvt-mcp)[\\/]server[\\/][^\\/]+[\\/]rvt-mcp\.exe$') { return 'custom' }
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Repoint only the Codex rvt-mcp command; keep args/env/other tables')) { return 'previewed' }
+    $offset = $table.Groups['body'].Index + $value.Index
+    Save-ClientConfigText $Path ($text.Remove($offset, $value.Length).Insert($offset, ($Exe | ConvertTo-Json -Compress))) $text
+    return 'repointed'
+}
+
+# Cut the [mcp_servers.rvt-mcp] table and its sub-tables out of a TOML config
+# (codex, grok) when the client CLI cannot remove it (IC-CLI-07). Comment lines
+# right before the next table stay with that table.
+function Remove-TomlMcpTable {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Path)
+    if (-not [IO.File]::Exists($Path)) { return 'absent' }
+    $text = [IO.File]::ReadAllText($Path)
+    $tables = [regex]::Matches($text, '(?ms)^[ \t]*\[mcp_servers\.(?:"rvt-mcp"|rvt-mcp)(?:\.[^\]\r\n]+)?\][ \t]*(?:\r?\n|\z).*?(?=^(?:[ \t]*#[^\r\n]*\r?\n)*[ \t]*\[|\z)')
+    if ($tables.Count -eq 0) { return 'absent' }
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Remove the rvt-mcp table from the client config')) { return 'previewed' }
+    $newText = $text
+    for ($i = $tables.Count - 1; $i -ge 0; $i--) { $newText = $newText.Remove($tables[$i].Index, $tables[$i].Length) }
+    Save-ClientConfigText $Path $newText $text
+    return 'removed'
+}
+
+# A client named in -Client must be usable before anything changes (IC-CLI-02):
+# exit 2 when it is not detected, its CLI is missing or its config is not a
+# JSON object. 'all' skips such clients instead (Invoke-McpClientWiring).
+function Assert-NamedClientsUsable([string[]]$Clients) {
+    $names = @($Clients | Where-Object { $_ -and $_ -notin @('none', 'auto', 'all') })
+    $problems = @()
+    foreach ($spec in @(Get-McpClientSpecs | Where-Object { $names -contains $_.Name })) {
+        $reason = Get-ClientUnusableReason $spec
+        if ($reason) { $problems += "$($spec.Name): $reason" }
+    }
+    if ($problems.Count) {
+        throw (New-BwInstallError 'invalid_arguments' 'CLIENT_UNAVAILABLE' ("Cannot configure {0}. Nothing was changed; install or open the client first, or leave it out of -Client." -f ($problems -join '; ')))
+    }
+}
+
+function Get-ClientUnusableReason($Spec) {
+    switch ($Spec.Kind) {
+        'cli' {
+            if (Get-Command $Spec.Cli -ErrorAction SilentlyContinue) { return $null }
+            # claude without its CLI is edited through ~/.claude.json.
+            if ($Spec.Name -eq 'claude' -and $Spec.Paths -and [IO.File]::Exists($Spec.Paths[0])) { return Get-JsonConfigProblem $Spec.Paths[0] }
+            return "$($Spec.Cli) CLI not on PATH"
+        }
+        'file' {
+            if (-not (Test-McpClientDetected $Spec)) { return 'not detected' }
+            $path = Resolve-McpConfigPath $Spec
+            if (-not $path) { return 'no config file found' }
+            if ([IO.File]::Exists($path)) { return Get-JsonConfigProblem $path }
+        }
+        'deeplink' { if (-not (Test-McpClientDetected $Spec)) { return 'not detected' } }
+    }
+    return $null
+}
+
+function Get-JsonConfigProblem([string]$Path) {
+    $text = [IO.File]::ReadAllText($Path)
+    if ($text -notmatch '\S') { return $null }
+    $open = Skip-JsonSpace $text 0
+    if ($open -ge $text.Length -or $text[$open] -ne '{') { return "$Path is not a JSON object" }
+    try { $null = ConvertFrom-JsoncText $text } catch { return "$Path is not valid JSON" }
+    return $null
+}
+
 # Fresh installs default the server to the full tool surface: seed
 # rvtmcp.config.json with toolsets=["all"]. An existing toolsets key is the
 # user's explicit choice and is kept; --toolsets/--read-only args and
@@ -962,9 +1317,9 @@ function Set-DefaultToolsetsConfig {
         Write-Host ("[config] preview seed toolsets=all -> {0}" -f $full)
         return 'previewed'
     }
-    New-Item -ItemType Directory -Path (Split-Path -Parent $full) -Force | Out-Null
+    New-InstallParent (Split-Path -Parent $full)
     if ($existed) { Move-ToRollback $full }
-    else { $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$null}) }
+    else { $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$null;InPlace=$false}) }
     if ($null -eq $root) { $root = [pscustomobject]@{} }
     $root | Add-Member -NotePropertyName toolsets -NotePropertyValue @('all') -Force
     [IO.File]::WriteAllText($full, ($root | ConvertTo-Json -Depth 8))
@@ -985,16 +1340,63 @@ function Test-McpClientDetected($spec) {
 # $Clients entries: names, 'auto'/'all' (every detected client), 'none'.
 # Client CLIs print notes such as "No MCP server named ..." to stderr. Under
 # $ErrorActionPreference = 'Stop', Windows PowerShell 5.1 turns any native
-# stderr line into a terminating error, so the best-effort remove on a fresh
-# machine failed the whole wiring. Run them with Continue; lines come back as text.
+# stderr line into a terminating error, so run them with Continue; lines come
+# back as text.
 function Invoke-ClientCli {
-    param([string]$Cli, [string[]]$Arguments)
+    param([string]$Cli, [string[]]$Arguments, [switch]$AllowFailure)
     $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = 0
     & $Cli @Arguments 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0 -and -not $AllowFailure -and $null -ne $script:installChanges) { throw "Client CLI $Cli failed (exit $LASTEXITCODE)." }
 }
 
-# Per-client failures are collected, never thrown - a bad client edit must
-# not roll back an otherwise-good install.
+# Remove the user-scope rvt-mcp entry of a CLI client (IC-CLI-07). The CLI goes
+# first; the config file is then read back, because a missing CLI or a failed
+# `mcp remove` must not read as removed. An entry still there is cut out of
+# the file directly (JSON for claude, TOML for codex/grok); if it survives
+# that too, the client is reported failed and the run ends partial.
+function Remove-CliClientEntry {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param($Spec, $Cli, $Report)
+    $before = Get-RvtClientEntry $Spec
+    if ($before.HasEntry -eq $false) {
+        $Report.Add("$($Spec.Name): no rvt-mcp entry")
+        Add-BwClientResult $Spec.Name 'unchanged' $before.Path 'no rvt-mcp entry'
+        return
+    }
+    $preview = -not $PSCmdlet.ShouldProcess($Spec.Name, 'remove rvt-mcp from the client')
+    # A config that cannot be read fails the run below; a preview reports it the same way.
+    if ($preview -and $null -ne $before.HasEntry) {
+        $Report.Add("$($Spec.Name): previewed")
+        Add-BwClientResult $Spec.Name 'skipped' $before.Path 'dry_run'
+        return
+    }
+    if ($Cli -and -not $preview) {
+        switch ($Spec.Name) {
+            'claude' { $null = Invoke-ClientCli claude @('mcp', 'remove', 'rvt-mcp', '-s', 'user') -AllowFailure }
+            'codex'  { $null = Invoke-ClientCli codex @('mcp', 'remove', 'rvt-mcp') -AllowFailure }
+            'grok'   { $null = Invoke-ClientCli grok @('mcp', 'remove', '--scope', 'user', 'rvt-mcp') -AllowFailure }
+        }
+    }
+    $after = Get-RvtClientEntry $Spec
+    $fileStatus = $null
+    if ($after.HasEntry -and $after.Path) {
+        if ($after.Path -match '(?i)\.toml$') { $fileStatus = Remove-TomlMcpTable -Path $after.Path }
+        else { $fileStatus = Set-McpConfigEntry -Path $after.Path -RootKey $Spec.RootKey -EntryKind $Spec.EntryKind -Remove }
+        $after = Get-RvtClientEntry $Spec
+    }
+    if ($after.HasEntry -eq $false) {
+        $Report.Add("$($Spec.Name): removed")
+        Add-BwClientResult $Spec.Name 'removed' $after.Path $null
+    } else {
+        $reason = if ($null -eq $after.HasEntry -or $fileStatus -eq 'skipped') { 'config file could not be read; cannot confirm the rvt-mcp entry is removed' }
+            elseif ($Cli) { "$($Spec.Cli) mcp remove left the rvt-mcp entry in place" } else { "$($Spec.Cli) CLI not on PATH and the entry could not be removed from the file" }
+        $Report.Add("$($Spec.Name): failed - $reason")
+        Add-BwClientResult $Spec.Name 'failed' $after.Path $reason
+    }
+}
+
+# Caught client write/CLI errors participate in the same install recovery plan.
 function Invoke-McpClientWiring {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string[]]$Clients, [string]$Exe, [ValidateSet('Add', 'Remove')][string]$Mode)
@@ -1005,6 +1407,8 @@ function Invoke-McpClientWiring {
     $specs = Get-McpClientSpecs
     if ($requested | Where-Object { $_ -in @('auto', 'all', 'Auto') }) {
         $requested = @($specs | Where-Object { Test-McpClientDetected $_ } | ForEach-Object { $_.Name })
+        # Claude Desktop takes the .mcpb extension (IC-CLI-06).
+        if ($Mode -eq 'Add') { $requested = @($requested | Where-Object { $_ -ne 'claude-desktop' }) }
         if ($requested.Count -eq 0) { $report.Add('auto: no MCP clients detected'); return $report }
     }
 
@@ -1015,6 +1419,10 @@ function Invoke-McpClientWiring {
             switch ($spec.Kind) {
                 'cli' {
                     $cli = Get-Command $spec.Cli -ErrorAction SilentlyContinue
+                    if ($Mode -eq 'Remove') {
+                        Remove-CliClientEntry $spec $cli $report
+                        continue
+                    }
                     if ($spec.Name -eq 'claude' -and $spec.Paths -and (Test-Path $spec.Paths[0]) -and
                         (-not $cli -or ($Mode -eq 'Add' -and (Test-McpConfigHasEntry $spec.Paths[0] $spec.RootKey)))) {
                         # ~/.claude.json carries the user-scope mcpServers key -
@@ -1023,14 +1431,34 @@ function Invoke-McpClientWiring {
                         # refuses to replace one, so it could never be repointed.
                         $st = Set-McpConfigEntry -Path (Resolve-McpConfigPath $spec) -RootKey $spec.RootKey -EntryKind $spec.EntryKind -Exe $Exe -Remove:($Mode -eq 'Remove')
                         $report.Add("claude: $st (~/.claude.json)")
+                        Add-BwClientResult 'claude' (ConvertTo-BwClientAction $st) $spec.Paths[0] $(if ($st -eq 'custom') { 'custom entry left unchanged' } elseif ($st -eq 'skipped') { 'config is not valid JSON' } else { $null })
                         continue
                     }
-                    if (-not $cli) { $report.Add("$($spec.Name): $($spec.Cli) CLI not on PATH"); continue }
+                    if (-not $cli) {
+                        $report.Add("$($spec.Name): $($spec.Cli) CLI not on PATH")
+                        Add-BwClientResult $spec.Name 'skipped' $null "$($spec.Cli) CLI not on PATH"
+                        continue
+                    }
                     if ($Mode -eq 'Add') {
-                        if (-not $PSCmdlet.ShouldProcess($spec.Name, 'wire rvt-mcp via client CLI')) { $report.Add("$($spec.Name): previewed"); continue }
+                        if ($spec.Name -eq 'codex') {
+                            $status = Set-CodexConfigCommand -Path $spec.Paths[0] -Exe $Exe
+                            if ($status) {
+                                $report.Add("codex: $status -> $($spec.Paths[0])")
+                                Add-BwClientResult 'codex' (ConvertTo-BwClientAction $status) $spec.Paths[0] $(if ($status -eq 'custom') { 'custom entry left unchanged' } else { $null })
+                                continue
+                            }
+                        }
+                        if (-not $PSCmdlet.ShouldProcess($spec.Name, 'wire rvt-mcp via client CLI')) {
+                            $report.Add("$($spec.Name): previewed")
+                            Add-BwClientResult $spec.Name 'skipped' $spec.Paths[0] 'dry_run'
+                            continue
+                        }
+                        if (-not $spec.Paths) { throw 'CLI client has no verified recovery path.' }
+                        foreach ($path in $spec.Paths) { Register-InstallFile $path }
                         switch ($spec.Name) {
                             'claude' {
-                                $null = Invoke-ClientCli claude @('mcp', 'remove', 'rvt-mcp', '-s', 'local')  # drop any project-local shadow
+                                # User scope only (IC-CLI-04). A project/local entry is the
+                                # user's own and is reported below, never removed.
                                 $out = Invoke-ClientCli claude @('mcp', 'add', '-s', 'user', 'rvt-mcp', '--', $Exe)
                                 $verify = Invoke-ClientCli claude @('mcp', 'get', 'rvt-mcp')
                             }
@@ -1041,7 +1469,7 @@ function Invoke-McpClientWiring {
                                 $verify = Invoke-ClientCli codex @('mcp', 'get', 'rvt-mcp', '--json')
                             }
                             'grok' {
-                                $out = Invoke-ClientCli grok @('mcp', 'add', 'rvt-mcp', $Exe, '--transport', 'stdio')
+                                $out = Invoke-ClientCli grok @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'rvt-mcp', $Exe)
                                 $verify = Invoke-ClientCli grok @('mcp', 'list')
                             }
                         }
@@ -1049,32 +1477,39 @@ function Invoke-McpClientWiring {
                         # still finds rvt-mcp, so it must not read as wired.
                         if (($out | Out-String) -match 'already exists') {
                             $report.Add("$($spec.Name): existing rvt-mcp entry left unchanged - inspect it with $($spec.Cli) mcp list")
+                            Add-BwClientResult $spec.Name 'unchanged' $spec.Paths[0] 'existing entry left unchanged'
                             continue
                         }
                         $verified = ($verify | Out-String) -match 'rvt-mcp'
                         $report.Add("$($spec.Name): " + $(if ($verified) { 'wired' } else { 'wired (verify inconclusive - check the client)' }))
-                        if ($spec.Name -eq 'grok' -and ($verify | Out-String) -match '\(project\)') {
-                            $report.Add('grok: a project-scope entry may shadow the user one - check grok mcp list from the repo')
+                        Add-BwClientResult $spec.Name 'added' $spec.Paths[0] $(if ($verified) { $null } else { 'verify inconclusive' })
+                        if (($spec.Name -eq 'grok' -and ($verify | Out-String) -match '\(project\)') -or
+                            ($spec.Name -eq 'claude' -and ($verify | Out-String) -match '(?i)scope:\s*(local|project)')) {
+                            $report.Add("$($spec.Name): a project-scope entry may shadow the user one - check $($spec.Cli) mcp list from the project folder")
+                            Add-BwWarning 'PROJECT_ENTRY_SHADOWS' "$($spec.Name): a project or local rvt-mcp entry may shadow the user entry; it was left unchanged."
                         }
-                    } else {
-                        if (-not $PSCmdlet.ShouldProcess($spec.Name, 'remove rvt-mcp via client CLI')) { $report.Add("$($spec.Name): previewed"); continue }
-                        switch ($spec.Name) {
-                            'claude' { $null = Invoke-ClientCli claude @('mcp', 'remove', 'rvt-mcp', '-s', 'user') }
-                            'codex'  { $null = Invoke-ClientCli codex @('mcp', 'remove', 'rvt-mcp') }
-                            'grok'   { $null = Invoke-ClientCli grok @('mcp', 'remove', 'rvt-mcp') }
-                        }
-                        $report.Add("$($spec.Name): removed")
                     }
                 }
                 'file' {
                     if ($Mode -eq 'Add' -and -not (Test-McpClientDetected $spec)) {
                         $report.Add("$($spec.Name): not detected - skipping (checked: $($spec.DetectPaths -join '; '))")
+                        Add-BwClientResult $spec.Name 'skipped' $null 'not detected'
                         continue
                     }
                     $path = Resolve-McpConfigPath $spec
-                    if (-not $path) { $report.Add("$($spec.Name): no config file found - wire it manually per docs/mcp-client-wiring.md"); continue }
+                    if (-not $path) {
+                        $report.Add("$($spec.Name): no config file found - wire it manually per docs/mcp-client-wiring.md")
+                        Add-BwClientResult $spec.Name 'skipped' $null 'no config file found'
+                        continue
+                    }
                     $status = Set-McpConfigEntry -Path $path -RootKey $spec.RootKey -EntryKind $spec.EntryKind -Exe $Exe -Remove:($Mode -eq 'Remove')
                     $report.Add("$($spec.Name): $status -> $path")
+                    if ($Mode -eq 'Remove' -and $status -eq 'skipped') {
+                        # IC-CLI-07: an unreadable config cannot confirm the entry is gone; -WhatIf predicts the same.
+                        Add-BwClientResult $spec.Name 'failed' $path 'config file could not be read; cannot confirm the rvt-mcp entry is removed'
+                    } else {
+                        Add-BwClientResult $spec.Name (ConvertTo-BwClientAction $status) $path $(if ($status -eq 'custom') { 'custom entry left unchanged' } elseif ($status -eq 'skipped') { 'config is not valid JSON' } else { $null })
+                    }
                     # Some apps (Claude Desktop) persist their config from
                     # memory on quit - an edit made while the app runs can be
                     # overwritten. Surface it instead of silently losing the entry.
@@ -1087,42 +1522,723 @@ function Invoke-McpClientWiring {
                     }
                 }
                 'deeplink' {
-                    if ($Mode -eq 'Remove') { $report.Add('cherry-studio: remove rvt-mcp in Settings -> MCP Servers'); continue }
+                    if ($Mode -eq 'Remove') {
+                        $report.Add('cherry-studio: remove rvt-mcp in Settings -> MCP Servers')
+                        Add-BwClientResult 'cherry-studio' 'handoff' $null 'remove rvt-mcp in Settings -> MCP Servers'
+                        continue
+                    }
                     $json = '{"mcpServers":{"rvt-mcp":{"command":"' + $Exe.Replace('\', '\\') + '","args":[]}}}'
                     $url = 'cherrystudio://mcp/install?servers=' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
                     $report.Add('cherry-studio: open this URL to install: ' + $url)
+                    Add-BwClientResult 'cherry-studio' 'handoff' $null ('open this URL to install: ' + $url)
                 }
             }
         } catch {
+            if ($null -ne $script:installChanges) { throw (New-BwInstallError 'failed_rolled_back' 'CLIENT_FAILED' "Client $($spec.Name) failed: $($_.Exception.Message)") }
             $report.Add("$($spec.Name): failed - $($_.Exception.Message)")
+            Add-BwClientResult $spec.Name 'failed' $null $_.Exception.Message
         }
     }
     return $report
 }
 
-if (-not $Years -or $Years.Count -eq 0) {
-    if ($Uninstall) {
-        # Removal must not depend on Revit still being installed.
-        $Years = 2022..2027
-    } else {
-        $Years = @(Get-InstalledRevitYears)
-        if ($Years.Count -eq 0) {
-            Write-Warning "No installed Revit 2022-2027 found (no Revit.exe). Use -Years to force an explicit list."
-            return
+# `powershell -File` passes "-Years 2024,2027" and "-Client cursor,claude" as one
+# string, which [int[]] read as 20242027 and ValidateSet rejected. Split comma or
+# space lists here so -File and in-session calls bind the same values (IC-PAR-01).
+function Split-ListArgument([object[]]$Values) {
+    return @($Values | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ })
+}
+
+function Resolve-YearsArgument([object[]]$Values) {
+    return @(foreach ($year in (Split-ListArgument $Values)) {
+        if ($year -notmatch '^\d{4}$' -or [int]$year -lt 2022 -or [int]$year -gt 2027) {
+            throw (New-BwInstallError 'invalid_arguments' 'INVALID_ARGUMENT' "-Years accepts Revit years 2022-2027; got '$year'.")
         }
-        Write-Host ("Detected Revit years: {0}" -f ($Years -join ', '))
+        [int]$year
+    })
+}
+
+function Resolve-ClientArgument([object[]]$Values) {
+    $known = @('none', 'auto', 'all',
+        'claude', 'claude-desktop', 'codex', 'grok',
+        'cursor', 'cline', 'gemini', 'antigravity', 'devin', 'lmstudio',
+        'kiro', 'qwen', 'windsurf', 'opencode', 'kilo', 'vscode', 'kun',
+        'zed', 'cherry-studio')
+    $names = @(Split-ListArgument $Values)
+    $unknown = @($names | Where-Object { $known -notcontains $_ })
+    if ($unknown.Count) { throw (New-BwInstallError 'invalid_arguments' 'INVALID_ARGUMENT' "Unknown -Client value(s): $($unknown -join ', '). Valid: $($known -join ', ').") }
+    return $names
+}
+
+# --- installer contract (BW-INSTALL-001) ---------------------------------
+
+# Every client record carries the full IC-OUT-05 shape: the state is read back
+# after the change, so has_entry/points_to_current describe the result.
+function Add-BwClientResult([string]$Id, [string]$Action, [string]$Path, [string]$Reason) {
+    $spec = @(Get-McpClientSpecs | Where-Object { $_.Name -eq $Id }) | Select-Object -First 1
+    $entry = if ($spec) { Get-RvtClientEntry $spec } else { $null }
+    $root = if ($ServerInstallRoot) { $ServerInstallRoot } else { Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp\server\current' }
+    $exe = Join-Path $root 'rvt-mcp.exe'
+    $hasEntry = if ($entry) { $entry.HasEntry } else { $null }
+    $command = if ($entry) { $entry.Command } else { $null }
+    Add-BwResultItem 'clients' ([ordered]@{
+        id = $Id
+        detected = $(if ($spec) { [bool](Test-McpClientDetected $spec) } else { $false })
+        has_entry = $hasEntry
+        points_to_current = $(if ($hasEntry -and $command) { Test-SamePath $command $exe } elseif ($hasEntry) { $false } else { $null })
+        command = $command
+        action = $Action
+        scope = 'user'
+        path = $(if ($Path) { $Path } elseif ($entry) { $entry.Path } else { $null })
+        reason = $Reason
+    })
+}
+
+function ConvertTo-BwClientAction([string]$Status) {
+    switch ($Status) {
+        'created'   { return 'added' }
+        'added'     { return 'added' }
+        'repointed' { return 'repointed' }
+        'already'   { return 'unchanged' }
+        'removed'   { return 'removed' }
+        'absent'    { return 'unchanged' }
+        default     { return 'skipped' }
     }
 }
 
+# Revit years this package ships (plugins\RvtMcp.Plugin.R<YY>.zip).
+function Get-PackageYears {
+    if (-not $pluginSourceDir -or -not (Test-Path -LiteralPath $pluginSourceDir -PathType Container)) { return @() }
+    $years = @()
+    foreach ($zip in @(Get-ChildItem -LiteralPath $pluginSourceDir -Filter 'RvtMcp.Plugin.R*.zip' -File -ErrorAction SilentlyContinue)) {
+        if ($zip.BaseName -match '^RvtMcp\.Plugin\.R(\d{2})$') {
+            $y = 2000 + [int]$Matches[1]
+            if ($y -ge 2022 -and $y -le 2027) { $years += $y }
+        }
+    }
+    return @($years | Sort-Object -Unique)
+}
+
+# Revit years currently managed by rvt-mcp under per-user Addins\<year>\.
+function Get-ManagedYears {
+    $managed = @()
+    foreach ($year in 2022..2027) {
+        $root = Get-AddinsRoot $year
+        if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+        $yy = '{0:D2}' -f ($year - 2000)
+        $hasManifest = (Test-Path -LiteralPath (Join-Path $root "RvtMcp.R$yy.addin") -PathType Leaf) -or
+            (@(Find-RvtMcpManifests -Folder $root -Year $year).Count -gt 0)
+        $hasPayload = Test-Path -LiteralPath (Join-Path $root 'RvtMcp') -PathType Container
+        if ($hasManifest -or $hasPayload) { $managed += $year }
+    }
+    return $managed
+}
+
+# One path normalizer used for every path comparison: accept / or \, resolve
+# via GetFullPath, strip trailing \ (except roots), and reject non-rooted or
+# malformed strings without throwing.
+function ConvertTo-RvtNormalizedPath([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
+    $candidate = $Path.Trim()
+    if ($candidate -notmatch '^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])') { return $null }
+    try { $full = [IO.Path]::GetFullPath($candidate.Replace('/', '\')) } catch { return $null }
+    $root = [IO.Path]::GetPathRoot($full)
+    if ($root -and $full.Length -gt $root.Length) { $full = $full.TrimEnd('\') }
+    return $full
+}
+
+function Test-SamePath([string]$A, [string]$B) {
+    $na = ConvertTo-RvtNormalizedPath $A
+    $nb = ConvertTo-RvtNormalizedPath $B
+    if (-not $na -or -not $nb) { return $false }
+    return [string]::Equals($na, $nb, [StringComparison]::OrdinalIgnoreCase)
+}
+
+# True when $Path is inside $Folder (by full path segment, case-insensitive).
+# When -AllowEqual is set, $Path equal to $Folder also matches.
+function Test-RvtPathInFolder([string]$Path, [string]$Folder, [switch]$AllowEqual) {
+    $np = ConvertTo-RvtNormalizedPath $Path
+    $nf = ConvertTo-RvtNormalizedPath $Folder
+    if (-not $np -or -not $nf) { return $false }
+    if ($AllowEqual -and [string]::Equals($np, $nf, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    $prefix = $nf.TrimEnd('\') + '\'
+    return $np.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-RvtServerExeCommand([string]$Command) {
+    if ([string]::IsNullOrWhiteSpace($Command)) { return $false }
+    try { $leaf = [IO.Path]::GetFileName($Command.Trim().Replace('/', '\')) } catch { return $false }
+    return ($leaf -in @('rvt-mcp.exe', 'RvtMcp.Server.exe'))
+}
+
+function Get-RvtCandidateArgPaths([string[]]$EntryArgs) {
+    $paths = New-Object System.Collections.Generic.List[string]
+    foreach ($arg in @($EntryArgs)) {
+        if ([string]::IsNullOrWhiteSpace($arg)) { continue }
+        $trimmed = $arg.Trim()
+        $unquoted = $trimmed
+        if ($unquoted.Length -ge 2 -and (($unquoted.StartsWith('"') -and $unquoted.EndsWith('"')) -or ($unquoted.StartsWith("'") -and $unquoted.EndsWith("'")))) {
+            $unquoted = $unquoted.Substring(1, $unquoted.Length - 2)
+        }
+        $norm = ConvertTo-RvtNormalizedPath $unquoted
+        if ($norm) { $paths.Add($norm); continue }
+        $eq = $trimmed.IndexOf('=')
+        if ($eq -gt 0 -and $eq + 1 -lt $trimmed.Length) {
+            $rhs = $trimmed.Substring($eq + 1).Trim()
+            if ($rhs.Length -ge 2 -and (($rhs.StartsWith('"') -and $rhs.EndsWith('"')) -or ($rhs.StartsWith("'") -and $rhs.EndsWith("'")))) {
+                $rhs = $rhs.Substring(1, $rhs.Length - 2)
+            }
+            $norm = ConvertTo-RvtNormalizedPath $rhs
+            if ($norm) { $paths.Add($norm) }
+        }
+    }
+    return @($paths.ToArray())
+}
+
+function Test-JsonObject($Value) {
+    if ($null -eq $Value) { return $false }
+    if ($Value -is [System.Collections.IDictionary]) { return $true }
+    if (($Value -is [string]) -or ($Value -is [ValueType]) -or ($Value -is [System.Collections.IEnumerable])) { return $false }
+    return ($Value -is [psobject])
+}
+
+function Get-JsonProperty($Object, [string]$Name) {
+    if ($null -eq $Object) { return [pscustomobject]@{ Found = $false; Value = $null } }
+    if ($Object -is [System.Collections.IDictionary]) {
+        foreach ($k in $Object.Keys) {
+            if ($k -ceq $Name) { return [pscustomobject]@{ Found = $true; Value = $Object[$k] } }
+        }
+        return [pscustomobject]@{ Found = $false; Value = $null }
+    }
+    $prop = $Object.PSObject.Properties[$Name]
+    if ($null -ne $prop -and $prop.Name -ceq $Name) { return [pscustomobject]@{ Found = $true; Value = $prop.Value } }
+    return [pscustomobject]@{ Found = $false; Value = $null }
+}
+
+function ConvertTo-StringArray($Value) {
+    if ($null -eq $Value) { return [pscustomobject]@{ Valid = $true; Items = @() } }
+    if (($Value -is [string]) -or ($Value -is [System.Collections.IDictionary]) -or -not ($Value -is [System.Collections.IEnumerable])) {
+        return [pscustomobject]@{ Valid = $false; Items = @() }
+    }
+    $items = New-Object System.Collections.Generic.List[string]
+    foreach ($item in $Value) {
+        if (-not ($item -is [string])) { return [pscustomobject]@{ Valid = $false; Items = @() } }
+        $items.Add($item)
+    }
+    return [pscustomobject]@{ Valid = $true; Items = @($items.ToArray()) }
+}
+
+function Read-RvtJsonEntryObject($EntryObj, [string]$EntryKind) {
+    if (-not (Test-JsonObject $EntryObj)) {
+        return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry is not a JSON object' }
+    }
+    $cmdProp = Get-JsonProperty $EntryObj 'command'
+    if (-not $cmdProp.Found) {
+        return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry has no command' }
+    }
+    switch ($EntryKind) {
+        'opencode' {
+            $arr = ConvertTo-StringArray $cmdProp.Value
+            if (-not $arr.Valid -or $arr.Items.Count -eq 0 -or [string]::IsNullOrWhiteSpace($arr.Items[0])) {
+                return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry command is not a non-empty string array' }
+            }
+            $entryArgs = @()
+            if ($arr.Items.Count -gt 1) { $entryArgs = @($arr.Items[1..($arr.Items.Count - 1)]) }
+            return [pscustomobject]@{ Command = $arr.Items[0]; Args = $entryArgs; UnreadableReason = $null }
+        }
+        'zed' {
+            if (Test-JsonObject $cmdProp.Value) {
+                $pathProp = Get-JsonProperty $cmdProp.Value 'path'
+                if (-not $pathProp.Found -or -not ($pathProp.Value -is [string]) -or [string]::IsNullOrWhiteSpace($pathProp.Value)) {
+                    return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry command object has no string path' }
+                }
+                $argsProp = Get-JsonProperty $cmdProp.Value 'args'
+                $entryArgs = @()
+                if ($argsProp.Found -and $null -ne $argsProp.Value) {
+                    $arr = ConvertTo-StringArray $argsProp.Value
+                    if (-not $arr.Valid) {
+                        return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry command.args is not a string array' }
+                    }
+                    $entryArgs = $arr.Items
+                }
+                return [pscustomobject]@{ Command = $pathProp.Value; Args = $entryArgs; UnreadableReason = $null }
+            }
+            if (($cmdProp.Value -is [string]) -and -not [string]::IsNullOrWhiteSpace($cmdProp.Value)) {
+                $argsProp = Get-JsonProperty $EntryObj 'args'
+                $entryArgs = @()
+                if ($argsProp.Found -and $null -ne $argsProp.Value) {
+                    $arr = ConvertTo-StringArray $argsProp.Value
+                    if (-not $arr.Valid) {
+                        return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry args is not a string array' }
+                    }
+                    $entryArgs = $arr.Items
+                }
+                return [pscustomobject]@{ Command = $cmdProp.Value; Args = $entryArgs; UnreadableReason = $null }
+            }
+            return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry command is not a string or path object' }
+        }
+        default {
+            if (-not ($cmdProp.Value -is [string]) -or [string]::IsNullOrWhiteSpace($cmdProp.Value)) {
+                return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry has no string command' }
+            }
+            $argsProp = Get-JsonProperty $EntryObj 'args'
+            $entryArgs = @()
+            if ($argsProp.Found -and $null -ne $argsProp.Value) {
+                $arr = ConvertTo-StringArray $argsProp.Value
+                if (-not $arr.Valid) {
+                    return [pscustomobject]@{ Command = $null; Args = @(); UnreadableReason = 'rvt-mcp entry args is not a string array' }
+                }
+                $entryArgs = $arr.Items
+            }
+            return [pscustomobject]@{ Command = $cmdProp.Value; Args = $entryArgs; UnreadableReason = $null }
+        }
+    }
+}
+
+function Read-RvtJsonClientEntry([string]$Text, [string]$Path, $Spec) {
+    $rootKey = if ($Spec.RootKey) { $Spec.RootKey } else { 'mcpServers' }
+    $entryKind = if ($Spec.EntryKind) { $Spec.EntryKind } else { 'standard' }
+    $rootOpen = Skip-JsonSpace $Text 0
+    if ($rootOpen -ge $Text.Length) {
+        try { $null = ConvertFrom-JsoncText $Text } catch {
+            if ($_.Exception.Message -match 'Unterminated block comment') {
+                return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not valid JSON' }
+            }
+        }
+        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $false; Command = $null; Args = @(); UnreadableReason = $null }
+    }
+    if ($Text[$rootOpen] -ne '{') {
+        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not a JSON object' }
+    }
+    # The whole file must be valid JSONC: syntax errors elsewhere could hide an
+    # entry, and an entry read from a broken file is not known for sure.
+    try { $doc = ConvertFrom-JsoncText $Text }
+    catch {
+        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not valid JSON' }
+    }
+    $keySpan = Get-JsonMemberSpan $Text $rootOpen $rootKey
+    if ($null -ne $keySpan -and $keySpan.ValueStart -lt $Text.Length -and $Text[$keySpan.ValueStart] -eq '{') {
+        $entrySpan = Get-JsonMemberSpan $Text $keySpan.ValueStart 'rvt-mcp'
+        if ($null -ne $entrySpan) {
+            $member = $Text.Substring($entrySpan.ValueStart, $entrySpan.MemberEnd - $entrySpan.ValueStart)
+            try { $parsed = ConvertFrom-JsoncText $member }
+            catch {
+                return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'could not parse rvt-mcp entry' }
+            }
+            $read = Read-RvtJsonEntryObject $parsed $entryKind
+            return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $true; Command = $read.Command; Args = @($read.Args); UnreadableReason = $read.UnreadableReason }
+        }
+    }
+    # Entry not found by span scan: still read escaped keys.
+    if (-not (Test-JsonObject $doc)) {
+        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not a JSON object' }
+    }
+    $rootProp = Get-JsonProperty $doc $rootKey
+    if ($rootProp.Found -and (Test-JsonObject $rootProp.Value)) {
+        $entryProp = Get-JsonProperty $rootProp.Value 'rvt-mcp'
+        if ($entryProp.Found) {
+            $read = Read-RvtJsonEntryObject $entryProp.Value $entryKind
+            return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $true; Command = $read.Command; Args = @($read.Args); UnreadableReason = $read.UnreadableReason }
+        }
+    }
+    return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $false; Command = $null; Args = @(); UnreadableReason = $null }
+}
+
+function Read-TomlStringToken([string]$Text, [int]$Index) {
+    if ($Index -lt 0 -or $Index -ge $Text.Length) { return $null }
+    $quote = $Text[$Index]
+    if ($quote -eq '"') {
+        if ($Index + 2 -lt $Text.Length -and $Text.Substring($Index, 3) -eq '"""') { return $null }
+        $i = $Index + 1
+        while ($i -lt $Text.Length) {
+            $c = $Text[$i]
+            if ($c -eq "`r" -or $c -eq "`n") { return $null }
+            if ($c -eq '\') { $i += 2; continue }
+            if ($c -eq '"') {
+                $raw = $Text.Substring($Index, $i - $Index + 1)
+                try { $val = $raw | ConvertFrom-Json } catch { return $null }
+                if (-not ($val -is [string])) { return $null }
+                return [pscustomobject]@{ Value = $val; NextIndex = $i + 1 }
+            }
+            $i++
+        }
+        return $null
+    }
+    if ($quote -eq "'") {
+        if ($Index + 2 -lt $Text.Length -and $Text.Substring($Index, 3) -eq "'''") { return $null }
+        $i = $Index + 1
+        while ($i -lt $Text.Length) {
+            $c = $Text[$i]
+            if ($c -eq "`r" -or $c -eq "`n") { return $null }
+            if ($c -eq "'") {
+                return [pscustomobject]@{ Value = $Text.Substring($Index + 1, $i - $Index - 1); NextIndex = $i + 1 }
+            }
+            $i++
+        }
+        return $null
+    }
+    return $null
+}
+
+function Skip-TomlArraySpace([string]$Text, [int]$Index) {
+    while ($Index -lt $Text.Length) {
+        $c = $Text[$Index]
+        if ($c -eq ' ' -or $c -eq "`t" -or $c -eq "`r" -or $c -eq "`n") { $Index++; continue }
+        if ($c -eq '#') {
+            while ($Index -lt $Text.Length -and $Text[$Index] -ne "`n") { $Index++ }
+            continue
+        }
+        break
+    }
+    return $Index
+}
+
+function Test-TomlLineEnd([string]$Text, [int]$Index) {
+    while ($Index -lt $Text.Length) {
+        $c = $Text[$Index]
+        if ($c -eq ' ' -or $c -eq "`t") { $Index++; continue }
+        if ($c -eq '#') { return $true }
+        if ($c -eq "`r" -or $c -eq "`n") { return $true }
+        return $false
+    }
+    return $true
+}
+
+function Read-RvtTomlClientEntry([string]$Text, [string]$Path, [string]$ClientId) {
+    $tables = [regex]::Matches($Text, '(?ms)^[ \t]*\[mcp_servers\.(?:"rvt-mcp"|''rvt-mcp''|rvt-mcp)\][ \t]*(?:#[^\r\n]*)?\r?$(?<body>.*?)(?=^[ \t]*\[|\z)')
+    if ($tables.Count -eq 0) {
+        if ($Text -match '(?m)^[ \t]*(?:\[mcp_servers\.(?:"rvt-mcp"|''rvt-mcp''|rvt-mcp)(?![A-Za-z0-9_-])|(?:mcp_servers\.)?(?:"rvt-mcp"|''rvt-mcp''|rvt-mcp)(?:\.[A-Za-z0-9_-]+)*[ \t]*=)') {
+            return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'could not parse TOML rvt-mcp entry' }
+        }
+        return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $false; Command = $null; Args = @(); UnreadableReason = $null }
+    }
+    if ($tables.Count -gt 1) {
+        return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'multiple TOML rvt-mcp tables' }
+    }
+    $body = $tables[0].Groups['body'].Value
+    $cmdMatches = [regex]::Matches($body, '(?m)^[ \t]*command[ \t]*=[ \t]*')
+    if ($cmdMatches.Count -eq 0) {
+        return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp entry has no command' }
+    }
+    if ($cmdMatches.Count -gt 1) {
+        return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp entry has multiple command keys' }
+    }
+    $cmdTok = Read-TomlStringToken $body ($cmdMatches[0].Index + $cmdMatches[0].Length)
+    if ($null -eq $cmdTok -or -not (Test-TomlLineEnd $body $cmdTok.NextIndex) -or [string]::IsNullOrWhiteSpace($cmdTok.Value)) {
+        return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp entry has no valid string command' }
+    }
+
+    $entryArgs = New-Object System.Collections.Generic.List[string]
+    $argsMatches = [regex]::Matches($body, '(?m)^[ \t]*args[ \t]*=[ \t]*')
+    if ($argsMatches.Count -gt 1) {
+        return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp entry has multiple args keys' }
+    }
+    if ($argsMatches.Count -eq 1) {
+        $pos = $argsMatches[0].Index + $argsMatches[0].Length
+        if ($pos -ge $body.Length -or $body[$pos] -ne '[') {
+            return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp args is not an array' }
+        }
+        $pos++
+        $closed = $false
+        while ($pos -lt $body.Length) {
+            $pos = Skip-TomlArraySpace $body $pos
+            if ($pos -ge $body.Length) { break }
+            if ($body[$pos] -eq ']') {
+                $pos++
+                if (-not (Test-TomlLineEnd $body $pos)) {
+                    return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp args has unexpected trailing content' }
+                }
+                $closed = $true
+                break
+            }
+            $argTok = Read-TomlStringToken $body $pos
+            if ($null -eq $argTok) {
+                return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp args contains an invalid element' }
+            }
+            $entryArgs.Add($argTok.Value)
+            $pos = Skip-TomlArraySpace $body $argTok.NextIndex
+            if ($pos -lt $body.Length -and $body[$pos] -eq ',') { $pos++; continue }
+            if ($pos -lt $body.Length -and $body[$pos] -eq ']') { continue }
+            return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp args array is malformed' }
+        }
+        if (-not $closed) {
+            return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $null; Args = @(); UnreadableReason = 'TOML rvt-mcp args array is unterminated' }
+        }
+    }
+    return [pscustomobject]@{ Id = $ClientId; Path = $Path; HasEntry = $true; Command = $cmdTok.Value; Args = @($entryArgs.ToArray()); UnreadableReason = $null }
+}
+
+# The rvt-mcp entry a client has now: config path, whether it exists, command
+# and args read by the client's shape (never env or other members), and any
+# reason the entry could not be read.
+function Get-RvtClientEntry($Spec) {
+    $path = $null
+    if ($Spec.Kind -eq 'file') { $path = Resolve-McpConfigPath $Spec }
+    elseif ($Spec.Kind -eq 'cli' -and $Spec.Paths) { $path = $Spec.Paths[0] }
+    if ($Spec.Kind -eq 'deeplink') { return [pscustomobject]@{ Id = $Spec.Name; Path = $null; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = $null } }
+    if (-not $path -or -not [IO.File]::Exists($path)) { return [pscustomobject]@{ Id = $Spec.Name; Path = $path; HasEntry = $false; Command = $null; Args = @(); UnreadableReason = $null } }
+    try { $text = [IO.File]::ReadAllText($path) }
+    catch { return [pscustomobject]@{ Id = $Spec.Name; Path = $path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file could not be read' } }
+    if ($text -notmatch '\S') { return [pscustomobject]@{ Id = $Spec.Name; Path = $path; HasEntry = $false; Command = $null; Args = @(); UnreadableReason = $null } }
+    if ($path -match '(?i)\.toml$') { return Read-RvtTomlClientEntry $text $path $Spec.Name }
+    return Read-RvtJsonClientEntry $text $path $Spec
+}
+
+function Add-RvtUnknownReferenceWarning([string]$ClientId, [string]$Reason) {
+    if (-not $script:bwResult) { return }
+    $prefix = "${ClientId}: "
+    if (@($script:bwResult.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' -and $_.message -like ($prefix + '*') }).Count) { return }
+    Add-BwWarning 'CLIENT_REFERENCE_UNKNOWN' ("{0}: {1}" -f $ClientId, $Reason)
+}
+
+# Shared reference decision used by both -Inspect (Get-RvtOldServerCopies) and
+# prune (Remove-StaleServerVersions). Returns normalized copy path -> List[clientId].
+# When a client's entry cannot be read or uses an unknown launcher with no path
+# under the product's server\ folder, every old copy counts as referenced by it
+# and one CLIENT_REFERENCE_UNKNOWN warning is recorded per client.
+function Get-RvtOldServerReferences([string]$InstallRoot, [string[]]$CopyDirs, $ClientEntries = $null) {
+    $refsByCopy = @{}
+    $normalizedCopies = @()
+    foreach ($dir in @($CopyDirs)) {
+        $norm = ConvertTo-RvtNormalizedPath $dir
+        if (-not $norm) { continue }
+        if (-not $refsByCopy.ContainsKey($norm)) {
+            $refsByCopy[$norm] = New-Object System.Collections.Generic.List[string]
+            $normalizedCopies += $norm
+        }
+    }
+    if ($normalizedCopies.Count -eq 0) { return $refsByCopy }
+
+    $normInstall = ConvertTo-RvtNormalizedPath $InstallRoot
+    $serverParent = if ($normInstall) { ConvertTo-RvtNormalizedPath (Split-Path -Parent $normInstall) } else { $null }
+    if ($null -eq $ClientEntries) {
+        $ClientEntries = @(foreach ($spec in @(Get-McpClientSpecs)) { Get-RvtClientEntry $spec })
+    }
+
+    foreach ($entry in @($ClientEntries)) {
+        if ($null -eq $entry) { continue }
+        $clientId = [string]$entry.Id
+
+        if ($entry.UnreadableReason) {
+            foreach ($copy in $normalizedCopies) {
+                if (-not $refsByCopy[$copy].Contains($clientId)) { $refsByCopy[$copy].Add($clientId) }
+            }
+            Add-RvtUnknownReferenceWarning $clientId ("{0}; keeping all old server copies." -f $entry.UnreadableReason)
+            continue
+        }
+
+        if (-not $entry.HasEntry) { continue }
+
+        $allPaths = New-Object System.Collections.Generic.List[string]
+        $cmdNorm = ConvertTo-RvtNormalizedPath $entry.Command
+        if ($cmdNorm) { $allPaths.Add($cmdNorm) }
+        foreach ($ap in @(Get-RvtCandidateArgPaths $entry.Args)) { $allPaths.Add($ap) }
+
+        $isProductExe = Test-RvtServerExeCommand $entry.Command
+        $underServerParent = $false
+        if ($serverParent) {
+            foreach ($p in $allPaths) {
+                if (Test-RvtPathInFolder $p $serverParent) { $underServerParent = $true; break }
+            }
+        }
+        if (-not $isProductExe -and -not $underServerParent) {
+            foreach ($copy in $normalizedCopies) {
+                if (-not $refsByCopy[$copy].Contains($clientId)) { $refsByCopy[$copy].Add($clientId) }
+            }
+            Add-RvtUnknownReferenceWarning $clientId ("unknown launcher '{0}' does not name a path under {1}; keeping all old server copies." -f $entry.Command, $serverParent)
+            continue
+        }
+
+        foreach ($copy in $normalizedCopies) {
+            foreach ($p in $allPaths) {
+                if (Test-RvtPathInFolder $p $copy -AllowEqual) {
+                    if (-not $refsByCopy[$copy].Contains($clientId)) { $refsByCopy[$copy].Add($clientId) }
+                    break
+                }
+            }
+        }
+    }
+    return $refsByCopy
+}
+
+# Detected clients and clients that already have an rvt-mcp entry.
+function Get-RvtClientStates([string]$Exe) {
+    foreach ($spec in @(Get-McpClientSpecs)) {
+        $detected = [bool](Test-McpClientDetected $spec)
+        $entry = Get-RvtClientEntry $spec
+        if (-not $detected -and -not $entry.HasEntry) { continue }
+        $points = if ($entry.HasEntry -and $entry.Command) { Test-SamePath $entry.Command $Exe } elseif ($entry.HasEntry) { $false } else { $null }
+        [ordered]@{ id = $spec.Name; detected = $detected; has_entry = $entry.HasEntry; points_to_current = $points
+            command = $entry.Command; action = 'skipped'; scope = 'user'; path = $entry.Path
+            reason = $(if ($entry.UnreadableReason) { $entry.UnreadableReason } else { 'not requested' }) }
+    }
+}
+
+# Server copies beside current\: running or still named by a client entry.
+function Get-RvtOldServerCopies([string]$InstallRoot, $ClientStates, [string[]]$InUseDirs = @()) {
+    $parent = Split-Path -Parent $InstallRoot
+    if (-not $parent -or -not (Test-Path -LiteralPath $parent -PathType Container)) { return }
+    $dirs = @(Get-ChildItem -LiteralPath $parent -Directory | Where-Object {
+        -not (Test-SamePath $_.FullName $InstallRoot) -and (Test-ServerCopy $_.FullName)
+    })
+    if ($dirs.Count -eq 0) { return }
+    $refsByCopy = Get-RvtOldServerReferences -InstallRoot $InstallRoot -CopyDirs @($dirs | ForEach-Object { $_.FullName })
+    foreach ($dir in $dirs) {
+        $normDir = ConvertTo-RvtNormalizedPath $dir.FullName
+        $refs = @()
+        if ($normDir -and $refsByCopy.ContainsKey($normDir)) { $refs = @($refsByCopy[$normDir].ToArray()) }
+        $running = (Test-RvtExecutableRunning (Join-Path $dir.FullName 'rvt-mcp.exe')) -or
+            (Test-RvtExecutableRunning (Join-Path $dir.FullName 'RvtMcp.Server.exe')) -or
+            (@($InUseDirs | Where-Object { Test-SamePath $_ $dir.FullName }).Count -gt 0)
+        [ordered]@{ path = $dir.FullName; running = $running; referenced_by = $refs }
+    }
+}
+
+function Get-RvtLegacyRootState([string]$LocalAppData = $env:LOCALAPPDATA) {
+    $old = Join-Path $LocalAppData 'RvtMcp'
+    $new = Join-Path $LocalAppData 'Bimwright\rvt-mcp'
+    $hasMarker = Test-Path -LiteralPath (Join-Path $new '.migrated-from-rvtmcp-v2') -PathType Leaf
+    $status = if (-not (Test-Path -LiteralPath $old)) {
+        if ($hasMarker) { 'migrated' } else { 'absent' }
+    } elseif (-not (Test-Path -LiteralPath $new)) {
+        'pending'
+    } elseif ($hasMarker) {
+        'retained'
+    } else {
+        'conflict'
+    }
+    return [ordered]@{ path = $old; status = $status }
+}
+
+# State shared by -Inspect, install and uninstall: package, host, installed_before.
+function Set-RvtResultState([int[]]$Packed, [int[]]$Selected, [int[]]$Managed) {
+    if (-not $script:bwResult) { return }
+    $receipt = Read-BwInstallReceipt $ServerInstallRoot
+    Set-BwResultField 'package' ([ordered]@{ version = $setupVersion; commit = $(if ($manifest) { [string]$manifest.commit } else { $null }); packed_years = @($Packed) })
+    Set-BwResultField 'host' ([ordered]@{ app = 'Revit'; process = 'Revit'; running = [bool]@(Get-Process -Name Revit -ErrorAction SilentlyContinue).Count
+        years_detected = @(Get-InstalledRevitYears); years_selected = @($Selected) })
+    Set-BwResultField 'installed_before' ([ordered]@{ version = $(if ($receipt) { [string]$receipt.version } else { $null }); source = $(if ($receipt) { 'receipt' } else { 'unknown' }); plugin_years = @($Managed) })
+    Set-BwResultField 'mcp_entry' ([ordered]@{ command = (Join-Path $ServerInstallRoot 'rvt-mcp.exe'); args = @() })
+    Set-BwResultField 'data' ([ordered]@{ root = (Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp'); action = 'kept'; remaining = @() })
+    $script:bwResult.legacy_roots.Clear()
+    Add-BwResultItem 'legacy_roots' (Get-RvtLegacyRootState)
+    if ($script:bwResult.host.running) { Add-BwNextStep 'CLOSE_HOST' 'Close every Revit window, then run the installer again.' }
+}
+
+function Add-RvtPluginResults([int[]]$Selected, [int[]]$Refresh, [int[]]$Drop, [int[]]$Managed, [int[]]$Packed) {
+    foreach ($year in $Selected) {
+        $missing = $Packed.Count -and $Packed -notcontains $year
+        Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path (Get-AddinsRoot $year) 'RvtMcp')
+            action = $(if ($missing) { 'blocked' } elseif ($Managed -contains $year) { 'updated' } else { 'installed' })
+            reason = $(if ($missing) { 'not in this package' } else { $null }) })
+    }
+    foreach ($year in $Refresh) {
+        Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path (Get-AddinsRoot $year) 'RvtMcp'); action = 'refreshed'; reason = 'already installed; replaced from this package' })
+    }
+    foreach ($year in $Drop) {
+        Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path (Get-AddinsRoot $year) 'RvtMcp'); action = 'dropped'; reason = 'not in this package' })
+        Add-BwWarning 'MANAGED_YEAR_DROPPED' "Revit ${year}: this package has no add-in for it, so the installed one is removed. Keep an older release for that year or use another Revit year."
+    }
+}
+
+function Add-RvtClientNextSteps($States, [string]$Exe) {
+    $stale = @($States | Where-Object { $_.has_entry -and $_.points_to_current -eq $false -and (Test-RvtServerExeCommand $_.command) })
+    if ($stale.Count) {
+        $detail = "{0} still start an older rvt-mcp server; point them at {1}" -f (($stale | ForEach-Object { $_.id }) -join ', '), $Exe
+        if (@($stale | Where-Object { $_.id -ne 'claude-desktop' }).Count) { $detail += ' (or run install.ps1 -Client <name>)' }
+        if (@($stale | Where-Object { $_.id -eq 'claude-desktop' }).Count) { $detail += '; for Claude Desktop install the rvt-mcp .mcpb from the release again' }
+        Add-BwNextStep 'REPOINT_CLIENT' ($detail + '.')
+    }
+    if (-not @($States | Where-Object { $_.has_entry -and $_.points_to_current }).Count) {
+        Add-BwNextStep 'CONFIGURE_CLIENT' "Add an MCP server named rvt-mcp with command $Exe to your MCP client, or run install.ps1 -Client <name>."
+    }
+}
+
+# --- Main -----------------------------------------------------------------
 $agentsGuide = Get-AgentsGuidePath $PSScriptRoot
 if ($WireClient) {
     Write-Warning 'install.ps1 -WireClient is deprecated; merged into -Client.'
     $Client = @($Client | Where-Object { $_ -ne 'none' }) + @($WireClient)
 }
-# No -Client: an install wires every detected client; an uninstall leaves
-# client configs alone (the server stays, so their entries still work).
-$clientRequested = @($Client).Count -gt 0
-if (-not $clientRequested -and -not $Uninstall) { $Client = @('auto') }
+$resolvedYears = @(Resolve-YearsArgument $Years)
+$Client = @(Resolve-ClientArgument $Client)
+if (-not $Uninstall -and $Client -contains 'claude-desktop') {
+    throw (New-BwInstallError 'invalid_arguments' 'CLIENT_USE_MCPB' 'Claude Desktop is configured with the rvt-mcp .mcpb extension from the GitHub release, not by install.ps1. Remove claude-desktop from -Client.')
+}
+
+$packedYears = @(Get-PackageYears)
+$hasPackage = ($packedYears.Count -gt 0) -or ($null -ne $manifest) -or ($SourceDir -and (Test-Path -LiteralPath (Join-Path $SourceDir 'plugins') -PathType Container))
+$script:managedBefore = @(Get-ManagedYears)
+$detectedYears = @(Get-InstalledRevitYears)
+
+if ($Inspect) {
+    $selected = @(if ($resolvedYears.Count) { $resolvedYears | Sort-Object -Unique }
+                  elseif ($hasPackage) { $packedYears | Where-Object { $detectedYears -contains $_ } }
+                  else { $detectedYears })
+    $refresh = @(if ($hasPackage) { $script:managedBefore | Where-Object { $selected -notcontains $_ -and $packedYears -contains $_ } })
+    $drop = @(if ($hasPackage) { $script:managedBefore | Where-Object { $selected -notcontains $_ -and $packedYears -notcontains $_ } })
+    $notPacked = @(if ($hasPackage) { $selected | Where-Object { $packedYears -notcontains $_ } })
+    if ($notPacked.Count) {
+        Add-BwWarning 'YEAR_NOT_IN_PACKAGE' ("This package does not ship Revit {0}; an install with these -Years would stop with exit code 30." -f ($notPacked -join ', '))
+    }
+    Set-RvtResultState $packedYears $selected $script:managedBefore
+    $legacy = Get-RvtLegacyRootState
+    if ($legacy.status -eq 'pending' -and @(Get-ServerProcessPathsUnder $legacy.path).Count) {
+        Add-BwWarning 'LEGACY_ROOT_IN_USE' ("An rvt-mcp server is running from {0}; an install would stop with exit code 11 until the MCP clients that use it are closed." -f $legacy.path)
+        Add-BwNextStep 'RESTART_CLIENT' "Close the MCP clients that run rvt-mcp from $($legacy.path), then run the installer again."
+    } elseif ($legacy.status -eq 'conflict') {
+        Add-BwWarning 'LEGACY_ROOT_CONFLICT' ("Both {0} and {1} exist without a completed migration marker; an install would stop with exit code 11." -f $legacy.path, (Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp'))
+    }
+    Add-RvtPluginResults $selected $refresh $drop $script:managedBefore $(if ($hasPackage) { $packedYears } else { @() })
+    $exe = Join-Path $ServerInstallRoot 'rvt-mcp.exe'
+    $states = @(Get-RvtClientStates $exe)
+    Set-BwResultField 'server' ([ordered]@{
+        path       = $exe
+        action     = $(if (-not $serverSourceDir) { 'skipped' } elseif (Test-Path -LiteralPath $exe) { 'updated' } else { 'installed' })
+        smoke_test = 'not_run'
+        running    = (Test-RvtExecutableRunning $exe)
+        old_copies = @(Get-RvtOldServerCopies $ServerInstallRoot $states)
+    })
+    foreach ($state in $states) { Add-BwResultItem 'clients' $state }
+    Add-RvtClientNextSteps $states $exe
+    if ($hasPackage -and (($selected.Count - $notPacked.Count) + $refresh.Count) -eq 0 -and -not $notPacked.Count) {
+        Add-BwWarning 'NO_COMPATIBLE_HOST' 'No Revit year this package ships is installed; an install would stop with exit code 30.'
+    }
+    Complete-BwInstall 'ok' $ResultPath
+    return
+}
+
+# No -Client: no client config changes (IC-CLI-01). Install reports the
+# detected clients and the server path; uninstall keeps the server, so their
+# entries still work.
+$clientRequested = @($Client | Where-Object { $_ -ne 'none' }).Count -gt 0
+$script:serverExistedBefore = Test-ServerCopy $ServerInstallRoot
+
+$selectedYears = @()
+$refreshYears = @()
+$dropYears = @()
+$notPackedYears = @()
+$targetYears = @()
+
+if ($Uninstall) {
+    # Removal must not depend on Revit still being installed.
+    $targetYears = if ($resolvedYears.Count) { @($resolvedYears | Sort-Object -Unique) } else { 2022..2027 }
+    $selectedYears = $targetYears
+} else {
+    if ($resolvedYears.Count) {
+        $selectedYears = @($resolvedYears | Sort-Object -Unique)
+    } else {
+        $selectedYears = @($packedYears | Where-Object { $detectedYears -contains $_ })
+        if ($selectedYears.Count) {
+            Write-Host ("Detected Revit years: {0}" -f ($selectedYears -join ', '))
+        }
+    }
+    $refreshYears = @($script:managedBefore | Where-Object { $selectedYears -notcontains $_ -and $packedYears -contains $_ })
+    $dropYears = @($script:managedBefore | Where-Object { $selectedYears -notcontains $_ -and $packedYears -notcontains $_ })
+    $notPackedYears = @($selectedYears | Where-Object { $packedYears -notcontains $_ })
+    $targetYears = @(@($selectedYears) + $refreshYears | Sort-Object -Unique)
+}
+Set-RvtResultState $packedYears $selectedYears $script:managedBefore
 
 $handled = @()
 $skipped = @()
@@ -1137,44 +2253,63 @@ $configDefault = $null
 $wiredClients = @()
 # A caller-supplied -ServerInstallRoot's parent is not ours to prune or sweep.
 $ownServerRoot = -not $PSBoundParameters.ContainsKey('ServerInstallRoot')
-$Years = @($Years | Sort-Object -Unique)
-$script:installChanges = New-Object System.Collections.Generic.List[object]
+$script:installChanges = if ($Uninstall) { $null } else { New-Object System.Collections.Generic.List[object] }
 $script:installStage = $null
+$script:legacyRootRelocated = $false
 
 try {
     # Validate every selected payload before replacing any installed file.
     if (-not $WhatIfPreference) { Assert-RevitClosed }
     if (-not $Uninstall) {
-        Assert-SetupManifest -Root $SourceDir -Manifest $manifest
-        foreach ($year in $Years) {
-            $yearTwo = $year - 2000
-            $zip = Join-Path $pluginSourceDir "RvtMcp.Plugin.R$yearTwo.zip"
-            if (-not (Test-Path -LiteralPath $zip)) { throw "Missing plugin ZIP for Revit ${year}: $zip" }
-            Assert-PluginArchive -Zip $zip -AddinFile "RvtMcp.R$yearTwo.addin" -Year $year
+        Assert-NamedClientsUsable $Client
+        try { Assert-SetupManifest -Root $SourceDir -Manifest $manifest }
+        catch { throw (New-BwInstallError 'package_invalid' 'PACKAGE_INVALID' $_.Exception.Message) }
+        if ($notPackedYears.Count) {
+            throw (New-BwInstallError 'no_compatible_host' 'YEAR_NOT_IN_PACKAGE' ("This package does not ship Revit {0} (packed: {1}). Nothing was changed." -f ($notPackedYears -join ', '), $(if ($packedYears.Count) { $packedYears -join ', ' } else { 'none' })))
         }
-        if ($serverSourceDir -and -not (Find-ServerSourceExe $serverSourceDir)) { throw 'Setup server executable is missing.' }
+        if ($targetYears.Count -eq 0) {
+            throw (New-BwInstallError 'no_compatible_host' 'NO_COMPATIBLE_HOST' ("No Revit year to install: packed {0}; detected {1}. Nothing was changed." -f $(if ($packedYears.Count) { $packedYears -join ', ' } else { 'none' }), $(if ($detectedYears.Count) { $detectedYears -join ', ' } else { 'none' })))
+        }
+        foreach ($year in $dropYears) {
+            Write-Warning ("Revit {0}: an add-in for it is installed but this package does not ship it; {1} it so no add-in from another release remains." -f $year, $(if ($WhatIfPreference) { 'would remove' } else { 'removing' }))
+        }
+        foreach ($year in $targetYears) {
+            $yearTwo = "{0:D2}" -f ($year - 2000)
+            $zip = Join-Path $pluginSourceDir "RvtMcp.Plugin.R$yearTwo.zip"
+            if (-not (Test-Path -LiteralPath $zip)) { throw (New-BwInstallError 'package_invalid' 'PACKAGE_INVALID' "Missing plugin ZIP for Revit ${year}: $zip") }
+            try { Assert-PluginArchive -Zip $zip -AddinFile "RvtMcp.R$yearTwo.addin" -Year $year }
+            catch { throw (New-BwInstallError 'package_invalid' 'PACKAGE_INVALID' $_.Exception.Message) }
+        }
+        if ($serverSourceDir -and -not (Find-ServerSourceExe $serverSourceDir)) {
+            throw (New-BwInstallError 'package_invalid' 'PACKAGE_INVALID' 'Setup server executable is missing.')
+        }
     }
     # A machine-wide manifest with the same AddInId would shadow or be shadowed
     # by the per-user one, and a per-user installer cannot remove it.
-    foreach ($year in $Years) {
+    foreach ($year in $targetYears) {
         $machine = @(Find-RvtMcpManifests -Folder (Get-MachineAddinsRoot $year) -Year $year)
         if ($machine.Count) {
             $message = "A machine-wide RvtMcp add-in for Revit $year exists at $($machine -join ', ') (same AddInId). Remove it with administrator rights"
             if ($Uninstall) { Write-Warning "$message; it was left in place." }
-            else { throw "$message, then run the installer again. Nothing was changed." }
+            else { throw (New-BwInstallError 'blocked' 'MACHINE_WIDE_COPY' "$message, then run the installer again. Nothing was changed.") }
         }
     }
     if (-not $Uninstall) {
         if (-not $WhatIfPreference) {
             $script:installStage = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ('rvtmcp-install-' + [guid]::NewGuid().ToString('N'))))
             New-Item -ItemType Directory -Path $script:installStage | Out-Null
-            foreach ($year in $Years) {
-                $zip = Join-Path $pluginSourceDir ("RvtMcp.Plugin.R{0}.zip" -f ($year - 2000))
+            foreach ($year in $targetYears) {
+                $zip = Join-Path $pluginSourceDir ("RvtMcp.Plugin.R{0:D2}.zip" -f ($year - 2000))
                 Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $script:installStage "$year")
             }
             if ($serverSourceDir) {
                 Copy-Item -LiteralPath $serverSourceDir -Destination (Join-Path $script:installStage 'server') -Recurse
                 $serverSourceDir = Join-Path $script:installStage 'server'
+                # Receipt: the next install reads the installed version from it (IC-PKG-06).
+                $manifestFile = Join-Path $SourceDir 'manifest.json'
+                if ($manifest -and (Test-Path -LiteralPath $manifestFile -PathType Leaf)) {
+                    Copy-Item -LiteralPath $manifestFile -Destination (Join-Path $serverSourceDir 'manifest.json')
+                }
             }
             # Recheck after staging; a user may have launched Revit meanwhile.
             Assert-RevitClosed
@@ -1182,9 +2317,10 @@ try {
         # Relocate the pre-rename %LOCALAPPDATA%\RvtMcp\ tree before the first
         # write under the new product root (server deploy, config seeding).
         Move-LegacyProductRoot -LocalAppData $env:LOCALAPPDATA
+        if ($script:legacyRootRelocated) { $script:serverExistedBefore = Test-ServerCopy $ServerInstallRoot }
     }
 
-    foreach ($year in $Years) {
+    foreach ($year in $targetYears) {
         $yearTwo = "{0:D2}" -f ($year - 2000)
         $addinFile = "RvtMcp.R$yearTwo.addin"
         $addinsRoot = Get-AddinsRoot $year
@@ -1195,7 +2331,7 @@ try {
         if ($Uninstall) {
             $targets = @(@($pluginDir, $addinPath) + $duplicates | Where-Object { Test-Path -LiteralPath $_ })
             foreach ($item in $targets) {
-                if ($PSCmdlet.ShouldProcess($item, 'Remove RvtMcp add-in')) { Remove-Item -LiteralPath $item -Recurse -Force }
+                if ($PSCmdlet.ShouldProcess($item, 'Remove RvtMcp add-in')) { Remove-UninstallPath $item }
             }
             foreach ($item in $duplicates) { $removedDuplicates += ("{0}\{1}" -f $year, (Split-Path -Leaf $item)) }
             if ($targets.Count) {
@@ -1234,14 +2370,22 @@ try {
     }
 
     if (-not $Uninstall) {
-        $serverCommand = Install-RvtMcpServer -ServerDir $serverSourceDir -InstallRoot $ServerInstallRoot
-        if ($serverCommand -and $ownServerRoot) {
-            if ($PruneOldServers) {
-                Remove-StaleServerVersions -InstallRoot $ServerInstallRoot
-            } else {
-                $legacyServers = @(Get-OtherServerVersions -InstallRoot $ServerInstallRoot)
+        # Remove managed years the new package no longer ships (IC-YRS-03).
+        # Only touches RvtMcp's own manifest(s) and RvtMcp\ folder (IC-LAY-02).
+        foreach ($year in $dropYears) {
+            $yearTwo = "{0:D2}" -f ($year - 2000)
+            $addinsRoot = Get-AddinsRoot $year
+            $pluginDir = Join-Path $addinsRoot 'RvtMcp'
+            $addinPath = Join-Path $addinsRoot "RvtMcp.R$yearTwo.addin"
+            $duplicates = @(Get-DuplicateAddinItems -Year $year -AddinsRoot $addinsRoot -KeepManifest $addinPath)
+            $dropTargets = @(@($pluginDir, $addinPath) + $duplicates | Where-Object { Test-Path -LiteralPath $_ })
+            foreach ($item in $dropTargets) {
+                if ($PSCmdlet.ShouldProcess($item, "Remove managed Revit $year add-in (not in this package)")) { Move-ToRollback $item }
             }
+            Write-Host ("[R{0}] {1}dropped from {2} (not in this package)" -f $yearTwo, $(if ($WhatIfPreference) { 'preview ' } else { '' }), $addinsRoot)
         }
+
+        $serverCommand = Install-RvtMcpServer -ServerDir $serverSourceDir -InstallRoot $ServerInstallRoot
         if ($serverCommand -and -not $WhatIfPreference) {
             # A browser-downloaded ZIP extracted by Explorer marks every file as
             # coming from the Internet; Copy-Item/Move-Item keep that mark.
@@ -1254,40 +2398,61 @@ try {
         # Finish payload verification before any client points at the relocated
         # server. A later verification failure would restore the old data root.
         if (-not $WhatIfPreference) {
-            foreach ($year in $Years) {
+            foreach ($year in $targetYears) {
                 $yearTwo = "{0:D2}" -f ($year - 2000)
                 $addinsRoot = Get-AddinsRoot $year
                 Assert-InstalledPlugin -Year $year -Zip (Join-Path $pluginSourceDir "RvtMcp.Plugin.R$yearTwo.zip") -AddinPath (Join-Path $addinsRoot "RvtMcp.R$yearTwo.addin") -PluginDir (Join-Path $addinsRoot 'RvtMcp')
                 $verified += "R$yearTwo"
             }
+            Complete-LegacyMigration
         }
         $configDefault = Set-DefaultToolsetsConfig -ConfigPath (Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp\rvtmcp.config.json')
-        if (@($Client | Where-Object { $_ -ne 'none' }).Count) {
+        if ($clientRequested) {
             if ($serverCommand) {
                 $wiredClients = @(Invoke-McpClientWiring -Clients $Client -Exe $serverCommand -Mode Add)
-            } elseif ($clientRequested) {
+            } else {
                 $wiredClients = @('-Client requested but this package has no server to point at')
             }
-        } elseif (-not $WhatIfPreference) {
+        } else {
             $detected = @(Get-McpClientSpecs | Where-Object { Test-McpClientDetected $_ } | ForEach-Object { $_.Name })
             if ($detected.Count) {
-                $wiredClients = @("detected: $($detected -join ', ') - wire with -Client <names> or -Client auto")
+                $wiredClients = @("detected: $($detected -join ', ') - not changed; wire with -Client <names> or -Client all")
+            }
+        }
+        # After client wiring: a client just repointed no longer holds an old copy (IC-LAY-04).
+        if ($serverCommand -and $ownServerRoot) {
+            if ($PruneOldServers) {
+                Remove-StaleServerVersions -InstallRoot $ServerInstallRoot
+            } else {
+                $legacyServers = @(Get-OtherServerVersions -InstallRoot $ServerInstallRoot)
             }
         }
     }
-    if ($Uninstall -and @($Client | Where-Object { $_ -ne 'none' }).Count) {
+    if ($Uninstall -and $clientRequested) {
         $wiredClients = @(Invoke-McpClientWiring -Clients $Client -Mode Remove)
     }
 } catch {
     $installFailure = $_
-    Undo-InstallChanges
+    try { if ($null -ne $script:installChanges) { Undo-InstallChanges } }
+    catch {
+        # Keep the cause next to the rollback failure in errors[].
+        $cause = $installFailure.Exception
+        Add-BwResultItem 'errors' ([ordered]@{ code = $(if ($cause.Data -and $cause.Data['BwCode']) { [string]$cause.Data['BwCode'] } else { 'INSTALL_FAILED' }); message = $cause.Message })
+        $_.Exception.Data['BwOutcome'] = 'failed_needs_repair'
+        $_.Exception.Data['BwCode'] = 'ROLLBACK_INCOMPLETE'
+        throw
+    }
+    if (-not $Uninstall -and (Get-BwErrorOutcome $installFailure.Exception) -eq 'error') {
+        $installFailure.Exception.Data['BwOutcome'] = 'failed_rolled_back'
+        $installFailure.Exception.Data['BwCode'] = 'INSTALL_FAILED'
+    }
     throw $installFailure
 } finally {
     if ($script:installStage) {
         try { Remove-InstallPath $script:installStage } catch { Write-Warning "Staging cleanup failed: $_" }
     }
 }
-# Keep backups until every add-in and server change has succeeded.
+# Keep backups until every add-in, server and client change has succeeded.
 foreach ($change in $script:installChanges) {
     if (-not $change.Backup -or -not (Test-Path -LiteralPath $change.Backup)) { continue }
     if (Test-ServerCopy $change.Backup) {
@@ -1322,11 +2487,13 @@ Write-Host "=== install.ps1 summary ==="
 Write-Host ("Mode    : {0}" -f $(if ($Uninstall) { 'Uninstall' } else { 'Install' }))
 if (-not $Uninstall) { Write-Host ("Version : {0}" -f $setupVersion) }
 Write-Host ("Source  : {0}" -f $SourceDir)
-Write-Host ("Years   : {0}" -f ($Years -join ', '))
+Write-Host ("Years   : {0}" -f ($targetYears -join ', '))
 Write-Host ("Handled : {0}" -f $(if ($handled.Count) { $handled -join ', ' } else { 'none' }))
 if ($previewed.Count) { Write-Host ("Previewed: {0}" -f ($previewed -join ', ')) }
 if ($skipped.Count) { Write-Host ("Skipped : {0}" -f ($skipped -join ', ')) }
 if ($removedDuplicates.Count) { Write-Host ("Removed : {0}{1}" -f ($removedDuplicates -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
+if ($refreshYears.Count) { Write-Host ("Replaced: {0} - already installed, now from this package{1}" -f ($refreshYears -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
+if ($dropYears.Count) { Write-Host ("Dropped : {0} - not in this package, removed{1}" -f ($dropYears -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
 if ($verified.Count) { Write-Host ("Verified: {0} match the package" -f ($verified -join ', ')) }
 if (-not $Uninstall) {
     if ($serverCommand) { Write-Host ("Server  : {0} (check: {1})" -f $serverCommand, $serverCheck) }
@@ -1340,9 +2507,61 @@ if (-not $Uninstall) {
     }
 }
 foreach ($w in $wiredClients) { Write-Host ("Client  : {0}" -f $w) }
-if ($Uninstall -and -not @($Client | Where-Object { $_ -ne 'none' }).Count) {
+if ($Uninstall -and -not $clientRequested) {
     Write-Host 'Client  : entries left in place - re-run with -Client <names> to unwire'
 }
 if ($inUse.Count) { Write-Host ("In use  : {0} - restart MCP clients; removed at next install" -f ($inUse -join ', ')) }
 if ($legacyServers.Count) { Write-Host ("Legacy  : {0} - repoint clients to the Server path, then run install.ps1 -PruneOldServers" -f (($legacyServers | ForEach-Object { $_.Name }) -join ', ')) }
 if (-not $Uninstall) { Write-Host ("Next    : restart wired MCP clients to load rvt-mcp; manual wiring: {0}" -f $agentsGuide) }
+
+$outcome = 'ok'
+if ($script:bwResult) {
+    $exe = Join-Path $ServerInstallRoot 'rvt-mcp.exe'
+    $states = @(Get-RvtClientStates $exe)
+    $script:bwResult.legacy_roots.Clear()
+    Add-BwResultItem 'legacy_roots' (Get-RvtLegacyRootState)
+    if ($Uninstall) {
+        foreach ($year in $script:managedBefore) {
+            $targeted = $targetYears -contains $year
+            $addinsRoot = Get-AddinsRoot $year
+            $pluginDir = Join-Path $addinsRoot 'RvtMcp'
+            $addinPath = Join-Path $addinsRoot ("RvtMcp.R{0:D2}.addin" -f ($year - 2000))
+            $left = $targeted -and -not $WhatIfPreference -and (
+                (Test-Path -LiteralPath $pluginDir) -or
+                (Test-Path -LiteralPath $addinPath) -or
+                (@(Find-RvtMcpManifests -Folder $addinsRoot -Year $year).Count -gt 0)
+            )
+            Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = $pluginDir
+                action = $(if ($left) { 'failed' } elseif ($targeted) { 'removed' } else { 'unchanged' })
+                reason = $(if ($left) { 'some files could not be removed; close the programs using them and run again' } else { $null }) })
+        }
+        Set-BwResultField 'server' ([ordered]@{ path = $exe; action = 'unchanged'; smoke_test = 'not_run'; running = (Test-RvtExecutableRunning $exe); old_copies = @() })
+        Set-BwResultField 'data' ([ordered]@{ root = (Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp'); action = 'kept'; remaining = @() })
+        Set-BwResultField 'mcp_entry' ([ordered]@{ command = $exe; args = @() })
+        if (-not $WhatIfPreference -and $script:managedBefore.Count) { Add-BwNextStep 'RESTART_HOST' 'Restart Revit so it stops loading rvt-mcp.' }
+    } else {
+        Add-RvtPluginResults $selectedYears $refreshYears $dropYears $script:managedBefore @()
+        Set-BwResultField 'server' ([ordered]@{ path = $exe
+            action = $(if (-not $serverCommand) { 'skipped' } elseif ($script:serverExistedBefore) { 'updated' } else { 'installed' })
+            smoke_test = $(if ($serverCheck -eq 'OK') { 'pass' } else { 'not_run' })
+            running = (Test-RvtExecutableRunning $exe)
+            old_copies = @(Get-RvtOldServerCopies $ServerInstallRoot $states $inUse) })
+        if (-not $WhatIfPreference) { Add-BwNextStep 'RESTART_HOST' 'Restart Revit to load the new rvt-mcp add-in.' }
+        if ($inUse.Count) { Add-BwNextStep 'RESTART_CLIENT' ("Restart the MCP clients that still run an older rvt-mcp server: {0}" -f ($inUse -join ', ')) }
+        elseif (@($states | Where-Object { $_.points_to_current }).Count) { Add-BwNextStep 'RESTART_CLIENT' 'Restart the MCP clients that use rvt-mcp to load the new server.' }
+        Add-RvtClientNextSteps $states $exe
+        Add-BwNextStep 'RUN_HEALTH_CHECK' 'After Revit and the MCP client restart, call revit_health.'
+    }
+    if (-not $clientRequested) { foreach ($state in $states) { Add-BwResultItem 'clients' $state } }
+    elseif ($Uninstall) {
+        # IC-CLI-07: a failed client (for example one whose config could not be read) may still have its entry.
+        $left = @(@($states | Where-Object { $_.has_entry } | ForEach-Object { $_.id }) +
+            @($script:bwResult.clients | Where-Object { $_.action -eq 'failed' } | ForEach-Object { $_.id }) | Select-Object -Unique)
+        if ($left.Count) { Add-BwNextStep 'UNCONFIGURE_CLIENT' ("These clients still have an rvt-mcp entry, or their config could not be read: {0}" -f ($left -join ', ')) }
+    }
+    # IC-OUT-04: -WhatIf changes nothing, so clients it predicts to fail do not make it partial.
+    if ((-not $WhatIfPreference -and @($script:bwResult.clients | Where-Object { $_.action -eq 'failed' }).Count) -or
+        @($script:bwResult.plugins | Where-Object { $_.action -eq 'failed' }).Count -or
+        @($script:bwResult.errors | Where-Object { $_.code -eq 'REMOVE_FAILED' }).Count) { $outcome = 'partial' }
+}
+Complete-BwInstall $outcome $ResultPath

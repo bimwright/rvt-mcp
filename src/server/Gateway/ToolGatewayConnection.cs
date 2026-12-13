@@ -233,16 +233,16 @@ namespace RvtMcp.Server
             if (pinned == 0)
             {
                 // Captured in state none while a concurrent call established the first
-                // binding: only that first binding (generation 1, no instance switch since)
-                // may be adopted.
-                if (current.Generation != 1)
+                // binding: only that binding (no instance switch since) may be adopted.
+                var first = RevitTargetBinding.Binding.FirstGeneration;
+                if (current.Generation != first)
                 {
                     if (!RevitTargetBinding.Binding.CanSend(0, Array.Empty<Bimwright.Targeting.TargetCandidate>(), out var failure))
                         throw new TargetException(failure);
                     return false;
                 }
-                if (callCtx != null) callCtx.PinnedGeneration = 1;
-                effectiveGeneration = 1;
+                if (callCtx != null) callCtx.PinnedGeneration = first;
+                effectiveGeneration = first;
                 conn = current;
                 return true;
             }

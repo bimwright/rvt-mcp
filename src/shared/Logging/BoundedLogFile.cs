@@ -212,7 +212,17 @@ namespace RvtMcp.Plugin
                         input.CopyTo(output);
                 }
                 if (new FileInfo(temporary).Length > budget) throw new IOException("Diagnostic compaction exceeded its budget.");
-                File.Replace(temporary, path, null);
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(path)) File.Replace(temporary, path, null);
+                        else File.Move(temporary, path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                    catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                }
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
