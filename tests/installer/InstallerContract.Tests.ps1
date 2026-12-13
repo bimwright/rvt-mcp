@@ -148,6 +148,14 @@ function Assert-Outcome($Run, [int]$Code, [string]$Outcome) {
 }
 
 function Has-NextStep($Run, [string]$Code) { return @($Run.Result.next_steps | Where-Object { $_.code -eq $Code }).Count -gt 0 }
+function Invoke-ChildScript([string]$Code, [string[]]$Arguments = @()) {
+    $ErrorActionPreference = 'Continue'
+    $file = Join-Path $script:case ('child-' + [guid]::NewGuid().ToString('N') + '.ps1')
+    [IO.File]::WriteAllText($file, $Code, (New-Object Text.UTF8Encoding($true)))
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file) + $Arguments
+    $output = & $shell @all 2>&1 | Out-String
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output }
+}
 
 $year = $Product.PackedYears[0]
 try {
@@ -435,6 +443,68 @@ try {
             Assert-Outcome $run 11 'blocked'
             Assert-SameTree $before 'Profile changed'
         }
+    }
+    Test 'IC-HST-03 Test-BwExecutableRunning finds a running server after its executable is moved aside' {
+        New-Case
+        $dirA = Join-Path $script:case 'run-a'
+        $dirB = Join-Path $script:case 'run-b'
+        New-Item -ItemType Directory -Path $dirA -Force | Out-Null
+        $exeA = Join-Path $dirA $Product.ServerExe
+        $exeB = Join-Path $dirB $Product.ServerExe
+        Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\PING.EXE') -Destination $exeA -Force
+        # Start with working directory inside $dirA (as Claude Desktop launches
+        # the server from server\current): Windows refuses renaming $dirA, so
+        # the installer moves the files inside it to $dirB (Move-DirectoryContents).
+        $proc = Start-Process -FilePath $exeA -ArgumentList '-n', '120', '127.0.0.1' -WorkingDirectory $dirA -WindowStyle Hidden -PassThru
+        try {
+            Start-Sleep -Milliseconds 300
+            Assert (-not $proc.HasExited) 'Fake server process exited early'
+            $dirRenamed = $false
+            try { Move-Item -LiteralPath $dirA -Destination $dirB -ErrorAction Stop; $dirRenamed = $true } catch { }
+            if (-not $dirRenamed) {
+                New-Item -ItemType Directory -Path $dirB -Force | Out-Null
+                Move-Item -LiteralPath $exeA -Destination $exeB -ErrorAction Stop
+            }
+            $contract = Join-Path $script:setup 'install-contract.ps1'
+            $child = Invoke-ChildScript @'
+param([string]$Contract, [string]$ExeA, [string]$ExeB)
+$ErrorActionPreference = 'Stop'
+. $Contract
+$atB = Test-BwExecutableRunning $ExeB
+$atA = Test-BwExecutableRunning $ExeA
+if (-not $atB) { throw "Expected Test-BwExecutableRunning true for moved path $ExeB" }
+if ($atA) { throw "Expected Test-BwExecutableRunning false for old path $ExeA" }
+'@ @($contract, $exeA, $exeB)
+            Assert ($child.Code -eq 0) "Child check failed (exit $($child.Code)):`n$($child.Output)"
+        } finally { Stop-FakeHost $proc }
+    }
+    Test 'IC-HST-03 Test-BwExecutableRunning falls back to Process.Path when Add-Type is blocked' {
+        New-Case
+        $dir = Join-Path $script:case 'run-fallback'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $exe = Join-Path $dir $Product.ServerExe
+        $otherExe = Join-Path $dir ('other\' + $Product.ServerExe)
+        Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\PING.EXE') -Destination $exe -Force
+        $proc = Start-Process -FilePath $exe -ArgumentList '-n', '120', '127.0.0.1' -WorkingDirectory $script:case -WindowStyle Hidden -PassThru
+        try {
+            Start-Sleep -Milliseconds 300
+            Assert (-not $proc.HasExited) 'Fake server process exited early'
+            $contract = Join-Path $script:setup 'install-contract.ps1'
+            $child = Invoke-ChildScript @'
+param([string]$Contract, [string]$Exe, [string]$OtherExe)
+$ErrorActionPreference = 'Stop'
+. $Contract
+$script:addTypeCalls = 0
+function Add-Type { $script:addTypeCalls++; throw 'Add-Type blocked by policy' }
+$running = Test-BwExecutableRunning $Exe
+$missing = Test-BwExecutableRunning $OtherExe
+if (-not $running) { throw "Expected Test-BwExecutableRunning true via fallback for $Exe" }
+if ($missing) { throw "Expected Test-BwExecutableRunning false for $OtherExe" }
+if ($script:addTypeCalls -ne 1) { throw "Expected Add-Type to be attempted once and remembered; calls=$($script:addTypeCalls)" }
+if ('BwInstallerNative' -as [type]) { throw 'BwInstallerNative unexpectedly loaded' }
+'@ @($contract, $exe, $otherExe)
+            Assert ($child.Code -eq 0) "Child fallback check failed (exit $($child.Code)):`n$($child.Output)"
+        } finally { Stop-FakeHost $proc }
     }
 } finally {
     Restore-Env

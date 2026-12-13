@@ -123,6 +123,48 @@ function Complete-BwInstallFailure($ErrorRecord, [string]$ResultPath) {
     Complete-BwInstall $outcome $ResultPath
 }
 
+# Live image path of a running process. Windows caches the launch path in
+# Process.Path (PEB), so a running server exe whose folder was moved still
+# reports its old path there; QueryFullProcessImageName returns the current
+# on-disk path. Falls back to Process.Path when Add-Type is blocked.
+function Get-BwProcessImagePath($Process) {
+    if ($Process -is [Diagnostics.Process]) {
+        if (-not ('BwInstallerNative' -as [type]) -and -not $script:bwNativePathFailed) {
+            try {
+                Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class BwInstallerNative {
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr hObject);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
+    public static string GetProcessPath(int pid) {
+        IntPtr h = OpenProcess(0x1000u, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try {
+            var sb = new StringBuilder(2048);
+            int sz = sb.Capacity;
+            return QueryFullProcessImageName(h, 0, sb, ref sz) ? sb.ToString() : null;
+        } finally { CloseHandle(h); }
+    }
+}
+"@
+            } catch { $script:bwNativePathFailed = $true }
+        }
+        if ('BwInstallerNative' -as [type]) {
+            try {
+                $live = [BwInstallerNative]::GetProcessPath($Process.Id)
+                if ($live) { return $live }
+            } catch { }
+        }
+    }
+    try { return $Process.Path } catch { return $null }
+}
+
 # Processes whose executable is exactly $Path. Path is unreadable for some
 # processes (other users, protected); those cannot be ours.
 function Test-BwExecutableRunning([string]$Path) {
@@ -130,9 +172,12 @@ function Test-BwExecutableRunning([string]$Path) {
     $name = [IO.Path]::GetFileNameWithoutExtension($Path)
     $full = [IO.Path]::GetFullPath($Path)
     foreach ($process in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
-        $processPath = $null
-        try { $processPath = $process.Path } catch { }
-        if ($processPath -and [string]::Equals([IO.Path]::GetFullPath($processPath), $full, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        $processPath = Get-BwProcessImagePath $process
+        if ($processPath) {
+            try {
+                if ([string]::Equals([IO.Path]::GetFullPath($processPath), $full, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+            } catch { }
+        }
     }
     return $false
 }
