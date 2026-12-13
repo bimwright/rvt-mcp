@@ -26,7 +26,7 @@ namespace RvtMcp.Tests
     /// mid-command interruption, generation pinning vs switch.
     /// </summary>
     [Collection("ServerStateConfig")]
-    public class ToolGatewayBindingTests : IDisposable
+    public partial class ToolGatewayBindingTests : IDisposable
     {
         private const int PidA = 424242;
         private const int PidB = 434343;
@@ -774,7 +774,8 @@ namespace RvtMcp.Tests
 
                 Assert.False(response.Value<bool>("verified"));
                 Assert.Equal(before.Record.Pid, RevitTargetBinding.Snapshot().Record.Pid);
-                Assert.True(RevitTargetBinding.CaptureGeneration() > before.Generation);
+                // FC-TGT-01: the previous binding is kept exactly, generation included.
+                Assert.Equal(before.Generation, RevitTargetBinding.CaptureGeneration());
             }
             finally { TargetCallContext.End(ctx); }
         }

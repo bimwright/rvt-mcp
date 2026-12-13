@@ -60,6 +60,7 @@ Changes queued since `v2.5.3`.
 - Diagnostic log compaction (`BoundedLogFile.CompactDiagnostics`) now retries the temp-file swap up to five times on `IOException` or `UnauthorizedAccessException` when the log is briefly held open by another process, so log lines are no longer dropped and legacy cleanup no longer waits 30 seconds on a transient antivirus or indexer handle.
 - Diagnostic log compaction now moves the kept tail into place when the log is gone during a retry (Windows had already removed it in a failed swap, or another process deleted it). Before, every later attempt failed and the tail was deleted with the temp file, so both the log and its tail were lost.
 - Saving the backup-limit registry (`BackupLimitRegistry.Write`) now retries the temp-file swap up to five times on `IOException` or `UnauthorizedAccessException`, so recording a model is no longer lost when another reader briefly holds the registry open.
+- A `revit_switch_target` whose verification fails now leaves the previous binding exactly as it was, generation included: `revit_get_current_target` reports the same instance, confirmed document and `generation` as before the call. The instance and document were already restored, but the generation moved on by two. No later binding reuses the generation of the failed attempt, so a call that arrived during it is still refused.
 
 ### MCP 2026-07-28, Tasks, and Skills
 

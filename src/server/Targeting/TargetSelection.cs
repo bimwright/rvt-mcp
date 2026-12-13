@@ -933,6 +933,9 @@ namespace Bimwright.Targeting
         private BindingState _state = BindingState.None;
         private TargetSelector _selector;
         private long _generation;
+        // Highest generation ever issued. A failed verification goes back to an earlier
+        // generation, so new ones count from here: a provisional generation is never reused.
+        private long _issuedGeneration;
         private BindingRecord? _record;
         private SwitchInfo? _lastSwitch;
 
@@ -1096,7 +1099,7 @@ namespace Bimwright.Targeting
                     || string.IsNullOrWhiteSpace(documentId)) return false;
                 if (_record.ExpectedDocumentId != null
                     && !string.Equals(_record.ExpectedDocumentId, documentId, StringComparison.Ordinal)) return false;
-                if (!string.Equals(_record.DocumentId, documentId, StringComparison.Ordinal)) _generation++;
+                if (!string.Equals(_record.DocumentId, documentId, StringComparison.Ordinal)) _generation = NextGeneration();
                 _record = _record with { Generation = _generation, SelectionConfirmed = true, DocumentId = documentId, ExpectedDocumentId = null };
                 return true;
             }
@@ -1110,8 +1113,11 @@ namespace Bimwright.Targeting
                 if (_generation != provisionalGeneration || previous.State != BindingState.Bound || previous.Record == null
                     || LivenessEvaluator.Evaluate(previous.Record.ObservedStartUtc,
                         _probe.Probe(previous.Record.Pid)).Liveness == Liveness.ProvenDead) return false;
-                _generation++;
-                _record = previous.Record with { Generation = _generation };
+                // The previous binding comes back exactly, generation included (FC-TGT-01).
+                // NextGeneration never issues the provisional generation again.
+                _issuedGeneration = Math.Max(_issuedGeneration, _generation);
+                _generation = previous.Generation;
+                _record = previous.Record;
                 _selector = previous.Selector;
                 _state = BindingState.Bound;
                 _lastSwitch = previous.LastSwitch;
@@ -1243,7 +1249,7 @@ namespace Bimwright.Targeting
                     && SameStart(previous.ObservedStartUtc, chosen.ObservedStartUtc))
                 {
                     _selector = selector;
-                    _generation++; // Every accepted switch is a new intent, including same-PID confirmation.
+                    _generation = NextGeneration(); // Every accepted switch is a new intent, including same-PID confirmation.
                     _record = previous with
                     {
                         Generation = _generation,
@@ -1258,7 +1264,7 @@ namespace Bimwright.Targeting
 
                 var start = probe.State == ProcessState.Running ? probe.StartUtc : null;
                 var record = new BindingRecord(
-                    _generation + 1,
+                    NextGeneration(),
                     selector.IsExplicit ? BindingKind.Explicit : BindingKind.Implicit,
                     selector,
                     chosen.TargetId,
@@ -1300,6 +1306,8 @@ namespace Bimwright.Targeting
         }
 
         // ---- helpers (all called under _gate) ----
+
+        private long NextGeneration() => _issuedGeneration = Math.Max(_issuedGeneration, _generation) + 1;
 
         private long EffectiveGeneration(long pinned)
         {

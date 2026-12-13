@@ -216,6 +216,32 @@ namespace RvtMcp.Tests
             Assert.Equal(PidB, RevitTargetBinding.Snapshot().Record.Pid);
         }
 
+        // FC-TGT-01: a failed verification restores the previous binding exactly, generation included,
+        // and no later binding reuses the provisional generation a call may still hold.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Failed_verification_restores_the_generation_and_never_reissues_the_provisional_one(bool confirmAnotherDocument)
+        {
+            var live = Live();
+            RevitTargetBinding.Switch(TargetSelector.ForPid(PidA), live);
+            RevitTargetBinding.Binding.ConfirmDocument(RevitTargetBinding.CaptureGeneration(), "doc-a");
+            var before = RevitTargetBinding.Snapshot();
+            var provisional = RevitTargetBinding.Switch(TargetSelector.ForPid(PidB), live, rebind: true).Current.Generation;
+
+            Assert.True(RevitTargetBinding.Binding.RestoreAfterFailedVerification(before, provisional));
+
+            Assert.Equal(before, RevitTargetBinding.Snapshot());
+            Assert.True(RevitTargetBinding.Binding.CanWrite(before.Generation, true, out _));
+            Assert.False(RevitTargetBinding.Binding.CanSend(provisional, live, out _));
+            if (confirmAnotherDocument)
+                Assert.True(RevitTargetBinding.Binding.ConfirmDocument(before.Generation, "doc-c"));
+            else
+                Assert.True(RevitTargetBinding.Switch(TargetSelector.ForPid(PidA), live).Ok);
+            Assert.True(RevitTargetBinding.CaptureGeneration() > provisional);
+            Assert.False(RevitTargetBinding.Binding.CanSend(provisional, live, out _));
+        }
+
         [Fact]
         public void Selecting_the_same_process_requires_fresh_document_verification()
         {
