@@ -913,6 +913,7 @@ try {
     Test 'Current-profile upgrades from v1.0.x and v1.1.0 preserve personal data and client args/env' {
         foreach ($version in '1.0.1', '1.1.0') {
             Clear-ProductRoots
+            Remove-Item -LiteralPath "$sandboxUserProfile\.cursor" -Recurse -Force -ErrorAction SilentlyContinue
             $fixture = New-SetupFixture
             $current = Join-Path $sandboxLocalAppData 'Bimwright\rvt-mcp'
             New-Item -ItemType Directory -Path "$current/server/current", "$current/baked/personal", "$sandboxUserProfile/.cursor" -Force | Out-Null
@@ -1171,6 +1172,29 @@ try {
             Assert ($script:lastOutcome -eq 'ok') "Expected ok, got $script:lastOutcome"
         } finally {
             Remove-Item -LiteralPath $toml, "$toml.bak", $claudeJson, "$claudeJson.bak" -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Test 'IC-CLI-03 Client write failure with an existing .bak preserves it and removes the extra .bak.* on rollback' {
+        $fixture = New-SetupFixture
+        Remove-Item -LiteralPath "$sandboxUserProfile\.cursor" -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path "$sandboxUserProfile\.cursor" -Force | Out-Null
+        $cursor = "$sandboxUserProfile\.cursor\mcp.json"
+        $origBak = "$cursor.bak"
+        Set-Content -LiteralPath $cursor -Value '{ "mcpServers": {} }'
+        Set-Content -LiteralPath $origBak -Value '{"keep":"existing-bak"}'
+        $origBakHash = (Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash
+        Set-ItemProperty -LiteralPath $cursor -Name IsReadOnly -Value $true
+        try {
+            $err = $null
+            try { Invoke-FixtureSetup $fixture -Client 'cursor' | Out-Null } catch { $err = $_.Exception }
+            Assert ($err -and $err.Data['BwOutcome'] -eq 'failed_rolled_back' -and $err.Data['BwCode'] -eq 'CLIENT_FAILED') "Expected failed_rolled_back/CLIENT_FAILED, got $(if ($err) { $err.Data['BwOutcome'] + '/' + $err.Data['BwCode'] }): $(if ($err) { $err.Message })"
+            Assert-OldInstall $fixture
+            Assert ((Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash -eq $origBakHash) 'Existing .bak changed on rollback'
+            $extras = @(Get-ChildItem -LiteralPath "$sandboxUserProfile\.cursor" -File -Force | Where-Object { $_.Name -ne 'mcp.json.bak' -and $_.Name -like 'mcp.json.bak.*' })
+            Assert ($extras.Count -eq 0) "Extra backup left behind after rollback: $($extras.Name -join ', ')"
+        } finally {
+            Set-ItemProperty -LiteralPath $cursor -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath "$sandboxUserProfile\.cursor" -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
     Test 'Get-RvtProcessImagePath falls back to Process.Path when Add-Type is blocked' {

@@ -148,6 +148,12 @@ function Assert-Outcome($Run, [int]$Code, [string]$Outcome) {
 }
 
 function Has-NextStep($Run, [string]$Code) { return @($Run.Result.next_steps | Where-Object { $_.code -eq $Code }).Count -gt 0 }
+function New-OldServerCopy([string]$Version = '0.5.0') {
+    $dir = Join-Path $script:dataRoot ("server\$Version")
+    $exe = Join-Path $dir $Product.ServerExe
+    Write-Text $exe 'old server'
+    return [pscustomobject]@{ Dir = $dir; Exe = $exe }
+}
 function Invoke-ChildScript([string]$Code, [string[]]$Arguments = @()) {
     $ErrorActionPreference = 'Continue'
     $file = Join-Path $script:case ('child-' + [guid]::NewGuid().ToString('N') + '.ps1')
@@ -443,6 +449,38 @@ try {
             Assert-Outcome $run 11 'blocked'
             Assert-SameTree $before 'Profile changed'
         }
+    }
+    Test 'IC-CLI-03 Repointing a client keeps an existing .bak byte-identical and writes a new backup beside it' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        $preEdit = '{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $old.Exe.Replace('\', '\\') + '" } } }'
+        Write-Text $script:cursor $preEdit
+        $origBak = $script:cursor + '.bak'
+        Write-Text $origBak '{"previous":"keep-me-byte-identical"}'
+        $origBakHash = (Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'cursor')
+        Assert-Outcome $run 0 'ok'
+        Assert (([IO.File]::ReadAllText($script:cursor) | ConvertFrom-Json).mcpServers.($Product.Id).command -eq $script:serverExe) 'Cursor was not repointed'
+        Assert ((Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash -eq $origBakHash) 'Existing .bak was overwritten'
+        $extraBaks = @(Get-ChildItem -LiteralPath (Split-Path -Parent $script:cursor) -File -Force | Where-Object { $_.Name -ne 'mcp.json.bak' -and $_.Name -like 'mcp.json.bak.*' })
+        Assert ($extraBaks.Count -eq 1) "Expected 1 new backup beside .bak, found $($extraBaks.Count)"
+        Assert ([IO.File]::ReadAllText($extraBaks[0].FullName) -ceq $preEdit) 'New backup does not hold pre-edit config'
+    }
+    Test 'IC-CLI-03 IC-LAY-02 Failed install leaves client config and existing .bak unchanged with no extra .bak.*' {
+        New-Case $stubFail
+        $old = New-OldServerCopy '0.5.0'
+        $preEdit = '{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $old.Exe.Replace('\', '\\') + '" } } }'
+        Write-Text $script:cursor $preEdit
+        $origBak = $script:cursor + '.bak'
+        Write-Text $origBak '{"previous":"keep-me-byte-identical"}'
+        $preEditHash = (Get-FileHash -LiteralPath $script:cursor -Algorithm SHA256).Hash
+        $origBakHash = (Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year", '-Client', 'cursor')
+        Assert-Outcome $run 50 'failed_rolled_back'
+        Assert ((Get-FileHash -LiteralPath $script:cursor -Algorithm SHA256).Hash -eq $preEditHash) 'Cursor config changed on rolled-back install'
+        Assert ((Get-FileHash -LiteralPath $origBak -Algorithm SHA256).Hash -eq $origBakHash) 'Existing .bak changed on rolled-back install'
+        $extraBaks = @(Get-ChildItem -LiteralPath (Split-Path -Parent $script:cursor) -File -Force | Where-Object { $_.Name -ne 'mcp.json.bak' -and $_.Name -like 'mcp.json.bak.*' })
+        Assert ($extraBaks.Count -eq 0) "Extra backup left behind after rollback: $($extraBaks.Name -join ', ')"
     }
     Test 'IC-HST-03 Test-BwExecutableRunning finds a running server after its executable is moved aside' {
         New-Case

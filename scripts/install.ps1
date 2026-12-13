@@ -1040,15 +1040,16 @@ function Save-McpConfigText([string]$Path, [string]$NewText, [string]$OldText) {
 }
 
 # Any client config edit (JSON or TOML): refuse when the file changed since it
-# was read, keep <file>.bak, then write through the install transaction.
+# was read, keep an existing <file>.bak, then write through the install transaction.
 function Save-ClientConfigText([string]$Path, [string]$NewText, [string]$OldText) {
     Assert-SetupPlainPath $Path
     if ([IO.File]::ReadAllText($Path) -cne $OldText) { throw "Client config changed since it was read; no edit applied: $Path" }
     $bak = "$Path.bak"
+    if (Test-Path -LiteralPath $bak) { $bak += '.' + [guid]::NewGuid().ToString('N') }
     Assert-SetupPlainPath $bak
     Register-InstallFile $Path
     Register-InstallFile $bak
-    Copy-Item -LiteralPath $Path -Destination $bak -Force
+    Copy-Item -LiteralPath $Path -Destination $bak
     Write-InstallText $Path $NewText
 }
 
