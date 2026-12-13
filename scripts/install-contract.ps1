@@ -123,6 +123,25 @@ function Complete-BwInstallFailure($ErrorRecord, [string]$ResultPath) {
     Complete-BwInstall $outcome $ResultPath
 }
 
+# True when the code page can write $Text exactly, without best-fit characters.
+function Test-BwAnsiSpells([string]$Text, [int]$CodePage) {
+    $encoding = [Text.Encoding]::GetEncoding($CodePage, [Text.EncoderFallback]::ExceptionFallback, [Text.DecoderFallback]::ExceptionFallback)
+    try { $null = $encoding.GetBytes($Text); return $true } catch { return $false }
+}
+
+# Windows PowerShell compiles Add-Type with csc.exe through files in TEMP, and
+# that fails when the ANSI code page cannot write the TEMP path (for example a
+# Vietnamese user name on an English Windows). Returns the 8.3 form of the TEMP
+# folder to compile in then, or $null to keep Add-Type's default. PowerShell 7
+# compiles in memory and never needs it.
+function Get-BwCompileTempDir([string]$TempPath = [IO.Path]::GetTempPath(), [int]$CodePage = [Text.Encoding]::Default.CodePage) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) { return $null }
+    if (Test-BwAnsiSpells $TempPath $CodePage) { return $null }
+    try { $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($TempPath).ShortPath } catch { return $null }
+    if ($short -and (Test-BwAnsiSpells $short $CodePage)) { return $short }
+    return $null
+}
+
 # Live image path of a running process. Windows caches the launch path in
 # Process.Path (PEB), so a running server exe whose folder was moved still
 # reports its old path there; QueryFullProcessImageName returns the current
@@ -131,7 +150,7 @@ function Get-BwProcessImagePath($Process) {
     if ($Process -is [Diagnostics.Process]) {
         if (-not ('BwInstallerNative' -as [type]) -and -not $script:bwNativePathFailed) {
             try {
-                Add-Type -TypeDefinition @"
+                $source = @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -153,6 +172,15 @@ public static class BwInstallerNative {
     }
 }
 "@
+                $compileTemp = Get-BwCompileTempDir
+                if ($compileTemp) {
+                    $parameters = New-Object CodeDom.Compiler.CompilerParameters
+                    $parameters.GenerateInMemory = $true
+                    $parameters.TempFiles = New-Object CodeDom.Compiler.TempFileCollection($compileTemp, $false)
+                    Add-Type -TypeDefinition $source -CompilerParameters $parameters
+                } else {
+                    Add-Type -TypeDefinition $source
+                }
             } catch { $script:bwNativePathFailed = $true }
         }
         if ('BwInstallerNative' -as [type]) {

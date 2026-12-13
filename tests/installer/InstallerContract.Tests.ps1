@@ -982,6 +982,42 @@ if ('BwInstallerNative' -as [type]) { throw 'BwInstallerNative unexpectedly load
             Assert ($child.Code -eq 0) "Child fallback check failed (exit $($child.Code)):`n$($child.Output)"
         } finally { Stop-FakeHost $proc }
     }
+    Test 'IC-HST-03 Windows PowerShell compiles the live-path lookup in the 8.3 form of a TEMP path the ANSI code page cannot write' {
+        New-Case
+        $contract = Join-Path $script:setup 'install-contract.ps1'
+        # The case TEMP holds Vietnamese letters that code page 1252 (an English
+        # Windows) cannot write; csc.exe of Windows PowerShell fails in such a folder.
+        $child = Invoke-ChildScript @'
+param([string]$Contract)
+$ErrorActionPreference = 'Stop'
+. $Contract
+$temp = [IO.Path]::GetTempPath()
+if (Test-BwAnsiSpells $temp 1252) { throw "Test TEMP $temp should hold letters code page 1252 cannot write" }
+if ($null -ne (Get-BwCompileTempDir 'C:\Temp\' 1252)) { throw 'A TEMP path code page 1252 can write must keep the default' }
+$dir = Get-BwCompileTempDir $temp 1252
+if ($PSVersionTable.PSVersion.Major -ge 6) {
+    if ($null -ne $dir) { throw "PowerShell 7 compiles in memory; expected no compile folder, got $dir" }
+    return
+}
+$short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($temp).ShortPath
+if (-not (Test-BwAnsiSpells $short 1252)) {
+    # No 8.3 names on this volume: nothing better than the default.
+    if ($null -ne $dir) { throw "Expected no compile folder without 8.3 names, got $dir" }
+    return
+}
+if ($dir -ne $short) { throw "Expected the 8.3 form $short, got $dir" }
+[IO.File]::WriteAllText((Join-Path $temp 'marker.txt'), 'x')
+if (-not (Test-Path -LiteralPath (Join-Path $dir 'marker.txt'))) { throw "$dir is not the TEMP folder $temp" }
+# Compile through that folder, as the code page of an English Windows would require.
+$script:forcedDir = $dir
+function Get-BwCompileTempDir { $script:forcedDir }
+$self = Get-Process -Id $PID
+$path = Get-BwProcessImagePath $self
+if (-not ('BwInstallerNative' -as [type])) { throw 'BwInstallerNative did not compile in the 8.3 TEMP folder' }
+if ($path -ne $self.Path) { throw "Expected the live path $($self.Path), got $path" }
+'@ @($contract)
+        Assert ($child.Code -eq 0) "Child compile-folder check failed (exit $($child.Code)):`n$($child.Output)"
+    }
 } finally {
     Restore-Env
     Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
