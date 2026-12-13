@@ -191,6 +191,8 @@ namespace RvtMcp.Plugin.Views.Toast
             if (_window == null)
                 return;
 
+            if (_window != null && !_window.IsDragging)
+                _window.ReconcilePointerOutside();
             if (_aggregator.Tick(frameUsable))
                 Render();
             // Follow the owner when it moves or resizes, except while the user is dragging.

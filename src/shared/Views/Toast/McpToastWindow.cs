@@ -229,6 +229,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private long _eventWaveLastRequest;
         private readonly Border _glassBody;
         private readonly Func<Point> _cursorPosition;
+        private readonly bool _usesNativeCursor;
         private readonly Func<bool> _motionEnabled;
         private readonly Border _root;
         private readonly TranslateTransform _slideTransform;
@@ -322,13 +323,15 @@ namespace RvtMcp.Plugin.Views.Toast
             _activityPointerEntered = onPointerEntered;
             _activityPointerLeft = onPointerLeft;
             _cursorPosition = cursorPosition ?? ReadCursorPosition;
+            _usesNativeCursor = cursorPosition == null;
             _motionEnabled = motionEnabled ?? (() => SystemParameters.ClientAreaAnimation);
 
             FontFamily = McpToastTheme.UiFont;
 
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
-            Background = Brushes.Transparent;
+            // Keep the 24 DIP shadow/wave margin non-hit-testable so hover enter/leave matches _root's visible rim.
+            Background = null;
             ShowInTaskbar = false;
             ShowActivated = false;
             Topmost = true;
@@ -916,6 +919,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (moved)
                     _activityPointerEntered?.Invoke(CardId);
                 _brandPointerOver = true;
+                CancelDetailsHideTimer();
                 if (moved)
                 {
                     _brandPointerMoved = true;
@@ -946,15 +950,16 @@ namespace RvtMcp.Plugin.Views.Toast
             };
             _mouseLeaveHandler = (_, __) =>
             {
-                if (_dragPending || !PointerPositionChanged())
+                if (_dragPending)
                     return;
-                _activityPointerLeft?.Invoke(CardId);
-                _brandPointerOver = false;
-                _brandPointerMoved = false;
-                SetSpotlightVisible(false);
-                HideBrand(immediate: false);
-                HidePid(immediate: false);
-                ScheduleDetailsHide();
+                var moved = PointerPositionChanged();
+                // Never swallow MouseLeave while hover or expanded UI is active: on Windows, WM_MOUSEMOVE
+                // can read the live GetCursorPos() already outside the card before WM_MOUSELEAVE arrives
+                // at the exact same coordinates, which would leave the expanded card stuck open forever.
+                if (!moved && !_brandPointerOver && !_brandPointerMoved
+                    && !_islandExpanded && !_detailsRevealed && !_brandRevealed && !_pidShown)
+                    return;
+                HandlePointerLeft(notifyHost: moved || _brandPointerMoved);
             };
             // The card body takes no clicks: only a report row of the expanded list opens something.
             MouseEnter += _mouseEnterHandler;
@@ -3165,6 +3170,63 @@ namespace RvtMcp.Plugin.Views.Toast
             _activityClosed = null;
             _activityPointerEntered = null;
             _activityPointerLeft = null;
+        }
+
+        private void HandlePointerLeft(bool notifyHost)
+        {
+            if (notifyHost)
+                _activityPointerLeft?.Invoke(CardId);
+            _brandPointerOver = false;
+            _brandPointerMoved = false;
+            SetSpotlightVisible(false);
+            HideBrand(immediate: false);
+            HidePid(immediate: false);
+            ScheduleDetailsHide();
+        }
+
+        /// <summary>
+        /// Self-healing safety net called on manager ticks: if Win32 dropped WM_MOUSELEAVE (for example
+        /// across a ToolTip popup or non-activating layered HWND boundary) while the physical cursor has
+        /// already left the visible glass card, collapse back to compact cleanly.
+        /// </summary>
+        internal void ReconcilePointerOutside(bool forceForTests = false)
+        {
+            if (_dragPending || _isClosing || _closedCallbackRaised || !IsVisible)
+                return;
+            if (!forceForTests && !_usesNativeCursor)
+                return;
+            if (!_brandPointerOver && !_brandPointerMoved
+                && !_islandExpanded && !_detailsRevealed && !_brandRevealed && !_pidShown)
+                return;
+            if (!_brandPointerOver && !_brandPointerMoved && (_detailsHideTimer != null || _detailsHiding))
+                return;
+            var cursorPx = _cursorPosition();
+            if (!IsCursorPointValid(cursorPx) || IsScreenPointInsideCard(cursorPx))
+                return;
+            _hasPointerPosition = true;
+            _lastPointerX = (int)cursorPx.X;
+            _lastPointerY = (int)cursorPx.Y;
+            HandlePointerLeft(notifyHost: _brandPointerMoved || _brandPointerOver);
+        }
+
+        private bool IsScreenPointInsideCard(Point cursorPx)
+        {
+            if (_root == null || _root.ActualWidth <= 0 || _root.ActualHeight <= 0)
+                return IsMouseOver;
+            try
+            {
+                var topLeft = _root.PointToScreen(new Point(0, 0));
+                var bottomRight = _root.PointToScreen(new Point(_root.ActualWidth, _root.ActualHeight));
+                const double tolerancePx = 2.0;
+                return cursorPx.X >= topLeft.X - tolerancePx
+                    && cursorPx.X <= bottomRight.X + tolerancePx
+                    && cursorPx.Y >= topLeft.Y - tolerancePx
+                    && cursorPx.Y <= bottomRight.Y + tolerancePx;
+            }
+            catch
+            {
+                return IsMouseOver;
+            }
         }
 
         private bool PointerPositionChanged()
