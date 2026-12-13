@@ -134,7 +134,8 @@ function Invoke-Step1-Plugin {
         if ($code -ne 0 -and $code -ne 40) { throw "install.ps1 -Uninstall exited with code $code" }
         $pluginFailed = $step -and (@($step.plugins | Where-Object { $_.action -eq 'failed' }).Count -gt 0 -or
             @($step.errors | Where-Object { $_.code -eq 'REMOVE_FAILED' }).Count -gt 0)
-        $clientFailed = $step -and (@($step.clients | Where-Object { $_.action -eq 'failed' }).Count -gt 0)
+        # IC-OUT-04: under -WhatIf a failed client is only a prediction; the dry run still ends ok.
+        $clientFailed = -not $WhatIfPreference -and $step -and (@($step.clients | Where-Object { $_.action -eq 'failed' }).Count -gt 0)
         if ($pluginFailed) { $script:failed += 'step1-plugin' } else { $script:handled += 'step1-plugin' }
         if ($clientFailed -or ($code -eq 40 -and -not $pluginFailed)) { $script:failed += 'step3-clients' } else { $script:handled += 'step3-clients' }
     } catch {

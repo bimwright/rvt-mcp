@@ -650,6 +650,47 @@ try {
             Assert ($pruneCopy -and $pruneCopy.running -eq $true) "Prune did not report running old copy: $($prune.Raw)"
         } finally { Stop-FakeHost $proc }
     }
+    Test 'IC-LAY-04 IC-HST-03 Prune and Inspect keep an old copy running under the legacy server exe name' {
+        New-Case
+        $oldDir = Join-Path $script:dataRoot 'server\0.5.0'
+        $legacyExe = Join-Path $oldDir $Product.LegacyServerExe
+        New-Item -ItemType Directory -Path $oldDir -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\PING.EXE') -Destination $legacyExe -Force
+        $proc = Start-Process -FilePath $legacyExe -ArgumentList '-n', '120', '127.0.0.1' -WorkingDirectory $script:case -WindowStyle Hidden -PassThru
+        try {
+            Start-Sleep -Milliseconds 300
+            Assert (-not $proc.HasExited) 'Fake legacy server process exited early'
+            $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+            Assert-Outcome $inspect 0 'ok'
+            $inspectCopy = Get-OldCopy $inspect $oldDir
+            Assert ($inspectCopy -and $inspectCopy.running -eq $true) "Inspect did not report the copy running as $($Product.LegacyServerExe): $($inspect.Raw)"
+            $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+            Assert-Outcome $prune 0 'ok'
+            Assert (Test-Path -LiteralPath $legacyExe) "Old copy running as $($Product.LegacyServerExe) was deleted"
+            $pruneCopy = Get-OldCopy $prune $oldDir
+            Assert ($pruneCopy -and $pruneCopy.running -eq $true) "Prune did not report the copy running as $($Product.LegacyServerExe): $($prune.Raw)"
+        } finally { Stop-FakeHost $proc }
+    }
+    Test 'IC-UNI-02 IC-HST-03 uninstall-all keeps an old copy running under the legacy server exe name whole' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $oldDir = Join-Path $script:dataRoot 'server\0.5.0'
+        $legacyExe = Join-Path $oldDir $Product.LegacyServerExe
+        # Sorts before the exe, so a sweep that does not probe the exe first deletes it.
+        $sidecar = Join-Path $oldDir 'appsettings.json'
+        Write-Text $sidecar '{}'
+        Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\PING.EXE') -Destination $legacyExe -Force
+        $proc = Start-Process -FilePath $legacyExe -ArgumentList '-n', '120', '127.0.0.1' -WorkingDirectory $script:case -WindowStyle Hidden -PassThru
+        try {
+            Start-Sleep -Milliseconds 300
+            Assert (-not $proc.HasExited) 'Fake legacy server process exited early'
+            $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+            Assert-Outcome $run 40 'partial'
+            Assert ((Test-Path -LiteralPath $legacyExe) -and (Test-Path -LiteralPath $sidecar)) "Old copy running as $($Product.LegacyServerExe) was not kept whole"
+            Assert ($null -ne (Get-OldCopy $run $oldDir)) "Kept copy not listed in old_copies: $($run.Raw)"
+            Assert (Has-NextStep $run 'RESTART_CLIENT') 'No RESTART_CLIENT step'
+            Assert (-not (Test-Path -LiteralPath $script:serverExe)) 'Server still installed'
+        } finally { Stop-FakeHost $proc }
+    }
     Test 'IC-LAY-04 Prune and Inspect match copy folders by full segment so 0.5.01 does not match 0.5.0' {
         New-Case
         $old = New-OldServerCopy '0.5.0'
@@ -728,6 +769,29 @@ try {
         Assert ($pruneWarns.Count -eq 1 -and $pruneWarns[0].message -match '^opencode:') "Expected one opencode CLIENT_REFERENCE_UNKNOWN warning on Prune: $($prune.Raw)"
         Assert ([IO.File]::ReadAllText($opencode) -ceq $cfgText) 'OpenCode config changed without -Client'
     }
+    Test 'IC-LAY-04 Prune and Inspect keep old copies and warn when the config is broken after a readable entry' {
+        New-Case
+        $old = New-OldServerCopy '0.5.0'
+        # The entry names the current server and reads fine, but the file is not valid JSON as a whole.
+        $cfgText = '{ "mcpServers": { "' + $Product.Id + '": { "command": "' + $script:serverExe.Replace('\', '\\') + '" }, "other": { "command": "keep" oops } } }'
+        Write-Text $script:cursor $cfgText
+        $inspect = Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")
+        Assert-Outcome $inspect 0 'ok'
+        $cursorClient = Get-ClientResult $inspect 'cursor'
+        Assert ($cursorClient -and $null -eq $cursorClient.has_entry -and $cursorClient.reason -match 'not valid JSON') "Entry in a broken config reported as known: $($cursorClient | ConvertTo-Json -Compress)"
+        $inspectCopy = Get-OldCopy $inspect $old.Dir
+        Assert ($inspectCopy -and @($inspectCopy.referenced_by) -contains 'cursor') "Inspect did not keep old copy for a broken config: $($inspect.Raw)"
+        $inspectWarns = @($inspect.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($inspectWarns.Count -eq 1 -and $inspectWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Inspect: $($inspect.Raw)"
+        $prune = Invoke-Setup 'install.ps1' @('-Years', "$year", '-PruneOldServers')
+        Assert-Outcome $prune 0 'ok'
+        Assert (Test-Path -LiteralPath $old.Exe) 'Old server copy was deleted although the config holding the entry is broken'
+        $pruneCopy = Get-OldCopy $prune $old.Dir
+        Assert ($pruneCopy -and @($pruneCopy.referenced_by) -contains 'cursor') "Prune result disagrees with Inspect: $($prune.Raw)"
+        $pruneWarns = @($prune.Result.warnings | Where-Object { $_.code -eq 'CLIENT_REFERENCE_UNKNOWN' })
+        Assert ($pruneWarns.Count -eq 1 -and $pruneWarns[0].message -match '^cursor:') "Expected one cursor CLIENT_REFERENCE_UNKNOWN warning on Prune: $($prune.Raw)"
+        Assert ([IO.File]::ReadAllText($script:cursor) -ceq $cfgText) 'Cursor config changed without -Client'
+    }
     Test 'IC-INS-01 Inspect reports a client config it cannot read as has_entry null with the reason' {
         New-Case
         $broken = '{ "mcpServers": { "other": { "command": "keep" } '
@@ -794,6 +858,35 @@ try {
         Assert (@(Get-ChildItem -LiteralPath $env:USERPROFILE -Force -Filter '.claude.json.bak*').Count -eq 0) 'Backup written beside the unreadable ~/.claude.json'
         Assert ((Get-ClientResult $run 'cursor').action -eq 'removed') "cursor entry not reported removed: $($run.Raw)"
         Assert (-not (Test-Path -LiteralPath $script:serverExe)) 'Server still installed'
+    }
+    Test 'IC-CLI-07 IC-PAR-03 IC-OUT-04 -WhatIf and the plan without -Yes predict the failed clients of the real run and end as dry runs' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        # A file client and the claude CLI client (CLI not on PATH), each with a config that is not valid JSON.
+        Write-Text $script:cursor '{ "mcpServers": { "other": { "command": "keep" } '
+        Write-Text (Join-Path $env:USERPROFILE '.claude.json') '{ "projects": {}, "mcpServers": '
+        $before = Get-Tree
+        $direct = Invoke-Setup 'install.ps1' @('-Uninstall', '-Client', 'all', '-WhatIf')
+        $whatIf = Invoke-Setup 'uninstall-all.ps1' @('-WhatIf')
+        $noYes = Invoke-Setup 'uninstall-all.ps1' @()
+        Assert-SameTree $before 'The plan changed the profile'
+        $run = Invoke-Setup 'uninstall-all.ps1' @('-Yes')
+        Assert-Outcome $run 40 'partial'
+        Assert (Has-NextStep $run 'UNCONFIGURE_CLIENT') 'No UNCONFIGURE_CLIENT step in the real run'
+        foreach ($plan in $direct, $whatIf, $noYes) {
+            Assert ($plan.Result.dry_run -eq $true) "Plan is not marked dry_run: $($plan.Raw)"
+            foreach ($id in 'cursor', 'claude') {
+                $planned = Get-ClientResult $plan $id
+                $real = Get-ClientResult $run $id
+                Assert ($real.action -eq 'failed' -and $real.reason -match 'could not be read') "Real run did not report $id failed: $($real | ConvertTo-Json -Compress)"
+                Assert ($planned.action -eq $real.action -and $planned.reason -ceq $real.reason) "Plan for $id is $($planned | ConvertTo-Json -Compress); the real run reported $($real | ConvertTo-Json -Compress)"
+            }
+            Assert (Has-NextStep $plan 'UNCONFIGURE_CLIENT') "No UNCONFIGURE_CLIENT step in the plan: $($plan.Raw)"
+        }
+        # IC-OUT-04: -WhatIf changes nothing, so it ends ok/0 although it predicts failed clients.
+        Assert-Outcome $direct 0 'ok'
+        Assert-Outcome $whatIf 0 'ok'
+        # The plan without -Yes still ends with exit 2.
+        Assert-Outcome $noYes 2 'invalid_arguments'
     }
     Test 'IC-CLI-03 Repointing a client keeps an existing .bak byte-identical and writes a new backup beside it' {
         New-Case

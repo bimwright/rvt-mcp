@@ -11,6 +11,8 @@ $Product = @{
     ExtraManagedYear = 2026
     # Pre-rename data root under %LOCALAPPDATA%; $null when the product has none.
     LegacyRoot       = 'RvtMcp'
+    # Server executable name of releases before the rename; old copies may still run it.
+    LegacyServerExe  = 'RvtMcp.Server.exe'
 }
 
 $productRepo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path

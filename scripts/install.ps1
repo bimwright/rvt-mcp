@@ -1399,12 +1399,14 @@ function Remove-CliClientEntry {
         Add-BwClientResult $Spec.Name 'unchanged' $before.Path 'no rvt-mcp entry'
         return
     }
-    if (-not $PSCmdlet.ShouldProcess($Spec.Name, 'remove rvt-mcp from the client')) {
+    $preview = -not $PSCmdlet.ShouldProcess($Spec.Name, 'remove rvt-mcp from the client')
+    # A config that cannot be read fails the run below; a preview reports it the same way.
+    if ($preview -and $null -ne $before.HasEntry) {
         $Report.Add("$($Spec.Name): previewed")
         Add-BwClientResult $Spec.Name 'skipped' $before.Path 'dry_run'
         return
     }
-    if ($Cli) {
+    if ($Cli -and -not $preview) {
         switch ($Spec.Name) {
             'claude' { $null = Invoke-ClientCli claude @('mcp', 'remove', 'rvt-mcp', '-s', 'user') -AllowFailure }
             'codex'  { $null = Invoke-ClientCli codex @('mcp', 'remove', 'rvt-mcp') -AllowFailure }
@@ -1537,8 +1539,8 @@ function Invoke-McpClientWiring {
                     }
                     $status = Set-McpConfigEntry -Path $path -RootKey $spec.RootKey -EntryKind $spec.EntryKind -Exe $Exe -Remove:($Mode -eq 'Remove')
                     $report.Add("$($spec.Name): $status -> $path")
-                    if ($Mode -eq 'Remove' -and $status -eq 'skipped' -and -not $WhatIfPreference) {
-                        # IC-CLI-07: an unreadable config cannot confirm the entry is gone.
+                    if ($Mode -eq 'Remove' -and $status -eq 'skipped') {
+                        # IC-CLI-07: an unreadable config cannot confirm the entry is gone; -WhatIf predicts the same.
                         Add-BwClientResult $spec.Name 'failed' $path 'config file could not be read; cannot confirm the rvt-mcp entry is removed'
                     } else {
                         Add-BwClientResult $spec.Name (ConvertTo-BwClientAction $status) $path $(if ($status -eq 'custom') { 'custom entry left unchanged' } elseif ($status -eq 'skipped') { 'config is not valid JSON' } else { $null })
@@ -1843,6 +1845,12 @@ function Read-RvtJsonClientEntry([string]$Text, [string]$Path, $Spec) {
     if ($Text[$rootOpen] -ne '{') {
         return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not a JSON object' }
     }
+    # The whole file must be valid JSONC: syntax errors elsewhere could hide an
+    # entry, and an entry read from a broken file is not known for sure.
+    try { $doc = ConvertFrom-JsoncText $Text }
+    catch {
+        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not valid JSON' }
+    }
     $keySpan = Get-JsonMemberSpan $Text $rootOpen $rootKey
     if ($null -ne $keySpan -and $keySpan.ValueStart -lt $Text.Length -and $Text[$keySpan.ValueStart] -eq '{') {
         $entrySpan = Get-JsonMemberSpan $Text $keySpan.ValueStart 'rvt-mcp'
@@ -1856,12 +1864,7 @@ function Read-RvtJsonClientEntry([string]$Text, [string]$Path, $Spec) {
             return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $true; Command = $read.Command; Args = @($read.Args); UnreadableReason = $read.UnreadableReason }
         }
     }
-    # Entry not found by span scan: verify the file is valid JSONC so syntax
-    # errors elsewhere cannot hide an entry, and still read escaped keys.
-    try { $doc = ConvertFrom-JsoncText $Text }
-    catch {
-        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not valid JSON' }
-    }
+    # Entry not found by span scan: still read escaped keys.
     if (-not (Test-JsonObject $doc)) {
         return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not a JSON object' }
     }
@@ -2591,7 +2594,8 @@ if ($script:bwResult) {
             @($script:bwResult.clients | Where-Object { $_.action -eq 'failed' } | ForEach-Object { $_.id }) | Select-Object -Unique)
         if ($left.Count) { Add-BwNextStep 'UNCONFIGURE_CLIENT' ("These clients still have an rvt-mcp entry, or their config could not be read: {0}" -f ($left -join ', ')) }
     }
-    if (@($script:bwResult.clients | Where-Object { $_.action -eq 'failed' }).Count -or
+    # IC-OUT-04: -WhatIf changes nothing, so clients it predicts to fail do not make it partial.
+    if ((-not $WhatIfPreference -and @($script:bwResult.clients | Where-Object { $_.action -eq 'failed' }).Count) -or
         @($script:bwResult.plugins | Where-Object { $_.action -eq 'failed' }).Count -or
         @($script:bwResult.errors | Where-Object { $_.code -eq 'REMOVE_FAILED' }).Count) { $outcome = 'partial' }
 }
