@@ -30,8 +30,7 @@ namespace RvtMcp.Server.Bake
             "show_report",
             "describe_api",
             "report_task_result",
-            "batch_execute",
-            "preview_changes"
+            "batch_execute"
         };
 
         private readonly BakePaths _paths;

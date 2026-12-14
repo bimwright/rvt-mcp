@@ -196,25 +196,5 @@ namespace RvtMcp.Tests
             }
             finally { File.Delete(path); }
         }
-
-        [Theory]
-        [InlineData(1024 * 1024, new[] { "after", "diff", "before" })]
-        [InlineData(16 * 1024, new[] { "after", "diff" })]
-        public void A_preview_attaches_its_images_in_the_listed_order_while_they_fit(int limit, string[] expected)
-        {
-            var paths = new[] { "before", "after", "diff" }.ToDictionary(name => name, _ => TempFile(".png", 5000));
-            try
-            {
-                var data = new JObject { ["images"] = new JObject(paths.Select(p => new JProperty(p.Key, new JObject { ["saved_path"] = p.Value }))) };
-                var result = new CallToolResult { Content = new List<ContentBlock> { new TextContentBlock { Text = data.ToString() } } };
-                RuntimeToolFilter.AttachCaptureImage("preview_changes", result, limit);
-
-                Assert.Equal(expected.Length, result.Content.OfType<ImageContentBlock>().Count());
-                var json = JObject.Parse(((TextContentBlock)result.Content[0]).Text);
-                Assert.Equal(expected, json["inline_images"].Values<string>());
-                Assert.Equal(expected.Contains("before"), json["images"]["before"]["image"] == null);
-            }
-            finally { foreach (var path in paths.Values) File.Delete(path); }
-        }
     }
 }

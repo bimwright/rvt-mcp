@@ -97,10 +97,6 @@
     "calls": [],
     "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
-  "revit_preview_changes:bad_commands": {
-    "calls": [],
-    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
-  },
   "revit_set_filter_overrides:colors": {
     "calls": [
       {
@@ -152,10 +148,6 @@
   "revit_capture_view_image:read_only": {
     "calls": [],
     "result": "{\r\n  \"success\": false,\r\n  \"error\": \"read_only_mode\",\r\n  \"tool\": \"capture_view_image\",\r\n  \"message\": \"Tool 'capture_view_image' is disabled because the server is running with --read-only.\"\r\n}"
-  },
-  "revit_preview_changes:read_only": {
-    "calls": [],
-    "result": "{\r\n  \"success\": false,\r\n  \"error\": \"read_only_mode\",\r\n  \"tool\": \"preview_changes\",\r\n  \"message\": \"Tool 'preview_changes' is disabled because the server is running with --read-only.\"\r\n}"
   },
   "revit_set_view_crop:read_only": {
     "calls": [],

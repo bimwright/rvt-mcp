@@ -1,14 +1,14 @@
 # Tool Catalog
 
-Complete reference for all **264** built-in MCP tools registered by `rvt-mcp` across **24** toolsets.
+Complete reference for all **263** built-in MCP tools registered by `rvt-mcp` across **24** toolsets.
 
 ## Surface Modes
 
 | Mode | Tools | Read-only | Notes |
 |---|---:|---:|---|
 | Bare `rvt-mcp.exe` | **66** | 38 | Default toolsets: `query`, `create`, `view`, `meta` |
-| `--toolsets all` | **261** | 106 | Full standard catalog; seeded by `install.ps1` in `rvtmcp.config.json` |
-| `all` + adaptive bake | **264** | 106 | Adds 3 suggestion-lifecycle tools via `--enable-adaptive-bake` |
+| `--toolsets all` | **260** | 106 | Full standard catalog; seeded by `install.ps1` in `rvtmcp.config.json` |
+| `all` + adaptive bake | **263** | 106 | Adds 3 suggestion-lifecycle tools via `--enable-adaptive-bake` |
 | `--toolsets all --read-only` | **106** | 106 | Strips all write, file-export, and code-execution tools |
 
 Personal baked tools created with ToolBaker are additional to these built-in counts. Lengths are millimetres at the tool boundary. Pass `--toolsets <csv>` or configure `toolsets` in `rvtmcp.config.json` to narrow or expand the exposed surface. See [configuration.md](configuration.md) and [safety.md](safety.md).
@@ -117,7 +117,7 @@ Opt-in save and checkpoint management for local models and families; see [docume
 | `revit_save_checkpoint` | No |  |
 | `revit_save_document` | No |  |
 
-## modify (Optional) - 10 tools (0 read-only)
+## modify (Optional) - 9 tools (0 read-only)
 
 Move, rotate, color, set parameters, change types, assign worksets, and set wall top constraints.
 
@@ -128,7 +128,6 @@ Move, rotate, color, set parameters, change types, assign worksets, and set wall
 | `revit_color_elements` | No |  |
 | `revit_move_elements` | No |  |
 | `revit_operate_element` | No |  |
-| `revit_preview_changes` | No |  |
 | `revit_rotate_elements` | No |  |
 | `revit_set_element_parameter_values` | No |  |
 | `revit_set_type_parameter_values` | No |  |
