@@ -26,6 +26,7 @@ namespace RvtMcp.Plugin.Reports.Views
             IsReadOnly = true;
             IsDocumentEnabled = true;
             IsUndoEnabled = false;
+            AllowDrop = false;
             BorderThickness = new Thickness(0);
             Background = Brushes.Transparent;
             Padding = new Thickness(0);

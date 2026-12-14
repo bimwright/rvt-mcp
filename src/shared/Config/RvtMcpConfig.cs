@@ -1222,13 +1222,28 @@ namespace RvtMcp.Plugin
             }, out error);
         }
 
-        /// <summary>Persist only <c>reportsShareFrom</c>; a blank name removes the key.</summary>
+        /// <summary>Persist only <c>reportsShareFrom</c>; a blank name removes the key. Rejects multi-line or over-long values.</summary>
         public static bool TrySaveReportsShareFrom(string name, out string error, string configFilePath = null)
         {
+            var trimmed = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+            if (trimmed != null)
+            {
+                var invalid = trimmed.Length > 80;
+                for (var i = 0; !invalid && i < trimmed.Length; i++)
+                {
+                    var c = trimmed[i];
+                    if (char.IsControl(c) || c == '\u2028' || c == '\u2029') invalid = true;
+                }
+                if (invalid)
+                {
+                    error = "reportsShareFrom must be one line of at most 80 characters.";
+                    return false;
+                }
+            }
             return TryUpdateConfig(configFilePath, root =>
             {
-                if (string.IsNullOrWhiteSpace(name)) root.Remove("reportsShareFrom");
-                else root["reportsShareFrom"] = name.Trim();
+                if (trimmed == null) root.Remove("reportsShareFrom");
+                else root["reportsShareFrom"] = trimmed;
             }, out error);
         }
 

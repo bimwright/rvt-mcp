@@ -20,6 +20,7 @@ namespace RvtMcp.Plugin.Reports.Storage
         private readonly string _directory;
         private readonly Action<string> _log;
         private readonly object _gate = new object();
+        private readonly object _importGate = new object();
         private readonly Dictionary<string, SavedReport> _tasks = new Dictionary<string, SavedReport>(StringComparer.Ordinal);
         private readonly HashSet<string> _loggedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CachedReport> _cache = new Dictionary<string, CachedReport>(StringComparer.OrdinalIgnoreCase);
@@ -54,6 +55,7 @@ namespace RvtMcp.Plugin.Reports.Storage
                 report.CreatedUtc = saved.CreatedUtc;
                 report.UpdatedUtc = ReportJson.FormatUtc(now);
                 Write(saved.Path, report);
+                _cache.Remove(saved.Path);
                 _tasks[key] = saved;
                 return new ReportSaveResult { ReportId = saved.Id, Replaced = replaced };
             }
@@ -75,28 +77,31 @@ namespace RvtMcp.Plugin.Reports.Storage
             if (report?.Share?.SourceReportId == null) throw new ArgumentException("An imported report needs its source.", nameof(report));
             var directory = ImportedDirectory;
             Directory.CreateDirectory(directory);
-            lock (_gate)
+            // Separate from _gate so importing/pruning off the UI thread never blocks local Save() on Revit's UI thread (RC-PRF-03).
+            lock (_importGate)
             {
-                // Imports are rare and run one at a time, so this one holds the lock while it looks for an earlier copy.
                 var existing = Files(directory).Select(f => (File: f, Report: ReadCached(f)))
                     .FirstOrDefault(r => r.Report?.Share != null
                         && string.Equals(r.Report.Share.SourceReportId, report.Share.SourceReportId, StringComparison.OrdinalIgnoreCase)
                         && string.Equals(r.Report.Share.SourceProduct, report.Share.SourceProduct, StringComparison.Ordinal));
-                string path;
                 var replaced = existing.Report != null;
-                if (replaced)
-                {
-                    path = existing.File.FullName;
-                    report.ReportId = existing.Report.ReportId;
-                }
-                else
-                {
-                    report.ReportId = Guid.NewGuid().ToString("N");
-                    path = Path.Combine(directory, DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture)
-                        + "-" + report.ReportId + ".json");
-                }
+                var reuseId = replaced && existing.Report.ReportId?.Length == 32 && Guid.TryParseExact(existing.Report.ReportId, "N", out _);
+                report.ReportId = reuseId ? existing.Report.ReportId : Guid.NewGuid().ToString("N");
+                // Always name by the current import time so a re-imported report stays in the newest 500 and newest 200 (RC-SHR-04).
+                var path = Path.Combine(directory, DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture)
+                    + "-" + report.ReportId + ".json");
                 Write(path, report);
-                if (!replaced) PruneImported(directory, path);
+                lock (_gate) _cache.Remove(path);
+                if (replaced && !string.Equals(existing.File.FullName, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(existing.File.FullName); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        _log?.Invoke("Cannot remove previous imported report " + existing.File.FullName + ": " + ex.Message);
+                    }
+                    lock (_gate) _cache.Remove(existing.File.FullName);
+                }
+                PruneImported(directory, path);
                 return new ReportSaveResult { ReportId = report.ReportId, Replaced = replaced };
             }
         }
@@ -106,9 +111,17 @@ namespace RvtMcp.Plugin.Reports.Storage
         {
             if (reportId?.Length != 32 || !Guid.TryParseExact(reportId, "N", out _)) return null;
             var directory = ImportedDirectory;
-            if (!Directory.Exists(directory)) return null;
-            var paths = Directory.GetFiles(directory, "*-" + reportId + ".json");
-            return paths.Length == 1 ? paths[0] : null;
+            try
+            {
+                if (!Directory.Exists(directory)) return null;
+                var paths = Directory.GetFiles(directory, "*-" + reportId + ".json");
+                if (paths.Length == 0) return null;
+                return paths.OrderByDescending(Path.GetFileName, StringComparer.Ordinal).First();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                return null;
+            }
         }
 
         private void PruneImported(string directory, string keep)
@@ -169,7 +182,10 @@ namespace RvtMcp.Plugin.Reports.Storage
                 if (!_tasks.TryGetValue(ReportSource.TaskKey(taskId, session), out var saved)) return null;
                 string json;
                 using (var stream = new FileStream(saved.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var reader = new StreamReader(stream, Encoding.UTF8)) json = reader.ReadToEnd();
+                {
+                    if (!TryReadBoundedUtf8(stream, MaxReadBytes, out json))
+                        throw new IOException("Prior report exceeds 8 MiB read cap: " + saved.Path);
+                }
                 if (!ReportJson.TryDeserialize(json, out var report, out var status)
                     || report.ReportId != saved.Id || report.TaskId != taskId || report.Source?.ClientSession != session)
                     throw new IOException("Cannot update prior report (" + status + "): " + saved.Path);
@@ -236,11 +252,19 @@ namespace RvtMcp.Plugin.Reports.Storage
                 if (stamp.Length > MaxReadBytes) LogOnce(path, "Cannot load report (larger than 8 MiB): " + path);
                 else
                 {
-                    Interlocked.Increment(ref _parsedFiles);
-                    string json;
+                    string json = null;
+                    var tooLarge = false;
                     using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    using (var reader = new StreamReader(stream, Encoding.UTF8)) json = reader.ReadToEnd();
-                    if (!ReportJson.TryDeserialize(json, out report, out var status))
+                    {
+                        if (stream.CanSeek && stream.Length > MaxReadBytes) tooLarge = true;
+                        else
+                        {
+                            Interlocked.Increment(ref _parsedFiles);
+                            if (!TryReadBoundedUtf8(stream, MaxReadBytes, out json)) tooLarge = true;
+                        }
+                    }
+                    if (tooLarge) LogOnce(path, "Cannot load report (larger than 8 MiB): " + path);
+                    else if (!ReportJson.TryDeserialize(json, out report, out var status))
                     {
                         report = null;
                         LogOnce(path, "Cannot load report (" + status + "): " + path);
@@ -276,11 +300,34 @@ namespace RvtMcp.Plugin.Reports.Storage
             if (!Guid.TryParseExact(reportId, "N", out var ignored)) return;
             lock (_gate)
             {
-                foreach (var directory in new[] { _directory, ImportedDirectory })
+                if (Directory.Exists(_directory))
+                    foreach (var path in Directory.GetFiles(_directory, "*-" + reportId + ".json")) File.Delete(path);
+            }
+            lock (_importGate)
+            {
+                if (Directory.Exists(ImportedDirectory))
+                    foreach (var path in Directory.GetFiles(ImportedDirectory, "*-" + reportId + ".json")) File.Delete(path);
+            }
+        }
+
+        private static bool TryReadBoundedUtf8(FileStream stream, long maxBytes, out string text)
+        {
+            if (stream.CanSeek && stream.Length > maxBytes) { text = null; return false; }
+            using (var buffer = new MemoryStream())
+            {
+                var chunk = new byte[16384];
+                long total = 0;
+                int read;
+                while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
                 {
-                    if (!Directory.Exists(directory)) continue;
-                    foreach (var path in Directory.GetFiles(directory, "*-" + reportId + ".json")) File.Delete(path);
+                    total += read;
+                    if (total > maxBytes) { text = null; return false; }
+                    buffer.Write(chunk, 0, read);
                 }
+                buffer.Position = 0;
+                using (var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+                    text = reader.ReadToEnd();
+                return true;
             }
         }
 

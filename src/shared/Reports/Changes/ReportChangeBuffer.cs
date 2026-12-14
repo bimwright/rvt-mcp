@@ -269,7 +269,7 @@ namespace RvtMcp.Plugin.Reports.Changes
         private static ReportDocument Copy(ReportDocument document)
         {
             return new ReportDocument { Token = document.Token, ModelKey = document.ModelKey, Title = document.Title,
-                IsFamily = document.IsFamily, Kind = document.Kind, Ref = null };
+                MatchName = document.MatchName, IsFamily = document.IsFamily, Kind = document.Kind, Ref = null };
         }
 
         private static DocumentState GetDocument(State state, ReportDocument metadata)

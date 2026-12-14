@@ -20,7 +20,6 @@ namespace RvtMcp.Tests.Shared.Reports
                 ["reports.empty.noActiveDocument"] = "No active model", ["reports.empty.noModelReports"] = "No reports for model; choose All",
                 ["reports.empty.noReports"] = "No reports", ["reports.delete.button"] = "Delete", ["reports.delete.confirm"] = "Confirm delete",
                 ["reports.status.deleted"] = "Deleted", ["reports.status.deleteFailed"] = "Delete failed", ["reports.status.loadFailed"] = "Load failed",
-                ["reports.status.copyFailed"] = "Copy failed", ["reports.status.copied"] = "Copied",
                 ["reports.navigation.selected"] = "Selected {selected} in {view}", ["reports.navigation.selectedSome"] = "Selected {selected}; missing {missing} of {total} in {view}",
                 ["reports.navigation.viewActivated"] = "Opened {view}", ["reports.navigation.elementsGone"] = "Elements gone",
                 ["reports.navigation.noGraphics"] = "No graphics", ["reports.navigation.noViewFound"] = "No view", ["reports.navigation.failed"] = "Navigation failed",

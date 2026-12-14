@@ -127,6 +127,59 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Equal("2026-12-15_".Length + 60 + ".bwreport".Length, name.Length);
         }
 
+        // RC-SHR-02 / RC-SHR-03: secrets in the summary are masked before building the file name.
+        [Fact]
+        public void File_name_masks_secrets_in_summary()
+        {
+            var report = LocalReport();
+            report.Summary = "Check token sk-abcdefghijklmnopqrstuvwx now";
+            var exported = ReportShareFile.Export(report, null, null, false, Now);
+            Assert.Equal(ReportShareError.None, exported.Error);
+            Assert.DoesNotContain("sk-abcdefghij", exported.FileName);
+            Assert.Contains("[REDACTED]", exported.FileName);
+            Assert.DoesNotContain("sk-abcdefghij", ReportShareFile.FileName(report.Summary, new DateTime(2026, 12, 15)));
+        }
+
+        // RC-SHR-03 / RC-SEC-03: deleted elements have no UniqueId in Revit and must still export and import cleanly.
+        [Fact]
+        public void Export_and_import_accept_deleted_elements_without_unique_id()
+        {
+            var report = LocalReport();
+            report.Changes.Documents[0].Deleted.Add(new ReportChangedElement { Id = 2002, UniqueId = null, Category = null });
+
+            var exported = ReportShareFile.Export(report, "Lead", "Review deletions", true, Now);
+            Assert.Equal(ReportShareError.None, exported.Error);
+
+            var imported = ReportShareFile.Parse(exported.Bytes, Now);
+            Assert.Equal(ReportShareError.None, imported.Error);
+            var deleted = Assert.Single(imported.Report.Changes.Documents[0].Deleted);
+            Assert.Equal(2002, deleted.Id);
+            Assert.Null(deleted.UniqueId);
+        }
+
+        // RC-SEC-03: when a deleted element carries a non-null unique_id, it must still be valid.
+        [Fact]
+        public void Import_refuses_deleted_element_with_invalid_non_null_unique_id()
+        {
+            var package = Package();
+            package["report"]["changes"]["documents"][0]["deleted"] = new JArray
+            {
+                new JObject { ["id"] = 2002, ["unique_id"] = "bad\nuid" }
+            };
+            Assert.Equal(ReportShareError.Invalid, Import(package).Error);
+        }
+
+        // RC-SEC-02: ReportJson itself enforces the same MaxDepth = 32 limit on disk reads.
+        [Fact]
+        public void ReportJson_refuses_json_nested_deeper_than_32()
+        {
+            JToken deep = new JObject();
+            for (var i = 0; i < 40; i++) deep = new JObject { ["n"] = deep };
+            var json = new JObject { ["schema_version"] = 1, ["extra"] = deep }.ToString();
+            Assert.False(ReportJson.TryDeserialize(json, out _, out var status));
+            Assert.Equal(ReportJsonReadStatus.Corrupt, status);
+        }
+
         // RC-SHR-03 / RC-SEC-03: a report that breaks a limit is not exported.
         [Fact]
         public void Export_refuses_a_report_that_breaks_a_limit()
@@ -309,6 +362,91 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Equal("second", report.Share.SharedNote);
         }
 
+        // RC-SHR-04: re-importing an old imported report refreshes its timestamp filename so it stays in the top 500.
+        [Fact]
+        public void Reimporting_an_old_report_refreshes_its_filename_so_it_stays_in_top_500()
+        {
+            var store = new ReportStore(dir);
+            var importedDir = Path.Combine(dir, "imported");
+            Directory.CreateDirectory(importedDir);
+            var oldId = Guid.NewGuid().ToString("N");
+            var oldReport = Import(Package(note: "first")).Report;
+            oldReport.ReportId = oldId;
+            var oldPath = Path.Combine(importedDir, "20250101T000000000Z-" + oldId + ".json");
+            File.WriteAllText(oldPath, ReportJson.Serialize(oldReport));
+
+            Directory.CreateDirectory(dir);
+            for (var i = 0; i < 500; i++)
+            {
+                var id = Guid.NewGuid().ToString("N");
+                var local = new AgentReport { ReportId = id, TaskId = "t-" + i, Outcome = "completed", Summary = "Local " + i,
+                    CreatedUtc = "2026-01-01T00:00:00.0000000Z", UpdatedUtc = "2026-01-01T00:00:00.0000000Z" };
+                var localPath = Path.Combine(dir, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(i)
+                    .ToString("yyyyMMdd'T'HHmmssfff'Z'") + "-" + id + ".json");
+                File.WriteAllText(localPath, ReportJson.Serialize(local));
+            }
+            Assert.DoesNotContain(store.LoadNewest(500), r => r.ReportId == oldId);
+
+            var updated = store.SaveImported(Import(Package(note: "refreshed")).Report);
+
+            Assert.True(updated.Replaced);
+            Assert.Equal(oldId, updated.ReportId);
+            Assert.False(File.Exists(oldPath));
+            Assert.Single(Directory.GetFiles(importedDir, "*.json"));
+            var loaded = store.LoadNewest(500).Single(r => r.ReportId == oldId);
+            Assert.Equal("refreshed", loaded.Share.SharedNote);
+        }
+
+        // RC-SEC-03: duplicate changes.documents[].doc entries are rejected so a file cannot bypass the per-document cap.
+        [Fact]
+        public void Import_rejects_duplicate_changed_document_refs()
+        {
+            var pkg = Package();
+            var dup = new JObject { ["doc"] = "d0", ["deleted"] = new JArray(new JObject { ["id"] = 7 }) };
+            pkg["report"]["changes"] = new JObject { ["documents"] = new JArray(dup, dup.DeepClone()) };
+            Assert.Equal(ReportShareError.Invalid, Import(pkg).Error);
+        }
+
+        // RC-PRF-01: overwriting the same report path with an equal-length payload invalidates the store cache.
+        [Fact]
+        public void Same_length_save_overwrite_invalidates_report_store_cache()
+        {
+            var store = new ReportStore(dir);
+            store.Save(new AgentReport { TaskId = "same", Outcome = "completed", Summary = "Alpha" });
+            Assert.Equal("Alpha", Assert.Single(store.LoadNewest()).Summary);
+
+            store.Save(new AgentReport { TaskId = "same", Outcome = "completed", Summary = "Bravo" });
+            Assert.Equal("Bravo", Assert.Single(store.LoadNewest()).Summary);
+        }
+
+        // RC-PRF-03: local saves and background imports use separate gates and remain consistent under concurrency.
+        [Fact]
+        public async System.Threading.Tasks.Task Concurrent_local_saves_and_imports_remain_consistent()
+        {
+            var store = new ReportStore(dir);
+            var localWriter = System.Threading.Tasks.Task.Run(() =>
+            {
+                for (var i = 0; i < 25; i++)
+                    store.Save(new AgentReport { TaskId = "local-" + i, Outcome = "completed", Summary = "Local " + i });
+            });
+            var importWriter = System.Threading.Tasks.Task.Run(() =>
+            {
+                for (var i = 0; i < 15; i++)
+                {
+                    var pkg = Package(note: "note " + i);
+                    pkg["report"]["report_id"] = Guid.NewGuid().ToString("N");
+                    store.SaveImported(Import(pkg).Report);
+                }
+            });
+            var reader = System.Threading.Tasks.Task.Run(() =>
+            {
+                for (var i = 0; i < 20; i++) store.LoadNewest();
+            });
+            await System.Threading.Tasks.Task.WhenAll(localWriter, importWriter, reader);
+
+            Assert.Equal(40, store.LoadNewest().Count);
+        }
+
         // RC-SHR-04: past 200 imported files the oldest is removed.
         [Fact]
         public void Imported_folder_keeps_the_newest_200()
@@ -376,6 +514,9 @@ namespace RvtMcp.Tests.Shared.Reports
         [Theory]
         [InlineData("central", "MEP_TowerA_jdoe", @"\\server\projects\MEP_TowerA.rvt", "MEP_TowerA")]
         [InlineData("central", "MEP_TowerA_jdoe", "RSN://server/Tower/MEP_TowerA.rvt", "MEP_TowerA")]
+        [InlineData("central", "MEP_TowerA_jdoe", @"C:\", "MEP_TowerA_jdoe")]
+        [InlineData("central", "MEP_TowerA_jdoe", @"\\server\", "MEP_TowerA_jdoe")]
+        [InlineData("central", "MEP_TowerA_jdoe", "RSN://server/", "MEP_TowerA_jdoe")]
         [InlineData("central", "MEP_TowerA_jdoe", null, "MEP_TowerA_jdoe")]
         [InlineData("file", "House.rvt", @"C:\ignored\Other.rvt", "House")]
         [InlineData("cloud", "Cloud Model", null, "Cloud Model")]

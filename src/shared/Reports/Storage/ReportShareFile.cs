@@ -111,7 +111,7 @@ namespace RvtMcp.Plugin.Reports.Storage
             var bytes = new UTF8Encoding(false).GetBytes(root.ToString(Formatting.Indented));
             var check = Parse(bytes, utcNow);
             if (check.Report == null) return new ReportExportResult { Error = check.Error, Detail = check.Detail };
-            return new ReportExportResult { Bytes = bytes, FileName = FileName(report.Summary, utcNow.ToLocalTime()) };
+            return new ReportExportResult { Bytes = bytes, FileName = FileName(copy.Summary, utcNow.ToLocalTime()) };
         }
 
         /// <summary>Reads and checks a file. A file over <see cref="MaxBytes"/> is refused before it is read.</summary>
@@ -272,23 +272,30 @@ namespace RvtMcp.Plugin.Reports.Storage
                 if (link.View != null && !IsUniqueId(link.View.UniqueId)) return "a link view needs a valid unique_id.";
             }
 
+            var changedDocs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var changed in report.Changes?.Documents ?? new List<ReportDocumentChanges>())
             {
                 if (changed == null || changed.Doc == null || !refs.Contains(changed.Doc)) return "changed elements must point at a document of the report.";
+                if (!changedDocs.Add(changed.Doc)) return "changed elements must not repeat a document.";
                 var lists = new[] { changed.Added, changed.Modified, changed.Deleted };
                 if (lists.Sum(l => l?.Count ?? 0) > MaxChangedElementsPerDocument) return "a document must not list more than 5000 changed elements.";
-                foreach (var element in lists.Where(l => l != null).SelectMany(l => l))
+                foreach (var element in new[] { changed.Added, changed.Modified }.Where(l => l != null).SelectMany(l => l))
                     if (element == null || !IsUniqueId(element.UniqueId)) return "every changed element needs a valid unique_id.";
+                // Deleted elements no longer exist in Revit, so McpChangeTracker records only their Id (UniqueId is null).
+                foreach (var element in changed.Deleted ?? Enumerable.Empty<ReportChangedElement>())
+                    if (element == null || (element.UniqueId != null && !IsUniqueId(element.UniqueId)))
+                        return "every deleted element must be non-null and have a valid unique_id when present.";
             }
             return null;
         }
 
-        /// <summary><c>yyyy-MM-dd_&lt;slug&gt;.bwreport</c>, the slug safe as a Windows file name (RC-SHR-02).</summary>
+        /// <summary><c>yyyy-MM-dd_&lt;slug&gt;.bwreport</c>, masked and safe as a Windows file name (RC-SHR-02, RC-SHR-03).</summary>
         public static string FileName(string summary, DateTime localDate)
         {
+            var masked = SecretMasker.Mask(summary ?? "");
             var invalid = new HashSet<char>(Path.GetInvalidFileNameChars());
             var builder = new StringBuilder();
-            foreach (var c in summary ?? "")
+            foreach (var c in masked)
                 builder.Append(invalid.Contains(c) || char.IsControl(c) ? ' ' : c);
             var slug = string.Join(" ", builder.ToString().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
             if (slug.Length > 60) slug = slug.Substring(0, 60);

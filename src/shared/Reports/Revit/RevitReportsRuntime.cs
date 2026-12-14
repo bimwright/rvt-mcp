@@ -107,9 +107,8 @@ namespace RvtMcp.Plugin.Reports.Revit
 
         public bool Post(Action action)
         {
-            if (action == null || _dispatcher.HasShutdownStarted) return false;
-            _dispatcher.BeginInvoke(action);
-            return true;
+            if (action == null || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished) return false;
+            return _dispatcher.BeginInvoke(action).Status != DispatcherOperationStatus.Aborted;
         }
 
         public bool CopyText(string text)

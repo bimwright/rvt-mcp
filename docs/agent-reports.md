@@ -161,13 +161,12 @@ If the anchored report disappears, the feed uses the nearest surviving report.
 Both modes:
 - filter reports to the open model (default) or show all models;
 - show the report body, then "Actual changes recorded by rvt-mcp";
-- let the user copy or delete a report.
+- let the user share, quick-preview, or delete a report (body text stays selectable for copying).
 
 Table-heavy reports have collapsible sections at `##` headings; the first two sections
 start open. Long tables show 25 data rows per page, with Previous / Next and a row
 count. Section and page choices stay when switching between Wide and Compact or
-refreshing an unchanged report. Copy includes the whole report, including closed
-sections and other table pages.
+refreshing an unchanged report.
 
 An update with the same body retains its section and table-page choices. A changed
 body starts fresh section/page state, because the old positions may name different
@@ -323,8 +322,7 @@ if the host cannot support it, labelled commands remain available. MCP/History/T
 Language and Bake Inbox behavior is preserved.
 
 Wide and Compact keep separate transient reading bookmarks for the current report.
-Copy shows a green confirmation (or failure) at its button for 1.5 seconds. Brief
-opacity effects and wheel easing honor Windows client-area animation preferences;
+Brief opacity effects and wheel easing honor Windows client-area animation preferences;
 reduced motion scrolls immediately and does not animate layout heights.
 
 ## Sharing a report

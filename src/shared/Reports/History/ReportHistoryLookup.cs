@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -10,6 +11,8 @@ namespace RvtMcp.Plugin.Reports.History
     /// <summary>Exact, read-only joins of report capture references to gateway-owned SQLite History.</summary>
     public sealed class ReportHistoryLookup
     {
+        private const long MaxReadBytes = 8L * 1024 * 1024;
+        private const int MaxJsonDepth = 32;
         private readonly string _root;
         public ReportHistoryLookup(string dataRoot = null) => _root = dataRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bimwright", "rvt-mcp");
@@ -25,8 +28,9 @@ namespace RvtMcp.Plugin.Reports.History
             JObject report;
             using (var stream = new FileStream(paths[0], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                if (stream.Length > 8 * 1024 * 1024) throw new IOException("Report is too large.");
-                using (var reader = new StreamReader(stream)) report = JObject.Parse(reader.ReadToEnd());
+                if (!TryReadBoundedUtf8(stream, MaxReadBytes, out var json)) throw new IOException("Report is too large.");
+                if (!(ParseJson(json) is JObject obj)) throw new IOException("Invalid report JSON.");
+                report = obj;
             }
             if (report.Value<int?>("schema_version") != 1) throw new IOException("Unsupported report schema.");
             if (report.Value<string>("report_id") != reportId) throw new IOException("Report identity mismatch.");
@@ -100,8 +104,45 @@ FROM change_call_elements WHERE call_id=$call ORDER BY element_id LIMIT $limit O
         private static bool IsId(string id) => id?.Length == 32 && Guid.TryParseExact(id, "N", out _);
         private static JToken Json(string value)
         {
-            if (value.Length <= 8192) { try { return JToken.Parse(value); } catch (JsonException) { } }
+            if (value.Length <= 8192) { try { return ParseJson(value); } catch (JsonException) { } }
             return new JObject { ["truncated_or_invalid"] = true, ["preview"] = value.Substring(0, Math.Min(256, value.Length)) };
+        }
+
+        private static JToken ParseJson(string text)
+        {
+            using (var reader = new JsonTextReader(new StringReader(text))
+            {
+                DateParseHandling = DateParseHandling.None,
+                MaxDepth = MaxJsonDepth
+            })
+            {
+                var token = JToken.ReadFrom(reader);
+                while (reader.Read())
+                    if (reader.TokenType != JsonToken.Comment)
+                        throw new JsonReaderException("Unexpected content after JSON value.");
+                return token;
+            }
+        }
+
+        private static bool TryReadBoundedUtf8(FileStream stream, long maxBytes, out string text)
+        {
+            if (stream.CanSeek && stream.Length > maxBytes) { text = null; return false; }
+            using (var buffer = new MemoryStream())
+            {
+                var chunk = new byte[16384];
+                long total = 0;
+                int read;
+                while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+                {
+                    total += read;
+                    if (total > maxBytes) { text = null; return false; }
+                    buffer.Write(chunk, 0, read);
+                }
+                buffer.Position = 0;
+                using (var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+                    text = reader.ReadToEnd();
+                return true;
+            }
         }
     }
 }

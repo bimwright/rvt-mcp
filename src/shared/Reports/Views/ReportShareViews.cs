@@ -6,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using RvtMcp.Plugin.Localization;
+using RvtMcp.Plugin.Reports.Model;
 using RvtMcp.Plugin.Reports.Presentation;
 using RvtMcp.Plugin.Views;
 
@@ -141,6 +142,8 @@ namespace RvtMcp.Plugin.Reports.Views
     internal sealed class ReportShareDialog : Window
     {
         private readonly ReportsViewModel _vm;
+        private readonly ReportsPalette _palette;
+        private readonly AgentReport _report;
         private readonly TextBox _from, _note;
         private readonly CheckBox _includeChanges;
         private readonly Button _export, _cancel;
@@ -148,7 +151,7 @@ namespace RvtMcp.Plugin.Reports.Views
         public ReportShareDialog(ReportsViewModel viewModel, ReportsPalette palette)
         {
             _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
-            palette = palette ?? ReportsPalette.Light;
+            _palette = palette = palette ?? ReportsPalette.Light;
             Title = L.T("reports.share.title");
             Width = 380;
             SizeToContent = SizeToContent.Height;
@@ -161,17 +164,30 @@ namespace RvtMcp.Plugin.Reports.Views
             Foreground = palette.Text;
             Resources.MergedDictionaries.Add(ReportsStyles.DictionaryFor(palette));
 
-            var report = _vm.SelectedReport?.Report;
-            _from = new TextBox { Text = _vm.SharedBy, MaxLength = 80, Margin = new Thickness(0, 3, 0, 10) };
-            _note = new TextBox { MaxLength = 500, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 72,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 3, 0, 10) };
+            var report = _report = _vm.SelectedReport?.Report;
+            _from = new TextBox
+            {
+                Text = _vm.SharedBy, MaxLength = 80, Margin = new Thickness(0, 3, 0, 10),
+                Background = palette.CardBackground, Foreground = palette.Text, BorderBrush = palette.BorderStrongBrush,
+                CaretBrush = palette.Text, SelectionBrush = palette.Primary
+            };
+            _note = new TextBox
+            {
+                MaxLength = 500, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 72,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 3, 0, 10),
+                Background = palette.CardBackground, Foreground = palette.Text, BorderBrush = palette.BorderStrongBrush,
+                CaretBrush = palette.Text, SelectionBrush = palette.Primary
+            };
             _includeChanges = new CheckBox
             {
                 Content = L.T("reports.share.includeChanges"), IsChecked = true, Foreground = palette.Text, Margin = new Thickness(0, 0, 0, 12),
                 Visibility = report?.Changes != null ? Visibility.Visible : Visibility.Collapsed
             };
-            _export = new Button { Content = L.T("reports.share.export"), IsDefault = true, MinWidth = 88, Margin = new Thickness(0, 0, 8, 0),
-                Style = (Style)Resources[BimwrightStyles.ToolbarButtonKey] };
+            _export = new Button
+            {
+                Content = L.T("reports.share.export"), IsDefault = true, IsEnabled = report != null, MinWidth = 88, Margin = new Thickness(0, 0, 8, 0),
+                Style = (Style)Resources[BimwrightStyles.ToolbarButtonKey]
+            };
             _cancel = new Button { Content = L.T("reports.share.cancel"), IsCancel = true, MinWidth = 88,
                 Style = (Style)Resources[BimwrightStyles.ToolbarButtonKey] };
             _export.Click += (s, e) => ChooseFileAndExport();
@@ -197,16 +213,24 @@ namespace RvtMcp.Plugin.Reports.Views
         internal TextBox FromBox => _from;
         internal TextBox NoteBox => _note;
         internal CheckBox IncludeChangesBox => _includeChanges;
+        internal Button ExportButton => _export;
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            ReportsScreen.ApplyThemeChrome(this, _palette.IsDark);
+        }
 
         /// <summary>Starts the export to <paramref name="path"/> with the dialog's values (the save dialog is skipped in tests).</summary>
         internal System.Threading.Tasks.Task Export(string path) =>
-            _vm.ExportAsync(path, _from.Text, _note.Text, _includeChanges.Visibility == Visibility.Visible && _includeChanges.IsChecked == true);
+            _vm.ExportAsync(_report, path, _from.Text, _note.Text, _includeChanges.Visibility == Visibility.Visible && _includeChanges.IsChecked == true);
 
         private void ChooseFileAndExport()
         {
+            if (_report == null) return;
             var save = new Microsoft.Win32.SaveFileDialog
             {
-                FileName = _vm.ShareFileName,
+                FileName = _vm.ShareFileNameFor(_report),
                 DefaultExt = ".bwreport",
                 AddExtension = true,
                 OverwritePrompt = true,

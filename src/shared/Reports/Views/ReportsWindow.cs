@@ -304,8 +304,8 @@ namespace RvtMcp.Plugin.Reports.Views
             Content = _frame;
 
             AllowDrop = true;
-            DragOver += OnDragOver;
-            Drop += OnDrop;
+            PreviewDragOver += OnDragOver;
+            PreviewDrop += OnDrop;
 
             ApplyDefaultSize(Config(_mode));
             ApplyPaletteToChrome();
@@ -402,8 +402,8 @@ namespace RvtMcp.Plugin.Reports.Views
             _vm.PropertyChanged -= OnViewModelChanged;
             _vm.ShareRequested -= OnShareRequested;
             _vm.ImportRequested -= OnImportRequested;
-            DragOver -= OnDragOver;
-            Drop -= OnDrop;
+            PreviewDragOver -= OnDragOver;
+            PreviewDrop -= OnDrop;
             _statusPromptButton.Command = null;
             L.Changed -= OnLanguageChanged;
             IsVisibleChanged -= OnVisibleChanged;
@@ -767,6 +767,9 @@ namespace RvtMcp.Plugin.Reports.Views
             _statusFaded = false;
             _statusContent.BeginAnimation(OpacityProperty, null);
             _statusContent.Opacity = 1;
+            _statusContent.IsHitTestVisible = true;
+            _statusPromptButton.IsHitTestVisible = true;
+            _statusPromptButton.IsTabStop = true;
 
             var colors = _palette.Status(hint ? ReportStatusTone.Neutral : _vm.StatusTone);
             var text = hint ? L.T("reports.status.hint") : _vm.StatusText;
@@ -789,10 +792,16 @@ namespace RvtMcp.Plugin.Reports.Views
             _statusFadeTimer.Stop();
             if (_disposed || string.IsNullOrEmpty(_vm.StatusText)) return;
             _statusFaded = true;
+            _statusContent.IsHitTestVisible = false;
+            _statusPromptButton.IsHitTestVisible = false;
+            _statusPromptButton.IsTabStop = false;
             ReportMotion.FadeOut(_statusContent, () =>
             {
                 if (!_disposed && _statusFaded)
+                {
                     _status.Background = _palette.Status(ReportStatusTone.Neutral).Background;
+                    _statusPromptButton.Visibility = Visibility.Collapsed;
+                }
             });
         }
 

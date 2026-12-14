@@ -20,7 +20,11 @@ namespace RvtMcp.Tests.Shared.Reports
             {
                 ["reports.status.imported"] = "Imported", ["reports.status.importUpdated"] = "Updated imported",
                 ["reports.status.importedMany"] = "Imported {imported} ({skipped} skipped)",
+                ["reports.status.loadFailed"] = "Load failed",
                 ["reports.status.exported"] = "Exported {file}", ["reports.status.exportFailed"] = "Export failed",
+                ["reports.status.exportTooLargeWithChanges"] = "Too large; drop changes",
+                ["reports.status.exportTooLarge"] = "Export too large",
+                ["reports.status.exportInvalid"] = "Export invalid",
                 ["reports.import.error.wrongProduct"] = "Made in {host}", ["reports.import.error.tooLarge"] = "Too large",
                 ["reports.import.error.newerVersion"] = "Newer", ["reports.import.error.invalidFormat"] = "Bad format",
                 ["reports.agent.banner"] = "Belongs to {report}; open is {active}", ["reports.agent.prompt"] = "Use {skill} on {path}",
@@ -38,14 +42,23 @@ namespace RvtMcp.Tests.Shared.Reports
             Documents = { new ReportDocument { Ref = "d0", Token = token, Title = "Synthetic " + token } }
         };
 
-        private static AgentReport Imported(string id, string matchName, string importedUtc = "2026-10-28T10:00:00.0000000Z") => new AgentReport
+        private static AgentReport Imported(string id, string matchName, string importedUtc = "2026-10-28T10:00:00.0000000Z", bool withLink = true)
         {
-            ReportId = id, TaskId = "task-" + id, Summary = id, Outcome = "completed", CreatedUtc = "2026-10-28T09:00:00Z",
-            Source = new ReportSource { HostYear = 2024 },
-            Documents = { new ReportDocument { Ref = "d0", Title = matchName + "_jdoe", MatchName = matchName } },
-            Share = new ReportShare { SourceProduct = "rvt-mcp", SourceReportId = "source-" + id, SharedBy = "Nguyen Van A",
-                SharedNote = "Check level 3", ImportedUtc = importedUtc }
-        };
+            var report = new AgentReport
+            {
+                ReportId = id, TaskId = "task-" + id, Summary = id, Outcome = "completed", CreatedUtc = "2026-10-28T09:00:00Z",
+                Source = new ReportSource { HostYear = 2024 },
+                Documents = { new ReportDocument { Ref = "d0", Title = matchName + "_jdoe", MatchName = matchName } },
+                Share = new ReportShare { SourceProduct = "rvt-mcp", SourceReportId = "source-" + id, SharedBy = "Nguyen Van A",
+                    SharedNote = "Check level 3", ImportedUtc = importedUtc }
+            };
+            if (withLink)
+            {
+                report.Body = "Check [duct](revit:#0).";
+                report.Links.Add(new ReportLink { Label = "duct", Doc = "d0", Elements = { new ReportElement { Id = 101, UniqueId = "uid-101" } } });
+            }
+            return report;
+        }
 
         // RC-UI-02, RC-UI-04: the file is read off the caller's thread; the imported report opens and the filter moves to All.
         [Fact]
@@ -164,8 +177,107 @@ namespace RvtMcp.Tests.Shared.Reports
                 Assert.Equal("Exported 2026-10-28_one.bwreport", vm.StatusText);
 
                 runtime.ExportResult = ReportShareError.WriteFailed;
-                await vm.ExportAsync(@"C:\Synthetic\out\again.bwreport", "", "", true);
+                await vm.ExportAsync(@"C:\Synthetic\out\again.bwreport", "Should Not Save", "", true);
                 Assert.Equal("Export failed", vm.StatusText);
+                Assert.Equal("Nguyen Van A", vm.SharedBy);
+
+                // RC-SHR-03: TooLarge with includeChanges suggests dropping changes; without it explains the 2 MB cap.
+                runtime.ExportResult = ReportShareError.TooLarge;
+                await vm.ExportAsync(@"C:\Synthetic\out\big1.bwreport", "", "", true);
+                Assert.Equal("Too large; drop changes", vm.StatusText);
+                await vm.ExportAsync(@"C:\Synthetic\out\big2.bwreport", "", "", false);
+                Assert.Equal("Export too large", vm.StatusText);
+
+                runtime.ExportResult = ReportShareError.Invalid;
+                await vm.ExportAsync(@"C:\Synthetic\out\bad.bwreport", "", "", false);
+                Assert.Equal("Export invalid", vm.StatusText);
+            }
+        }
+
+        // RC-UI-01: exporting a report snapshot pinned by the Share dialog ignores later selection changes.
+        [Fact]
+        public async Task Export_with_pinned_report_exports_that_report_even_after_selection_changes()
+        {
+            var first = Local("one", "a");
+            var second = Local("two", "a");
+            var runtime = new FakeReportsRuntime { ActiveDocument = new ActiveDocumentIdentity { Token = "a" }, Reports = new[] { first, second } };
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide))
+            {
+                await vm.RefreshAsync();
+                vm.SelectedReport = vm.Reports.Single(r => r.ReportId == "two");
+                await vm.ExportAsync(first, @"C:\Synthetic\out\pinned.bwreport", "", "", false);
+
+                var export = Assert.Single(runtime.Exports);
+                Assert.Equal("one", export.Report.ReportId);
+            }
+        }
+
+        // RC-AGT-01: an imported report with no links has nothing to re-link, so banner, command and status prompt stay off.
+        [Fact]
+        public async Task Banner_is_hidden_when_imported_report_has_no_links()
+        {
+            var runtime = new FakeReportsRuntime
+            {
+                ActiveDocument = new ActiveDocumentIdentity { Token = "a", MatchName = "MEP_TowerB" },
+                Reports = new[] { Imported("imp", "MEP_TowerA", withLink: false) }
+            };
+            var nav = new FakeNavigation();
+            using (var vm = new ReportsViewModel(runtime, nav, DisplayMode.Wide))
+            {
+                vm.Filter = ReportFilter.All;
+                await vm.RefreshAsync();
+                Assert.Null(vm.RebindBannerText);
+                Assert.False(vm.CopyAgentPromptCommand.CanExecute(null));
+
+                nav.Navigate(new ReportNavigationRequest());
+                nav.Complete(new ReportNavigationResult { Outcome = ReportNavigationOutcome.ElementsGone });
+                Assert.False(vm.StatusOffersAgentPrompt);
+            }
+        }
+
+        // RC-UI-02: _revealKeepsStatus resets on a failed refresh or ShowReport so stale status text never sticks.
+        [Fact]
+        public async Task Reveal_status_flag_resets_after_failed_refresh_and_show_report()
+        {
+            var runtime = new FakeReportsRuntime
+            {
+                ActiveDocument = new ActiveDocumentIdentity { Token = "a" },
+                Reports = new[] { Local("one", "a"), Local("two", "a") },
+                Importer = path => new ReportImportOutcome { ReportId = "imp" }
+            };
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide))
+            {
+                await vm.RefreshAsync();
+                runtime.LoadError = new System.IO.IOException("disk busy");
+                await vm.ImportAsync(new[] { "x.bwreport" });
+                await vm.PendingRefresh.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal("Load failed", vm.StatusText);
+
+                vm.ShowReport("two");
+                Assert.Equal("two", vm.SelectedReport.ReportId);
+                Assert.Equal("", vm.StatusText);
+            }
+        }
+
+        // RC-UI-02: if an import's post-refresh does not find the target, manual selection still clears status normally.
+        [Fact]
+        public async Task Manual_selection_clears_status_even_if_import_target_was_missing_from_refresh()
+        {
+            var runtime = new FakeReportsRuntime
+            {
+                ActiveDocument = new ActiveDocumentIdentity { Token = "a" },
+                Reports = new[] { Local("one", "a"), Local("two", "a") },
+                Importer = path => new ReportImportOutcome { ReportId = "vanished" }
+            };
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide))
+            {
+                await vm.RefreshAsync();
+                await vm.ImportAsync(new[] { "x.bwreport" });
+                await vm.PendingRefresh.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal("Imported", vm.StatusText);
+
+                vm.SelectedReport = vm.Reports.Single(r => r.ReportId == "two");
+                Assert.Equal("", vm.StatusText);
             }
         }
 

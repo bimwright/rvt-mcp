@@ -80,5 +80,18 @@ namespace RvtMcp.Tests
             _store.Ingest(payload); Save(Reference(payload));
             Assert.True(Call()["elements"][0]["after"].Value<bool>("truncated"));
         }
+        [Fact] public void Deeply_nested_or_trailing_garbage_report_json_is_rejected()
+        {
+            var dir = Path.Combine(_root, "reports");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "20261031-" + _id + ".json");
+            JToken deep = new JObject();
+            for (var i = 0; i < 40; i++) deep = new JObject { ["n"] = deep };
+            File.WriteAllText(path, new JObject { ["schema_version"] = 1, ["report_id"] = _id, ["extra"] = deep }.ToString(Formatting.None));
+            Assert.ThrowsAny<JsonException>(() => _lookup.Read(_id));
+
+            File.WriteAllText(path, new JObject { ["schema_version"] = 1, ["report_id"] = _id }.ToString(Formatting.None) + " trailing");
+            Assert.ThrowsAny<JsonException>(() => _lookup.Read(_id));
+        }
     }
 }

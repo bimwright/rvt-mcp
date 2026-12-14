@@ -40,7 +40,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         /// </summary>
         public string RebindBannerText(ActiveDocumentIdentity active)
         {
-            if (!IsImported || active == null) return null;
+            if (!IsImported || active == null || Links.Count == 0) return null;
             var documents = (Report.Documents ?? new List<ReportDocument>()).Where(d => d != null).ToList();
             if (documents.Count == 0 || documents.Any(d => ReportDocumentMatch.Matches(d, active))) return null;
             var reportName = documents.Select(d => ReportMatchName.Normalize(d.MatchName ?? d.Title)).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? "";

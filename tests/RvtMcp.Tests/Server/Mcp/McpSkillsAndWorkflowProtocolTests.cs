@@ -179,6 +179,8 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         Assert.Contains("read-only tools only", body);
         Assert.Contains("Do not change the model", body);
         Assert.Contains("revit_report_task_result", body);
+        Assert.Contains("revit_get_available_family_types", body);
+        Assert.Contains("uniqueId", body);
         Assert.Contains("revit-change", body);
         Assert.DoesNotContain("{file}", body);
         Assert.Equal(new[] { "query", "meta" }, def.RequiredToolsets);

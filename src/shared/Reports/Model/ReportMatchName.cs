@@ -47,11 +47,25 @@ namespace RvtMcp.Plugin.Reports.Model
         }
 
         // Central paths can be local, UNC or Revit Server ("RSN://server/folder/Model.rvt") paths.
+        // Reject degenerate root/drive/host-only paths ("C:\", "\\server\", "RSN://server/") so ForDocument falls back to title.
         private static string FileName(string path)
         {
             var trimmed = path.Trim().TrimEnd('/', '\\');
+            if (trimmed.Length == 0) return "";
+            if (trimmed.StartsWith("\\\\", StringComparison.Ordinal))
+            {
+                var rest = trimmed.Substring(2);
+                if (rest.IndexOfAny(new[] { '/', '\\' }) < 0) return "";
+            }
+            var scheme = trimmed.IndexOf("://", StringComparison.Ordinal);
+            if (scheme >= 0)
+            {
+                var rest = trimmed.Substring(scheme + 3);
+                if (rest.IndexOfAny(new[] { '/', '\\' }) < 0) return "";
+            }
             var slash = trimmed.LastIndexOfAny(new[] { '/', '\\' });
-            return slash < 0 ? trimmed : trimmed.Substring(slash + 1);
+            var name = slash < 0 ? trimmed : trimmed.Substring(slash + 1);
+            return name.IndexOf(':') >= 0 ? "" : name;
         }
     }
 }
