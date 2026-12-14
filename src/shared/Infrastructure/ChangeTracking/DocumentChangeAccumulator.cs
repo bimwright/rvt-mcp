@@ -47,6 +47,29 @@ namespace RvtMcp.Plugin
             if (uniqueId != null) _uniqueIds[id] = uniqueId;
         }
 
+        /// <summary>
+        /// Observes each item in order and stops once the set is incomplete, so <paramref name="resolve"/> (which
+        /// reads the host model) is not called for items whose result would be discarded (RC-PRF-04).
+        /// </summary>
+        public void ObserveAll<T>(IEnumerable<T> items, string kind, Func<T, ObservedElement> resolve)
+        {
+            if (items == null || IsIncomplete) return;
+            foreach (var item in items)
+            {
+                var element = resolve(item);
+                Observe(element.Id, kind, element.Category, element.UniqueId);
+                if (IsIncomplete) return;
+            }
+        }
+
+        public struct ObservedElement
+        {
+            public ObservedElement(long id, string category, string uniqueId) { Id = id; Category = category; UniqueId = uniqueId; }
+            public long Id { get; }
+            public string Category { get; }
+            public string UniqueId { get; }
+        }
+
         public sealed class ChangedElement
         {
             public long Id { get; set; }

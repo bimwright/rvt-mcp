@@ -26,5 +26,24 @@ namespace RvtMcp.Tests.Server.Memory
             Assert.True(changes.IsIncomplete);
             Assert.Empty(changes.ReportElements("added"));
         }
+
+        // RC-PRF-04: past the tracking limit the set is discarded, so the host lookup stops at the first ID over it.
+        [Fact]
+        public void ObserveAll_stops_resolving_once_the_tracking_limit_marks_the_set_incomplete()
+        {
+            var changes = new DocumentChangeAccumulator();
+            var resolved = 0;
+            changes.ObserveAll(Enumerable.Range(1, 60000), "modified", id =>
+            {
+                resolved++;
+                return new DocumentChangeAccumulator.ObservedElement(id, "Walls", null);
+            });
+
+            Assert.True(changes.IsIncomplete);
+            Assert.Equal(DocumentChangeAccumulator.TrackingLimit + 1, resolved);
+
+            changes.ObserveAll(Enumerable.Range(1, 10), "added", id => { resolved++; return new DocumentChangeAccumulator.ObservedElement(id, null, null); });
+            Assert.Equal(DocumentChangeAccumulator.TrackingLimit + 1, resolved);
+        }
     }
 }

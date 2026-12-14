@@ -111,11 +111,11 @@ namespace RvtMcp.Plugin
 
             private void Observe(Document doc, DocumentChangeAccumulator changes, ICollection<ElementId> ids, string kind)
             {
-                foreach (var id in ids)
+                // Stops at the tracking limit: past it the change set is discarded, so reading more elements is wasted.
+                changes.ObserveAll(ids, kind, id =>
                 {
                     // Deleted elements no longer exist. Do not scan the whole model to guess their category.
                     var element = kind == "deleted" ? null : doc.GetElement(id);
-                    var elementId = RevitCompat.GetId(id);
                     var category = element?.Category?.Name;
                     string uniqueId = null;
                     if (_history) uniqueId = element?.UniqueId;
@@ -124,8 +124,8 @@ namespace RvtMcp.Plugin
                         try { uniqueId = element?.UniqueId; }
                         catch (Exception ex) { _reportIncomplete = true; try { App.DebugLog("Report unique ID capture failed: " + ex.Message); } catch { } }
                     }
-                    changes.Observe(elementId, kind, category, uniqueId);
-                }
+                    return new DocumentChangeAccumulator.ObservedElement(RevitCompat.GetId(id), category, uniqueId);
+                });
             }
 
             internal static JObject Identity(Document doc)
