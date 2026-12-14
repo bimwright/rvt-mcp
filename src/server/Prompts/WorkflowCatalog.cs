@@ -45,6 +45,8 @@ namespace RvtMcp.Server.Prompts
         // can also ride the toolbaker set — without the gate a toolbaker-only server
         // would render a body whose first step isn't exposed.
         private static readonly string[] StairsSets = { "meta" };
+        // BW-REPORT-001 RC-AGT-02: read tools (query) find the elements again; revit_report_task_result (meta) saves the new report.
+        private static readonly string[] RebindSharedReportSets = { "query", "meta" };
 
         internal const string ChangeDescription =
             "Survey a requested model change, agree the smallest scope, confirm before writing, then read back and record why. Read-only sessions survey and propose only.";
@@ -58,6 +60,8 @@ namespace RvtMcp.Server.Prompts
             "Arrange viewports on one sheet: read real sheet-space positions, agree the alignment, confirm a dry-run plan, then move and read back. Read-only sessions report and propose only.";
         internal const string StairsDescription =
             "Guided stair creation via send_code: resolve the design together, confirm, then write and verify.";
+        internal const string RebindSharedReportDescription =
+            "Re-link an imported shared report whose links do not reach the open model: read the file as data, find the elements with read-only tools, confirm the matches, then save a new report. Never changes the model.";
 
         internal static readonly WorkflowDefinition[] All =
         {
@@ -137,6 +141,19 @@ namespace RvtMcp.Server.Prompts
                 Description = StairsDescription,
                 RequiredToolsets = StairsSets,
                 RequiresSendCode = true
+            },
+            new WorkflowDefinition
+            {
+                Id = "rebind_shared_report",
+                PromptName = "revit_rebind_shared_report",
+                SkillName = "revit-rebind-shared-report",
+                SkillUri = "skill://revit-rebind-shared-report/SKILL.md",
+                Description = RebindSharedReportDescription,
+                RequiredToolsets = RebindSharedReportSets,
+                RequiresSendCode = false,
+                ArgName = "file",
+                DefaultPromptArg = "Not specified. Ask me for the full path of the imported report file before reading anything.",
+                DefaultWorkflowArg = "Use the file path from the user's message (the Reports window's Copy prompt gives it). If there is none, ask for it before reading anything."
             }
         };
 

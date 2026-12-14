@@ -14,7 +14,7 @@ namespace RvtMcp.Server
         [McpServerTool(Name = "revit_get_workflow", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
          Description(
              "Read a bundled or user-saved Revit workflow guide (or list all available guides when name is omitted): " +
-             "change (disciplined survey-first edit guide), getting_started, model_audit, pre_issue_check, drawing_layout, stairs, plus any custom skills saved with revit_save_skill. " +
+             "change (disciplined survey-first edit guide), getting_started, model_audit, pre_issue_check, drawing_layout, stairs, rebind_shared_report, plus any custom skills saved with revit_save_skill. " +
              "Honors --read-only and active toolsets. Read-only fallback for clients without MCP Skills. " +
              "Example: {name: \"change\"} to read a guide, or {} to list all workflows.")]
         public static string GetWorkflow(

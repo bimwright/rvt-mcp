@@ -237,7 +237,7 @@ namespace RvtMcp.Tests
 
                 var prompts = await client.ListPromptsAsync(cancellationToken: deadline.Token);
                 Assert.Equal(new[] { "revit_change", "revit_drawing_layout", "revit_getting_started", "revit_model_audit",
-                    "revit_pre_issue_check", "revit_stairs" }, prompts.Select(p => p.Name).OrderBy(n => n));
+                    "revit_pre_issue_check", "revit_rebind_shared_report", "revit_stairs" }, prompts.Select(p => p.Name).OrderBy(n => n));
                 var change = Assert.Single(prompts, p => p.Name == "revit_change");
                 var argument = Assert.Single(change.ProtocolPrompt.Arguments);
                 Assert.Equal("change", argument.Name);

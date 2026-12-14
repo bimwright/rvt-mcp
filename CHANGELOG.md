@@ -88,6 +88,11 @@ Changes queued since `v2.5.3`.
 - Change capture stops reading elements once a call passes the 50,000-element tracking limit, since those changes are discarded anyway. A report with many element links looks up each document once.
 - **Behaviour change:** when nothing was selected, a `revit_switch_target(verify=true)` whose verification fails now selects nothing, as in ipt-mcp and nwd-mcp. Before, the instance that failed verification stayed selected but unconfirmed, and reads went to it. Now `revit_get_current_target` reports no binding and the start-up selector (`auto` or `--target`), so the next call binds as it would have before the switch. The refusal keeps its error code, reports `restored_previous: true`, and its `verifyError` ends with "The selection is unchanged".
 
+### Report sharing
+
+- The Reports window can **Share** a report as a `.bwreport` file (sender, optional note, recorded changes optional) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files leave out session tokens, model keys, call IDs and History, and summary, body, sender and note are masked again. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show who shared them, open elements by `unique_id`, and are never read by the agent's report tools. See [docs/agent-reports.md](docs/agent-reports.md#sharing-a-report).
+- New bundled skill `revit-rebind-shared-report` (prompt `revit_rebind_shared_report`, workflow `rebind_shared_report`, toolsets `query,meta`). It re-links an imported report whose links do not reach the open model: it reads the file as data, finds the elements with read tools, confirms the matches and saves a new report, without changing the model. The window's **Copy prompt for agent** hands it the file. `skills/list` and `revit_get_workflow` now list seven workflows.
+
 ### MCP 2026-07-28, Tasks, and Skills
 
 - Upgrade `ModelContextProtocol` to `2.4.1` (MCP `2026-07-28` while staying compatible with `2025-11-25` clients) on the `stdio`-only server, adding `ModelContextProtocol.Extensions.Tasks` and `ModelContextProtocol.Extensions.Skills`.
