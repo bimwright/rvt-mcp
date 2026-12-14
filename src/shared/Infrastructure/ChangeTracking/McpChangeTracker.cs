@@ -56,13 +56,21 @@ namespace RvtMcp.Plugin
             JObject identity = null;
             try { identity = ModelIdentity(doc); }
             catch (Exception ex) { try { App.DebugLog("Report model identity failed: " + ex.Message); } catch { } }
+            var kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved);
+            string centralPath = null;
+            if (kind == ReportDocumentKinds.Central)
+            {
+                try { centralPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath()); }
+                catch (Exception ex) { try { App.DebugLog("Report central path failed: " + ex.Message); } catch { } }
+            }
             return new ReportDocument
             {
                 Token = DocumentTargetGuard.GetOrCreateToken(doc),
                 ModelKey = identity?.Value<string>("key"),
                 Title = doc.Title,
                 IsFamily = doc.IsFamilyDocument,
-                Kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved)
+                Kind = kind,
+                MatchName = ReportMatchName.ForDocument(kind, doc.Title, centralPath)
             };
         }
 

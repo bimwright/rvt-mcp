@@ -34,6 +34,21 @@ namespace RvtMcp.Tests.Shared.Reports
             watcher.Dispose();
         }
 
+        // BW-REPORT-001 RC-SHR-04: a report saved in reports\imported refreshes the window too.
+        [Fact]
+        public void A_report_written_to_the_imported_folder_raises_changed()
+        {
+            var imported = Path.Combine(dir, "imported");
+            Directory.CreateDirectory(imported);
+            using (var changed = new System.Threading.ManualResetEventSlim())
+            using (var watcher = new ReportFolderWatcher(dir))
+            {
+                watcher.Changed += (s, e) => changed.Set();
+                File.WriteAllText(Path.Combine(imported, "20261215T000000000Z-" + Guid.NewGuid().ToString("N") + ".json"), "{}");
+                Assert.True(changed.Wait(TimeSpan.FromSeconds(10)));
+            }
+        }
+
         [Fact]
         public void Startup_failure_is_logged_without_throwing()
         {

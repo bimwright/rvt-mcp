@@ -184,7 +184,8 @@ namespace RvtMcp.Plugin.Reports.Binding
         }
 
         // SecretMasker writes "[REDACTED]"; followed by "(" it would read as link markup the agent never wrote.
-        private static string MaskBody(string body)
+        // The .bwreport export masks the body the same way (BW-REPORT-001 RC-SHR-03).
+        internal static string MaskBody(string body)
         {
             return SecretMasker.Mask(body).Replace("[REDACTED](", @"\[REDACTED\](");
         }
@@ -207,7 +208,8 @@ namespace RvtMcp.Plugin.Reports.Binding
                 ModelKey = document.ModelKey,
                 Title = document.Title,
                 IsFamily = document.IsFamily,
-                Kind = document.Kind
+                Kind = document.Kind,
+                MatchName = document.MatchName
             });
             return reference;
         }

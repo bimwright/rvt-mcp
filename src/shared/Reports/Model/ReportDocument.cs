@@ -25,5 +25,11 @@ namespace RvtMcp.Plugin.Reports.Model
         public bool IsFamily { get; set; }
         [JsonProperty("kind")]
         public string Kind { get; set; }
+        /// <summary>
+        /// The model's name as another machine sees it (BW-REPORT-001 RC-MAT-01): the central file's name for a central
+        /// model or its local copy, otherwise the title. Only an imported report is matched by it.
+        /// </summary>
+        [JsonProperty("match_name", NullValueHandling = NullValueHandling.Ignore)]
+        public string MatchName { get; set; }
     }
 }

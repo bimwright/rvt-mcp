@@ -29,6 +29,26 @@ namespace RvtMcp.Plugin.Reports.Model
         public List<ReportLink> Links { get; set; } = new List<ReportLink>();
         [JsonProperty("changes")]
         public ReportChanges Changes { get; set; }
+        /// <summary>Set only on a report imported from a .bwreport file (BW-REPORT-001 RC-SHR-04); a local report has none.</summary>
+        [JsonProperty("share", NullValueHandling = NullValueHandling.Ignore)]
+        public ReportShare Share { get; set; }
+    }
+
+    /// <summary>Where an imported report came from.</summary>
+    public sealed class ReportShare
+    {
+        [JsonProperty("source_product")]
+        public string SourceProduct { get; set; }
+        [JsonProperty("source_report_id")]
+        public string SourceReportId { get; set; }
+        [JsonProperty("shared_by")]
+        public string SharedBy { get; set; }
+        [JsonProperty("shared_note")]
+        public string SharedNote { get; set; }
+        [JsonProperty("exported_utc")]
+        public string ExportedUtc { get; set; }
+        [JsonProperty("imported_utc")]
+        public string ImportedUtc { get; set; }
     }
 
     public sealed class ReportSource

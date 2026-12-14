@@ -53,34 +53,112 @@ namespace RvtMcp.Plugin.Reports.Storage
                 report.ReportId = saved.Id;
                 report.CreatedUtc = saved.CreatedUtc;
                 report.UpdatedUtc = ReportJson.FormatUtc(now);
-                var temp = saved.Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    var bytes = new UTF8Encoding(false).GetBytes(ReportJson.Serialize(report));
-                    using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    {
-                        stream.Write(bytes, 0, bytes.Length);
-                        stream.Flush(true);
-                    }
-                    for (var attempt = 1; ; attempt++)
-                    {
-                        try
-                        {
-                            if (File.Exists(saved.Path)) File.Replace(temp, saved.Path, null);
-                            else File.Move(temp, saved.Path);
-                            break;
-                        }
-                        catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
-                        catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
-                    }
-                    _tasks[key] = saved;
-                }
-                finally
-                {
-                    if (File.Exists(temp)) File.Delete(temp);
-                }
+                Write(saved.Path, report);
+                _tasks[key] = saved;
                 return new ReportSaveResult { ReportId = saved.Id, Replaced = replaced };
             }
+        }
+
+        /// <summary>Imported reports keep at most this many files; an import past it deletes the oldest (RC-SHR-04).</summary>
+        public const int MaxImported = 200;
+
+        /// <summary>Where imported reports are kept. The agent's report tools never read it (RC-SEC-05).</summary>
+        public string ImportedDirectory => Path.Combine(_directory, "imported");
+
+        /// <summary>
+        /// Stores a report read from a .bwreport file (BW-REPORT-001 RC-SHR-04). The file is named by the import time;
+        /// the report keeps its own creation time. A report imported again (same source report) replaces the earlier
+        /// copy and keeps its ID.
+        /// </summary>
+        public ReportSaveResult SaveImported(AgentReport report)
+        {
+            if (report?.Share?.SourceReportId == null) throw new ArgumentException("An imported report needs its source.", nameof(report));
+            var directory = ImportedDirectory;
+            Directory.CreateDirectory(directory);
+            lock (_gate)
+            {
+                // Imports are rare and run one at a time, so this one holds the lock while it looks for an earlier copy.
+                var existing = Files(directory).Select(f => (File: f, Report: ReadCached(f)))
+                    .FirstOrDefault(r => r.Report?.Share != null
+                        && string.Equals(r.Report.Share.SourceReportId, report.Share.SourceReportId, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(r.Report.Share.SourceProduct, report.Share.SourceProduct, StringComparison.Ordinal));
+                string path;
+                var replaced = existing.Report != null;
+                if (replaced)
+                {
+                    path = existing.File.FullName;
+                    report.ReportId = existing.Report.ReportId;
+                }
+                else
+                {
+                    report.ReportId = Guid.NewGuid().ToString("N");
+                    path = Path.Combine(directory, DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture)
+                        + "-" + report.ReportId + ".json");
+                }
+                Write(path, report);
+                if (!replaced) PruneImported(directory, path);
+                return new ReportSaveResult { ReportId = report.ReportId, Replaced = replaced };
+            }
+        }
+
+        /// <summary>The file of an imported report, for the agent prompt; null for a local or unknown report.</summary>
+        public string ImportedPath(string reportId)
+        {
+            if (reportId?.Length != 32 || !Guid.TryParseExact(reportId, "N", out _)) return null;
+            var directory = ImportedDirectory;
+            if (!Directory.Exists(directory)) return null;
+            var paths = Directory.GetFiles(directory, "*-" + reportId + ".json");
+            return paths.Length == 1 ? paths[0] : null;
+        }
+
+        private void PruneImported(string directory, string keep)
+        {
+            if (LogRetentionPolicy.KeepAll) return; // BIMWRIGHT_KEEP_ALL_LOGS keeps every report
+            foreach (var old in Files(directory).Skip(MaxImported))
+            {
+                if (string.Equals(old.FullName, keep, StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Delete(old.FullName); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    _log?.Invoke("Cannot remove old imported report " + old.FullName + ": " + ex.Message);
+                }
+            }
+        }
+
+        private static void Write(string path, AgentReport report)
+        {
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                var bytes = new UTF8Encoding(false).GetBytes(ReportJson.Serialize(report));
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(path)) File.Replace(temp, path, null);
+                        else File.Move(temp, path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                    catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                }
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+
+        // Newest first: file names start with the UTC time they were written.
+        private static IEnumerable<FileInfo> Files(string directory)
+        {
+            var info = new DirectoryInfo(directory);
+            return info.Exists ? info.GetFiles("*.json").OrderByDescending(f => f.Name, StringComparer.Ordinal).ToArray() : new FileInfo[0];
         }
 
         public AgentReport LoadForTask(string taskId, string session = null)
@@ -116,9 +194,9 @@ namespace RvtMcp.Plugin.Reports.Storage
             FileInfo[] files;
             try
             {
-                var directory = new DirectoryInfo(_directory);
-                if (!directory.Exists) { lock (_gate) _cache.Clear(); return reports; }
-                files = directory.GetFiles("*.json")
+                if (!Directory.Exists(_directory)) { lock (_gate) _cache.Clear(); return reports; }
+                // Local and imported reports form one list; both kinds of file name start with a UTC time (RC-SHR-04).
+                files = Files(_directory).Concat(Files(ImportedDirectory))
                     .OrderByDescending(f => f.Name, StringComparer.Ordinal)
                     .Take(Math.Min(max, 500)).ToArray();
             }
@@ -131,43 +209,9 @@ namespace RvtMcp.Plugin.Reports.Storage
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var file in files)
             {
-                var path = file.FullName;
-                seen.Add(path);
-                try
-                {
-                    file.Refresh();
-                    if (!file.Exists) continue;
-                    var stamp = new FileStamp(file.LastWriteTimeUtc, file.Length);
-                    CachedReport cached;
-                    lock (_gate) _cache.TryGetValue(path, out cached);
-                    if (cached != null && cached.Stamp.Equals(stamp))
-                    {
-                        if (cached.Report != null) reports.Add(cached.Report);
-                        continue;
-                    }
-                    AgentReport report = null;
-                    if (stamp.Length > MaxReadBytes) LogOnce(path, "Cannot load report (larger than 8 MiB): " + path);
-                    else
-                    {
-                        Interlocked.Increment(ref _parsedFiles);
-                        string json;
-                        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                        using (var reader = new StreamReader(stream, Encoding.UTF8)) json = reader.ReadToEnd();
-                        if (!ReportJson.TryDeserialize(json, out report, out var status))
-                        {
-                            report = null;
-                            LogOnce(path, "Cannot load report (" + status + "): " + path);
-                        }
-                    }
-                    // A file that failed to parse is remembered too, so it is not read again until it changes.
-                    lock (_gate) _cache[path] = new CachedReport { Stamp = stamp, Report = report };
-                    if (report != null) reports.Add(report);
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
-                {
-                    lock (_gate) _cache.Remove(path);
-                    LogOnce(path, "Cannot load report: " + path + ": " + ex.Message);
-                }
+                seen.Add(file.FullName);
+                var report = ReadCached(file);
+                if (report != null) reports.Add(report);
             }
             lock (_gate)
             {
@@ -176,7 +220,48 @@ namespace RvtMcp.Plugin.Reports.Storage
             return reports;
         }
 
-        /// <summary>True when a saved report file has this 32-character report ID.</summary>
+        // A file whose write time and length are unchanged is not read again (RC-PRF-01); no lock is held while reading.
+        private AgentReport ReadCached(FileInfo file)
+        {
+            var path = file.FullName;
+            try
+            {
+                file.Refresh();
+                if (!file.Exists) return null;
+                var stamp = new FileStamp(file.LastWriteTimeUtc, file.Length);
+                CachedReport cached;
+                lock (_gate) _cache.TryGetValue(path, out cached);
+                if (cached != null && cached.Stamp.Equals(stamp)) return cached.Report;
+                AgentReport report = null;
+                if (stamp.Length > MaxReadBytes) LogOnce(path, "Cannot load report (larger than 8 MiB): " + path);
+                else
+                {
+                    Interlocked.Increment(ref _parsedFiles);
+                    string json;
+                    using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var reader = new StreamReader(stream, Encoding.UTF8)) json = reader.ReadToEnd();
+                    if (!ReportJson.TryDeserialize(json, out report, out var status))
+                    {
+                        report = null;
+                        LogOnce(path, "Cannot load report (" + status + "): " + path);
+                    }
+                }
+                // A file that failed to parse is remembered too, so it is not read again until it changes.
+                lock (_gate) _cache[path] = new CachedReport { Stamp = stamp, Report = report };
+                return report;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                lock (_gate) _cache.Remove(path);
+                LogOnce(path, "Cannot load report: " + path + ": " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// True when a local report file has this 32-character report ID. Imported reports do not count: the agent's
+        /// <c>revit_show_report</c> uses this, and the agent's report tools never see imported reports (RC-SEC-05).
+        /// </summary>
         public bool Exists(string reportId)
         {
             if (reportId?.Length != 32 || !Guid.TryParseExact(reportId, "N", out _)) return false;
@@ -191,8 +276,11 @@ namespace RvtMcp.Plugin.Reports.Storage
             if (!Guid.TryParseExact(reportId, "N", out var ignored)) return;
             lock (_gate)
             {
-                if (!Directory.Exists(_directory)) return;
-                foreach (var path in Directory.GetFiles(_directory, "*-" + reportId + ".json")) File.Delete(path);
+                foreach (var directory in new[] { _directory, ImportedDirectory })
+                {
+                    if (!Directory.Exists(directory)) continue;
+                    foreach (var path in Directory.GetFiles(directory, "*-" + reportId + ".json")) File.Delete(path);
+                }
             }
         }
 
