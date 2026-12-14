@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 260,
+  "tool_count": 261,
   "tools": [
     {
       "name": "revit_acquire_coordinates_from_link",
@@ -6483,6 +6483,44 @@
       },
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "revit_preview_changes",
+      "description_hash": "sha256:80437edc8da2ff3ed011060c0c60721e9892705fdf097e826aede8401d8b27eb",
+      "inputSchema": {
+        "properties": {
+          "commands": {
+            "description": "",
+            "type": "String"
+          },
+          "frame": {
+            "description": "'changes' (default) crops both images to the changed elements for the export only; 'view' keeps the view's own crop.",
+            "type": "String"
+          },
+          "include_image": {
+            "description": "",
+            "type": "Boolean"
+          },
+          "pixel_size": {
+            "description": "",
+            "type": "Int32"
+          },
+          "view_id": {
+            "description": "Plan, elevation, section or 3D view to export; default the active view.",
+            "type": "Nullable`1"
+          }
+        },
+        "required": [
+          "commands"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false

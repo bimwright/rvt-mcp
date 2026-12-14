@@ -45,6 +45,7 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
         "revit_apply_filter_to_view",
         "revit_clear_element_overrides",
         "revit_override_element_graphics",
+        "revit_preview_changes",
         "revit_remove_filter_from_view",
         "revit_set_category_visibility",
         "revit_set_element_phase",
@@ -245,9 +246,9 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
 
     // TOOL-SURVEY-HINT (BW-MCP-UPGRADE-001)
     [Fact]
-    public void Survey_hint_is_present_on_all_65_modifying_and_dispatch_tools()
+    public void Survey_hint_is_present_on_all_66_modifying_and_dispatch_tools()
     {
-        Assert.Equal(65, SurveyHintTools.Length);
+        Assert.Equal(66, SurveyHintTools.Length);
         var byName = AllProtocolTools().ToDictionary(t => t.Name, StringComparer.Ordinal);
 
         foreach (var name in SurveyHintTools)

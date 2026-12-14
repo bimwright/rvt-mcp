@@ -67,6 +67,7 @@ namespace RvtMcp.Tests
             yield return Bad("revit_set_titleblock_parameters", "parameters", null);
             yield return Bad("revit_renumber_sheets", "items", 42);
             yield return Bad("revit_set_view_crop", "bounds_json", "not json");
+            yield return Bad("revit_preview_changes", "commands", "not json");
 
             // Arguments with optional-value expressions.
             yield return new Case { Id = "revit_set_filter_overrides:colors", Tool = "revit_set_filter_overrides",
@@ -82,6 +83,7 @@ namespace RvtMcp.Tests
             yield return ReadOnly("revit_open_model");
             yield return ReadOnly("revit_set_project_info");
             yield return ReadOnly("revit_capture_view_image");
+            yield return ReadOnly("revit_preview_changes");
             yield return ReadOnly("revit_set_view_crop");
             yield return ReadOnly("revit_set_view_scale");
             yield return ReadOnly("revit_activate_view");

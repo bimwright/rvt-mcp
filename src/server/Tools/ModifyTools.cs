@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using RvtMcp.Plugin.Handlers;
 
 namespace RvtMcp.Server
 {
@@ -11,6 +12,38 @@ namespace RvtMcp.Server
         [McpServerTool(Name = "revit_move_elements", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Translate existing elements by dx_mm/dy_mm/dz_mm along the model X/Y/Z axes (project north, not true north); every element moves by the same delta; restore with Revit Undo. Use for furniture placement and offsets. All three millimetre deltas are required. Rejects missing IDs, types, pinned elements and individual group members. Supports elements with a point or bounded curve location; constrained movement rolls back the entire selection. Returns actual before/after placement. Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> MoveElements(long[] elementIds, double dx_mm, double dy_mm, double dz_mm)
             => await ToolGateway.CallAsync("move_elements", new { elementIds, dx_mm, dy_mm, dz_mm });
+
+        [McpServerTool(Name = "revit_preview_changes", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description(
+            "Show what commands would do before doing them: runs them, exports one view before and after, rolls everything back and returns before, after and diff images (old place orange, new place blue). " +
+            "Use it to let the user approve a change. Call revit_survey_change_impact first, preview, and after approval send the same commands to revit_batch_execute, then read back the result. " +
+            "Only move_elements can be previewed for now. " +
+            "Input: commands — the JSON array revit_batch_execute takes, e.g. " +
+            "'[{\"command\":\"move_elements\",\"params\":{\"elementIds\":[1234],\"dx_mm\":500,\"dy_mm\":0,\"dz_mm\":0}}]'. " +
+            "results[].data.before holds each element's placement; compare it with the model before committing, in case it changed since the preview. " +
+            "The model is left as it was, with nothing to Undo. On a workshared model, elements you do not already own are refused; borrowed_element_ids lists any that ended up borrowed. " +
+            "Returns saved paths, and the images inline when they fit the response cap (inline_images gives their order).")]
+        public static async Task<string> PreviewChanges(
+            string commands,
+            [System.ComponentModel.Description("Plan, elevation, section or 3D view to export; default the active view.")] long? view_id = null,
+            int pixel_size = 1024,
+            [System.ComponentModel.Description("'changes' (default) crops both images to the changed elements for the export only; 'view' keeps the view's own crop.")] string frame = "changes",
+            bool include_image = true)
+        {
+            var blocked = ServerState.BlockIfReadOnly("preview_changes");
+            if (blocked != null) return blocked;
+
+            _ = include_image; // Applied server-side by RuntimeToolFilter.AttachCaptureImage; not forwarded to the plugin.
+            return await ToolGateway.CallWithParamsAsync("preview_changes", () =>
+            {
+                var parsed = JArray.Parse(commands, new JsonLoadSettings
+                {
+                    DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error
+                });
+                var error = PreviewRules.CommandError(parsed);
+                if (error != null) throw new System.ArgumentException(error);
+                return new { commands = parsed, view_id, pixel_size, frame };
+            });
+        }
 
         [McpServerTool(Name = "revit_rotate_elements", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Rotate existing elements about a vertical axis; restore with Revit Undo. angle_degrees is positive counterclockwise when viewed from above. There is no default pivot; pass exactly one of: " +
             "(1) pivot_x_mm and pivot_y_mm (pivot_z_mm is optional and does not change a vertical-axis turn): one pivot for the whole selection, which turns together like Revit Rotate with a placed center. The pivot is in model coordinates (mm from the internal origin, the frame of location_mm), not Project Base Point or Survey Point coordinates. " +
