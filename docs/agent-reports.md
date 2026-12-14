@@ -327,6 +327,32 @@ Copy shows a green confirmation (or failure) at its button for 1.5 seconds. Brie
 opacity effects and wheel easing honor Windows client-area animation preferences;
 reduced motion scrolls immediately and does not animate layout heights.
 
+## Sharing a report
+
+**Share** (in the report's actions) saves the report as a `.bwreport` file to send to
+someone else. The dialog asks for **From** (up to 80 characters; the window remembers
+it as `reportsShareFrom` in `rvtmcp.config.json`), an optional note (up to 500
+characters) and, when the report has recorded changes, whether to include them. The
+file keeps the summary, body, links, element identities (`id`, `unique_id`,
+category, name) and model titles. It leaves out session tokens, model keys, call IDs
+and History; summary, body, From and note pass through secret masking again.
+
+**Import** (beside the list filter), or dropping files on the window, adds `.bwreport`
+files: at most 20 at a time and 2 MiB each. A file from another bimwright product, a
+newer format, or one that fails the report limits is refused with a status message and
+changes nothing. Imported reports are kept under `reports\imported\` (at most 200; the
+oldest goes first). Importing the same report again replaces it. An imported report
+shows **Shared**, the sender and note, and the Revit year it was made in; it has no
+History, and the agent's report tools (`revit_show_report`, `revit_get_report_history`)
+never read it.
+
+Links of an imported report open elements by `unique_id`. When the open model has
+another name, or elements are missing, the window offers **Copy prompt for agent**. The
+prompt names the bundled `revit-rebind-shared-report` skill (prompt
+`revit_rebind_shared_report`, workflow `rebind_shared_report`) and the imported file. The
+skill reads the file as data, finds the elements with read tools only, shows the matches
+for confirmation and saves a new report with `revit_report_task_result`. It never
+changes the model.
 ## Storage and privacy
 
 - **Location:** `%LOCALAPPDATA%\Bimwright\rvt-mcp\reports\`, one JSON file per
@@ -347,4 +373,5 @@ reduced motion scrolls immediately and does not animate layout heights.
 - navigation across Revit processes;
 - opening a closed model or switching to a document that is not active;
 - comparing the agent's text with the recorded changes;
-- search, export and replies from the user to the agent.
+- search and replies from the user to the agent;
+- re-linking an imported report without an agent.

@@ -12,8 +12,6 @@ using RvtMcp.Plugin.Reports.Model;
 namespace RvtMcp.Plugin.Reports.Storage
 {
     /// <summary>Why a .bwreport file was not exported or imported.</summary>
-    public enum ReportShareError { None, TooLarge, InvalidFormat, WrongProduct, NewerVersion, Invalid, ReadFailed }
-
     public sealed class ReportExportResult
     {
         public byte[] Bytes { get; set; }

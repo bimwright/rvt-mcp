@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using RvtMcp.Plugin.Localization;
 using RvtMcp.Plugin.Reports.Model;
 
 namespace RvtMcp.Plugin.Reports.Presentation
@@ -26,6 +27,26 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public string TimeText => ReportPresentationText.Time(Report.CreatedUtc, _now());
         public string TaskId => Report.TaskId;
         public string ModelName => ReportPresentationText.ModelName(Report);
+        /// <summary>Imported from a .bwreport file (RC-UI-03): no History on this machine, links match by model name.</summary>
+        public bool IsImported => Report.Share != null;
+        public string SharedBy => Report.Share?.SharedBy;
+        public string SharedNote => Report.Share?.SharedNote;
+        public string CreatedOnText => IsImported && Report.Source?.HostYear is int year
+            ? L.T("reports.shared.createdOn", ("year", year)) : null;
+
+        /// <summary>
+        /// RC-AGT-01: for an imported report whose documents all have another name than the open model, the banner
+        /// text that hands the re-link to the agent; null otherwise (local report, no open model, or a name matches).
+        /// </summary>
+        public string RebindBannerText(ActiveDocumentIdentity active)
+        {
+            if (!IsImported || active == null) return null;
+            var documents = (Report.Documents ?? new List<ReportDocument>()).Where(d => d != null).ToList();
+            if (documents.Count == 0 || documents.Any(d => ReportDocumentMatch.Matches(d, active))) return null;
+            var reportName = documents.Select(d => ReportMatchName.Normalize(d.MatchName ?? d.Title)).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? "";
+            var activeName = ReportMatchName.Normalize(active.MatchName ?? active.Title) ?? "";
+            return L.T("reports.agent.banner", ("report", reportName), ("active", activeName));
+        }
         public MarkdownParseResult Body { get; }
         public IReadOnlyList<ReportLinkViewModel> Links { get; }
         public ChangeSectionViewModel Changes { get; }

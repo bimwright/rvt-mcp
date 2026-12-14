@@ -20,5 +20,28 @@ namespace RvtMcp.Plugin.Reports.Presentation
         TimeZoneInfo LocalTimeZone { get; }
         ReportHostStatus HostStatus { get; }
         event EventHandler HostStatusChanged;
+
+        /// <summary>Reads, checks and saves one .bwreport file into reports\imported. Runs off the UI thread (RC-UI-04).</summary>
+        ReportImportOutcome ImportReport(string path);
+        /// <summary>Writes <paramref name="report"/> to <paramref name="path"/> as a .bwreport file. Runs off the UI thread (RC-UI-04).</summary>
+        ReportShareError ExportReport(AgentReport report, string sharedBy, string note, bool includeChanges, string path);
+        /// <summary>The file name the Share dialog proposes for <paramref name="report"/>.</summary>
+        string ShareFileName(AgentReport report);
+        /// <summary>Full path of an imported report's file, or null when it is not in reports\imported.</summary>
+        string ImportedReportPath(string reportId);
+        /// <summary>The "From" name last used in the Share dialog; empty when none.</summary>
+        string SharedBy { get; }
+        /// <summary>Remembers the "From" name for the next Share. Runs off the UI thread.</summary>
+        void RememberSharedBy(string name);
+    }
+
+    /// <summary>What happened to one imported file.</summary>
+    public sealed class ReportImportOutcome
+    {
+        public string ReportId { get; set; }
+        public bool Replaced { get; set; }
+        public ReportShareError Error { get; set; }
+        /// <summary>The other product's host when <see cref="Error"/> is <see cref="ReportShareError.WrongProduct"/>.</summary>
+        public string SourceHost { get; set; }
     }
 }

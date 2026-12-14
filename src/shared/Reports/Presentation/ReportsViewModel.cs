@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using RvtMcp.Plugin.Localization;
@@ -36,7 +37,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private DisplayMode _mode;
         private ReportListItemViewModel _selectedReport;
         private ReportDetailViewModel _selectedDetail;
-        private bool _deleteConfirmation, _compactChangesExpanded, _navigationPending;
+        private bool _deleteConfirmation, _compactChangesExpanded, _navigationPending, _statusOffersAgentPrompt, _revealKeepsStatus;
         private int _zoomPercent = ReportsZoomScale.Default;
         private string _activePreviewReportId;
         private string _statusText = "";
@@ -54,6 +55,9 @@ namespace RvtMcp.Plugin.Reports.Presentation
             Reports = new ObservableCollection<ReportListItemViewModel>();
             DeleteCommand = new RelayCommand(Delete, () => !_disposed && SelectedReport != null);
             QuickPreviewCommand = new RelayCommand(ToggleQuickPreview, () => CanQuickPreview);
+            ShareCommand = new RelayCommand(() => ShareRequested?.Invoke(this, EventArgs.Empty), () => !_disposed && SelectedReport != null);
+            CopyAgentPromptCommand = new RelayCommand(CopyAgentPrompt, () => !_disposed && SelectedReport?.Report.Share != null);
+            ImportCommand = new RelayCommand(() => ImportRequested?.Invoke(this, EventArgs.Empty), () => !_disposed);
             runtime.ReportsChanged += OnReportsChanged;
             runtime.ActiveDocumentChanged += OnActiveDocumentChanged;
             runtime.HostStatusChanged += OnHostStatusChanged;
@@ -68,6 +72,29 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public event EventHandler RevealRequested;
         public RelayCommand DeleteCommand { get; }
         public RelayCommand QuickPreviewCommand { get; }
+        /// <summary>Opens the Share dialog for the selected report (the window owns the dialog).</summary>
+        public RelayCommand ShareCommand { get; }
+        public event EventHandler ShareRequested;
+        /// <summary>Opens the file picker for Import (the window owns the dialog); always available (RC-UI-02).</summary>
+        public RelayCommand ImportCommand { get; }
+        public event EventHandler ImportRequested;
+        /// <summary>Copies the re-link prompt for the selected imported report (RC-AGT-01).</summary>
+        public RelayCommand CopyAgentPromptCommand { get; }
+        /// <summary>The bundled skill the copied prompt names (RC-AGT-02).</summary>
+        public const string RebindSkillName = "revit-rebind-shared-report";
+        /// <summary>Files read from one Import or drop; the rest are counted as skipped (RC-UI-02).</summary>
+        public const int MaxImportFiles = 20;
+        /// <summary>The import started last, or a completed task (tests await it).</summary>
+        internal Task PendingImport { get; private set; } = Task.CompletedTask;
+        /// <summary>The export started last, or a completed task (tests await it).</summary>
+        internal Task PendingExport { get; private set; } = Task.CompletedTask;
+        /// <summary>The "From" name the Share dialog starts with.</summary>
+        public string SharedBy => _runtime.SharedBy ?? "";
+        public string ShareFileName => _runtime.ShareFileName(SelectedReport?.Report);
+        /// <summary>Banner for an imported report that matches no open model by name; null when there is nothing to say.</summary>
+        public string RebindBannerText => _selectedDetail?.RebindBannerText(_runtime.ActiveDocument);
+        /// <summary>The status line offers the Copy prompt button (an imported report's elements were not found).</summary>
+        public bool StatusOffersAgentPrompt => _statusOffersAgentPrompt;
         /// <summary>The background delete started by the last confirmed Delete, if any (tests await it).</summary>
         internal Task PendingDelete { get; private set; } = Task.CompletedTask;
         /// <summary>The refresh running now, or a completed task (tests await it).</summary>
@@ -197,7 +224,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
                             {
                                 if (report == null) continue;
                                 if (report.ReportId != null && previous.TryGetValue(report.ReportId, out var kept)
-                                    && string.Equals(kept.Report.UpdatedUtc, report.UpdatedUtc, StringComparison.Ordinal))
+                                    && string.Equals(kept.Report.UpdatedUtc, report.UpdatedUtc, StringComparison.Ordinal)
+                                    && string.Equals(kept.Report.Share?.ImportedUtc, report.Share?.ImportedUtc, StringComparison.Ordinal))
                                 {
                                     previous.Remove(report.ReportId);
                                     _all.Add(kept);
@@ -272,6 +300,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 _activeDirty = false;
                 foreach (var item in _all) item.UpdateActiveDocument();
                 _selectedDetail?.UpdateActiveDocument();
+                OnPropertyChanged(nameof(RebindBannerText));
                 RaiseQuickPreviewStateChanged();
             }
             _ = RefreshAsync();
@@ -368,6 +397,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
             if (selected == null && Mode == DisplayMode.Wide && Reports.Count > 0) selected = Reports[0];
             var retainedSelection = selected != null && ReferenceEquals(_selectedReport, selected);
             SetSelection(selected);
+            if (reveal) _revealKeepsStatus = false;
             if (retainedSelection) OnPropertyChanged(nameof(SelectedReport));
             OnPropertyChanged(nameof(EmptyText));
             return reveal;
@@ -395,13 +425,17 @@ namespace RvtMcp.Plugin.Reports.Presentation
             }
             OnPropertyChanged(nameof(SelectedReport));
             OnPropertyChanged(nameof(SelectedDetail));
+            OnPropertyChanged(nameof(RebindBannerText));
             if (changedId)
             {
                 CancelDelete();
                 CompactChangesExpanded = false;
-                SetStatus("", ReportStatusTone.Neutral);
+                // An import keeps its summary while it opens the imported report.
+                if (!_revealKeepsStatus) SetStatus("", ReportStatusTone.Neutral);
             }
             DeleteCommand.RaiseCanExecuteChanged();
+            ShareCommand.RaiseCanExecuteChanged();
+            CopyAgentPromptCommand.RaiseCanExecuteChanged();
             RaiseQuickPreviewStateChanged();
         }
 
@@ -441,6 +475,98 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 RebuildVisible();
                 SetStatus(L.T("reports.status.deleted"), ReportStatusTone.Success);
             }).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Imports up to <see cref="MaxImportFiles"/> .bwreport files off the UI thread, reports a summary on the status
+        /// line and opens the last imported report, switching the filter to All when it belongs to another model (RC-UI-02).
+        /// </summary>
+        public Task ImportAsync(IReadOnlyList<string> paths)
+        {
+            var files = (paths ?? new string[0]).Where(p => !string.IsNullOrEmpty(p)).ToList();
+            if (_disposed || files.Count == 0) return Task.CompletedTask;
+            var extra = Math.Max(0, files.Count - MaxImportFiles);
+            files = files.Take(MaxImportFiles).ToList();
+            PendingImport = ImportCoreAsync(files, extra);
+            return PendingImport;
+        }
+
+        private async Task ImportCoreAsync(List<string> files, int extra)
+        {
+            var outcomes = await Task.Run(() => files.Select(ImportOne).ToList()).ConfigureAwait(false);
+            await PostAsync(() =>
+            {
+                if (_disposed) return;
+                var done = outcomes.Where(o => o.Error == ReportShareError.None && !string.IsNullOrEmpty(o.ReportId)).ToList();
+                var skipped = outcomes.Count - done.Count + extra;
+                if (outcomes.Count == 1 && extra == 0)
+                {
+                    if (done.Count == 1) SetStatus(L.T(done[0].Replaced ? "reports.status.importUpdated" : "reports.status.imported"), ReportStatusTone.Success);
+                    else SetStatus(ImportErrorText(outcomes[0]), ReportStatusTone.Error);
+                }
+                else SetStatus(L.T("reports.status.importedMany", ("imported", done.Count), ("skipped", skipped)),
+                    done.Count == 0 ? ReportStatusTone.Error : skipped > 0 ? ReportStatusTone.Warning : ReportStatusTone.Success);
+                if (done.Count == 0) return;
+                _pendingReportId = done[done.Count - 1].ReportId;
+                _revealKeepsStatus = true;
+                _ = RefreshAsync();
+            }).ConfigureAwait(false);
+        }
+
+        private ReportImportOutcome ImportOne(string path)
+        {
+            try { return _runtime.ImportReport(path) ?? new ReportImportOutcome { Error = ReportShareError.ReadFailed }; }
+            catch (Exception) { return new ReportImportOutcome { Error = ReportShareError.ReadFailed }; }
+        }
+
+        /// <summary>A refused file says why; none of these hand anything to the agent (RC-AGT-01).</summary>
+        internal static string ImportErrorText(ReportImportOutcome outcome)
+        {
+            switch (outcome?.Error)
+            {
+                case ReportShareError.TooLarge: return L.T("reports.import.error.tooLarge");
+                case ReportShareError.InvalidFormat: return L.T("reports.import.error.invalidFormat");
+                case ReportShareError.WrongProduct: return L.T("reports.import.error.wrongProduct", ("host", outcome.SourceHost ?? ""));
+                case ReportShareError.NewerVersion: return L.T("reports.import.error.newerVersion");
+                case ReportShareError.Invalid: return L.T("reports.import.error.invalid");
+                case ReportShareError.WriteFailed: return L.T("reports.import.error.writeFailed");
+                default: return L.T("reports.import.error.readFailed");
+            }
+        }
+
+        /// <summary>Writes the selected report to <paramref name="path"/> off the UI thread and remembers the "From" name (RC-UI-01, RC-UI-04).</summary>
+        public Task ExportAsync(string path, string sharedBy, string note, bool includeChanges)
+        {
+            var report = SelectedReport?.Report;
+            if (_disposed || report == null || string.IsNullOrEmpty(path)) return Task.CompletedTask;
+            PendingExport = ExportCoreAsync(report, path, sharedBy, note, includeChanges);
+            return PendingExport;
+        }
+
+        private async Task ExportCoreAsync(AgentReport report, string path, string sharedBy, string note, bool includeChanges)
+        {
+            var error = await Task.Run(() =>
+            {
+                try { _runtime.RememberSharedBy(sharedBy); } catch (Exception) { } // A config write failure does not stop the export.
+                try { return _runtime.ExportReport(report, sharedBy, note, includeChanges, path); }
+                catch (Exception) { return ReportShareError.WriteFailed; }
+            }).ConfigureAwait(false);
+            await PostAsync(() =>
+            {
+                if (_disposed) return;
+                if (error == ReportShareError.None) SetStatus(L.T("reports.status.exported", ("file", Path.GetFileName(path))), ReportStatusTone.Success);
+                else SetStatus(L.T("reports.status.exportFailed"), ReportStatusTone.Error);
+            }).ConfigureAwait(false);
+        }
+
+        /// <summary>Copies the prompt with the skill name and the imported file's full path; neither is translated (RC-AGT-01).</summary>
+        private void CopyAgentPrompt()
+        {
+            var report = SelectedReport?.Report;
+            var path = report?.Share == null ? null : _runtime.ImportedReportPath(report.ReportId);
+            if (path == null) { SetStatus(L.T("reports.agent.copyFailed"), ReportStatusTone.Error); return; }
+            var copied = _runtime.CopyText(L.T("reports.agent.prompt", ("skill", RebindSkillName), ("path", path)));
+            SetStatus(L.T(copied ? "reports.agent.promptCopied" : "reports.agent.copyFailed"), copied ? ReportStatusTone.Success : ReportStatusTone.Error);
         }
 
         internal void CancelDeleteConfirmation() => CancelDelete();
@@ -553,6 +679,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 if (!_windowVisible) { _activeDirty = true; return; }
                 foreach (var item in _all) item.UpdateActiveDocument();
                 _selectedDetail?.UpdateActiveDocument();
+                OnPropertyChanged(nameof(RebindBannerText));
                 RebuildVisible();
                 RaiseQuickPreviewStateChanged();
             });
@@ -578,27 +705,30 @@ namespace RvtMcp.Plugin.Reports.Presentation
                     return;
                 }
                 _navigationPending = false;
+                // An imported report's missing elements may only need re-linking to renamed or rebuilt ones (RC-AGT-01).
+                var offerPrompt = SelectedReport?.Report.Share != null;
                 switch (result.Outcome)
                 {
                     case ReportNavigationOutcome.Selected:
                         if (result.MissingCount > 0)
                             SetStatus(L.T("reports.navigation.selectedSome", ("selected", result.SelectedCount), ("missing", result.MissingCount),
-                                ("total", result.SelectedCount + result.MissingCount), ("view", result.ViewName ?? "")), ReportStatusTone.Warning);
+                                ("total", result.SelectedCount + result.MissingCount), ("view", result.ViewName ?? "")), ReportStatusTone.Warning, offerPrompt);
                         else SetStatus(L.T("reports.navigation.selected", ("selected", result.SelectedCount), ("view", result.ViewName ?? "")), ReportStatusTone.Success);
                         break;
                     case ReportNavigationOutcome.ViewActivated:
                         SetStatus(L.T("reports.navigation.viewActivated", ("view", result.ViewName ?? "")), ReportStatusTone.Success); break;
-                    case ReportNavigationOutcome.ElementsGone: SetStatus(L.T("reports.navigation.elementsGone"), ReportStatusTone.Warning); break;
+                    case ReportNavigationOutcome.ElementsGone: SetStatus(L.T("reports.navigation.elementsGone"), ReportStatusTone.Warning, offerPrompt); break;
                     case ReportNavigationOutcome.NoGraphics: SetStatus(L.T("reports.navigation.noGraphics"), ReportStatusTone.Warning); break;
                     case ReportNavigationOutcome.NoViewFound: SetStatus(L.T("reports.navigation.noViewFound"), ReportStatusTone.Warning); break;
                     case ReportNavigationOutcome.Failed: SetStatus(L.T("reports.navigation.failed"), ReportStatusTone.Error); break;
                 }
             });
         }
-        private void SetStatus(string text, ReportStatusTone tone)
+        private void SetStatus(string text, ReportStatusTone tone, bool offersAgentPrompt = false)
         {
             SetProperty(ref _statusText, text, nameof(StatusText));
             SetProperty(ref _statusTone, tone, nameof(StatusTone));
+            SetProperty(ref _statusOffersAgentPrompt, offersAgentPrompt, nameof(StatusOffersAgentPrompt));
             _statusSequence++;
             OnPropertyChanged(nameof(StatusSequence));
         }
@@ -624,6 +754,9 @@ namespace RvtMcp.Plugin.Reports.Presentation
             _navigation.QuickPreviewChanged -= OnQuickPreviewChanged;
             DeleteCommand.RaiseCanExecuteChanged();
             QuickPreviewCommand.RaiseCanExecuteChanged();
+            ShareCommand.RaiseCanExecuteChanged();
+            CopyAgentPromptCommand.RaiseCanExecuteChanged();
+            ImportCommand.RaiseCanExecuteChanged();
         }
     }
 }

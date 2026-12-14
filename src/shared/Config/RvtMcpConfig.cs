@@ -230,6 +230,10 @@ namespace RvtMcp.Plugin
         [JsonProperty("reportsWindow")]
         public JToken ReportsWindow { get; set; }
 
+        /// <summary>The "From" name the Reports window's Share dialog last exported with; empty means none.</summary>
+        [JsonProperty("reportsShareFrom")]
+        public string ReportsShareFrom { get; set; }
+
         /// <summary>Idle duration for the single activity toast. Settings accepts 10, 20, 30, or 60 seconds.</summary>
         [JsonProperty("toastIdleSeconds")]
         public int? ToastIdleSeconds { get; set; }
@@ -1215,6 +1219,16 @@ namespace RvtMcp.Plugin
                 box["textScale"] = state.TextScale;
                 box["zoomPercent"] = state.ZoomPercent;
                 root["reportsWindow"] = box;
+            }, out error);
+        }
+
+        /// <summary>Persist only <c>reportsShareFrom</c>; a blank name removes the key.</summary>
+        public static bool TrySaveReportsShareFrom(string name, out string error, string configFilePath = null)
+        {
+            return TryUpdateConfig(configFilePath, root =>
+            {
+                if (string.IsNullOrWhiteSpace(name)) root.Remove("reportsShareFrom");
+                else root["reportsShareFrom"] = name.Trim();
             }, out error);
         }
 

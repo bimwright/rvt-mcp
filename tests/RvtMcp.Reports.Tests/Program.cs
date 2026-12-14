@@ -76,6 +76,7 @@ internal static class Program
             Check("32 Status auto-fade", ReportThemeChecks.StatusAutoFade),
             Check("33 Optical Glass Light & Dark themes", ReportThemeChecks.OpticalGlassThemes),
             Check("34 Delete confirm 5s auto-cancel", ReportThemeChecks.DeleteConfirmAutoCancel),
+            Check("35 Share, import and agent hand-off", ReportShareChecks.Share),
         };
         if (number != null)
         {
