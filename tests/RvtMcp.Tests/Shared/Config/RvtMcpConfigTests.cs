@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using Newtonsoft.Json;
 using RvtMcp.Plugin;
 using Xunit;
@@ -599,6 +601,73 @@ namespace RvtMcp.Tests
             finally
             {
                 if (File.Exists(path)) File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void TrySaveEnableToast_retries_when_destination_is_briefly_held_open_for_read()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "rvtmcp-config-retry-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "rvtmcp.config.json");
+            try
+            {
+                Assert.True(RvtMcpConfig.TrySaveEnableToast(false, out _, path));
+                using (var opened = new ManualResetEventSlim())
+                {
+                    var holder = new Thread(() =>
+                    {
+                        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            opened.Set();
+                            Thread.Sleep(30);
+                        }
+                    }) { IsBackground = true };
+                    holder.Start();
+                    try
+                    {
+                        Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+                        var ok = RvtMcpConfig.TrySaveEnableToast(true, out var error, path);
+                        Assert.True(ok, error);
+                    }
+                    finally { holder.Join(TimeSpan.FromSeconds(5)); }
+                }
+
+                var reloaded = RvtMcpConfig.LoadFromJsonFile(path);
+                Assert.NotNull(reloaded);
+                Assert.True(reloaded.EnableToast);
+                Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+        }
+
+        [Fact]
+        public void TrySaveEnableToast_returns_false_and_cleans_temp_file_when_destination_stays_locked()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "rvtmcp-config-locked-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "rvtmcp.config.json");
+            try
+            {
+                Assert.True(RvtMcpConfig.TrySaveEnableToast(false, out _, path));
+                var original = File.ReadAllText(path);
+
+                bool ok;
+                string error;
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    ok = RvtMcpConfig.TrySaveEnableToast(true, out error, path);
+
+                Assert.False(ok);
+                Assert.False(string.IsNullOrWhiteSpace(error));
+                Assert.Equal(original, File.ReadAllText(path));
+                Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
             }
         }
     }

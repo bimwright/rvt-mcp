@@ -217,5 +217,46 @@ namespace RvtMcp.Tests.Shared.Documents
             }
             Assert.Equal("first", Assert.Single(CheckpointIndex.Load(IndexPath, "Tower.rvt").Checkpoints).Label);
         }
+
+        [Fact]
+        public void Update_retries_when_destination_is_briefly_held_open_for_read()
+        {
+            ReplaceWith("first");
+            using (var opened = new ManualResetEventSlim())
+            {
+                var holder = new Thread(() =>
+                {
+                    using (new FileStream(IndexPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        opened.Set();
+                        Thread.Sleep(30);
+                    }
+                }) { IsBackground = true };
+                holder.Start();
+                try
+                {
+                    Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+                    ReplaceWith("second");
+                }
+                finally { holder.Join(TimeSpan.FromSeconds(5)); }
+            }
+
+            Assert.Equal("second", Assert.Single(CheckpointIndex.Load(IndexPath, "Tower.rvt").Checkpoints).Label);
+            Assert.Single(Directory.GetFiles(directory));
+        }
+
+        [Fact]
+        public void Update_throws_and_cleans_temp_file_when_destination_stays_locked()
+        {
+            ReplaceWith("first");
+            var original = File.ReadAllText(IndexPath);
+
+            using (new FileStream(IndexPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<IOException>(() => ReplaceWith("second"));
+
+            Assert.Equal(original, File.ReadAllText(IndexPath));
+            Assert.Equal("first", Assert.Single(CheckpointIndex.Load(IndexPath, "Tower.rvt").Checkpoints).Label);
+            Assert.Single(Directory.GetFiles(directory));
+        }
     }
 }

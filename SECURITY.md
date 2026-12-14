@@ -52,7 +52,7 @@ Security updates are provided for the latest stable release series only. Develop
 - Discovery and log locks use per-session `Local\` mutex names, so another Windows session cannot hold or block them.
 
 ### Secret masking
-- `SecretMasker` redacts API keys, Bearer tokens, and passwords in log output.
+- `SecretMasker` redacts API keys, Bearer tokens, passwords, the session `auth_token`/`token`, and `secret`/`access_token`/`refresh_token`/`client_secret` values in log output, reports, toast text, failure records and bake redaction.
 - Patterns: `sk-*`, `Bearer *`, `authorization:`, `api_key=`, `password=`.
 - `ErrorSanitizer` strips Windows/UNC/Unix-home absolute paths from errors sent to the model — filenames preserved.
 

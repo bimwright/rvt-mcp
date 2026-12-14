@@ -10,6 +10,8 @@ spec.loader.exec_module(verifier)
 digest = verifier.digest
 safe_path = verifier.safe_path
 verify_checksum_sidecar = verifier.verify_checksum_sidecar
+verify_manifest_years = verifier.verify_manifest_years
+verify_root_files = verifier.verify_root_files
 
 
 class ServerBuildIdentityTests(unittest.TestCase):
@@ -82,6 +84,76 @@ class ArchivePathTests(unittest.TestCase):
             with self.subTest(name=name):
                 with self.assertRaises(AssertionError):
                     safe_path(name)
+
+
+class RootFilesTests(unittest.TestCase):
+    def setUp(self):
+        self.complete = [
+            'install.ps1',
+            'install-contract.ps1',
+            'uninstall.ps1',
+            'uninstall-all.ps1',
+            'AGENTS.md',
+            'manifest.json',
+            'server/rvt-mcp.exe',
+            'plugins/RvtMcp.Plugin.R25.zip',
+        ]
+
+    def test_complete_root_files_accepts(self):
+        verify_root_files(self.complete)
+
+    def test_missing_required_root_file_rejects(self):
+        for required in ('install.ps1', 'install-contract.ps1', 'uninstall.ps1',
+                         'uninstall-all.ps1', 'AGENTS.md', 'manifest.json'):
+            with self.subTest(missing=required):
+                entries = [name for name in self.complete if name != required]
+                with self.assertRaisesRegex(AssertionError, required.replace('.', r'\.')):
+                    verify_root_files(entries)
+
+    def test_nested_copy_does_not_satisfy_root_requirement(self):
+        entries = [
+            'scripts/install-contract.ps1' if name == 'install-contract.ps1' else name
+            for name in self.complete
+        ]
+        with self.assertRaisesRegex(AssertionError, r'install-contract\.ps1'):
+            verify_root_files(entries)
+
+
+class ManifestYearsTests(unittest.TestCase):
+    def _manifest(self):
+        years = list(range(2022, 2028))
+        return {
+            'packedYears': list(years),
+            'supportedYears': list(years),
+            'plugins': [{'year': y} for y in years],
+        }
+
+    def test_valid_packed_and_supported_years_accepts(self):
+        verify_manifest_years(self._manifest())
+
+    def test_missing_packed_or_supported_years_rejects(self):
+        for key in ('packedYears', 'supportedYears'):
+            with self.subTest(missing=key):
+                manifest = self._manifest()
+                del manifest[key]
+                with self.assertRaisesRegex(AssertionError, key):
+                    verify_manifest_years(manifest)
+
+    def test_incomplete_packed_or_supported_years_rejects(self):
+        for key in ('packedYears', 'supportedYears'):
+            with self.subTest(incomplete=key):
+                manifest = self._manifest()
+                manifest[key] = [2022, 2023, 2024, 2025, 2026]
+                with self.assertRaisesRegex(AssertionError, key):
+                    verify_manifest_years(manifest)
+
+    def test_non_int_or_non_list_years_rejects(self):
+        for bad in (None, '2022-2027', ['2022', 2023, 2024, 2025, 2026, 2027], [True, 2023, 2024, 2025, 2026, 2027]):
+            with self.subTest(bad=bad):
+                manifest = self._manifest()
+                manifest['packedYears'] = bad
+                with self.assertRaisesRegex(AssertionError, 'packedYears'):
+                    verify_manifest_years(manifest)
 
 
 if __name__ == '__main__':

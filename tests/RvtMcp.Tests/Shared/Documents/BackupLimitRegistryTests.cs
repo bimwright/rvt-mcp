@@ -175,5 +175,61 @@ namespace RvtMcp.Tests.Shared.Documents
             Assert.True(registry.Record(Model, "observed", Now, 2026));
             Assert.Equal("observed", registry.Get(Model).EnsuredBy);
         }
+
+        [Fact]
+        public void Record_retries_when_registry_is_briefly_held_open()
+        {
+            var registry = new BackupLimitRegistry(RegistryPath);
+            var secondModel = Path.Combine(directory, "Annex.rvt");
+            Assert.True(registry.Record(Model, "raised", Now, 2026));
+
+            using (var opened = new ManualResetEventSlim())
+            {
+                var holder = new Thread(() =>
+                {
+                    using (new FileStream(RegistryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        opened.Set();
+                        Thread.Sleep(30);
+                    }
+                }) { IsBackground = true };
+                holder.Start();
+                try
+                {
+                    Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+                    Assert.True(registry.Record(secondModel, "observed", Now.AddMinutes(1), 2026));
+                }
+                finally { holder.Join(TimeSpan.FromSeconds(5)); }
+            }
+
+            var reloaded = new BackupLimitRegistry(RegistryPath);
+            var first = reloaded.Get(Model);
+            var second = reloaded.Get(secondModel);
+            Assert.NotNull(first);
+            Assert.Equal("raised", first.EnsuredBy);
+            Assert.NotNull(second);
+            Assert.Equal("observed", second.EnsuredBy);
+            Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+            Assert.Single(Directory.GetFiles(directory));
+        }
+
+        [Fact]
+        public void Record_throws_and_keeps_registry_when_registry_stays_held_open()
+        {
+            var registry = new BackupLimitRegistry(RegistryPath);
+            var secondModel = Path.Combine(directory, "Annex.rvt");
+            Assert.True(registry.Record(Model, "raised", Now, 2026));
+            var original = File.ReadAllBytes(RegistryPath);
+
+            using (new FileStream(RegistryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<IOException>(() => registry.Record(secondModel, "observed", Now.AddMinutes(1), 2026));
+
+            Assert.Equal(original, File.ReadAllBytes(RegistryPath));
+            var reloaded = new BackupLimitRegistry(RegistryPath);
+            Assert.NotNull(reloaded.Get(Model));
+            Assert.Null(reloaded.Get(secondModel));
+            Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+            Assert.Single(Directory.GetFiles(directory));
+        }
     }
 }

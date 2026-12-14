@@ -81,9 +81,11 @@ Check the current version of Revit in this PC and install the BIMwright rvt-mcp 
 2. **Run the installer:** close Revit, open PowerShell in the extracted folder, preview with `-WhatIf`, then install:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf -Client <name>
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Client <name>
 ```
+
+Replace `<name>` with the MCP client(s) to configure (for example `claude,codex`; Claude Desktop uses the `.mcpb` extension); without `-Client` no client config is changed.
 
 3. **Or install from source:** close Revit, clone this repository, and build the solution (auto-deploys per-year add-ins):
 

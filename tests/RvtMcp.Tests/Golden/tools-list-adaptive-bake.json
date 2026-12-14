@@ -738,7 +738,7 @@
     },
     {
       "name": "revit_batch_execute",
-      "description_hash": "sha256:580c595b110aee530249fa4aa03af8d8fc86b485f6130e5b79638ea6e87aa59a",
+      "description_hash": "sha256:f0672499715de9280428e11cf440e5cd9564f416484f4e3b781fa5b0fe762dae",
       "inputSchema": {
         "properties": {
           "commands": {
@@ -1949,7 +1949,7 @@
     },
     {
       "name": "revit_create_mep_fitting",
-      "description_hash": "sha256:f738abbdd6a80090f759b9bd304cdb33f9b7d524335a364bff1e75ccb5ec56cb",
+      "description_hash": "sha256:cc58ccff68821eb1afc96b5c96027b99f25456b31e993822eb526432ee647c5b",
       "inputSchema": {
         "properties": {
           "connectors": {
@@ -1968,7 +1968,7 @@
         "type": "object"
       },
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false

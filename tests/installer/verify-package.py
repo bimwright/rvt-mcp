@@ -32,6 +32,34 @@ def verify_server_build(server_info, manifest):
     assert server_info["version"] == expected, (server_info, expected)
 
 
+REQUIRED_ROOT_FILES = (
+    "install.ps1",
+    "install-contract.ps1",
+    "uninstall.ps1",
+    "uninstall-all.ps1",
+    "AGENTS.md",
+    "manifest.json",
+)
+
+
+def verify_root_files(namelist):
+    entries = {n.replace("\\", "/") for n in namelist if not n.endswith("/")}
+    missing = [name for name in REQUIRED_ROOT_FILES if name not in entries]
+    assert not missing, f"Missing required setup ZIP root file(s): {', '.join(missing)}"
+
+
+def verify_manifest_years(manifest):
+    expected = list(range(2022, 2028))
+    for key in ("packedYears", "supportedYears"):
+        years = manifest.get(key)
+        assert (
+            isinstance(years, list)
+            and all(isinstance(y, int) and not isinstance(y, bool) for y in years)
+            and sorted(years) == expected
+        ), f"manifest.{key} must list {expected}, got {years!r}"
+    assert sorted(p["year"] for p in manifest["plugins"]) == expected
+
+
 def safe_path(name):
     path = PurePosixPath(name.replace("\\", "/"))
     assert not path.is_absolute() and ".." not in path.parts and not PureWindowsPath(name).drive, name
@@ -106,9 +134,10 @@ def main():
         assert archive.testzip() is None, "ZIP CRC check failed"
         for name in archive.namelist():
             safe_path(name)
+        verify_root_files(archive.namelist())
         manifest = json.loads(archive.read("manifest.json").decode("utf-8-sig"))
         assert manifest["version"] == args.version, manifest["version"]
-        assert sorted(p["year"] for p in manifest["plugins"]) == list(range(2022, 2028))
+        verify_manifest_years(manifest)
         for item in manifest["files"]:
             data = archive.read(item["path"])
             assert len(data) == item["bytes"] and digest(data) == item["sha256"].upper(), item["path"]

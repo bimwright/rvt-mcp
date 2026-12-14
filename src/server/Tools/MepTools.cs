@@ -52,7 +52,7 @@ namespace RvtMcp.Server
         public static async Task<string> ConnectMepElements(long elementId1, long elementId2, long? connectorIndex1 = null, long? connectorIndex2 = null)
             => await ToolGateway.CallAsync("connect_mep_elements", new { element_id_1 = elementId1, element_id_2 = elementId2, connector_index_1 = connectorIndex1, connector_index_2 = connectorIndex2 });
 
-        [McpServerTool(Name = "revit_create_mep_fitting", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Insert an MEP fitting at connectors of existing MEP elements. fittingKind: elbow|tee|union|cross|transition. connectors is a JSON array of {element_id, connector_index} where connector_index is the connector_id from get_mep_element_connectors: elbow/union/transition need 2, tee 3, cross 4. Call revit_survey_change_impact first and read back the result.")]
+        [McpServerTool(Name = "revit_create_mep_fitting", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Insert an MEP fitting at connectors of existing MEP elements. fittingKind: elbow|tee|union|cross|transition. connectors is a JSON array of {element_id, connector_index} where connector_index is the connector_id from get_mep_element_connectors: elbow/union/transition need 2, tee 3, cross 4. Connects those elements to the fitting and may trim or extend them; restore them with Revit Undo. Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> CreateMepFitting(string fittingKind, string connectors)
             => await ToolGateway.CallWithParamsAsync("create_mep_fitting", () =>
             {

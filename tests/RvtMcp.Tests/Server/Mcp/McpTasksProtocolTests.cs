@@ -158,6 +158,67 @@ public sealed class McpTasksProtocolTests : IDisposable
         }, protocolVersion: "2026-07-28");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    // Q1/A2: revit_batch_execute is not a task tool. With task opt-in it still answers synchronously,
+    // and a failed command makes that answer an MCP error that keeps every command's result.
+    public async Task Batch_execute_with_task_opt_in_answers_synchronously_and_a_failed_command_is_an_error(bool commandFails)
+    {
+        var config = new RvtMcpConfig { Toolsets = new List<string> { "create", "meta" }, EnableChangeHistory = false };
+        ServerState.Config = config;
+        var sent = 0;
+        ToolGateway.SendOverride = (cmd, _, _) =>
+        {
+            Interlocked.Increment(ref sent);
+            return Task.FromResult(new JObject
+            {
+                ["results"] = new JArray(
+                    new JObject { ["index"] = 0, ["ok"] = true, ["data"] = new JObject { ["elementId"] = 1000 } },
+                    commandFails
+                        ? new JObject { ["index"] = 1, ["ok"] = false, ["error"] = "Level elevation is taken." }
+                        : new JObject { ["index"] = 1, ["ok"] = true, ["data"] = new JObject { ["elementId"] = 1001 } }),
+                ["rolledBack"] = commandFails
+            });
+        };
+        var store = new OperationBackedTaskStore(
+            pollIntervalMs: 25,
+            ledgerFactory: () => new FailureLedgerStore(_ledger.DatabasePath, readOnly: true));
+        var commands = "[{\"command\":\"create_level\",\"params\":{\"elevation\":3000}},"
+            + "{\"command\":\"create_level\",\"params\":{\"elevation\":3000}}]";
+
+        await WithPipeHostAsync(config, store, async client =>
+        {
+            var raw = await client.CallToolAsTaskAsync(
+                new CallToolRequestParams
+                {
+                    Name = "revit_batch_execute",
+                    Arguments = new Dictionary<string, JsonElement>
+                    {
+                        ["commands"] = System.Text.Json.JsonSerializer.SerializeToElement(commands)
+                    }
+                },
+                CancellationToken.None);
+
+            Assert.False(raw.IsTask);
+            var text = ((TextContentBlock)raw.Result.Content[0]).Text;
+            Assert.Equal(commandFails, raw.Result.IsError == true);
+            var result = JObject.Parse(text);
+            Assert.Equal(2, ((JArray)result["results"]).Count);
+            if (commandFails)
+            {
+                Assert.False(result.Value<bool>("success"));
+                Assert.StartsWith("BATCH_ROLLED_BACK: command index 1 ('create_level') failed", result.Value<string>("error"));
+                Assert.Equal("Level elevation is taken.", result["results"][1].Value<string>("error"));
+            }
+            else
+            {
+                Assert.Null(result["success"]);
+            }
+        }, protocolVersion: "2026-07-28");
+        Assert.Equal(1, sent);
+    }
+
     [Fact]
     // TASK-TIMING: server/discover advertises Tasks capability, and default store sets ttlMs >= 3,600,000 (1h)
     // and pollIntervalMs = 10,000 (10-30s guidance).
