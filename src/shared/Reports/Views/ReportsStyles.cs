@@ -190,9 +190,6 @@ namespace RvtMcp.Plugin.Reports.Views
             };
         }
 
-        /// <summary>Legacy copy button factory retained for compatibility.</summary>
-        public static Button CopyButton(ReportsViewModel viewModel) => new ReportCopyButton(viewModel);
-
         /// <summary>Quick Preview toggle next to Delete: isolates/restores changed elements in the active Revit view.</summary>
         public static ToggleButton QuickPreviewButton(ReportsViewModel viewModel, ReportsPalette palette = null) =>
             new ReportQuickPreviewButton(viewModel, palette ?? ReportsPalette.Light);

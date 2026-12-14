@@ -61,10 +61,11 @@ namespace RvtMcp.Plugin.Reports.Revit
         public Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset)
             => new History.ReportHistoryLookup().Read(reportId, callOffset, elementOffset, 1, 10);
 
-        public void Post(Action action)
+        public bool Post(Action action)
         {
-            if (action == null || _dispatcher.HasShutdownStarted) return;
+            if (action == null || _dispatcher.HasShutdownStarted) return false;
             _dispatcher.BeginInvoke(action);
+            return true;
         }
 
         public bool CopyText(string text)

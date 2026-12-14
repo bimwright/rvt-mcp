@@ -52,7 +52,7 @@ internal static class Program
             Check("7 Actual changes", ContentChecks.Changes),
             Check("8 Reload", ContentChecks.Reload),
             Check("9 ShowReport", ContentChecks.ShowReport),
-            Check("10 Delete and copy", ContentChecks.DeleteAndCopy),
+            Check("10 Delete", ContentChecks.Delete),
             Check("11 Status tones", ReportsChecks.StatusTones),
             Check("12 Empty", ReportsChecks.Empty),
             Check("13 Language", ReportsChecks.Language),

@@ -897,6 +897,7 @@ namespace RvtMcp.Plugin.Reports.Views
             {
                 _captionHovered = false;
                 SyncHostTitle();
+                _vm.SetWindowVisible(false);
             }
             if (_disposed || !IsVisible) return;
             if (_placed && WindowState == WindowState.Normal)
@@ -906,7 +907,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 var current = CurrentBounds();
                 Place(mode, current, current == null ? (ToastBounds?)null : Rect(current));
             }
-            _ = _vm.RefreshAsync();
+            _vm.SetWindowVisible(true);
         }
 
         private void OnActivated(object sender, EventArgs e) { if (!_disposed) _vm.RefreshDates(); }

@@ -25,7 +25,9 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private readonly INavigationService _navigation;
         private readonly object _gate = new object();
         private readonly List<ReportListItemViewModel> _all = new List<ReportListItemViewModel>();
+        private readonly HashSet<TaskCompletionSource<bool>> _pendingPosts = new HashSet<TaskCompletionSource<bool>>();
         private bool _loading, _pending, _rebuildingVisible;
+        private bool _windowVisible = true, _activeDirty;
         private volatile bool _disposed;
         private long _generation;
         private Task _refreshTask;
@@ -51,7 +53,6 @@ namespace RvtMcp.Plugin.Reports.Presentation
             _mode = initialMode;
             Reports = new ObservableCollection<ReportListItemViewModel>();
             DeleteCommand = new RelayCommand(Delete, () => !_disposed && SelectedReport != null);
-            CopyCommand = new RelayCommand(Copy, () => !_disposed && SelectedDetail != null);
             QuickPreviewCommand = new RelayCommand(ToggleQuickPreview, () => CanQuickPreview);
             runtime.ReportsChanged += OnReportsChanged;
             runtime.ActiveDocumentChanged += OnActiveDocumentChanged;
@@ -66,10 +67,11 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public event EventHandler<ReportListUpdateEventArgs> ListUpdated;
         public event EventHandler RevealRequested;
         public RelayCommand DeleteCommand { get; }
-        public RelayCommand CopyCommand { get; }
         public RelayCommand QuickPreviewCommand { get; }
-        public int CopyAttempt { get; private set; }
-        public bool LastCopySucceeded { get; private set; }
+        /// <summary>The background delete started by the last confirmed Delete, if any (tests await it).</summary>
+        internal Task PendingDelete { get; private set; } = Task.CompletedTask;
+        /// <summary>The refresh running now, or a completed task (tests await it).</summary>
+        internal Task PendingRefresh { get { lock (_gate) return _loading ? _refreshTask : Task.CompletedTask; } }
         public int ZoomPercent
         {
             get => _zoomPercent;
@@ -220,15 +222,59 @@ namespace RvtMcp.Plugin.Reports.Presentation
             }
         }
 
+        /// <summary>
+        /// Runs <paramref name="action"/> on the UI thread. The task also ends (without running the action) when the
+        /// runtime refuses the post or the view model is disposed, so a refresh never waits on a dispatcher that has
+        /// shut down (RC-PRF-06a).
+        /// </summary>
         private Task PostAsync(Action action)
         {
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _runtime.Post(() =>
+            lock (_gate)
             {
-                try { action(); completion.TrySetResult(true); }
-                catch (Exception ex) { completion.TrySetException(ex); }
-            });
+                if (_disposed) return Task.CompletedTask;
+                _pendingPosts.Add(completion);
+            }
+            bool queued;
+            try
+            {
+                queued = _runtime.Post(() =>
+                {
+                    try { action(); completion.TrySetResult(true); }
+                    catch (Exception ex) { completion.TrySetException(ex); }
+                    finally { lock (_gate) _pendingPosts.Remove(completion); }
+                });
+            }
+            catch
+            {
+                lock (_gate) _pendingPosts.Remove(completion);
+                throw;
+            }
+            if (!queued)
+            {
+                lock (_gate) _pendingPosts.Remove(completion);
+                completion.TrySetResult(false);
+            }
             return completion.Task;
+        }
+
+        /// <summary>
+        /// The window tells the view model when it is hidden or shown. While hidden, folder and active-model events
+        /// only mark the list stale; showing the window applies them with one refresh (RC-PRF-02).
+        /// </summary>
+        public void SetWindowVisible(bool visible)
+        {
+            if (_disposed) return;
+            _windowVisible = visible;
+            if (!visible) return;
+            if (_activeDirty)
+            {
+                _activeDirty = false;
+                foreach (var item in _all) item.UpdateActiveDocument();
+                _selectedDetail?.UpdateActiveDocument();
+                RaiseQuickPreviewStateChanged();
+            }
+            _ = RefreshAsync();
         }
 
         public void SelectReport(ReportListItemViewModel report)
@@ -356,7 +402,6 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 SetStatus("", ReportStatusTone.Neutral);
             }
             DeleteCommand.RaiseCanExecuteChanged();
-            CopyCommand.RaiseCanExecuteChanged();
             RaiseQuickPreviewStateChanged();
         }
 
@@ -371,9 +416,23 @@ namespace RvtMcp.Plugin.Reports.Presentation
             }
             var reportId = SelectedReport.ReportId;
             CancelDelete();
-            try
+            PendingDelete = DeleteAsync(reportId);
+        }
+
+        /// <summary>Deletes the file off the UI thread, then updates the list on it (RC-PRF-03).</summary>
+        private async Task DeleteAsync(string reportId)
+        {
+            Exception error = null;
+            try { await Task.Run(() => _runtime.DeleteReport(reportId)).ConfigureAwait(false); }
+            catch (Exception ex) { error = ex; }
+            await PostAsync(() =>
             {
-                _runtime.DeleteReport(reportId);
+                if (_disposed) return;
+                if (error != null)
+                {
+                    SetStatus(L.T("reports.status.deleteFailed"), ReportStatusTone.Error);
+                    return;
+                }
                 lock (_gate)
                 {
                     if (_loading) { _generation++; _pending = true; }
@@ -381,11 +440,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 _all.RemoveAll(r => string.Equals(r.ReportId, reportId, StringComparison.Ordinal));
                 RebuildVisible();
                 SetStatus(L.T("reports.status.deleted"), ReportStatusTone.Success);
-            }
-            catch (Exception)
-            {
-                SetStatus(L.T("reports.status.deleteFailed"), ReportStatusTone.Error);
-            }
+            }).ConfigureAwait(false);
         }
 
         internal void CancelDeleteConfirmation() => CancelDelete();
@@ -396,19 +451,6 @@ namespace RvtMcp.Plugin.Reports.Presentation
             _deleteConfirmation = false;
             OnPropertyChanged(nameof(IsDeleteConfirmationPending));
             OnPropertyChanged(nameof(DeleteLabel));
-        }
-
-        private void Copy()
-        {
-            var plain = SelectedDetail.Body.ToPlainText();
-            var text = SelectedDetail.Summary ?? "";
-            if (!string.IsNullOrEmpty(plain)) text += "\n\n" + plain;
-            var copied = _runtime.CopyText(text);
-            LastCopySucceeded = copied;
-            CopyAttempt++;
-            OnPropertyChanged(nameof(CopyAttempt));
-            SetStatus(copied ? L.T("reports.status.copied") : L.T("reports.status.copyFailed"),
-                copied ? ReportStatusTone.Success : ReportStatusTone.Error);
         }
 
         private void ToggleQuickPreview()
@@ -501,12 +543,14 @@ namespace RvtMcp.Plugin.Reports.Presentation
             QuickPreviewCommand.RaiseCanExecuteChanged();
         }
 
-        private void OnReportsChanged(object sender, EventArgs e) { if (!_disposed) _ = RefreshAsync(); }
+        // A hidden window skips the reload; SetWindowVisible(true) reloads once when it is shown again (RC-PRF-02).
+        private void OnReportsChanged(object sender, EventArgs e) { if (!_disposed && _windowVisible) _ = RefreshAsync(); }
         private void OnActiveDocumentChanged(object sender, EventArgs e)
         {
             _runtime.Post(() =>
             {
                 if (_disposed) return;
+                if (!_windowVisible) { _activeDirty = true; return; }
                 foreach (var item in _all) item.UpdateActiveDocument();
                 _selectedDetail?.UpdateActiveDocument();
                 RebuildVisible();
@@ -560,13 +604,18 @@ namespace RvtMcp.Plugin.Reports.Presentation
         }
         public void Dispose()
         {
+            List<TaskCompletionSource<bool>> pending;
             lock (_gate)
             {
                 if (_disposed) return;
                 _disposed = true;
                 _generation++;
                 _pending = false;
+                pending = _pendingPosts.ToList();
+                _pendingPosts.Clear();
             }
+            // A post the dispatcher dropped during shutdown would never run; end the waits here.
+            foreach (var completion in pending) completion.TrySetResult(false);
             _runtime.ReportsChanged -= OnReportsChanged;
             _runtime.ActiveDocumentChanged -= OnActiveDocumentChanged;
             _runtime.HostStatusChanged -= OnHostStatusChanged;
@@ -574,7 +623,6 @@ namespace RvtMcp.Plugin.Reports.Presentation
             _navigation.Completed -= OnNavigationCompleted;
             _navigation.QuickPreviewChanged -= OnQuickPreviewChanged;
             DeleteCommand.RaiseCanExecuteChanged();
-            CopyCommand.RaiseCanExecuteChanged();
             QuickPreviewCommand.RaiseCanExecuteChanged();
         }
     }

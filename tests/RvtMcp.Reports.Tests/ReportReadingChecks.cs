@@ -105,8 +105,6 @@ internal static class ReportReadingChecks
                 "the final partial page has eight data rows and cannot advance");
             var previous = Elements(body.Document).OfType<Hyperlink>().Single(h => Equals(h.Tag, "ReportTablePrevious"));
             Click(previous); Click(previous); Click(previous);
-            s.ViewModel.CopyCommand.Execute(null);
-            Expect(s.Runtime.Copied.Last().Contains("Dim 107") && s.Runtime.Copied.Last().Contains("Last detail row"), "Copy includes hidden sections and all table pages");
             s.Runtime.RaiseReportsChanged(); s.WaitForRefresh();
             Expect(ReferenceEquals(body.Document, s.Wide.Body.Document), "unchanged refresh keeps the current page");
             Click(s.Window.CompactButton);

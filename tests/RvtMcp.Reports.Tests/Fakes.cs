@@ -52,10 +52,11 @@ internal sealed class FakeReportsRuntime : IReportsRuntime
         Deleted.Add(reportId);
     }
 
-    public void Post(Action action)
+    public bool Post(Action action)
     {
         if (_dispatcher.CheckAccess()) action();
         else _dispatcher.BeginInvoke(action);
+        return true;
     }
 
     public bool CopyText(string text)
