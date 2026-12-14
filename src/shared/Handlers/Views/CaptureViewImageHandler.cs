@@ -177,7 +177,21 @@ namespace RvtMcp.Plugin.Handlers
             if (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, view.Id) != CheckoutStatus.OwnedByCurrentUser)
             { skipped = "workshared_view_not_owned"; return null; }
 
-            var ids = MarksOutsideCrop(doc, view);
+            var crop = view.CropBox;
+            var toCrop = crop.Transform.Inverse;
+            var cropBox = new CaptureCropRules.Box2D(crop.Min.X, crop.Min.Y, crop.Max.X, crop.Max.Y);
+            var candidates = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Viewers).WhereElementIsNotElementType().ToElements()
+                .Concat(new FilteredElementCollector(doc).OfClass(typeof(ElevationMarker)).ToElements())
+                .GroupBy(e => RevitCompat.GetId(e.Id)).Select(g => g.First());
+            var marks = new List<(long Id, CaptureCropRules.Box2D Box)>();
+            foreach (var mark in candidates)
+            {
+                if (!mark.CanBeHidden(view) || mark.IsHidden(view)) continue;
+                var box = mark.get_BoundingBox(view);
+                if (box == null) continue;
+                marks.Add((RevitCompat.GetId(mark.Id), CaptureCropRules.Box2D.Around(Corners(box).Select(p => toCrop.OfPoint(p)).Select(p => (p.X, p.Y)))));
+            }
+            var ids = CaptureCropRules.MarksToHide(cropBox, marks);
             if (ids.Count == 0) return null;
 
             var group = new TransactionGroup(doc, "MCP: Capture without far marks");
@@ -216,27 +230,7 @@ namespace RvtMcp.Plugin.Handlers
             return group;
         }
 
-        /// <summary>The section, elevation and callout marks that lie wholly outside the view's crop and can be hidden.</summary>
-        internal static List<long> MarksOutsideCrop(Document doc, View view)
-        {
-            var crop = view.CropBox;
-            var toCrop = crop.Transform.Inverse;
-            var cropBox = new CaptureCropRules.Box2D(crop.Min.X, crop.Min.Y, crop.Max.X, crop.Max.Y);
-            var candidates = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Viewers).WhereElementIsNotElementType().ToElements()
-                .Concat(new FilteredElementCollector(doc).OfClass(typeof(ElevationMarker)).ToElements())
-                .GroupBy(e => RevitCompat.GetId(e.Id)).Select(g => g.First());
-            var marks = new List<(long Id, CaptureCropRules.Box2D Box)>();
-            foreach (var mark in candidates)
-            {
-                if (!mark.CanBeHidden(view) || mark.IsHidden(view)) continue;
-                var box = mark.get_BoundingBox(view);
-                if (box == null) continue;
-                marks.Add((RevitCompat.GetId(mark.Id), CaptureCropRules.Box2D.Around(Corners(box).Select(p => toCrop.OfPoint(p)).Select(p => (p.X, p.Y)))));
-            }
-            return CaptureCropRules.MarksToHide(cropBox, marks);
-        }
-
-        internal static IEnumerable<XYZ> Corners(BoundingBoxXYZ box)
+        private static IEnumerable<XYZ> Corners(BoundingBoxXYZ box)
         {
             foreach (var x in new[] { box.Min.X, box.Max.X })
             foreach (var y in new[] { box.Min.Y, box.Max.Y })

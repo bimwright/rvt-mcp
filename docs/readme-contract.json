@@ -53,8 +53,8 @@
     "ipt-mcp",
     "bim-wiki"
   ],
-  "expectedTotalTools": 264,
-  "expectedStandardAllTools": 261,
+  "expectedTotalTools": 263,
+  "expectedStandardAllTools": 260,
   "expectedDefaultTools": 66,
   "expectedReadOnlyAllTools": 106,
   "serverCsproj": "src/server/RvtMcp.Server.csproj",

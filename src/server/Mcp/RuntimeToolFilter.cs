@@ -244,47 +244,25 @@ namespace RvtMcp.Server
         internal static void AttachCaptureImage(string command, CallToolResult result, int limit,
             bool includeImage = true, IReadOnlyList<string> captureRoots = null)
         {
-            if ((command != "capture_view_image" && command != "preview_changes") || result.IsError == true || !includeImage) return;
+            if (command != "capture_view_image" || result.IsError == true || !includeImage) return;
             var block = result.Content?.OfType<TextContentBlock>().FirstOrDefault();
             JObject data;
             try { data = JObject.Parse(block?.Text ?? ""); } catch (JsonException) { return; }
-            if (command == "capture_view_image")
-            {
-                AttachSavedImage(result, block, data, data, limit, captureRoots);
-                return;
-            }
-
-            // Most useful first, in case they do not all fit. Image blocks carry no name, so the text lists their order.
-            var attached = new JArray();
-            foreach (var name in new[] { "after", "diff", "before" })
-                if (data["images"]?[name] is JObject image
-                    && AttachSavedImage(result, block, data, image, limit - InlineImagesReserve, captureRoots))
-                    attached.Add(name);
-            data["inline_images"] = attached;
-            TrySetText(result, block, data, limit);
-        }
-
-        private const int InlineImagesReserve = 128;
-
-        // image holds saved_path and sha256, and receives the reason when the file is not attached. It is data itself or a part of it.
-        private static bool AttachSavedImage(CallToolResult result, TextContentBlock block, JObject data, JObject image, int limit,
-            IReadOnlyList<string> captureRoots)
-        {
-            var path = image.Value<string>("saved_path");
+            var path = data.Value<string>("saved_path");
             var mimeType = Path.GetExtension(path ?? "").ToLowerInvariant() switch
             {
                 ".png" => "image/png",
                 ".jpg" or ".jpeg" => "image/jpeg",
                 _ => null
             };
-            if (mimeType == null) return false;
+            if (mimeType == null) return;
 
             var roots = captureRoots ?? CaptureOutputPath.ConfiguredRoots();
             if (CaptureOutputPath.Validate(path, roots) != null)
             {
-                image["image"] = "Not attached: saved_path is outside allowed capture folders or uses a link. Open saved_path instead.";
+                data["image"] = "Not attached: saved_path is outside allowed capture folders or uses a link. Open saved_path instead.";
                 TrySetText(result, block, data, limit);
-                return false;
+                return;
             }
 
             var textOnlyBytes = Encoding.UTF8.GetByteCount(Serialize(result));
@@ -298,9 +276,9 @@ namespace RvtMcp.Server
                 {
                     if (stream.Length <= 0)
                     {
-                        image["image"] = "Not attached: the saved file is empty. Open saved_path instead.";
+                        data["image"] = "Not attached: the saved file is empty. Open saved_path instead.";
                         TrySetText(result, block, data, limit);
-                        return false;
+                        return;
                     }
                     if (stream.Length > maxRawBytes)
                     {
@@ -319,44 +297,43 @@ namespace RvtMcp.Server
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                image["image"] = "Not attached: the saved file could not be read. Open saved_path instead.";
+                data["image"] = "Not attached: the saved file could not be read. Open saved_path instead.";
                 TrySetText(result, block, data, limit);
-                return false;
+                return;
             }
 
             if (bytes == null)
             {
-                image["image"] = $"Not attached: {overCapBytes} bytes exceeds the response cap. Capture again with a smaller pixel_size or image_format='jpeg', or open saved_path.";
+                data["image"] = $"Not attached: {overCapBytes} bytes exceeds the response cap. Capture again with a smaller pixel_size or image_format='jpeg', or open saved_path.";
                 TrySetText(result, block, data, limit);
-                return false;
+                return;
             }
             if (bytes.Length == 0)
             {
-                image["image"] = "Not attached: the saved file is empty. Open saved_path instead.";
+                data["image"] = "Not attached: the saved file is empty. Open saved_path instead.";
                 TrySetText(result, block, data, limit);
-                return false;
+                return;
             }
 
-            var expectedSha = image.Value<string>("sha256");
+            var expectedSha = data.Value<string>("sha256");
             if (!string.IsNullOrWhiteSpace(expectedSha))
             {
                 var actualSha = Convert.ToHexString(SHA256.HashData(bytes));
                 if (!string.Equals(actualSha, expectedSha.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
-                    image["image"] = "Not attached: the saved file changed after capture (checksum mismatch). Capture again or open saved_path.";
+                    data["image"] = "Not attached: the saved file changed after capture (checksum mismatch). Capture again or open saved_path.";
                     TrySetText(result, block, data, limit);
-                    return false;
+                    return;
                 }
             }
 
             var withImage = result.Content.Append(ImageContentBlock.FromBytes(bytes, mimeType)).ToList();
             var textOnly = result.Content;
             result.Content = withImage;
-            if (Encoding.UTF8.GetByteCount(Serialize(result)) <= limit) return true;
+            if (Encoding.UTF8.GetByteCount(Serialize(result)) <= limit) return;
             result.Content = textOnly;
-            image["image"] = $"Not attached: {bytes.Length} bytes exceeds the response cap. Capture again with a smaller pixel_size or image_format='jpeg', or open saved_path.";
+            data["image"] = $"Not attached: {bytes.Length} bytes exceeds the response cap. Capture again with a smaller pixel_size or image_format='jpeg', or open saved_path.";
             TrySetText(result, block, data, limit);
-            return false;
         }
 
         private static byte[] ReadBounded(Stream stream, int maxBytes, out long exceededBytes)
