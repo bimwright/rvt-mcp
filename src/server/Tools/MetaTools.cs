@@ -262,7 +262,7 @@ namespace RvtMcp.Server
                 }
 
                 var live = RevitTargetBinding.Scan().Live;
-                var result = ToolGateway.SwitchBinding(selector, live, out var snapBefore, rebind, expectedDocumentId);
+                var result = ToolGateway.SwitchBinding(selector, live, out var snapBefore, out var interruptedInFlight, rebind, expectedDocumentId);
                 if (!result.Ok)
                 {
                     var failEnv = TargetEnvelope(result.Failure, discoveryEmpty: live.Count == 0);
@@ -285,7 +285,7 @@ namespace RvtMcp.Server
 
                 if (!verify)
                 {
-                    return JsonConvert.SerializeObject(new
+                    var unverified = JObject.FromObject(new
                     {
                         ok = true,
                         previous,
@@ -294,7 +294,9 @@ namespace RvtMcp.Server
                         previousTarget,
                         newTarget,
                         note = "Target updated. Next tool call will connect to new target."
-                    }, Formatting.Indented);
+                    });
+                    AttachInterruptedInFlightWarning(unverified, interruptedInFlight);
+                    return JsonConvert.SerializeObject(unverified, Formatting.Indented);
                 }
 
                 try
@@ -332,6 +334,7 @@ namespace RvtMcp.Server
                     // The probe is a real Revit call: what it reports once (dialogs the user handled,
                     // operations that finished after their receipt) must reach the agent through this response.
                     ToolGateway.CarryOnce(probe, verification);
+                    AttachInterruptedInFlightWarning(verification, interruptedInFlight);
                     return JsonConvert.SerializeObject(verification, Formatting.Indented);
                 }
                 catch (Exception verifyEx)
@@ -357,10 +360,20 @@ namespace RvtMcp.Server
                     });
                     if (verifyEx is TargetException targetEx && targetEx.Operation != null)
                         verification["_operation"] = targetEx.Operation.DeepClone();
+                    AttachInterruptedInFlightWarning(verification, interruptedInFlight);
                     return JsonConvert.SerializeObject(verification, Formatting.Indented);
                 }
             }
             catch (Exception ex) { return $"Error: {ex.Message}"; }
+        }
+
+        private static void AttachInterruptedInFlightWarning(JObject response, int interruptedInFlight)
+        {
+            if (interruptedInFlight <= 0) return;
+            response["interrupted_in_flight_calls"] = interruptedInFlight;
+            response["warning"] =
+                $"{interruptedInFlight} in-flight call(s) on the previous Revit instance were interrupted and may still be running there. " +
+                "Never call revit_switch_target in parallel with other tools; wait for switch_target to finish before calling tools on the new target.";
         }
 
         [McpServerTool(Name = "revit_batch_execute", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description(

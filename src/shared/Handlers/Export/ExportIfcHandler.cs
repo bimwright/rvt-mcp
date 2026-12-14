@@ -139,6 +139,7 @@ namespace RvtMcp.Plugin.Handlers
                     Data = new
                     {
                         exported = false,
+                        document_title = doc.Title,
                         output_path = expectedPath,
                         ifc_version_used = ifcVersionUsed,
                         error = failure
@@ -159,6 +160,7 @@ namespace RvtMcp.Plugin.Handlers
             return CommandResult.Ok(new
             {
                 exported = true,
+                document_title = doc.Title,
                 output_path = expectedPath,
                 ifc_version_used = ifcVersionUsed,
                 file_size_bytes = fileSize,

@@ -80,6 +80,12 @@ namespace RvtMcp.Plugin.Handlers
                     }
                     catch { }
 
+                    var isWorkshared = false;
+                    try { isWorkshared = doc.IsWorkshared; } catch { }
+                    var worksharedNote = isWorkshared
+                        ? "Creating or deleting a Revision causes Revit to regenerate sheet revision schedules across the project, marking affected Sheets and Title Blocks as modified (and borrowing them on workshared models)."
+                        : null;
+
                     return CommandResult.Ok(new
                     {
                         created = true,
@@ -89,6 +95,8 @@ namespace RvtMcp.Plugin.Handlers
                         date = rev.RevisionDate,
                         description = rev.Description,
                         issued = rev.Issued,
+                        workshared = isWorkshared,
+                        workshared_note = worksharedNote,
                         error = (string)null
                     });
                 }

@@ -716,6 +716,35 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Switch_target_while_call_is_in_flight_reports_interrupted_count_and_warning()
+        {
+            using var wire = new WireHost();
+            using var replacement = new WireHost(Pid + 1);
+            Descriptor(wire.Port);
+            Descriptor(replacement.Port, pid: Pid + 1);
+
+            var dispatched = new TaskCompletionSource<JObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+            wire.OnCommand = (request, _) => dispatched.TrySetResult(request);
+
+            // Bind initial target explicitly (Pid) before dispatching an in-flight call.
+            var initial = JObject.Parse(await MetaTools.SwitchTarget("pid:" + Pid, verify: false));
+            Assert.True(initial.Value<bool>("ok"));
+            Assert.Null(initial["interrupted_in_flight_calls"]);
+            Assert.Null(initial["warning"]);
+
+            var inFlight = ToolGateway.CallAsync("get_current_view_info");
+            await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var switched = JObject.Parse(await MetaTools.SwitchTarget("pid:" + (Pid + 1), verify: false, rebind: true));
+            Assert.True(switched.Value<bool>("ok"));
+            Assert.Equal(1, switched.Value<int>("interrupted_in_flight_calls"));
+            Assert.Contains("Never call revit_switch_target in parallel", switched.Value<string>("warning"));
+
+            var interruptedResult = await inFlight.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("TARGET_INTERRUPTED", interruptedResult);
+        }
+
+        [Fact]
         public async Task Timeout_without_intermediate_frame_retains_final_history_and_native_status()
         {
             _config.EnableChangeHistory = true;
