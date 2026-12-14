@@ -33,7 +33,8 @@ namespace RvtMcp.Plugin.Presentation.Toast
         public string Title => _title;
         public string Body => _body;
         public bool HasFailure => _snapshot?.HasFailure == true;
-        public string Icon => _snapshot?.LatestSuccess == true ? "\uE73E" : "\uE783";
+        public bool LatestSuccess => _snapshot?.LatestSuccess != false;
+        public string Icon => LatestSuccess ? "\uE73E" : "\uE783";
         public int Succeeded => _snapshot?.Succeeded ?? 0;
         public int Failed => _snapshot?.Failed ?? 0;
         public int Images => _snapshot?.Images ?? 0;

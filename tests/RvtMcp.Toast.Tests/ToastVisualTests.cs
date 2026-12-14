@@ -30,6 +30,7 @@ internal static class ToastVisualTests
         CheckReportCounterClickAndFilter();
         CheckReportWave();
         CheckGlassOpacityAndPreview();
+        CheckHostIdentityIntro();
     }
 
     private static void CheckRollingNumbers()
@@ -743,6 +744,12 @@ internal static class ToastVisualTests
                 || wavePrimary.Opacity > 0.01 || wavePrimary.HasAnimatedProperties || glassWash.Opacity > 0.01)
                 throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, wave opacity={wavePrimary.Opacity}).");
 
+            // Orb follows LatestSuccess (turns emerald checkmark again on a later success), while Failed stays crimson.
+            var successGeom = (Geometry)typeof(McpToastWindow).GetField("SuccessIconGeometry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            var failureGeom = (Geometry)typeof(McpToastWindow).GetField("FailureIconGeometry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            if (!ReferenceEquals(iconPath.Data, failureGeom) || !ReferenceEquals(iconPath.Stroke, ToastPalette.Light.Error))
+                throw new Exception("Failed latest call must render crimson cross in the orb.");
+
             var deferredCapture = WritePng("rvtmcp-toast-deferred-capture.png", 120, 80);
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true, imagePath: deferredCapture));
             Pump(60);
@@ -751,6 +758,10 @@ internal static class ToastVisualTests
                 throw new Exception("Deferred capture tick without counter increase triggered false red ripple or status wave.");
 
             window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
+            if (!ReferenceEquals(iconPath.Data, successGeom) || !ReferenceEquals(iconPath.Stroke, ToastPalette.Light.Success))
+                throw new Exception("A subsequent successful call must restore the emerald checkmark in the orb even when HasFailure is true.");
+            if (!ReferenceEquals(Field<TextBlock>(window, "_miniFailText").Foreground, ToastPalette.Light.Error))
+                throw new Exception("The mini pill failure count must stay crimson after a later success.");
             Pump(650);
             AssertLensMatchesColumn(2, "en capture col 2");
 
@@ -1351,6 +1362,143 @@ internal static class ToastVisualTests
         }
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
         Console.WriteLine("PASS: 70-100% glass opacity scales only background alpha, previews live in place without flicker, and preserves activity cards");
+    }
+
+    private static void CheckHostIdentityIntro()
+    {
+        if (McpToastWindow.ExtractHostIdentity("rvt-mcp 2027 · Claude") != "rvt-mcp 2027"
+            || McpToastWindow.ExtractHostIdentity("rvt-mcp 2024 · Codex · PID 4242") != "rvt-mcp 2024"
+            || McpToastWindow.ExtractHostIdentity("rvt-mcp 2022") != "rvt-mcp 2022"
+            || McpToastWindow.ExtractHostIdentity("") != "rvt-mcp")
+            throw new Exception("ExtractHostIdentity must keep only '<product> <year>' without agent or PID.");
+
+        var previousHold = McpToastWindow.HostIntroHoldForTests;
+        McpToastWindow.HostIntroHoldForTests = TimeSpan.FromMilliseconds(140);
+        try
+        {
+            // 1. Fresh card opens showing host identity only ("rvt-mcp 2027"), mid-intro update updates target without overlap,
+            // then rolls upward into the latest tool name and settles with zero retained clocks.
+            var cursor = new Point(-999, -999);
+            var window = new McpToastWindow(
+                new ActivitySnapshot(1, false, 1, 0, 0, "Get View Info", "Done", true, false),
+                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
+            try
+            {
+                window.SetPosition(50, 50);
+                window.Show();
+                window.UpdateLayout();
+                var heightBefore = window.ActualHeight;
+                window.PlayEnterAnimation();
+                Pump(30);
+
+                var introText = Field<TextBlock>(window, "_introIdentityText");
+                var introShift = Field<TranslateTransform>(window, "_introIdentityTransform");
+                var toolText = Field<TextBlock>(window, "_toolText");
+                var toolShift = Field<TranslateTransform>(window, "_toolSwapTransform");
+                var toolSlot = Field<Grid>(window, "_toolSlot");
+
+                if (introText.Visibility != Visibility.Visible || introText.Text != "rvt-mcp 2027"
+                    || introText.Opacity < 0.99 || toolText.Opacity > 0.01 || !toolSlot.ClipToBounds)
+                    throw new Exception($"Fresh open must hold host identity 'rvt-mcp 2027' (vis={introText.Visibility}, text='{introText.Text}', introOp={introText.Opacity:0.##}, toolOp={toolText.Opacity:0.##}).");
+                if (Math.Abs(window.ActualHeight - heightBefore) > 0.5)
+                    throw new Exception($"Host intro must not change compact capsule height ({heightBefore:0.#} -> {window.ActualHeight:0.#}).");
+
+                // Incoming update during intro hold must not fire GlassSwap overlap; roll must reveal the newer title.
+                window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "List Sheets", "Done", true, false));
+                if (introText.Visibility != Visibility.Visible || toolText.Effect != null)
+                    throw new Exception("Update during host intro hold must not overlap GlassSwap over the intro.");
+
+                // Wait for roll to start and observe upward motion before settling.
+                WaitUntil(() => introShift.Y < -0.5 && toolShift.Y < 15.5, 400);
+                if (introShift.Y >= 0 || toolShift.Y < 0)
+                    throw new Exception($"Intro roll must slide identity upward and tool upward from below (introY={introShift.Y:0.##}, toolY={toolShift.Y:0.##}).");
+
+                WaitUntil(() => introText.Visibility == Visibility.Collapsed && toolText.Opacity > 0.99 && Math.Abs(toolShift.Y) < 0.01, 700);
+                if (introText.Visibility != Visibility.Collapsed || introText.HasAnimatedProperties || introShift.HasAnimatedProperties
+                    || toolText.HasAnimatedProperties || toolShift.HasAnimatedProperties || toolSlot.ClipToBounds
+                    || toolText.Text != "List Sheets")
+                    throw new Exception("Host intro roll did not settle cleanly onto the latest tool title with zero retained clocks.");
+
+                // Subsequent update on the same open card must NOT replay intro — uses normal GlassSwap.
+                window.Update(new ActivitySnapshot(1, false, 3, 0, 0, "Create Wall", "Done", true, false));
+                if (introText.Visibility != Visibility.Collapsed || toolText.Effect == null)
+                    throw new Exception("Subsequent update on an already-open card must not replay host intro.");
+            }
+            finally { window.CloseImmediate(); }
+
+            // 2. Hovering mid-intro immediately settles to tool title so expanded _identityRow never duplicates "rvt-mcp 2024".
+            var hoverCursor = new Point(10, 10);
+            var hoverWindow = new McpToastWindow(
+                new ActivitySnapshot(2, false, 1, 0, 0, "List Levels", "Done", true, false),
+                null, null, null, null, null, () => hoverCursor, () => true, instanceIdentity: "rvt-mcp 2024 · Codex");
+            try
+            {
+                McpToastWindow.HostIntroHoldForTests = TimeSpan.FromMilliseconds(900);
+                hoverWindow.CapturePointerBaseline();
+                hoverWindow.SetPosition(50, 50);
+                hoverWindow.Show();
+                hoverWindow.PlayEnterAnimation();
+                Pump(30);
+                var introText = Field<TextBlock>(hoverWindow, "_introIdentityText");
+                var toolText = Field<TextBlock>(hoverWindow, "_toolText");
+                if (introText.Visibility != Visibility.Visible || introText.Text != "rvt-mcp 2024")
+                    throw new Exception("Expected mid-intro state before hover.");
+
+                hoverCursor = new Point(30, 14);
+                RaisePointer(hoverWindow, Mouse.MouseEnterEvent);
+                WaitUntil(() => hoverWindow.HasExpandedRows, 600);
+                if (introText.Visibility != Visibility.Collapsed || toolText.Opacity < 0.99)
+                    throw new Exception("Expanding the card mid-intro must immediately end host intro to avoid duplicate identity lines.");
+            }
+            finally { hoverWindow.CloseImmediate(); }
+
+            // 3. Reduced motion and Status cards skip host intro completely.
+            var noMotion = new McpToastWindow(
+                new ActivitySnapshot(3, false, 1, 0, 0, "List Rooms", "Done", true, false),
+                null, null, null, null, null, () => cursor, () => false, instanceIdentity: "rvt-mcp 2027 · Claude");
+            try
+            {
+                noMotion.Show();
+                noMotion.PlayEnterAnimation();
+                if (Field<TextBlock>(noMotion, "_introIdentityText").Visibility != Visibility.Collapsed
+                    || Field<TextBlock>(noMotion, "_toolText").Opacity < 0.99)
+                    throw new Exception("Reduced motion must skip host intro and display the tool immediately.");
+            }
+            finally { noMotion.CloseImmediate(); }
+
+            var status = new McpToastWindow(
+                new ActivitySnapshot(4, true, 0, 0, 0, "Glass opacity", "80%", true, false),
+                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
+            try
+            {
+                status.Show();
+                status.PlayEnterAnimation();
+                if (Field<TextBlock>(status, "_introIdentityText").Visibility != Visibility.Collapsed
+                    || Field<TextBlock>(status, "_toolText").Opacity < 0.99)
+                    throw new Exception("Status cards must skip host intro and display immediately.");
+            }
+            finally { status.CloseImmediate(); }
+
+            // 4. CloseImmediate mid-roll releases every intro animation clock cleanly.
+            McpToastWindow.HostIntroHoldForTests = TimeSpan.Zero;
+            var midClose = new McpToastWindow(
+                new ActivitySnapshot(5, false, 1, 0, 0, "List Rooms", "Done", true, false),
+                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
+            midClose.Show();
+            midClose.PlayEnterAnimation();
+            Pump(30);
+            midClose.CloseImmediate();
+            if (Field<TextBlock>(midClose, "_introIdentityText").HasAnimatedProperties
+                || Field<TranslateTransform>(midClose, "_introIdentityTransform").HasAnimatedProperties
+                || Field<TextBlock>(midClose, "_toolText").HasAnimatedProperties
+                || Field<TranslateTransform>(midClose, "_toolSwapTransform").HasAnimatedProperties)
+                throw new Exception("Closing mid-intro-roll retained animation clocks.");
+        }
+        finally
+        {
+            McpToastWindow.HostIntroHoldForTests = previousHold;
+        }
+        Console.WriteLine("PASS: compact host identity intro rolls '<product> <year>' cleanly into tool title, skips status/reduced-motion, and cleans up clocks");
     }
 
     private static void RaisePointer(McpToastWindow window, RoutedEvent kind)

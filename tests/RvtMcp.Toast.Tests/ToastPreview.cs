@@ -48,7 +48,7 @@ internal sealed class ToastPreview : Window
     {
         "rvt-mcp 2027 · Claude",
         "rvt-mcp 2024 · Codex",
-        "rvt-mcp 2027 · Antigravity"
+        "rvt-mcp 2022 · Antigravity"
     };
 
     private readonly (string Name, bool Success, int? CaptureKind, bool IsReport)[] _commands =
@@ -224,8 +224,20 @@ internal sealed class ToastPreview : Window
         panel.Children.Add(toggleRow);
 
         // Row 2: Tool activity & drag-stress triggers
-        panel.Children.Add(SectionLabel("Activity & Drag Stress Tests"));
+        panel.Children.Add(SectionLabel("Activity, Intro Roll & Drag Stress Tests"));
         var actions = new WrapPanel();
+        AddButton(actions, "Fresh open (test intro)", () =>
+        {
+            Reset();
+            Deliver("List Sheets", true, null, false);
+        });
+        AddButton(actions, "Switch year & fresh open", () =>
+        {
+            _identityIndex = (_identityIndex + 1) % _identities.Length;
+            Reset();
+            Log("Host identity -> " + _identities[_identityIndex]);
+            Deliver("List Sheets", true, null, false);
+        });
         AddButton(actions, "Tool stream (12s) — drag me!", StartDragStressStream);
         AddButton(actions, "Steal focus in 2s (mid-drag)", () =>
         {
@@ -305,9 +317,8 @@ internal sealed class ToastPreview : Window
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd != IntPtr.Zero)
                 _manager.SetOwnerHandle(hwnd);
-            Deliver("Get Current View Info", true, null, false);
-            Deliver("Capture View (16:9)", true, 0, false);
-            _state.Text = "Ready — hover the toast to expand, drag it across monitors, or click 'Tool stream (12s)'.";
+            Deliver("List Sheets", true, null, false);
+            _state.Text = "Ready — click 'Fresh open (test intro)' or 'Switch year & fresh open' to watch the compact host intro roll, or hover to expand.";
         };
         Closed += (_, __) =>
         {
