@@ -411,5 +411,29 @@ namespace RvtMcp.Tests
             Assert.Equal(ToolNameFormatter.Format("report_task_result"), vm.Detail);
             Assert.False(vm.Success);
         }
+
+        [Theory]
+        [InlineData("workflow_model_audit", "{\"summary\":{\"high\":2,\"medium\":5}}")]
+        [InlineData("get_model_warnings_summary", "{\"summary\":{\"total\":14,\"groups\":[]}}")]
+        [InlineData("list_levels", "{\"total\":{\"model\":3},\"count\":[\"a\"]}")]
+        [InlineData("list_levels", "{\"message\":{\"nested\":true},\"summary\":[\"x\"]}")]
+        [InlineData("list_levels", "{\"total\":999999999999999}")]
+        public void BuildCompleted_unexpected_json_field_types_do_not_throw(string toolName, string resultJson)
+        {
+            var vm = ToastContentBuilder.BuildCompleted(toolName, null, resultJson, true, null, 15, null);
+
+            Assert.True(vm.Success);
+            Assert.Equal("Completed successfully", vm.Summary);
+        }
+
+        [Fact]
+        public void BuildCompleted_non_string_message_still_reads_valid_string_summary()
+        {
+            var vm = ToastContentBuilder.BuildCompleted(
+                "list_levels", null, "{\"message\":{\"code\":1},\"summary\":\"Checked 12 levels\"}", true, null, 10, null);
+
+            Assert.True(vm.Success);
+            Assert.Equal("Checked 12 levels", vm.Summary);
+        }
     }
 }

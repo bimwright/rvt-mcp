@@ -8,6 +8,12 @@ namespace RvtMcp.Plugin
         {
             // OpenAI / Anthropic style: sk-... or sk-ant-...
             new Regex(@"sk-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled),
+            // AWS access key IDs (AKIA / ASIA + 16 uppercase alphanumeric chars)
+            new Regex(@"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+            // GitHub personal / fine-grained access tokens
+            new Regex(@"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+            // PEM private key blocks
+            new Regex(@"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", RegexOptions.Compiled | RegexOptions.CultureInvariant),
             // Bearer tokens
             new Regex(@"(?i)bearer\s+[A-Za-z0-9_\-\.=]+", RegexOptions.Compiled),
             // Authorization header

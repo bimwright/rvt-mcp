@@ -59,30 +59,39 @@ namespace RvtMcp.Plugin.Views.Toast
 
             var category = CategoryFor(kind, toolName);
 
-            switch (toolName)
+            try
             {
-                case "capture_view_image":
-                    return BuildCaptureImageSuccess(category, result);
-                case "get_current_view_info":
-                    return BuildCurrentViewSuccess(category, result);
-                case "list_rooms":
-                    return BuildListRoomsSuccess(category, result, parms);
-                case "list_sheets":
-                    return BuildListSheetsSuccess(category, result);
-                case "list_worksets":
-                    return BuildListWorksetsSuccess(category, result);
-                case "ai_element_filter":
-                    return BuildAiFilterSuccess(category, result);
-                case "get_selected_elements":
-                    return BuildSelectedSuccess(category, result);
-                case "survey_change_impact":
-                    return BuildSurveySuccess(category, result);
-                case "send_code_to_revit":
-                    return BuildSendCodeSuccess(category, result);
-                case ReportToolName:
-                    return BuildReportSuccess(category, parms);
-                default:
-                    return BuildGenericSuccess(category, toolName, result);
+                switch (toolName)
+                {
+                    case "capture_view_image":
+                        return BuildCaptureImageSuccess(category, result);
+                    case "get_current_view_info":
+                        return BuildCurrentViewSuccess(category, result);
+                    case "list_rooms":
+                        return BuildListRoomsSuccess(category, result, parms);
+                    case "list_sheets":
+                        return BuildListSheetsSuccess(category, result);
+                    case "list_worksets":
+                        return BuildListWorksetsSuccess(category, result);
+                    case "ai_element_filter":
+                        return BuildAiFilterSuccess(category, result);
+                    case "get_selected_elements":
+                        return BuildSelectedSuccess(category, result);
+                    case "survey_change_impact":
+                        return BuildSurveySuccess(category, result);
+                    case "send_code_to_revit":
+                        return BuildSendCodeSuccess(category, result);
+                    case ReportToolName:
+                        return BuildReportSuccess(category, parms);
+                    default:
+                        return BuildGenericSuccess(category, toolName, result);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidCastException || ex is FormatException || ex is OverflowException)
+            {
+                // Result fields are untyped tool/script JSON. A field of an unexpected
+                // type must not keep the call out of the toast and History.
+                return new ToastContent(category, L.T("toast.generic.completed"), ToolNameFormatter.Format(toolName));
             }
         }
 
@@ -98,10 +107,10 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static ToastContent BuildCaptureImageSuccess(string category, JObject result)
         {
-            var savedPath = result?.Value<string>("saved_path");
-            var pixelSize = result?.Value<int?>("pixel_size");
-            var format = (result?.Value<string>("image_format") ?? "png").ToUpperInvariant();
-            var viewId = result?.Value<long?>("view_id");
+            var savedPath = ReadString(result, "saved_path");
+            var pixelSize = ReadInt(result, "pixel_size");
+            var format = (ReadString(result, "image_format") ?? "png").ToUpperInvariant();
+            var viewId = ReadLong(result, "view_id");
 
             var fileName = GetFileNameSafe(savedPath, L.T("toast.capture.imageFallback"));
             var summary = pixelSize.HasValue
@@ -118,10 +127,10 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static ToastContent BuildCurrentViewSuccess(string category, JObject result)
         {
-            var viewName = result?.Value<string>("viewName") ?? result?.Value<string>("view_name") ?? L.T("toast.currentView.active");
-            var viewType = result?.Value<string>("viewType") ?? result?.Value<string>("view_type");
-            var scale = result?.Value<int?>("scale");
-            var level = result?.Value<string>("levelName") ?? result?.Value<string>("level_name");
+            var viewName = ReadString(result, "viewName") ?? ReadString(result, "view_name") ?? L.T("toast.currentView.active");
+            var viewType = ReadString(result, "viewType") ?? ReadString(result, "view_type");
+            var scale = ReadInt(result, "scale");
+            var level = ReadString(result, "levelName") ?? ReadString(result, "level_name");
 
             var summary = viewType != null ? $"{viewName} · {viewType}" : viewName;
             var detailParts = new System.Collections.Generic.List<string>();
@@ -134,10 +143,11 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static ToastContent BuildListRoomsSuccess(string category, JObject result, JObject parms)
         {
-            var total = result?.Value<int?>("total");
-            var returned = result?.Value<int?>("returned");
-            var placed = result?["counts"]?.Value<int?>("placed");
-            var unplaced = result?["counts"]?.Value<int?>("unplaced");
+            var total = ReadInt(result, "total");
+            var returned = ReadInt(result, "returned");
+            var counts = result?["counts"] as JObject;
+            var placed = ReadInt(counts, "placed");
+            var unplaced = ReadInt(counts, "unplaced");
 
             var count = total ?? returned;
             var summary = count.HasValue
@@ -156,7 +166,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static ToastContent BuildListSheetsSuccess(string category, JObject result)
         {
-            var total = result?.Value<int?>("total") ?? result?.Value<int?>("returned");
+            var total = ReadInt(result, "total") ?? ReadInt(result, "returned");
             var summary = total.HasValue
                 ? (total.Value == 0 ? L.T("toast.sheets.none") : L.T("toast.sheets.found", ("count", total.Value)))
                 : L.T("toast.sheets.ready");
@@ -165,9 +175,9 @@ namespace RvtMcp.Plugin.Views.Toast
             var sheets = result?["sheets"] as JArray;
             if (sheets != null && sheets.Count > 0)
             {
-                var first = sheets[0];
-                var num = first?.Value<string>("sheet_number");
-                var name = first?.Value<string>("sheet_name");
+                var first = sheets[0] as JObject;
+                var num = ReadString(first, "sheet_number");
+                var name = ReadString(first, "sheet_name");
                 if (!string.IsNullOrWhiteSpace(num) || !string.IsNullOrWhiteSpace(name))
                     detail = L.T("toast.sheets.first", ("number", num), ("name", name)).Trim();
                 if (sheets.Count > 1)
@@ -179,12 +189,12 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static ToastContent BuildListWorksetsSuccess(string category, JObject result)
         {
-            var isShared = result?.Value<bool?>("isWorkshared");
+            var isShared = ReadBool(result, "isWorkshared");
             if (isShared == false)
                 return new ToastContent(category, L.T("toast.worksets.notWorkshared"), L.T("toast.worksets.none"));
 
-            var count = result?.Value<int?>("count");
-            var active = result?.Value<string>("activeWorksetName") ?? result?.Value<string>("active_workset_name");
+            var count = ReadInt(result, "count");
+            var active = ReadString(result, "activeWorksetName") ?? ReadString(result, "active_workset_name");
             var summary = count.HasValue
                 ? L.T("toast.worksets.found", ("count", count.Value))
                 : L.T("toast.worksets.complete");
@@ -194,8 +204,8 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static ToastContent BuildAiFilterSuccess(string category, JObject result)
         {
-            var count = result?.Value<int?>("count");
-            var categoryName = result?.Value<string>("category");
+            var count = ReadInt(result, "count");
+            var categoryName = ReadString(result, "category");
             var summary = count.HasValue
                 ? L.T("toast.filter.matched", ("count", count.Value), ("category", categoryName ?? L.T("toast.filter.elementsFallback")))
                 : L.T("toast.filter.complete");
@@ -204,7 +214,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static ToastContent BuildSelectedSuccess(string category, JObject result)
         {
-            var count = result?.Value<int?>("count");
+            var count = ReadInt(result, "count");
             var summary = count.HasValue
                 ? L.T("toast.selected.count", ("count", count.Value))
                 : L.T("toast.selected.done");
@@ -216,7 +226,8 @@ namespace RvtMcp.Plugin.Views.Toast
             var value = result?["result"];
             var text = value is JObject obj ? L.T("toast.generic.fields", ("count", obj.Count))
                 : value is JArray array ? L.T("toast.generic.items", ("count", array.Count))
-                : value?.Value<string>();
+                : value is JValue scalar && scalar.Type != JTokenType.Null ? scalar.Value<string>()
+                : null;
             var summary = string.IsNullOrWhiteSpace(text) ? L.T("toast.sendCode.finished")
                 : Truncate(FirstLine(ToastActivityEntry.Redact(text)), 100);
             return new ToastContent(category, summary, L.T("toast.sendCode.detail"));
@@ -225,9 +236,9 @@ namespace RvtMcp.Plugin.Views.Toast
         private static ToastContent BuildReportSuccess(string category, JObject parms)
         {
             // The store keeps the masked summary, so the card masks it the same way.
-            var summary = Truncate(SecretMasker.Mask(parms?.Value<string>("summary") ?? string.Empty), 120);
+            var summary = Truncate(SecretMasker.Mask(ReadString(parms, "summary") ?? string.Empty), 120);
             string detail;
-            switch (parms?.Value<string>("outcome"))
+            switch (ReadString(parms, "outcome"))
             {
                 case "completed": detail = L.T("reports.outcome.completed"); break;
                 case "failed": detail = L.T("reports.outcome.failed"); break;
@@ -241,8 +252,8 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             var relations = result?["relations"] as JArray;
             // Missing/truncated fields are not proof that the supported checks completed.
-            var complete = result?.Value<bool?>("complete") == true && relations?.Count == 10
-                && relations.All(relation => relation is JObject obj && obj.Value<string>("coverage") == "complete");
+            var complete = ReadBool(result, "complete") == true && relations?.Count == 10
+                && relations.All(relation => relation is JObject obj && ReadString(obj, "coverage") == "complete");
             return new ToastContent(category, L.T(complete ? "toast.survey.complete" : "toast.survey.partial"),
                 L.T("toast.survey.review"));
         }
@@ -252,12 +263,12 @@ namespace RvtMcp.Plugin.Views.Toast
             if (result == null)
                 return new ToastContent(category, L.T("toast.generic.completed"), ToolNameFormatter.Format(toolName));
 
-            var total = result.Value<int?>("total");
-            var returned = result.Value<int?>("returned");
-            var count = result.Value<int?>("count");
-            var rowCount = result.Value<int?>("rowCount");
-            var viewName = result.Value<string>("viewName") ?? result.Value<string>("view_name");
-            var savedPath = result.Value<string>("saved_path") ?? result.Value<string>("path");
+            var total = ReadInt(result, "total");
+            var returned = ReadInt(result, "returned");
+            var count = ReadInt(result, "count");
+            var rowCount = ReadInt(result, "rowCount");
+            var viewName = ReadString(result, "viewName") ?? ReadString(result, "view_name");
+            var savedPath = ReadString(result, "saved_path") ?? ReadString(result, "path");
 
             if (total.HasValue || returned.HasValue)
             {
@@ -276,7 +287,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 return new ToastContent(category, GetFileNameSafe(savedPath, L.T("toast.generic.fileFallback")), ToolNameFormatter.Format(toolName), thumb);
             }
 
-            var message = result.Value<string>("message") ?? result.Value<string>("summary");
+            var message = ReadString(result, "message") ?? ReadString(result, "summary");
             if (!string.IsNullOrWhiteSpace(message))
                 return new ToastContent(category, Truncate(message, 100), ToolNameFormatter.Format(toolName));
 
@@ -302,9 +313,9 @@ namespace RvtMcp.Plugin.Views.Toast
             if (parms == null)
                 return L.T("toast.filters.allLevelsPhases");
 
-            var level = parms.Value<string>("level_name");
-            var phase = parms.Value<string>("phase_name");
-            var status = parms.Value<string>("status");
+            var level = ReadString(parms, "level_name");
+            var phase = ReadString(parms, "phase_name");
+            var status = ReadString(parms, "status");
             var parts = new System.Collections.Generic.List<string>();
             parts.Add(string.IsNullOrWhiteSpace(level) ? L.T("toast.filters.allLevels") : L.T("toast.filters.level", ("level", level)));
             parts.Add(string.IsNullOrWhiteSpace(phase) ? L.T("toast.filters.allPhases") : L.T("toast.filters.phase", ("phase", phase)));
@@ -357,6 +368,32 @@ namespace RvtMcp.Plugin.Views.Toast
                 return false;
             }
         }
+
+        private static string ReadString(JObject obj, string key)
+            => obj?[key] is JValue v && v.Type == JTokenType.String ? (string)v.Value : null;
+
+        private static int? ReadInt(JObject obj, string key)
+        {
+            if (obj?[key] is JValue v && v.Type == JTokenType.Integer)
+            {
+                try { return Convert.ToInt32(v.Value, System.Globalization.CultureInfo.InvariantCulture); }
+                catch (OverflowException) { return null; }
+            }
+            return null;
+        }
+
+        private static long? ReadLong(JObject obj, string key)
+        {
+            if (obj?[key] is JValue v && v.Type == JTokenType.Integer)
+            {
+                try { return Convert.ToInt64(v.Value, System.Globalization.CultureInfo.InvariantCulture); }
+                catch (OverflowException) { return null; }
+            }
+            return null;
+        }
+
+        private static bool? ReadBool(JObject obj, string key)
+            => obj?[key] is JValue v && v.Type == JTokenType.Boolean ? (bool?)v.Value : null;
 
         private static string FirstLine(string text)
         {
