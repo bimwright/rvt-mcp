@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using RvtMcp.Plugin;
 using RvtMcp.Plugin.Reports.Changes;
 using RvtMcp.Plugin.Reports.Model;
 using Xunit;
@@ -245,6 +248,50 @@ namespace RvtMcp.Tests.Shared.Reports
             buffer.Push(Command(Document("b", "modified")));
             buffer.MarkIncomplete("b");
             Assert.False(buffer.TakeForReport("new").Changes.Complete);
+        }
+
+        [Fact]
+        public void Multi_model_push_records_one_shared_timestamp_across_call_references()
+        {
+            var buffer = new ReportChangeBuffer();
+            var docA = Document("a", "added", 1);
+            docA.Document.ModelKey = new string('1', 64);
+            var docB = Document("b", "modified", 2);
+            docB.Document.ModelKey = new string('2', 64);
+            var callId = Guid.NewGuid().ToString("N");
+            var session = Guid.NewGuid().ToString("N");
+
+            Assert.True(buffer.Push(Command(docA, docB), new ReportCallContext { CallId = callId, Session = session, HistoryRequested = true }, "synthetic"));
+            var result = buffer.TakeForReport("task", scope: new ReportSubmissionScope { Session = session, CallIds = new[] { callId } });
+
+            Assert.Equal(2, result.Changes.Calls.Count);
+            Assert.Equal(result.Changes.Calls[0].At, result.Changes.Calls[1].At);
+        }
+
+        [Fact]
+        public void Restore_skips_null_call_references_without_throwing()
+        {
+            var buffer = new ReportChangeBuffer();
+            var callId = Guid.NewGuid().ToString("N");
+            var session = Guid.NewGuid().ToString("N");
+            var previous = new AgentReport
+            {
+                TaskId = "task",
+                Changes = new ReportChanges
+                {
+                    Scope = "calls",
+                    Complete = true,
+                    Calls = new List<ReportCallReference>
+                    {
+                        null,
+                        new ReportCallReference { CallId = callId, Session = session, Tool = "synthetic", At = "2026-12-15T00:00:00.0000000Z", ModelKey = new string('a', 64), HistoryRequested = true }
+                    }
+                }
+            };
+
+            var restored = buffer.TakeForReport("task", () => previous, new ReportSubmissionScope { Session = session });
+            var call = Assert.Single(restored.Changes.Calls);
+            Assert.Equal(callId, call.CallId);
         }
     }
 }

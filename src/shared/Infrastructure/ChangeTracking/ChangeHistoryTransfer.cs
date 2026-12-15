@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -59,7 +60,18 @@ namespace RvtMcp.Plugin
             {
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                File.Move(temporary, path);
+                // A final outcome correction replaces only this private transfer, atomically.
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(path)) File.Replace(temporary, path, null);
+                        else File.Move(temporary, path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                    catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                }
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
@@ -95,7 +107,7 @@ namespace RvtMcp.Plugin
             if (value.Value<string>("callId") != id) throw new InvalidDataException("History capture identifier mismatch.");
             return value;
         }
-        public void Remove(string id) { File.Delete(FilePath(id)); }
+        public void Remove(string id) { var path = FilePath(id); if (File.Exists(path)) File.Delete(path); }
         public void Quarantine(string id)
         {
             var source = FilePath(id);

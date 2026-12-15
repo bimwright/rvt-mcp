@@ -218,6 +218,28 @@ namespace RvtMcp.Tests
             Assert.True(File.Exists(Path.Combine(_root, "Bimwright", "rvt-mcp", ".migrated-from-rvtmcp-v2")));
         }
 
+        [Fact]
+        public void Publish_twice_with_flipped_outcome_replaces_pending_capture_atomically()
+        {
+            var store = new ChangeHistoryStore(_root);
+            var payload = ChangeHistoryTests.Capture();
+            var id = payload.Value<string>("callId");
+
+            payload["success"] = true;
+            Assert.Equal(id, store.Transfer.Publish(id, payload).Value<string>("id"));
+            Assert.True(store.Transfer.Read(id).Value<bool>("success"));
+
+            payload["success"] = false;
+            Assert.Equal(id, store.Transfer.Publish(id, payload).Value<string>("id"));
+            Assert.False(store.Transfer.Read(id).Value<bool>("success"));
+
+            var receipt = store.Consume(id);
+            Assert.Equal("recorded", receipt.Value<string>("status"));
+            var recorded = Assert.Single(store.Query(payload["activeModel"].Value<string>("key"))["calls"]);
+            Assert.False(recorded.Value<bool>("success"));
+            Assert.Empty(store.Transfer.PendingIds());
+        }
+
         public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
     }
 }

@@ -92,8 +92,9 @@ namespace RvtMcp.Plugin.Reports.Changes
                 Accumulate(state, command);
                 var keys = command.Documents.Select(d => d.Document.ModelKey).Distinct().ToList();
                 if (keys.Count == 0) keys.Add(null);
+                var at = ReportJson.FormatUtc(DateTime.UtcNow);
                 foreach (var key in keys) state.Calls.Add(new ReportCallReference { CallId = context.CallId, Session = context.Session,
-                    Tool = tool, At = ReportJson.FormatUtc(DateTime.UtcNow), ModelKey = key, HistoryRequested = context.HistoryRequested });
+                    Tool = tool, At = at, ModelKey = key, HistoryRequested = context.HistoryRequested });
                 var entry = new PendingCapture { Id = context.CallId, Session = context.Session, Sequence = state.LastSequence,
                     State = state, Elements = state.Documents.Sum(d => d.Elements.Count) };
                 _captureIds.Add(entry.Id, _captures.AddLast(entry));
@@ -248,7 +249,7 @@ namespace RvtMcp.Plugin.Reports.Changes
             if (report?.Changes == null) return report?.Source?.CaptureScope == null ? null : new State { Scope = report.Source.CaptureScope };
             var state = new State { Complete = report.Changes.Complete, Truncated = report.Changes.Truncated,
                 HasCapture = true, Scope = report.Changes.Scope, LastSequence = report.Changes.CaptureSequence ?? 0 };
-            if (report.Changes.Calls != null) state.Calls.AddRange(report.Changes.Calls.Select(CopyCall));
+            if (report.Changes.Calls != null) state.Calls.AddRange(report.Changes.Calls.Where(call => call != null).Select(CopyCall));
             foreach (var changes in report.Changes.Documents ?? new List<ReportDocumentChanges>())
             {
                 var metadata = report.Documents?.FirstOrDefault(d => d != null && d.Ref == changes?.Doc);
