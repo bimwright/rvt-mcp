@@ -21,7 +21,7 @@ $publicDocs = @(
     'docs/images/agent-reports-wide.png', 'docs/images/agent-reports-compact.png',
     'src/server/Prompts/change.md', 'src/server/Prompts/drawing_layout.md',
     'src/server/Prompts/getting_started.md', 'src/server/Prompts/model_audit.md',
-    'src/server/Prompts/pre_issue_check.md', 'src/server/Prompts/stairs.md',
+    'src/server/Prompts/pre_issue_check.md', 'src/server/Prompts/rebind_shared_report.md', 'src/server/Prompts/stairs.md',
     'tests/RvtMcp.Tests/README.md', 'tests/RvtMcp.Settings.Tests/README.md',
     'tests/RvtMcp.Toast.Tests/README.md', 'tests/RvtMcp.Reports.Tests/README.md', 'tests/RvtMcp.Tests/Golden/response-size-scoped-commands.txt',
     'tests/RvtMcp.Tests/fixtures/ScriptBaseline/README.txt',

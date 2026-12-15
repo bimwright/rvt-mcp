@@ -4,6 +4,7 @@
 
 | Version | Date | Available as |
 |---|---|---|
+| v2.6.0 | 2026-12-15 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.6.0): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.3 | 2026-12-06 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.3): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.2 | 2026-11-26 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.2): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.1 | 2026-11-23 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.1): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
@@ -30,9 +31,9 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
-## Unreleased
+## v2.6.0 - 2026-12-15
 
-Changes queued since `v2.5.3`.
+MCP 2026-07-28 (SDK 2.4.1, Tasks, Skills), Optical Glass activity toast, `.bwreport` report sharing, the family installer contract (BW-INSTALL-001), controlled failure & element-creation fixes, and always-load tool metadata budget hardening.
 
 - Catalog counts: `--toolsets all` **263**, adaptive bake **263**, and bare defaults **66**.
 - **Behaviour change:** `revit_list_bake_suggestions`, `revit_accept_bake_suggestion` and `revit_dismiss_bake_suggestion` now register whenever the `toolbaker` toolset is on, so `--toolsets all` (seeded by `install.ps1`) lists them, as in dwg-mcp, ipt-mcp and nwd-mcp. Adaptive bake stays off by default and still only decides whether local usage is recorded for suggestions; `--disable-adaptive-bake`, `BIMWRIGHT_ENABLE_ADAPTIVE_BAKE=0` and `"enableAdaptiveBake": false` behave like the default and no longer hide the tools. While it is off, `revit_list_bake_suggestions` returns an empty list with `adaptive_bake_enabled: false` and a `message` on how to turn it on, without reading `bake.db`; accept and dismiss still answer `not_found` for an unknown id, and an accept cannot bake while it is off (`ADAPTIVE_BAKE_DISABLED`). To hide the tools, leave `toolbaker` out of `--toolsets`, or use `--disable-toolbaker` or `--read-only`.
@@ -101,6 +102,7 @@ Changes queued since `v2.5.3`.
 - Mark every served user skill as user-saved, not bimwright guidance, and add `--disable-user-skills` / `BIMWRIGHT_ENABLE_USER_SKILLS=0` / `"enableUserSkills": false` to stop serving and editing user skills.
 - `revit_save_skill` strips pasted SKILL.md frontmatter only when it is frontmatter: content that opens with a Markdown rule (`---`) is kept whole, and a frontmatter `name` or `required_toolsets` that the call does not carry is refused instead of dropped.
 - Add Layer 1 passive adoption logging (`[McpSession]`, `[Skills]`, `[Workflows]`, `[Tasks]`) in `DiagnosticLog`.
+- Tighten eager startup tool descriptions (`revit_list_available_targets`, `revit_switch_target`, `revit_health`) and move `revit_report_task_result` to lazy loading (`alwaysLoad` off) with automated byte-budget tests (`<= 1,200 B` per eager tool, `<= 2,800 B` total eager metadata) so multi-gateway clients with tight startup budgets never evict startup tools.
 - Fix `revit_purge_unused` candidate accounting before `limit` truncation, expose bounding-box overlap and outside-titleblock diagnostics in `revit_analyze_sheet_layout`, document `maxPairs`/`maxResults` caps on clash/overlap tools, and tolerate one layer of double-encoded `call_ids` JSON in `revit_report_task_result`.
 
 ### Views
