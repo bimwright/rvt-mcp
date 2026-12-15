@@ -149,7 +149,7 @@ namespace RvtMcp.Plugin.Reports.Views
             if (value is JObject obj && obj["value"] != null && obj["value"].Type != JTokenType.Null)
             {
                 var display = obj["display"]?.Type == JTokenType.String ? obj.Value<string>("display")
-                    : obj["value"] is JValue scalar ? scalar.ToString(CultureInfo.InvariantCulture)
+                    : obj["value"] is JValue scalar ? Convert.ToString(scalar.Value, CultureInfo.InvariantCulture)
                     : obj["value"].ToString(Formatting.None);
                 var prefix = obj["parameter"]?.Type == JTokenType.String ? obj.Value<string>("parameter") + " = " : "";
                 var suffix = obj.Value<bool?>("truncated") == true ? " … " + L.T("reports.history.valueTruncated") : "";

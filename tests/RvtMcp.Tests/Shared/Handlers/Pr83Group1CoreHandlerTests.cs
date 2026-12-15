@@ -303,7 +303,7 @@ namespace Autodesk.Revit.DB {
 }
 namespace Autodesk.Revit.DB.Structure {
  public class LoadBase : Autodesk.Revit.DB.Element { public ElementId HostElementId = ElementId.InvalidElementId; }
- public class PointLoad : LoadBase { public XYZ Force; public XYZ Moment; }
+ public class PointLoad : LoadBase { public XYZ ForceVector; public XYZ MomentVector; }
  public class LineLoad : LoadBase { public XYZ ForceVector1; public XYZ MomentVector1; }
  public class AreaLoad : LoadBase { public XYZ ForceVector1; }
 }

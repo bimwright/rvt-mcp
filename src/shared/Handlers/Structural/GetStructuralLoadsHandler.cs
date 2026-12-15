@@ -118,7 +118,7 @@ namespace RvtMcp.Plugin.Handlers
                 fz = TryGetDoubleParam(load, BuiltInParameter.LOAD_FORCE_FZ);
                 if (!fx.HasValue && !fy.HasValue && !fz.HasValue && load is PointLoad pt)
                 {
-                    try { var v = pt.Force; if (v != null) return (v.X, v.Y, v.Z); } catch { }
+                    try { var v = pt.ForceVector; if (v != null) return (v.X, v.Y, v.Z); } catch { }
                 }
             }
             else if (category == BuiltInCategory.OST_LineLoads)
@@ -155,7 +155,7 @@ namespace RvtMcp.Plugin.Handlers
                 mz = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MZ);
                 if (!mx.HasValue && !my.HasValue && !mz.HasValue && load is PointLoad pt)
                 {
-                    try { var v = pt.Moment; if (v != null) return (v.X, v.Y, v.Z); } catch { }
+                    try { var v = pt.MomentVector; if (v != null) return (v.X, v.Y, v.Z); } catch { }
                 }
             }
             else if (category == BuiltInCategory.OST_LineLoads)
