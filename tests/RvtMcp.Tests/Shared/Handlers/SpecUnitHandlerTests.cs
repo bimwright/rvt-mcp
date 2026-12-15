@@ -35,6 +35,9 @@ namespace RvtMcp.Tests.Shared.Handlers
             "src/shared/Handlers/Schedules/ApplyScheduleFilterSortHandler.cs",
             "src/shared/Handlers/Schedules/CreateScheduleHandler.cs",
             "src/shared/Handlers/Schedules/ScheduleCombinedField.cs",
+            "src/shared/Handlers/Schedules/ScheduleColumnWidth.cs",
+            "src/shared/Handlers/Schedules/ScheduleColumnWidthContract.cs",
+            "src/shared/Handlers/Schedules/ScheduleParameterDisplayName.cs",
             "src/shared/Handlers/Schedules/ScheduleFieldKindInput.cs",
             "src/shared/Handlers/Schedules/ScheduleSortInput.cs",
             "src/shared/Infrastructure/ParameterSpecResolver.cs",
@@ -367,7 +370,7 @@ namespace Autodesk.Revit.DB {
  public enum BuiltInParameter { INVALID = -1, VIEW_PHASE = 1 }
  public enum StorageType { None, Integer, Double, String, ElementId }
  public enum TransactionStatus { Uninitialized, Started, RolledBack, Committed }
- public enum ScheduleFieldType { Instance, ElementType, Count, Formula, CombinedParameter, ViewBased, Material, Room, FromRoom, ToRoom, ProjectInfo }
+ public enum ScheduleFieldType { Instance, ElementType, Count, Formula, Percentage, CombinedParameter, ViewBased, Material, Room, FromRoom, ToRoom, ProjectInfo }
  public enum ScheduleFieldDisplayType { Standard, Totals, Min, Max, MinMax }
  public enum ScheduleHeadingOrientation { Horizontal, Vertical }
  public enum ScheduleHorizontalAlignment { Left, Center, Right }
@@ -410,8 +413,7 @@ namespace Autodesk.Revit.DB {
   public ScheduleFieldId FieldId; public ScheduleSortOrder SortOrder; public bool ShowHeader, ShowFooter, ShowBlankLine;
   public ScheduleSortGroupField(ScheduleFieldId f, ScheduleSortOrder o) { FieldId = f; SortOrder = o; }
  }
- public class CombinedParameterData { public ElementId ParamId; public string Prefix, Suffix, Separator; public CombinedParameterData(ElementId p, string pre, string suf, string sep) { ParamId = p; Prefix = pre; Suffix = suf; Separator = sep; } }
- public class TableCellCombinedParameterData { public ElementId ParamId { get; set; } public string Prefix { get; set; } public string Separator { get; set; } public string Suffix { get; set; } public static TableCellCombinedParameterData Create() => new TableCellCombinedParameterData(); }
+ public class TableCellCombinedParameterData { public ElementId ParamId { get; set; } public string Prefix { get; set; } public string Separator { get; set; } public string Suffix { get; set; } public string SampleValue { get; set; } public static TableCellCombinedParameterData Create() => new TableCellCombinedParameterData(); }
  public class SchedulableField {
   public ElementId ParameterId = ElementId.InvalidElementId; public ScheduleFieldType FieldType = ScheduleFieldType.Instance;
   public string GetName(Document d) => "Field";
@@ -422,10 +424,11 @@ namespace Autodesk.Revit.DB {
   public ScheduleHorizontalAlignment HorizontalAlignment = ScheduleHorizontalAlignment.Left;
   public ScheduleFieldDisplayType DisplayType = ScheduleFieldDisplayType.Standard;
   public ScheduleHeadingOrientation HeadingOrientation = ScheduleHeadingOrientation.Horizontal;
-  public bool IsCalculatedField, IsCombinedParameterField; public double GridColumnWidth;
+  public bool IsCalculatedField, IsCombinedParameterField; public double SheetColumnWidth, GridColumnWidth;
   public string GetName() => "Diameter";
   public ForgeTypeId GetSpecTypeId() => SpecTypeId.PipeSize;
-  public IList<CombinedParameterData> GetCombinedParameters() => new List<CombinedParameterData>();
+  public IList<TableCellCombinedParameterData> GetCombinedParameters() => new List<TableCellCombinedParameterData>();
+  public void SetCombinedParameters(IList<TableCellCombinedParameterData> data) {}
  }
  public class ScheduleDefinition {
   public ElementId CategoryId = new ElementId(-2008044); public bool IsItemized = true, ShowHeaders = true, ShowTitle = true, ShowGrandTotal, ShowGrandTotalCount, IsKeySchedule;
