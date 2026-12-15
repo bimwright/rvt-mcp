@@ -7000,7 +7000,7 @@
     },
     {
       "name": "revit_report_task_result",
-      "description_hash": "sha256:f4403281342d1fab5fe757cf90ee058c0ab50a67628b35f2f9baf3007d2c38fb",
+      "description_hash": "sha256:072483b9b6f475e4ea96c7446346c0764f1b7c57ddc92885d8cbc22790f3dc2f",
       "inputSchema": {
         "properties": {
           "body": {
