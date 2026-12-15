@@ -304,7 +304,10 @@ namespace RvtMcp.Plugin.Reports.Views
             Content = _frame;
 
             AllowDrop = true;
-            PreviewDragOver += OnDragOver;
+            PreviewDragEnter += OnPreviewDragOver;
+            PreviewDragOver += OnPreviewDragOver;
+            DragEnter += OnBubbleDragOver;
+            DragOver += OnBubbleDragOver;
             PreviewDrop += OnDrop;
 
             ApplyDefaultSize(Config(_mode));
@@ -402,7 +405,10 @@ namespace RvtMcp.Plugin.Reports.Views
             _vm.PropertyChanged -= OnViewModelChanged;
             _vm.ShareRequested -= OnShareRequested;
             _vm.ImportRequested -= OnImportRequested;
-            PreviewDragOver -= OnDragOver;
+            PreviewDragEnter -= OnPreviewDragOver;
+            PreviewDragOver -= OnPreviewDragOver;
+            DragEnter -= OnBubbleDragOver;
+            DragOver -= OnBubbleDragOver;
             PreviewDrop -= OnDrop;
             _statusPromptButton.Command = null;
             L.Changed -= OnLanguageChanged;
@@ -827,16 +833,36 @@ namespace RvtMcp.Plugin.Reports.Views
             if (open.ShowDialog(this) == true) _ = _vm.ImportAsync(open.FileNames);
         }
 
-        private static void OnDragOver(object sender, DragEventArgs e)
+        private static bool HasFileDrop(DragEventArgs e)
         {
-            e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            if (e.Data == null) return false;
+            try { return e.Data.GetDataPresent(DataFormats.FileDrop); }
+            catch (System.Runtime.InteropServices.ExternalException) { return false; }
+        }
+
+        private static void OnPreviewDragOver(object sender, DragEventArgs e)
+        {
+            // Only intercept file drops during tunneling so non-file drags (e.g. text into a future input) still reach children.
+            if (!HasFileDrop(e)) return;
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+
+        private static void OnBubbleDragOver(object sender, DragEventArgs e)
+        {
+            if (HasFileDrop(e)) return;
+            e.Effects = DragDropEffects.None;
             e.Handled = true;
         }
 
         /// <summary>Dropped files are imported like the Import button's; the view model reads at most 20 (RC-UI-02).</summary>
         private void OnDrop(object sender, DragEventArgs e)
         {
-            if (_disposed || !(e.Data.GetData(DataFormats.FileDrop) is string[] files) || files.Length == 0) return;
+            if (_disposed || e.Data == null) return;
+            string[] files = null;
+            try { files = e.Data.GetData(DataFormats.FileDrop) as string[]; }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+            if (files == null || files.Length == 0) return;
             e.Handled = true;
             _ = _vm.ImportAsync(files);
         }

@@ -127,6 +127,16 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Equal("2026-12-15_".Length + 60 + ".bwreport".Length, name.Length);
         }
 
+        // RC-SHR-02: cutting a long slug at 60 UTF-16 code units must not split a surrogate pair (emoji).
+        [Fact]
+        public void File_name_slug_does_not_split_surrogate_pair()
+        {
+            var summary = new string('a', 59) + "\U0001F680" + "tail";
+            var name = ReportShareFile.FileName(summary, new DateTime(2026, 12, 15));
+            Assert.Equal("2026-12-15_" + new string('a', 59) + ".bwreport", name);
+            Assert.DoesNotContain(name, char.IsSurrogate);
+        }
+
         // RC-SHR-02 / RC-SHR-03: secrets in the summary are masked before building the file name.
         [Fact]
         public void File_name_masks_secrets_in_summary()

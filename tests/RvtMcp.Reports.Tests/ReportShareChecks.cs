@@ -109,6 +109,13 @@ internal static class ReportShareChecks
             s.Wide.Body.RaiseEvent(overArgs);
             Expect(overArgs.Handled && overArgs.Effects == DragDropEffects.Copy,
                 "PreviewDragOver over ReportBodyView accepts .bwreport FileDrop");
+            var textPreview = NewDataDragEventArgs(DragDrop.PreviewDragOverEvent, s.Wide.Body, new DataObject(DataFormats.UnicodeText, "note"));
+            s.Wide.Body.RaiseEvent(textPreview);
+            Expect(!textPreview.Handled, "PreviewDragOver leaves non-file drags unhandled for child controls");
+            var textBubble = NewDataDragEventArgs(DragDrop.DragOverEvent, s.Wide.Body, new DataObject(DataFormats.UnicodeText, "note"));
+            s.Wide.Body.RaiseEvent(textBubble);
+            Expect(textBubble.Handled && textBubble.Effects == DragDropEffects.None,
+                "Bubbling DragOver rejects unhandled non-file drags on the window");
             var dropArgs = NewDragEventArgs(DragDrop.PreviewDropEvent, s.Wide.Body, new[] { dropPath });
             s.Wide.Body.RaiseEvent(dropArgs);
             Expect(dropArgs.Handled, "PreviewDrop over ReportBodyView handles FileDrop");
@@ -170,13 +177,16 @@ internal static class ReportShareChecks
         }
     }
 
-    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files)
+    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files) =>
+        NewDataDragEventArgs(routedEvent, target, new DataObject(DataFormats.FileDrop, files));
+
+    private static DragEventArgs NewDataDragEventArgs(RoutedEvent routedEvent, DependencyObject target, IDataObject data)
     {
         var ctor = typeof(DragEventArgs).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .Single(c => c.GetParameters().Length == 5);
         var args = (DragEventArgs)ctor.Invoke(new object[]
         {
-            new DataObject(DataFormats.FileDrop, files),
+            data,
             DragDropKeyStates.None,
             DragDropEffects.Copy,
             target,

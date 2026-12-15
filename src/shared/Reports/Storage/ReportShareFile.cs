@@ -298,7 +298,7 @@ namespace RvtMcp.Plugin.Reports.Storage
             foreach (var c in masked)
                 builder.Append(invalid.Contains(c) || char.IsControl(c) ? ' ' : c);
             var slug = string.Join(" ", builder.ToString().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
-            if (slug.Length > 60) slug = slug.Substring(0, 60);
+            if (slug.Length > 60) slug = slug.Substring(0, char.IsHighSurrogate(slug[59]) ? 59 : 60);
             slug = slug.Trim(' ', '.');
             var stem = slug.Split('.')[0].Trim();
             if (slug.Length == 0 || ReservedNames.Contains(stem)) slug = "agent-report";
