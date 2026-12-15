@@ -112,6 +112,7 @@ namespace RvtMcp.Tests.Shared.Reports
             buffer.Push(Command(Document("project", "modified", 10), family));
             var project = Document("project", "added", 2);
             project.Document.Title = "renamed";
+            project.Document.MatchName = "CentralTower";
             project.Document.ModelKey = "key";
             project.Document.Kind = "central";
             project.Added.Add(new ReportChangedElement { Id = 1 });
@@ -121,6 +122,7 @@ namespace RvtMcp.Tests.Shared.Reports
 
             Assert.Equal(new[] { "project", "family" }, result.Documents.Select(x => x.Token));
             Assert.Equal("renamed", result.Documents[0].Title);
+            Assert.Equal("CentralTower", result.Documents[0].MatchName);
             Assert.Equal("key", result.Documents[0].ModelKey);
             Assert.Equal("central", result.Documents[0].Kind);
             Assert.True(result.Documents[1].IsFamily);

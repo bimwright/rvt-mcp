@@ -1,6 +1,6 @@
 {
   "generated_by": "PromptsListSnapshotTests",
-  "prompt_count": 6,
+  "prompt_count": 7,
   "prompts": [
     {
       "name": "revit_change",
@@ -52,6 +52,18 @@
           "required": false,
           "default": "all",
           "description_hash": "sha256:3ecc22b6607f26507b3d4513b883ab9abf830ce3401f94f9326f5adec212c447"
+        }
+      ]
+    },
+    {
+      "name": "revit_rebind_shared_report",
+      "description_hash": "sha256:c52cbe7e9b611b378e60718d4f55fd0b47c66df628b8290378f94732fe7bd1dc",
+      "arguments": [
+        {
+          "name": "file",
+          "required": true,
+          "default": null,
+          "description_hash": "sha256:c945ceecca9372237a2ef3fed6e04c95602dee0a8d600c7472244eaa1c45415f"
         }
       ]
     },

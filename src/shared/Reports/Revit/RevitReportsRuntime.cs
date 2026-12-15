@@ -61,10 +61,54 @@ namespace RvtMcp.Plugin.Reports.Revit
         public Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset)
             => new History.ReportHistoryLookup().Read(reportId, callOffset, elementOffset, 1, 10);
 
-        public void Post(Action action)
+        public ReportImportOutcome ImportReport(string path)
         {
-            if (action == null || _dispatcher.HasShutdownStarted) return;
-            _dispatcher.BeginInvoke(action);
+            var read = ReportShareFile.Read(path, DateTime.UtcNow);
+            if (read.Error != ReportShareError.None)
+                return new ReportImportOutcome { Error = read.Error, SourceHost = read.SourceHost };
+            try
+            {
+                var saved = ReportServices.Store.SaveImported(read.Report);
+                return new ReportImportOutcome { ReportId = saved.ReportId, Replaced = saved.Replaced };
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
+            {
+                App.DebugLog("Reports: saving an imported report failed: " + ex.Message);
+                return new ReportImportOutcome { Error = ReportShareError.WriteFailed };
+            }
+        }
+
+        public ReportShareError ExportReport(AgentReport report, string sharedBy, string note, bool includeChanges, string path)
+        {
+            var result = ReportShareFile.Export(report, sharedBy, note, includeChanges, DateTime.UtcNow);
+            if (result.Error != ReportShareError.None) return result.Error;
+            try
+            {
+                System.IO.File.WriteAllBytes(path, result.Bytes);
+                return ReportShareError.None;
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is ArgumentException
+                || ex is NotSupportedException || ex is System.Security.SecurityException)
+            {
+                App.DebugLog("Reports: writing a shared report failed: " + ex.Message);
+                return ReportShareError.WriteFailed;
+            }
+        }
+
+        public string ShareFileName(AgentReport report) => ReportShareFile.FileName(report?.Summary, DateTime.Now);
+        public string ImportedReportPath(string reportId) => ReportServices.Store.ImportedPath(reportId);
+        public string SharedBy => RvtMcpConfig.LoadReadOnly().ReportsShareFrom ?? "";
+
+        public void RememberSharedBy(string name)
+        {
+            if (string.Equals((name ?? "").Trim(), SharedBy, StringComparison.Ordinal)) return;
+            if (!RvtMcpConfig.TrySaveReportsShareFrom(name, out var error)) App.DebugLog("Reports: saving the share name failed: " + error);
+        }
+
+        public bool Post(Action action)
+        {
+            if (action == null || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished) return false;
+            return _dispatcher.BeginInvoke(action).Status != DispatcherOperationStatus.Aborted;
         }
 
         public bool CopyText(string text)

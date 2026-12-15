@@ -82,5 +82,73 @@ namespace RvtMcp.Tests
             Assert.True(ToastPlacement.DragThreshold(4, 0, 4, 4));
             Assert.True(ToastPlacement.DragThreshold(0, -4, 4, 4));
         }
+
+        [Fact]
+        public void NearestWorkArea_selects_monitor_holding_card_and_falls_back_when_unplugged()
+        {
+            var left = new ToastBounds(-1920, 0, 1920, 1040);
+            var primary = new ToastBounds(0, 0, 1920, 1040);
+            var right = new ToastBounds(1920, 0, 2560, 1400);
+            var monitors = new[] { left, primary, right };
+
+            var onLeft = ToastPlacement.NearestWorkArea(new ToastBounds(-1200, 120, 324, 98), monitors, primary);
+            Assert.Equal(left.Left, onLeft.Left);
+
+            var onRight = ToastPlacement.NearestWorkArea(new ToastBounds(2400, 200, 324, 98), monitors, primary);
+            Assert.Equal(right.Left, onRight.Left);
+
+            // Secondary monitor unplugged: card saved at X=2400 falls back to primary and clamps safely inside it.
+            var remaining = new[] { primary };
+            var fallback = ToastPlacement.NearestWorkArea(new ToastBounds(2400, 200, 324, 98), remaining, primary);
+            Assert.Equal(primary.Left, fallback.Left);
+            var clamped = ToastPlacement.Clamp(new ToastBounds(2400, 200, 324, 98), fallback);
+            Assert.Equal(1920 - 324, clamped.Left);
+            Assert.Equal(200, clamped.Top);
+        }
+
+        [Fact]
+        public void ClampToMonitors_glides_across_touching_bezels_and_blocks_L_shaped_dead_zones()
+        {
+            var primary = new ToastBounds(0, 0, 1920, 1080);
+            var shorterRight = new ToastBounds(1920, 0, 1280, 720);
+            var monitors = new[] { primary, shorterRight };
+
+            // Inside shared vertical overlap (Y=300..398 <= 720): straddling bezel X=1800..2124 is permitted cleanly.
+            var acrossBezel = ToastPlacement.ClampToMonitors(new ToastBounds(1800, 300, 324, 98), monitors, primary, pointerX: 1910, pointerY: 340);
+            Assert.Equal(1800, acrossBezel.Left);
+            Assert.Equal(300, acrossBezel.Top);
+
+            // Fully onto the right monitor: stays at X=2200, Y=300 (not pulled back to primary).
+            var onRight = ToastPlacement.ClampToMonitors(new ToastBounds(2200, 300, 324, 98), monitors, primary, pointerX: 2300, pointerY: 340);
+            Assert.Equal(2200, onRight.Left);
+            Assert.Equal(300, onRight.Top);
+
+            // Below shorterRight's bottom (Y=850..948 > 720): cannot enter dead-corner void to the right of primary.
+            var deadCorner = ToastPlacement.ClampToMonitors(new ToastBounds(1850, 850, 324, 98), monitors, primary, pointerX: 1900, pointerY: 890);
+            Assert.Equal(1920 - 324, deadCorner.Left);
+            Assert.Equal(850, deadCorner.Top);
+
+            // On shorterRight trying to go past its bottom (Y=700..798 > 720): clamped to shorterRight bottom.
+            var rightBottom = ToastPlacement.ClampToMonitors(new ToastBounds(2200, 700, 324, 98), monitors, primary, pointerX: 2300, pointerY: 710);
+            Assert.Equal(2200, rightBottom.Left);
+            Assert.Equal(720 - 98, rightBottom.Top);
+        }
+
+        [Fact]
+        public void ClampToMonitors_supports_negative_left_and_stacked_top_monitors()
+        {
+            var left = new ToastBounds(-1920, 0, 1920, 1080);
+            var primary = new ToastBounds(0, 0, 1920, 1080);
+            var top = new ToastBounds(0, -1080, 1920, 1080);
+            var monitors = new[] { left, primary, top };
+
+            var movedLeft = ToastPlacement.ClampToMonitors(new ToastBounds(-1500, 200, 324, 98), monitors, primary, pointerX: -1400, pointerY: 240);
+            Assert.Equal(-1500, movedLeft.Left);
+            Assert.Equal(200, movedLeft.Top);
+
+            var movedTop = ToastPlacement.ClampToMonitors(new ToastBounds(400, -600, 324, 98), monitors, primary, pointerX: 500, pointerY: -560);
+            Assert.Equal(400, movedTop.Left);
+            Assert.Equal(-600, movedTop.Top);
+        }
     }
 }

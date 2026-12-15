@@ -197,6 +197,22 @@ namespace RvtMcp.Tests
             Assert.Equal(100, Load("{\"reportsWindow\":{\"zoomPercent\":123}}").ZoomPercent);
         }
 
+        [Fact]
+        public void Reports_share_from_roundtrips_clears_when_blank_and_rejects_invalid_values()
+        {
+            Assert.True(RvtMcpConfig.TrySaveReportsShareFrom("  Nguyen Van A  ", out var error, ConfigPath), error);
+            Assert.Equal("Nguyen Van A", RvtMcpConfig.LoadFromJsonFile(ConfigPath).ReportsShareFrom);
+
+            Assert.False(RvtMcpConfig.TrySaveReportsShareFrom("line1\nline2", out error, ConfigPath));
+            Assert.NotNull(error);
+            Assert.False(RvtMcpConfig.TrySaveReportsShareFrom(new string('a', 81), out error, ConfigPath));
+            Assert.NotNull(error);
+            Assert.Equal("Nguyen Van A", RvtMcpConfig.LoadFromJsonFile(ConfigPath).ReportsShareFrom);
+
+            Assert.True(RvtMcpConfig.TrySaveReportsShareFrom("   ", out error, ConfigPath), error);
+            Assert.Null(RvtMcpConfig.LoadFromJsonFile(ConfigPath).ReportsShareFrom);
+        }
+
         private ReportsWindowState Load(string json)
         {
             Directory.CreateDirectory(_directory);

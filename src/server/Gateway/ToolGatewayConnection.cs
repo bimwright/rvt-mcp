@@ -347,9 +347,14 @@ namespace RvtMcp.Server
         /// </summary>
         internal static SwitchResult SwitchBinding(TargetSelector selector, IReadOnlyList<Bimwright.Targeting.TargetCandidate> live,
             out BindingSnapshot before, bool rebind = false, string expectedDocumentId = null)
+            => SwitchBinding(selector, live, out before, out _, rebind, expectedDocumentId);
+
+        internal static SwitchResult SwitchBinding(TargetSelector selector, IReadOnlyList<Bimwright.Targeting.TargetCandidate> live,
+            out BindingSnapshot before, out int interruptedInFlight, bool rebind = false, string expectedDocumentId = null)
         {
             lock (_connectLock)
             {
+                interruptedInFlight = 0;
                 // Verification rollback must use the binding immediately before this switch.
                 before = RevitTargetBinding.Snapshot();
                 var result = RevitTargetBinding.Switch(selector, live, rebind, expectedDocumentId);
@@ -358,7 +363,7 @@ namespace RvtMcp.Server
                     DialogAnswers.Drop();
                     var conn = _conn;
                     _conn = null;
-                    CloseConnLocked(conn); // pending requests end as TARGET_INTERRUPTED
+                    interruptedInFlight = CloseConnLocked(conn); // pending requests end as TARGET_INTERRUPTED
                 }
                 return result;
             }
@@ -867,26 +872,32 @@ namespace RvtMcp.Server
             return true;
         }
 
-        /// <summary>Fail every pending request that belongs to <paramref name="conn"/>.</summary>
-        private static void FailPending(Conn conn)
+        /// <summary>Fail every pending request that belongs to <paramref name="conn"/> and return how many were interrupted.</summary>
+        private static int FailPending(Conn conn)
         {
-            if (conn == null) return;
+            if (conn == null) return 0;
             Interlocked.Exchange(ref conn.Closed, 1);
+            var interrupted = 0;
             foreach (var kv in _pending)
             {
                 if (kv.Value.ConnectionId == conn.Epoch && _pending.TryRemove(kv.Key, out var pending))
+                {
                     pending.Interrupt(new ConnectionInterruptedException());
+                    interrupted++;
+                }
             }
+            return interrupted;
         }
 
-        private static void CloseConn(Conn conn)
+        private static int CloseConn(Conn conn)
         {
-            if (conn == null) return;
-            FailPending(conn);
+            if (conn == null) return 0;
+            var interrupted = FailPending(conn);
             try { conn.Stream?.Close(); } catch { }
+            return interrupted;
         }
 
-        private static void CloseConnLocked(Conn conn) => CloseConn(conn);
+        private static int CloseConnLocked(Conn conn) => CloseConn(conn);
 
         /// <summary>
         /// Close the current Server↔Plugin connection (called by revit_switch_target after

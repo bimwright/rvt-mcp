@@ -44,5 +44,11 @@ namespace RvtMcp.Server.Prompts
          Description(WorkflowCatalog.StairsDescription)]
         public static string Stairs()
             => WorkflowCatalog.RenderForPrompt("stairs");
+
+        [McpServerPrompt(Name = "revit_rebind_shared_report"),
+         Description(WorkflowCatalog.RebindSharedReportDescription)]
+        public static string RebindSharedReport(
+            [Description("Full path of the imported report file under reports\\imported, as the Reports window's Copy prompt gives it")] string file)
+            => WorkflowCatalog.RenderForPrompt("rebind_shared_report", file);
     }
 }

@@ -1,7 +1,42 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 260,
+  "tool_count": 263,
   "tools": [
+    {
+      "name": "revit_accept_bake_suggestion",
+      "description_hash": "sha256:01ff9116636831cda618c993abd0080c51e4d781e92fed72f8e8d3171f9b5535",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "description": "",
+            "type": "String"
+          },
+          "name": {
+            "description": "",
+            "type": "String"
+          },
+          "output_choice": {
+            "description": "",
+            "type": "String"
+          },
+          "params_schema": {
+            "description": "",
+            "type": "String"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
     {
       "name": "revit_acquire_coordinates_from_link",
       "description_hash": "sha256:6ed4fcf59096f39ff10bd3d23a9692f1f7f6cbb3a4f876312760a1433201b036",
@@ -3192,6 +3227,33 @@
       }
     },
     {
+      "name": "revit_dismiss_bake_suggestion",
+      "description_hash": "sha256:21f827e5c809df254eff1ef06819c7b604363d003fd651e7bbc42468a53d6d4d",
+      "inputSchema": {
+        "properties": {
+          "action": {
+            "description": "",
+            "type": "String"
+          },
+          "id": {
+            "description": "",
+            "type": "String"
+          }
+        },
+        "required": [
+          "id",
+          "action"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "revit_duplicate_family_type",
       "description_hash": "sha256:a18e0b4f66be2d7e7eb55f09c632d98cafa72b9b1e30ac5d43c2b1c435eca80b",
       "inputSchema": {
@@ -5127,7 +5189,7 @@
     },
     {
       "name": "revit_get_workflow",
-      "description_hash": "sha256:405e9d33a56bfb6bbe41146708a2bad66ca68814a95af372e8c1acfe137c0255",
+      "description_hash": "sha256:69363f9b588e476e425779df21798ee4816363c60b16c8cdb30ff3890b265720",
       "inputSchema": {
         "properties": {
           "name": {
@@ -5330,6 +5392,34 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
+      }
+    },
+    {
+      "name": "revit_list_bake_suggestions",
+      "description_hash": "sha256:fb188c8f484a81152a7203748a6c33738315eea8839fc2f202450813ca5f8677",
+      "inputSchema": {
+        "properties": {
+          "limit": {
+            "description": "",
+            "type": "Int32"
+          },
+          "startIndex": {
+            "description": "",
+            "type": "Int32"
+          },
+          "state": {
+            "description": "",
+            "type": "String"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
       }
     },
     {
@@ -6910,7 +7000,7 @@
     },
     {
       "name": "revit_report_task_result",
-      "description_hash": "sha256:f4403281342d1fab5fe757cf90ee058c0ab50a67628b35f2f9baf3007d2c38fb",
+      "description_hash": "sha256:072483b9b6f475e4ea96c7446346c0764f1b7c57ddc92885d8cbc22790f3dc2f",
       "inputSchema": {
         "properties": {
           "body": {

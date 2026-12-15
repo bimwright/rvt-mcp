@@ -34,6 +34,7 @@ namespace RvtMcp.Plugin.Reports.Views
         private readonly ReportsViewModel _vm;
         private readonly ReportsPalette _palette;
         private readonly ComboBox _filter;
+        private readonly Button _import;
         private readonly TextBlock _count, _empty;
         private readonly ListBox _feed;
         private readonly Button _newReportsButton;
@@ -70,7 +71,10 @@ namespace RvtMcp.Plugin.Reports.Views
             _count = new TextBlock { FontSize = 11.5, Foreground = _palette.TextSecondary, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 0, 0) };
             SetDock(_count, Dock.Right);
+            _import = ReportShareViews.ImportButton(_vm.ImportCommand, _palette);
+            SetDock(_import, Dock.Right);
             var headPanel = new DockPanel();
+            headPanel.Children.Add(_import);
             headPanel.Children.Add(_count);
             headPanel.Children.Add(new Border { Child = _filter, HorizontalAlignment = HorizontalAlignment.Left });
             var head = new Border { Padding = new Thickness(10, 8, 10, 8), Background = _palette.Side, BorderBrush = _palette.BorderBrush,
@@ -140,6 +144,7 @@ namespace RvtMcp.Plugin.Reports.Views
         internal ReportsPalette Palette => _palette;
         internal bool IsRestoringReading => _reading != null;
         internal ComboBox Filter => _filter;
+        internal Button ImportButton => _import;
         internal ListBox Feed => _feed;
         internal TextBlock CountText => _count;
         internal TextBlock EmptyTextBlock => _empty;
@@ -171,6 +176,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _feed.RemoveHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnScrollChanged));
             _restoreVersion++;
             _filter.SelectionChanged -= OnFilterSelected;
+            _import.Command = null;
             Loaded -= OnLoaded;
             IsVisibleChanged -= OnVisibleChanged;
             _feed.ItemsSource = null;
@@ -625,7 +631,8 @@ namespace RvtMcp.Plugin.Reports.Views
         private readonly ReportBodyView _body;
         private readonly ReportHistoryView _history;
         private readonly ToggleButton _quickPreview;
-        private readonly Button _chip, _delete;
+        private readonly Button _chip, _delete, _share;
+        private readonly ReportRebindBanner _banner;
         private readonly TextBlock _arrow;
         private readonly Border _changesHost;
         private bool _disposed;
@@ -644,10 +651,14 @@ namespace RvtMcp.Plugin.Reports.Views
                 meta.Children.Add(Spaced(new TextBlock { Text = detail.ModelName, FontSize = 11.5, Foreground = _palette.TextSecondary,
                     VerticalAlignment = VerticalAlignment.Center }));
             meta.Children.Add(Spaced(ReportsStyles.SelfReportedChip(L.T("reports.detail.unverifiedShort"), _palette)));
+            foreach (var chip in ReportShareViews.Chips(detail, _palette)) meta.Children.Add(Spaced(chip));
             _quickPreview = ReportsStyles.QuickPreviewButton(_vm, _palette);
             _quickPreview.Width = _quickPreview.MinWidth = _quickPreview.Height = 24;
             _delete = ReportsStyles.DeleteButton(_vm.DeleteCommand);
+            _share = ReportShareViews.ShareButton(_vm.ShareCommand, _palette);
+            _share.Width = _share.MinWidth = _share.Height = 24;
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) };
+            actions.Children.Add(_share);
             actions.Children.Add(_quickPreview);
             actions.Children.Add(_delete);
             DockPanel.SetDock(actions, Dock.Right);
@@ -656,11 +667,17 @@ namespace RvtMcp.Plugin.Reports.Views
             top.Children.Add(meta);
             Children.Add(top);
 
+            _banner = new ReportRebindBanner(_vm, _palette) { Margin = new Thickness(0, 8, 0, 0) };
+            Children.Add(_banner);
+            var note = ReportShareViews.NoteBox(detail, _palette);
+            if (note != null) { note.Margin = new Thickness(0, 8, 0, 0); Children.Add(note); }
             _body = new ReportBodyView(_palette) { Margin = new Thickness(0, 8, 0, 0) };
             _body.SetDetail(detail);
             Children.Add(_body);
             _history = new ReportHistoryView(_vm, _palette);
             _history.SetDetail(detail);
+            // Imported reports have no History on this machine (RC-UI-03).
+            if (detail.IsImported) _history.Visibility = Visibility.Collapsed;
             Children.Add(_history);
 
             var changes = detail.Changes;
@@ -700,6 +717,9 @@ namespace RvtMcp.Plugin.Reports.Views
         internal Button Chip => _chip;
         internal ToggleButton QuickPreviewButton => _quickPreview;
         internal Button DeleteButton => _delete;
+        internal Button ShareButton => _share;
+        internal ReportRebindBanner RebindBanner => _banner;
+        internal ReportHistoryView History => _history;
         internal ReportChangesView ChangesView => _changesHost.Child as ReportChangesView;
         internal bool ChangesVisible => _changesHost.Visibility == Visibility.Visible;
 
@@ -737,6 +757,8 @@ namespace RvtMcp.Plugin.Reports.Views
             _disposed = true;
             (_quickPreview as IDisposable)?.Dispose();
             _delete.Command = null;
+            _share.Command = null;
+            _banner.Dispose();
             _history.Dispose();
             if (Parent is Border host) host.Child = null;
         }

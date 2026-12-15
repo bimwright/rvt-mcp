@@ -13,13 +13,14 @@ namespace RvtMcp.Plugin.Reports.Revit
         {
             if (doc == null || !doc.IsValidObject) return null;
             var described = McpChangeTracker.DescribeForReport(doc);
-            return new ActiveDocumentIdentity { Token = described.Token, ModelKey = described.ModelKey, Title = described.Title };
+            return new ActiveDocumentIdentity { Token = described.Token, ModelKey = described.ModelKey, Title = described.Title,
+                MatchName = described.MatchName };
         }
 
         internal static bool Same(ActiveDocumentIdentity a, ActiveDocumentIdentity b)
         {
             if (a == null || b == null) return a == null && b == null;
-            return a.Token == b.Token && a.ModelKey == b.ModelKey && a.Title == b.Title;
+            return a.Token == b.Token && a.ModelKey == b.ModelKey && a.Title == b.Title && a.MatchName == b.MatchName;
         }
     }
 }

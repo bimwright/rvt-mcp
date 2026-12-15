@@ -38,7 +38,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private volatile bool _showBranding;
         private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
         private volatile string _toastTheme = PreferenceValues.DefaultToastTheme;
-        private volatile Func<bool> _hostDarkTheme = () => false;
         private volatile ToastPositionOptions _positionOptions = new ToastPositionOptions();
         private volatile string _instanceIdentity;
         private volatile string _agentName;
@@ -72,9 +71,28 @@ namespace RvtMcp.Plugin.Views.Toast
                     var saved = RvtMcpConfig.TrySaveToastPosition(options, out error);
                     if (!saved)
                         App.DebugLog("Toast position save failed: " + error);
-                    PositionSaved?.Invoke(saved);
+                    RaisePositionSaved(saved);
                 }
             });
+        }
+
+        private void RaisePositionSaved(bool saved)
+        {
+            var handlers = PositionSaved;
+            if (handlers == null)
+                return;
+            var dispatcher = _dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+            {
+                try
+                {
+                    if (dispatcher.CheckAccess()) handlers(saved);
+                    else dispatcher.BeginInvoke(new Action(() => PositionSaved?.Invoke(saved)));
+                    return;
+                }
+                catch { }
+            }
+            handlers(saved);
         }
 
         /// <summary>
@@ -89,7 +107,7 @@ namespace RvtMcp.Plugin.Views.Toast
             PostToManager(manager => manager.ApplyShowBranding());
         }
 
-        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 88).</summary>
+        /// <summary>Frosted glass background opacity percentage (70-100, step 2; default 80).</summary>
         public int GlassOpacity => _glassOpacity;
 
         public void SetGlassOpacity(int opacityPercent)
@@ -98,7 +116,7 @@ namespace RvtMcp.Plugin.Views.Toast
             PostToManager(manager => manager.ApplyGlassOpacity());
         }
 
-        /// <summary>Toast glass appearance: "auto" (follows Revit UI theme), "light", or "dark".</summary>
+        /// <summary>Toast glass appearance: "light" (default) or "dark".</summary>
         public string ToastTheme => _toastTheme;
 
         public void SetToastTheme(string theme)
@@ -107,19 +125,7 @@ namespace RvtMcp.Plugin.Views.Toast
             PostToManager(manager => manager.ApplyDarkTheme());
         }
 
-        public void SetHostDarkThemeProvider(Func<bool> hostDarkTheme)
-        {
-            _hostDarkTheme = hostDarkTheme ?? (() => false);
-            PostToManager(manager => manager.ApplyDarkTheme());
-        }
-
-        private bool ResolveDarkTheme()
-        {
-            var hostDark = false;
-            try { hostDark = _hostDarkTheme?.Invoke() ?? false; }
-            catch { hostDark = false; }
-            return PreferenceValues.ResolveToastDark(_toastTheme, hostDark);
-        }
+        private bool ResolveDarkTheme() => PreferenceValues.ResolveToastDark(_toastTheme);
 
         /// <summary>
         /// Card title naming this instance (e.g. "rvt-mcp 2027"). Read when each

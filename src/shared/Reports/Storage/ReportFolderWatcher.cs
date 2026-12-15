@@ -23,6 +23,8 @@ namespace RvtMcp.Plugin.Reports.Storage
                 Directory.CreateDirectory(directory);
                 _timer = new Timer(OnTimer, null, Timeout.Infinite, Timeout.Infinite);
                 _watcher = new FileSystemWatcher(directory, "*.json");
+                // Imported reports live in reports\imported (BW-REPORT-001 RC-SHR-04).
+                _watcher.IncludeSubdirectories = true;
                 _watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime | NotifyFilters.Size;
                 _watcher.Created += OnFileChanged;
                 _watcher.Changed += OnFileChanged;

@@ -4,6 +4,7 @@
 
 | Version | Date | Available as |
 |---|---|---|
+| v2.6.0 | 2026-12-15 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.6.0): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.3 | 2026-12-06 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.3): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.2 | 2026-11-26 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.2): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.1 | 2026-11-23 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.1): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
@@ -30,13 +31,33 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
-## Unreleased
+## v2.6.0 - 2026-12-15
 
-Changes queued since `v2.5.3`.
+MCP 2026-07-28 (SDK 2.4.1, Tasks, Skills), Optical Glass activity toast, `.bwreport` report sharing, the family installer contract (BW-INSTALL-001), controlled failure & element-creation fixes, and always-load tool metadata budget hardening.
 
-- Catalog counts: `--toolsets all` **260**, adaptive bake **263**, and bare defaults **66**.
+- Catalog counts: `--toolsets all` **263**, adaptive bake **263**, and bare defaults **66**.
+- **Behaviour change:** `revit_list_bake_suggestions`, `revit_accept_bake_suggestion` and `revit_dismiss_bake_suggestion` now register whenever the `toolbaker` toolset is on, so `--toolsets all` (seeded by `install.ps1`) lists them, as in dwg-mcp, ipt-mcp and nwd-mcp. Adaptive bake stays off by default and still only decides whether local usage is recorded for suggestions; `--disable-adaptive-bake`, `BIMWRIGHT_ENABLE_ADAPTIVE_BAKE=0` and `"enableAdaptiveBake": false` behave like the default and no longer hide the tools. While it is off, `revit_list_bake_suggestions` returns an empty list with `adaptive_bake_enabled: false` and a `message` on how to turn it on, without reading `bake.db`; accept and dismiss still answer `not_found` for an unknown id, and an accept cannot bake while it is off (`ADAPTIVE_BAKE_DISABLED`). To hide the tools, leave `toolbaker` out of `--toolsets`, or use `--disable-toolbaker` or `--read-only`.
 - **Behaviour change:** `revit_create_mep_fitting` now advertises `destructiveHint=true`: it connects the existing pipes or ducts it joins and may trim or extend them. Tools that delete or overwrite existing data are marked destructive even when Revit Undo can restore them; `revit_send_code_to_revit` still carries no annotations, which MCP clients treat as destructive. MCP clients may ask for confirmation more often.
 - **Behaviour change:** a `revit_batch_execute` with a failed command is now a failed call, as in dwg-mcp. When any entry in `results` has `ok: false` or `rolledBack` is `true`, the result has `success: false` and MCP `isError: true`, with `BATCH_ROLLED_BACK` (the first failure stopped the batch and the TransactionGroup was rolled back) or `BATCH_STEP_FAILED` (`continueOnError=true`: the other commands' changes were kept). `results`, `rolledBack` and the receipts stay in the result, and the batch is never sent again. Before, such a batch was reported as a success. A batch stopped by the failure policy keeps its `REVIT_FAILURE_ROLLED_BACK` error. With `output=file` the per-command results are only in the file, so check each command's `ok` there. `revit_batch_execute` stays synchronous, also for clients that ask for an MCP task.
+
+### Toast & Appearance
+
+- Redesign the activity toast with Pure WPF Optical Glass and a 1-row Dynamic Island resting capsule that expands on deliberate hover to reveal identity, 4-column counter dock (success, failed, capture, report with click-to-filter), recent activity timeline, Pause for today, and a footer Settings shortcut opening `Settings -> Toast`. Remove the automatic +30s idle hold extension after agent reports and surface report rows directly on the card.
+- Show a brief compact host-identity intro (`rvt-mcp <year>`, without agent or PID) on the resting 1-row capsule whenever a new activity card opens, then roll it upward into the latest tool name (skipped on status cards and reduced motion, cancelled immediately on hover or drag); update the left status orb to reflect the latest call's outcome (`✓` emerald vs `✕` crimson) while the red failed counter keeps the card's total failure count.
+- Harden `ToastContentBuilder` with type-checked JSON field reads and defensive fallback so tools returning structured objects in fields such as `summary` or `message` never throw `InvalidCastException` during toast rendering.
+
+### Fixed
+
+- Reject raw prefixed provider tokens (`AKIA`/`ASIA` AWS access keys, `gh[pousr]_`/`github_pat_` GitHub tokens, and PEM private key headers) in `SecretMasker` and code-module persistence checks without triggering false positives on long C#/Revit identifiers.
+- Speed up `revit_list_sheets` on large models by pre-indexing `ScheduleSheetInstance` and `OST_TitleBlocks` with two document-wide collectors (plus caching title block symbols and revisions) instead of running two per-sheet `FilteredElementCollector(doc, sheet.Id)` view collectors per sheet.
+- Exclude In-Place `FamilySymbol`s (`Family.IsInPlace`) from `revit_get_available_family_types`, fix its `category` parameter example to list loadable categories, and include a guidance `note` pointing to `revit_list_loaded_families(kindFilter="system")` and `revit_list_family_types_in_family` when the filter matches system family categories.
+- Report `interrupted_in_flight_calls` and an explicit parallel-call warning from `revit_switch_target` whenever switching interrupts active in-flight requests on the previous Revit instance, include `document_title` on `revit_export_ifc` receipts, add `workshared`/`workshared_note` on `revit_create_revision` receipts, and document sequential target switching + revision sheet blast radius in bundled `getting_started` / `change` workflows.
+- Fix expanded toast collapse when leaving the card: never swallow `MouseLeave` on same-pixel `GetCursorPos()` reads after the final `MouseMove`, keep the 24 DIP drop-shadow margin non-hit-testable so hover matches the visible glass rim, and reconcile pointer-outside state on manager ticks if Windows misses `WM_MOUSELEAVE`.
+- Add live glass opacity control (`toastOpacity`, 70–100% in 2% steps, default `80%`) and shared Light/Dark glass appearance (`toastTheme`: default `"light"`, optional `"dark"`) applying to both the toast and the Reports window without polling Revit's host theme; legacy `"toastTheme": "auto"` configs fall back cleanly to `"light"`.
+- Enable capsule drag-move by default (`toastDragEnabled = true`, unchanged cursor) and fix mid-drag stability: commit dragged positions cleanly on capture loss or missed mouse-up after crossing the drag threshold, defer window replacement/parking/thumbnail resize and suppress animations while dragging, cancel all hover timers on drag start, fix bottom-anchored hover-then-drag downward jump, and keep `_compactHeight` accurate when dropping with an open thumbnail.
+- Support multi-monitor and mixed-DPI dragging via Win32 physical-pixel positioning and per-monitor work-area clamping (`EnumDisplayMonitors`), keeping the toast on secondary or negative-coordinate monitors across ticks and clamping safely back onscreen if a secondary monitor is disconnected.
+- Upgrade capture thumbnail framing to a taller `156` DIP transparent slot with centered hairline-bordered rounded frames (`DecodePixelWidth = 480`), eliminating dark side bars on 16:9, 4:3, and portrait captures without cropping or shifting card width.
+- Add `RvtMcp.Toast.Tests` and `RvtMcp.Settings.Tests` WPF harnesses to CI (`toast-wpf` job).
 
 ### Installer
 
@@ -64,7 +85,14 @@ Changes queued since `v2.5.3`.
 - Diagnostic log compaction now moves the kept tail into place when the log is gone during a retry (Windows had already removed it in a failed swap, or another process deleted it). Before, every later attempt failed and the tail was deleted with the temp file, so both the log and its tail were lost.
 - Saving the backup-limit registry (`BackupLimitRegistry.Write`) now retries the temp-file swap up to five times on `IOException` or `UnauthorizedAccessException`, so recording a model is no longer lost when another reader briefly holds the registry open.
 - A `revit_switch_target` whose verification fails now leaves the previous binding exactly as it was, generation included: `revit_get_current_target` reports the same instance, confirmed document and `generation` as before the call. The instance and document were already restored, but the generation moved on by two. No later binding reuses the generation of the failed attempt, so a call that arrived during it is still refused.
+- Reports window: a reload reads only report files that are new or changed since the last reload and skips files over 8 MiB, file reads no longer hold the store lock, the file delete runs off the Revit UI thread, and a hidden window no longer reloads on every report change (it reloads once when shown again). A reload no longer waits forever when Revit's dispatcher is shutting down. The unused Copy button code is removed.
+- Change capture stops reading elements once a call passes the 50,000-element tracking limit, since those changes are discarded anyway. A report with many element links looks up each document once.
 - **Behaviour change:** when nothing was selected, a `revit_switch_target(verify=true)` whose verification fails now selects nothing, as in ipt-mcp and nwd-mcp. Before, the instance that failed verification stayed selected but unconfirmed, and reads went to it. Now `revit_get_current_target` reports no binding and the start-up selector (`auto` or `--target`), so the next call binds as it would have before the switch. The refusal keeps its error code, reports `restored_previous: true`, and its `verifyError` ends with "The selection is unchanged".
+
+### Report sharing
+
+- The Reports window can **Share** a report as a `.bwreport` file (sender, optional note, recorded changes optional) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files leave out session tokens, model keys, call IDs and History, and summary, body, sender and note are masked again. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show who shared them, open elements by `unique_id`, and are never read by the agent's report tools. See [docs/agent-reports.md](docs/agent-reports.md#sharing-a-report).
+- New bundled skill `revit-rebind-shared-report` (prompt `revit_rebind_shared_report`, workflow `rebind_shared_report`, toolsets `query,meta`). It re-links an imported report whose links do not reach the open model: it reads the file as data, finds the elements with read tools, confirms the matches and saves a new report, without changing the model. The window's **Copy prompt for agent** hands it the file. `skills/list` and `revit_get_workflow` now list seven workflows.
 
 ### MCP 2026-07-28, Tasks, and Skills
 
@@ -74,6 +102,7 @@ Changes queued since `v2.5.3`.
 - Mark every served user skill as user-saved, not bimwright guidance, and add `--disable-user-skills` / `BIMWRIGHT_ENABLE_USER_SKILLS=0` / `"enableUserSkills": false` to stop serving and editing user skills.
 - `revit_save_skill` strips pasted SKILL.md frontmatter only when it is frontmatter: content that opens with a Markdown rule (`---`) is kept whole, and a frontmatter `name` or `required_toolsets` that the call does not carry is refused instead of dropped.
 - Add Layer 1 passive adoption logging (`[McpSession]`, `[Skills]`, `[Workflows]`, `[Tasks]`) in `DiagnosticLog`.
+- Tighten eager startup tool descriptions (`revit_list_available_targets`, `revit_switch_target`, `revit_health`) and move `revit_report_task_result` to lazy loading (`alwaysLoad` off) with automated byte-budget tests (`<= 1,200 B` per eager tool, `<= 2,800 B` total eager metadata) so multi-gateway clients with tight startup budgets never evict startup tools.
 - Fix `revit_purge_unused` candidate accounting before `limit` truncation, expose bounding-box overlap and outside-titleblock diagnostics in `revit_analyze_sheet_layout`, document `maxPairs`/`maxResults` caps on clash/overlap tools, and tolerate one layer of double-encoded `call_ids` JSON in `revit_report_task_result`.
 
 ### Views

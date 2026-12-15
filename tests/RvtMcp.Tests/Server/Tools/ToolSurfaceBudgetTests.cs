@@ -105,5 +105,59 @@ namespace RvtMcp.Tests
                 .Where(tool => core.Contains(tool.ProtocolTool.Name)))
                 Assert.True(tool.ProtocolTool.Description.Length <= 600, tool.ProtocolTool.Name);
         }
+
+        // Eager (alwaysLoad) descriptor caps protect clients with shared customization budgets (e.g. Antigravity's
+        // 20,000-token pool where oversized eager tools are evicted largest-first): <= 1,200 UTF-8 bytes per eager
+        // tool (~400 tokens at 3 B/token) and <= 2,800 UTF-8 bytes total per server (~900 tokens for the 3 startup tools).
+        internal const int MaxEagerToolBytes = 1200;
+        internal const int MaxServerEagerBytes = 2800;
+
+        private static int MeasureEagerDescriptorBytes(Tool tool)
+        {
+            var json = JsonSerializer.Serialize(new
+            {
+                name = tool.Name,
+                description = tool.Description,
+                inputSchema = tool.InputSchema
+            }, McpJsonUtilities.DefaultOptions);
+            return Encoding.UTF8.GetByteCount(json);
+        }
+
+        [Fact]
+        public void Always_load_tools_each_fit_eager_descriptor_budget()
+        {
+            var config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+            var eager = Program.CreateRegisteredTools(ToolsetFilter.Resolve(config), config)
+                .Select(t => t.ProtocolTool)
+                .Where(t => Program.AlwaysLoadToolNames.Contains(t.Name, System.StringComparer.Ordinal))
+                .ToList();
+            Assert.Equal(Program.AlwaysLoadToolNames.Length, eager.Count);
+
+            var oversized = new List<string>();
+            foreach (var tool in eager)
+            {
+                var bytes = MeasureEagerDescriptorBytes(tool);
+                _output.WriteLine($"eager {tool.Name}: {bytes} B (desc {tool.Description?.Length ?? 0} ch)");
+                if (bytes > MaxEagerToolBytes)
+                    oversized.Add($"{tool.Name}={bytes}B (cap {MaxEagerToolBytes}B)");
+            }
+            Assert.True(oversized.Count == 0, "Eager tools over per-tool byte budget: " + string.Join(", ", oversized));
+        }
+
+        [Fact]
+        public void Always_load_tools_total_fits_server_eager_budget()
+        {
+            var config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
+            var eager = Program.CreateRegisteredTools(ToolsetFilter.Resolve(config), config)
+                .Select(t => t.ProtocolTool)
+                .Where(t => Program.AlwaysLoadToolNames.Contains(t.Name, System.StringComparer.Ordinal))
+                .ToList();
+            Assert.Equal(Program.AlwaysLoadToolNames.Length, eager.Count);
+
+            var totalBytes = eager.Sum(MeasureEagerDescriptorBytes);
+            _output.WriteLine($"eager total ({eager.Count} tools): {totalBytes} B / {MaxServerEagerBytes} B");
+            Assert.True(totalBytes <= MaxServerEagerBytes,
+                $"Total eager tool descriptors = {totalBytes} UTF-8 bytes, cap is {MaxServerEagerBytes} bytes.");
+        }
     }
 }

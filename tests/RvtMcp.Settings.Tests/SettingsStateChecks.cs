@@ -82,19 +82,22 @@ internal static class SettingsStateChecks
         using (var runtime = new Runtime())
         using (var model = new SettingsViewModel(runtime))
         {
-            Expect(model.ToastTheme == PreferenceValues.ToastThemeAuto && runtime.ImmediateWrites == 0, "toast theme starts on auto with no writes");
+            Expect(model.ToastTheme == PreferenceValues.ToastThemeLight && runtime.ImmediateWrites == 0, "toast theme starts on light with no writes");
             model.ToastTheme = PreferenceValues.ToastThemeDark;
             Expect(model.ToastTheme == PreferenceValues.ToastThemeDark && runtime.ToastTheme == PreferenceValues.ToastThemeDark
                 && runtime.ImmediateWrites == 1 && !model.IsDirty, "selecting dark theme saves immediately and stays unstaged");
+            model.ToastTheme = "auto";
+            Expect(model.ToastTheme == PreferenceValues.ToastThemeLight && runtime.ToastTheme == PreferenceValues.ToastThemeLight
+                && runtime.ImmediateWrites == 2, "legacy auto theme normalizes cleanly to light");
             model.ToastTheme = "unknown";
-            Expect(model.ToastTheme == PreferenceValues.ToastThemeAuto && runtime.ToastTheme == PreferenceValues.ToastThemeAuto
-                && runtime.ImmediateWrites == 2, "invalid theme normalizes back to auto");
+            Expect(model.ToastTheme == PreferenceValues.ToastThemeLight && runtime.ImmediateWrites == 2,
+                "unknown theme normalizing to current light does not trigger redundant write");
             runtime.SaveSucceeds = false;
-            model.ToastTheme = PreferenceValues.ToastThemeLight;
+            model.ToastTheme = PreferenceValues.ToastThemeDark;
             Expect(model.ImmediateWarningKey == "toastTheme" && !string.IsNullOrEmpty(model.ImmediateWarning), "failed theme save reports inline warning");
             runtime.SaveSucceeds = true;
-            model.SetToastTheme(PreferenceValues.ToastThemeLight);
-            Expect(model.ImmediateWarning == null && runtime.ToastTheme == PreferenceValues.ToastThemeLight, "retrying theme save clears warning");
+            model.SetToastTheme(PreferenceValues.ToastThemeDark);
+            Expect(model.ImmediateWarning == null && runtime.ToastTheme == PreferenceValues.ToastThemeDark, "retrying theme save clears warning");
         }
         using (var runtime = new Runtime())
         using (var model = new SettingsViewModel(runtime))

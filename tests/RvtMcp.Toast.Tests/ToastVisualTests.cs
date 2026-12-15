@@ -30,6 +30,7 @@ internal static class ToastVisualTests
         CheckReportCounterClickAndFilter();
         CheckReportWave();
         CheckGlassOpacityAndPreview();
+        CheckHostIdentityIntro();
     }
 
     private static void CheckRollingNumbers()
@@ -146,7 +147,7 @@ internal static class ToastVisualTests
         Console.WriteLine("PASS: odometer digits widen gradually, only changed digits roll, and a roll continues on retarget");
     }
 
-    private const double ThumbnailRow = 126; // 6 gap + 120 frame
+    private const double ThumbnailRow = 162; // 6 gap + 156 frame
 
     /// <summary>Sample rendered frames, rather than timer ticks between WPF animation-clock updates.</summary>
     private static List<double> Sample(Func<double> read, Func<bool> done, int maxMilliseconds = 2000)
@@ -233,27 +234,36 @@ internal static class ToastVisualTests
             window.Show();
             Pump(50);
             var host = Field<Border>(window, "_thumbnailHost");
+            var imageFrame = Field<Border>(window, "_thumbnailImageFrame");
+            var backFrame = Field<Border>(window, "_thumbnailBackFrame");
             var image = Field<Image>(window, "_thumbnailImage");
+            if (host.Background != Brushes.Transparent)
+                throw new Exception("Thumbnail slot background must stay transparent so narrow/portrait captures never show dark side bars.");
             Size? frame = null;
             double? cardHeight = null;
             foreach (var path in new[] { wide, tall })
             {
                 window.Update(CaptureSnapshot(path));
                 window.UpdateLayout();
+                if (backFrame.Visibility != Visibility.Collapsed)
+                    throw new Exception("Resting thumbnail must collapse the back cross-fade frame.");
                 var centre = image.TranslatePoint(new Point(image.ActualWidth / 2, image.ActualHeight / 2), host);
                 if (Math.Abs(centre.X - host.ActualWidth / 2) > 0.6 || Math.Abs(centre.Y - host.ActualHeight / 2) > 0.6)
                     throw new Exception($"The capture must be centred on both axes: image centre {centre}, frame {host.ActualWidth}x{host.ActualHeight}.");
-                var padding = host.Padding.Left + host.BorderThickness.Left;
-                if (image.ActualWidth > host.ActualWidth - 2 * padding + 0.5 || image.ActualHeight > host.ActualHeight - 2 * padding + 0.5)
-                    throw new Exception("The capture must fit inside the frame.");
+                var border = imageFrame.BorderThickness.Left;
+                if (Math.Abs(imageFrame.ActualWidth - (image.ActualWidth + 2 * border)) > 0.6
+                    || Math.Abs(imageFrame.ActualHeight - (image.ActualHeight + 2 * border)) > 0.6)
+                    throw new Exception("The hairline border frame must hug the image tightly with zero side bars.");
+                if (imageFrame.ActualWidth > host.ActualWidth + 0.5 || imageFrame.ActualHeight > host.ActualHeight + 0.5)
+                    throw new Exception("The capture must fit inside the slot.");
                 // Letterboxed, not stretched: the wide one fills the width, the tall one the height.
-                var fillsWidth = Math.Abs(image.ActualWidth - (host.ActualWidth - 2 * padding)) < 0.6;
-                var fillsHeight = Math.Abs(image.ActualHeight - (host.ActualHeight - 2 * padding)) < 0.6;
+                var fillsWidth = Math.Abs(imageFrame.ActualWidth - host.ActualWidth) < 0.6;
+                var fillsHeight = Math.Abs(imageFrame.ActualHeight - host.ActualHeight) < 0.6;
                 if (path == wide ? !fillsWidth || fillsHeight : fillsWidth || !fillsHeight)
-                    throw new Exception("The capture must keep its aspect ratio inside the frame.");
+                    throw new Exception("The capture must keep its aspect ratio inside the slot.");
                 var size = new Size(host.ActualWidth, host.ActualHeight);
                 if (frame != null && (Math.Abs(frame.Value.Width - size.Width) > 0.1 || Math.Abs(frame.Value.Height - size.Height) > 0.1))
-                    throw new Exception("The frame must keep one size for every capture shape.");
+                    throw new Exception("The slot must keep one size for every capture shape.");
                 if (cardHeight != null && Math.Abs(cardHeight.Value - window.ActualHeight) > 0.1)
                     throw new Exception("The card must not change height between capture shapes.");
                 frame = size;
@@ -261,7 +271,7 @@ internal static class ToastVisualTests
             }
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: thumbnail is centred on both axes in one fixed frame, whatever the capture shape");
+        Console.WriteLine("PASS: thumbnail is centred with a tight hairline border over transparent glass, whatever the capture shape");
     }
 
     internal static void CheckThumbnailMotion()
@@ -277,11 +287,14 @@ internal static class ToastVisualTests
             Pump(350);
             var row = Field<Border>(window, "_thumbnailRow");
             var host = Field<Border>(window, "_thumbnailHost");
+            var frontFrame = Field<Border>(window, "_thumbnailImageFrame");
+            var backFrame = Field<Border>(window, "_thumbnailBackFrame");
             var front = Field<Image>(window, "_thumbnailImage");
             var back = Field<Image>(window, "_thumbnailBack");
             window.UpdateLayout();
             var closed = window.ActualHeight;
             bool Animated() => row.HasAnimatedProperties || host.HasAnimatedProperties
+                || frontFrame.HasAnimatedProperties || backFrame.HasAnimatedProperties
                 || front.HasAnimatedProperties || back.HasAnimatedProperties;
             double CardHeight() { window.UpdateLayout(); return window.ActualHeight; }
 
@@ -310,14 +323,14 @@ internal static class ToastVisualTests
                 if (back.Source != null)
                 {
                     backSeen = true;
-                    backFade.Add(back.Opacity);
+                    backFade.Add(backFrame.Opacity);
                 }
-                return front.Opacity;
+                return frontFrame.Opacity;
             }, () => !Animated());
             AssertGradual(incoming, 0, 1, "The new capture fading in");
             // Sampled only while the old capture is on screen, so the last sample is just short of 0.
             AssertGradual(backFade, 1, 0, "The old capture fading out", endTolerance: 0.25);
-            if (!backSeen || back.Source != null || front.Source == null || front.Opacity != 1)
+            if (!backSeen || back.Source != null || backFrame.Visibility != Visibility.Collapsed || front.Source == null || frontFrame.Opacity != 1)
                 throw new Exception("The cross-fade did not settle on the new capture.");
             if (drift > 0.5)
                 throw new Exception("Swapping captures resized the card.");
@@ -486,14 +499,15 @@ internal static class ToastVisualTests
 
             cursor = new Point(22, 10);
             RaisePointer(window, Mouse.MouseEnterEvent);
-            Pump(180);
+            WaitUntil(() => footer.Visibility == Visibility.Visible, 500);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Visible)
                 throw new Exception("Hover must reveal the wordmark when branding is enabled.");
 
             cursor = new Point(80, 80);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(420);
+            WaitUntil(() => footer.Visibility == Visibility.Collapsed && !window.HasExpandedRows
+                && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
             window.SetShowBranding(false);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle
@@ -510,7 +524,7 @@ internal static class ToastVisualTests
 
             cursor = new Point(90, 90);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(420);
+            WaitUntil(() => !window.HasExpandedRows && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
             window.SetShowBranding(true);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle || tool.Text != "Capture View"
@@ -730,6 +744,12 @@ internal static class ToastVisualTests
                 || wavePrimary.Opacity > 0.01 || wavePrimary.HasAnimatedProperties || glassWash.Opacity > 0.01)
                 throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, wave opacity={wavePrimary.Opacity}).");
 
+            // Orb follows LatestSuccess (turns emerald checkmark again on a later success), while Failed stays crimson.
+            var successGeom = (Geometry)typeof(McpToastWindow).GetField("SuccessIconGeometry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            var failureGeom = (Geometry)typeof(McpToastWindow).GetField("FailureIconGeometry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            if (!ReferenceEquals(iconPath.Data, failureGeom) || !ReferenceEquals(iconPath.Stroke, ToastPalette.Light.Error))
+                throw new Exception("Failed latest call must render crimson cross in the orb.");
+
             var deferredCapture = WritePng("rvtmcp-toast-deferred-capture.png", 120, 80);
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true, imagePath: deferredCapture));
             Pump(60);
@@ -738,6 +758,10 @@ internal static class ToastVisualTests
                 throw new Exception("Deferred capture tick without counter increase triggered false red ripple or status wave.");
 
             window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
+            if (!ReferenceEquals(iconPath.Data, successGeom) || !ReferenceEquals(iconPath.Stroke, ToastPalette.Light.Success))
+                throw new Exception("A subsequent successful call must restore the emerald checkmark in the orb even when HasFailure is true.");
+            if (!ReferenceEquals(Field<TextBlock>(window, "_miniFailText").Foreground, ToastPalette.Light.Error))
+                throw new Exception("The mini pill failure count must stay crimson after a later success.");
             Pump(650);
             AssertLensMatchesColumn(2, "en capture col 2");
 
@@ -1340,6 +1364,143 @@ internal static class ToastVisualTests
         Console.WriteLine("PASS: 70-100% glass opacity scales only background alpha, previews live in place without flicker, and preserves activity cards");
     }
 
+    private static void CheckHostIdentityIntro()
+    {
+        if (McpToastWindow.ExtractHostIdentity("rvt-mcp 2027 · Claude") != "rvt-mcp 2027"
+            || McpToastWindow.ExtractHostIdentity("rvt-mcp 2024 · Codex · PID 4242") != "rvt-mcp 2024"
+            || McpToastWindow.ExtractHostIdentity("rvt-mcp 2022") != "rvt-mcp 2022"
+            || McpToastWindow.ExtractHostIdentity("") != "rvt-mcp")
+            throw new Exception("ExtractHostIdentity must keep only '<product> <year>' without agent or PID.");
+
+        var previousHold = McpToastWindow.HostIntroHoldForTests;
+        McpToastWindow.HostIntroHoldForTests = TimeSpan.FromMilliseconds(140);
+        try
+        {
+            // 1. Fresh card opens showing host identity only ("rvt-mcp 2027"), mid-intro update updates target without overlap,
+            // then rolls upward into the latest tool name and settles with zero retained clocks.
+            var cursor = new Point(-999, -999);
+            var window = new McpToastWindow(
+                new ActivitySnapshot(1, false, 1, 0, 0, "Get View Info", "Done", true, false),
+                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
+            try
+            {
+                window.SetPosition(50, 50);
+                window.Show();
+                window.UpdateLayout();
+                var heightBefore = window.ActualHeight;
+                window.PlayEnterAnimation();
+                Pump(30);
+
+                var introText = Field<TextBlock>(window, "_introIdentityText");
+                var introShift = Field<TranslateTransform>(window, "_introIdentityTransform");
+                var toolText = Field<TextBlock>(window, "_toolText");
+                var toolShift = Field<TranslateTransform>(window, "_toolSwapTransform");
+                var toolSlot = Field<Grid>(window, "_toolSlot");
+
+                if (introText.Visibility != Visibility.Visible || introText.Text != "rvt-mcp 2027"
+                    || introText.Opacity < 0.99 || toolText.Opacity > 0.01 || !toolSlot.ClipToBounds)
+                    throw new Exception($"Fresh open must hold host identity 'rvt-mcp 2027' (vis={introText.Visibility}, text='{introText.Text}', introOp={introText.Opacity:0.##}, toolOp={toolText.Opacity:0.##}).");
+                if (Math.Abs(window.ActualHeight - heightBefore) > 0.5)
+                    throw new Exception($"Host intro must not change compact capsule height ({heightBefore:0.#} -> {window.ActualHeight:0.#}).");
+
+                // Incoming update during intro hold must not fire GlassSwap overlap; roll must reveal the newer title.
+                window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "List Sheets", "Done", true, false));
+                if (introText.Visibility != Visibility.Visible || toolText.Effect != null)
+                    throw new Exception("Update during host intro hold must not overlap GlassSwap over the intro.");
+
+                // Wait for roll to start and observe upward motion before settling.
+                WaitUntil(() => introShift.Y < -0.5 && toolShift.Y < 15.5, 400);
+                if (introShift.Y >= 0 || toolShift.Y < 0)
+                    throw new Exception($"Intro roll must slide identity upward and tool upward from below (introY={introShift.Y:0.##}, toolY={toolShift.Y:0.##}).");
+
+                WaitUntil(() => introText.Visibility == Visibility.Collapsed && toolText.Opacity > 0.99 && Math.Abs(toolShift.Y) < 0.01, 700);
+                if (introText.Visibility != Visibility.Collapsed || introText.HasAnimatedProperties || introShift.HasAnimatedProperties
+                    || toolText.HasAnimatedProperties || toolShift.HasAnimatedProperties || toolSlot.ClipToBounds
+                    || toolText.Text != "List Sheets")
+                    throw new Exception("Host intro roll did not settle cleanly onto the latest tool title with zero retained clocks.");
+
+                // Subsequent update on the same open card must NOT replay intro — uses normal GlassSwap.
+                window.Update(new ActivitySnapshot(1, false, 3, 0, 0, "Create Wall", "Done", true, false));
+                if (introText.Visibility != Visibility.Collapsed || toolText.Effect == null)
+                    throw new Exception("Subsequent update on an already-open card must not replay host intro.");
+            }
+            finally { window.CloseImmediate(); }
+
+            // 2. Hovering mid-intro immediately settles to tool title so expanded _identityRow never duplicates "rvt-mcp 2024".
+            var hoverCursor = new Point(10, 10);
+            var hoverWindow = new McpToastWindow(
+                new ActivitySnapshot(2, false, 1, 0, 0, "List Levels", "Done", true, false),
+                null, null, null, null, null, () => hoverCursor, () => true, instanceIdentity: "rvt-mcp 2024 · Codex");
+            try
+            {
+                McpToastWindow.HostIntroHoldForTests = TimeSpan.FromMilliseconds(900);
+                hoverWindow.CapturePointerBaseline();
+                hoverWindow.SetPosition(50, 50);
+                hoverWindow.Show();
+                hoverWindow.PlayEnterAnimation();
+                Pump(30);
+                var introText = Field<TextBlock>(hoverWindow, "_introIdentityText");
+                var toolText = Field<TextBlock>(hoverWindow, "_toolText");
+                if (introText.Visibility != Visibility.Visible || introText.Text != "rvt-mcp 2024")
+                    throw new Exception("Expected mid-intro state before hover.");
+
+                hoverCursor = new Point(30, 14);
+                RaisePointer(hoverWindow, Mouse.MouseEnterEvent);
+                WaitUntil(() => hoverWindow.HasExpandedRows, 600);
+                if (introText.Visibility != Visibility.Collapsed || toolText.Opacity < 0.99)
+                    throw new Exception("Expanding the card mid-intro must immediately end host intro to avoid duplicate identity lines.");
+            }
+            finally { hoverWindow.CloseImmediate(); }
+
+            // 3. Reduced motion and Status cards skip host intro completely.
+            var noMotion = new McpToastWindow(
+                new ActivitySnapshot(3, false, 1, 0, 0, "List Rooms", "Done", true, false),
+                null, null, null, null, null, () => cursor, () => false, instanceIdentity: "rvt-mcp 2027 · Claude");
+            try
+            {
+                noMotion.Show();
+                noMotion.PlayEnterAnimation();
+                if (Field<TextBlock>(noMotion, "_introIdentityText").Visibility != Visibility.Collapsed
+                    || Field<TextBlock>(noMotion, "_toolText").Opacity < 0.99)
+                    throw new Exception("Reduced motion must skip host intro and display the tool immediately.");
+            }
+            finally { noMotion.CloseImmediate(); }
+
+            var status = new McpToastWindow(
+                new ActivitySnapshot(4, true, 0, 0, 0, "Glass opacity", "80%", true, false),
+                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
+            try
+            {
+                status.Show();
+                status.PlayEnterAnimation();
+                if (Field<TextBlock>(status, "_introIdentityText").Visibility != Visibility.Collapsed
+                    || Field<TextBlock>(status, "_toolText").Opacity < 0.99)
+                    throw new Exception("Status cards must skip host intro and display immediately.");
+            }
+            finally { status.CloseImmediate(); }
+
+            // 4. CloseImmediate mid-roll releases every intro animation clock cleanly.
+            McpToastWindow.HostIntroHoldForTests = TimeSpan.Zero;
+            var midClose = new McpToastWindow(
+                new ActivitySnapshot(5, false, 1, 0, 0, "List Rooms", "Done", true, false),
+                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
+            midClose.Show();
+            midClose.PlayEnterAnimation();
+            Pump(30);
+            midClose.CloseImmediate();
+            if (Field<TextBlock>(midClose, "_introIdentityText").HasAnimatedProperties
+                || Field<TranslateTransform>(midClose, "_introIdentityTransform").HasAnimatedProperties
+                || Field<TextBlock>(midClose, "_toolText").HasAnimatedProperties
+                || Field<TranslateTransform>(midClose, "_toolSwapTransform").HasAnimatedProperties)
+                throw new Exception("Closing mid-intro-roll retained animation clocks.");
+        }
+        finally
+        {
+            McpToastWindow.HostIntroHoldForTests = previousHold;
+        }
+        Console.WriteLine("PASS: compact host identity intro rolls '<product> <year>' cleanly into tool title, skips status/reduced-motion, and cleans up clocks");
+    }
+
     private static void RaisePointer(McpToastWindow window, RoutedEvent kind)
     {
         window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = kind });
@@ -1351,6 +1512,13 @@ internal static class ToastVisualTests
 
     private static T Field<T>(object owner, string name) => (T)owner.GetType()
         .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(owner);
+
+    private static void WaitUntil(Func<bool> condition, int maxMilliseconds)
+    {
+        var start = Environment.TickCount;
+        while (!condition() && unchecked(Environment.TickCount - start) < maxMilliseconds)
+            Pump(20);
+    }
 
     private static void Pump(int milliseconds)
     {

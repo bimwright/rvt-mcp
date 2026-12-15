@@ -1,6 +1,6 @@
 # Recommended Workflows and MCP Prompts
 
-`rvt-mcp` includes six built-in MCP prompts and a set of typed workflows for safe auditing, coordination, and modeling in Autodesk Revit 2022-2027.
+`rvt-mcp` includes seven built-in MCP prompts and a set of typed workflows for safe auditing, coordination, and modeling in Autodesk Revit 2022-2027.
 
 ## Built-in MCP Prompts
 
@@ -14,6 +14,7 @@ Select `/mcp__rvt-mcp__revit_<name>` in Claude Code or open the prompts menu in 
 | `revit_model_audit` | `workflows,families,lint,meta` | Health audit covering model warnings, family audits, and dry-run purge candidates. |
 | `revit_pre_issue_check` | `sheets,view,annotation,lint,meta` | Checks resolved sheets (numbers/IDs, explicit filter, or `all`) before issue. Sampled warnings and incomplete checks remain explicitly marked `NOT VERIFIED`. |
 | `revit_stairs` | `meta` (`send_code` enabled) | Guided stair creation through `revit_send_code_to_revit` with transaction, failure, and cleanup scaffolding. Writes only after user confirmation. See [stairs-workflow.md](stairs-workflow.md). |
+| `revit_rebind_shared_report` | `query,meta` | Re-links an imported shared report whose links do not reach the open model: reads the imported file as data, finds the elements with read tools (`unique_id` first, then category and name), confirms the matches, and saves a new report with `revit_report_task_result`. Never changes the model. See [agent-reports.md](agent-reports.md#sharing-a-report). |
 
 ## Safe Edit Workflow
 

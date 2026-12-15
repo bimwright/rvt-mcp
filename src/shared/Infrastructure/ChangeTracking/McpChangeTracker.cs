@@ -56,13 +56,21 @@ namespace RvtMcp.Plugin
             JObject identity = null;
             try { identity = ModelIdentity(doc); }
             catch (Exception ex) { try { App.DebugLog("Report model identity failed: " + ex.Message); } catch { } }
+            var kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved);
+            string centralPath = null;
+            if (kind == ReportDocumentKinds.Central)
+            {
+                try { centralPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath()); }
+                catch (Exception ex) { try { App.DebugLog("Report central path failed: " + ex.Message); } catch { } }
+            }
             return new ReportDocument
             {
                 Token = DocumentTargetGuard.GetOrCreateToken(doc),
                 ModelKey = identity?.Value<string>("key"),
                 Title = doc.Title,
                 IsFamily = doc.IsFamilyDocument,
-                Kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved)
+                Kind = kind,
+                MatchName = ReportMatchName.ForDocument(kind, doc.Title, centralPath)
             };
         }
 
@@ -111,11 +119,11 @@ namespace RvtMcp.Plugin
 
             private void Observe(Document doc, DocumentChangeAccumulator changes, ICollection<ElementId> ids, string kind)
             {
-                foreach (var id in ids)
+                // Stops at the tracking limit: past it the change set is discarded, so reading more elements is wasted.
+                changes.ObserveAll(ids, kind, id =>
                 {
                     // Deleted elements no longer exist. Do not scan the whole model to guess their category.
                     var element = kind == "deleted" ? null : doc.GetElement(id);
-                    var elementId = RevitCompat.GetId(id);
                     var category = element?.Category?.Name;
                     string uniqueId = null;
                     if (_history) uniqueId = element?.UniqueId;
@@ -124,8 +132,8 @@ namespace RvtMcp.Plugin
                         try { uniqueId = element?.UniqueId; }
                         catch (Exception ex) { _reportIncomplete = true; try { App.DebugLog("Report unique ID capture failed: " + ex.Message); } catch { } }
                     }
-                    changes.Observe(elementId, kind, category, uniqueId);
-                }
+                    return new DocumentChangeAccumulator.ObservedElement(RevitCompat.GetId(id), category, uniqueId);
+                });
             }
 
             internal static JObject Identity(Document doc)

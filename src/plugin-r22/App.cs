@@ -80,11 +80,6 @@ namespace RvtMcp.Plugin
             var toastHost = new McpToastHost(() => Config?.ToastIdleSecondsOrDefault ?? RvtMcpConfig.DefaultToastIdleSeconds);
             toastHost.SetShowBranding(Config.ShowBrandingOrDefault);
             toastHost.SetGlassOpacity(Config.ToastOpacityOrDefault);
-            toastHost.SetHostDarkThemeProvider(() =>
-            {
-                try { return UIThemeManager.CurrentTheme == UITheme.Dark; }
-                catch { return false; }
-            });
             toastHost.SetToastTheme(Config.ToastThemeOrDefault);
             toastHost.SetPositionOptions(Config.ToastPositionOrDefault);
             ToastNotifier = new McpToastNotifier(toastHost, () => ToastEnabled);
@@ -111,7 +106,7 @@ namespace RvtMcp.Plugin
             _ribbonApplication = application;
             var ribbonResult = RibbonSetup.Create(application, Config, BakedToolRuntimeCache);
             DebugLog("OnStartup: RibbonSetup OK");
-            Reports.Revit.ReportsModule.Initialize(application, Config, () => { try { return UIThemeManager.CurrentTheme == UITheme.Dark; } catch { return false; } });
+            Reports.Revit.ReportsModule.Initialize(application, Config);
 
             _idlingUpdater = new IdlingUpdater(ribbonResult, ToastNotifier);
             application.Idling += OnIdling;

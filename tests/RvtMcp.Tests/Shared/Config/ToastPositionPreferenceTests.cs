@@ -122,19 +122,24 @@ namespace RvtMcp.Tests
         [Fact]
         public void Toast_theme_normalizes_resolves_and_round_trips_in_config()
         {
-            Assert.Equal("auto", PreferenceValues.ToastTheme(null));
-            Assert.Equal("auto", PreferenceValues.ToastTheme(""));
-            Assert.Equal("auto", PreferenceValues.ToastTheme("sepia"));
+            Assert.Equal("light", PreferenceValues.ToastTheme(null));
+            Assert.Equal("light", PreferenceValues.ToastTheme(""));
+            Assert.Equal("light", PreferenceValues.ToastTheme("auto"));
+            Assert.Equal("light", PreferenceValues.ToastTheme("AUTO"));
+            Assert.Equal("light", PreferenceValues.ToastTheme("sepia"));
             Assert.Equal("dark", PreferenceValues.ToastTheme("  DARK "));
             Assert.Equal("light", PreferenceValues.ToastTheme("Light"));
 
-            Assert.True(PreferenceValues.ResolveToastDark("auto", hostDark: true));
-            Assert.False(PreferenceValues.ResolveToastDark("auto", hostDark: false));
-            Assert.True(PreferenceValues.ResolveToastDark("dark", hostDark: false));
-            Assert.False(PreferenceValues.ResolveToastDark("light", hostDark: true));
+            Assert.False(PreferenceValues.ResolveToastDark(null));
+            Assert.False(PreferenceValues.ResolveToastDark("auto"));
+            Assert.False(PreferenceValues.ResolveToastDark("light"));
+            Assert.True(PreferenceValues.ResolveToastDark("dark"));
 
             Directory.CreateDirectory(_directory);
-            File.WriteAllText(ConfigPath, "{\"enableToast\":true,\"toastOpacity\":82,\"custom\":9}");
+            File.WriteAllText(ConfigPath, "{\"enableToast\":true,\"toastTheme\":\"auto\",\"toastOpacity\":82,\"custom\":9}");
+            var legacyLoaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath);
+            Assert.Equal("light", legacyLoaded.ToastThemeOrDefault);
+
             Assert.True(RvtMcpConfig.TrySaveToastTheme("DARK", out var error, ConfigPath), error);
 
             var loaded = RvtMcpConfig.LoadFromJsonFile(ConfigPath);

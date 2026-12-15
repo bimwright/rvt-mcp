@@ -16,10 +16,15 @@ internal static class PositionVisualTests
         CheckAnchorsAndExpansion();
         CheckMoveEndsOnTargetAfterDroppedFrames();
         CheckBottomLiveTail();
-        if (includeNativeDrag) CheckDragAndClick();
+        if (includeNativeDrag)
+        {
+            CheckDragAndClick();
+            CheckDragStabilityUnderLiveUpdates();
+            CheckMultiMonitorDragAndFallback();
+        }
         CheckMotionAndCleanup();
         Console.WriteLine(includeNativeDrag
-            ? "PASS: four corners, fixed expansion edge, opposite-side fallback, moves land on target after dropped frames, relative drag/reset, click threshold, owner reflow and motion cleanup"
+            ? "PASS: four corners, fixed expansion edge, opposite-side fallback, moves land on target after dropped frames, relative drag/reset, mid-drag tool stability, multi-monitor drag/fallback, click threshold, owner reflow and motion cleanup"
             : "PASS: positioning layout, moves land on target after dropped frames, and motion cleanup; native drag/click was not exercised");
     }
 
@@ -189,13 +194,19 @@ internal static class PositionVisualTests
                 throw new Exception("Drag release must persist once without dismissing or retaining capture.");
             if (GetForegroundWindow() != foreground) throw new Exception("Drag stole foreground focus.");
             if (entered < 2 || (!window.IsMouseOver && left < 2)) throw new Exception("Drag must pause/rearm idle even outside the card.");
+            // Lost capture BEFORE crossing drag threshold cancels without saving.
+            window.BeginHeaderDrag(new Point(200, 200));
+            window.ContinueHeaderDrag(new Point(201, 201));
+            window.ReleaseMouseCapture();
+            if (window.IsDragging || saves != 1) throw new Exception("Pre-threshold lost capture must cancel without saving.");
+            // Lost capture AFTER dragging commits where the card sits instead of snapping back on the next tick.
             window.BeginHeaderDrag(new Point(200, 200));
             window.ContinueHeaderDrag(new Point(300, 300));
             window.ReleaseMouseCapture();
-            if (window.IsDragging || saves != 1) throw new Exception("Lost capture must cancel without saving.");
+            if (window.IsDragging || saves != 2) throw new Exception("Mid-drag lost capture must commit the dragged position.");
             window.BeginHeaderDrag(new Point(300, 300));
             window.CloseImmediate();
-            if (window.IsMouseCaptured || window.IsDragging || window.DragCompleted != null)
+            if (window.IsMouseCaptured || window.IsDragging || window.DragCompleted != null || window.DragEnded != null)
                 throw new Exception("Close retained drag state or callbacks.");
         }
         finally { window.CloseImmediate(); }
@@ -258,8 +269,27 @@ internal static class PositionVisualTests
             if (slide.X <= 0) throw new Exception("Right-aligned toast must enter from right.");
             Pump(300);
             Hover(window, ref cursor); Pump(235);
-            options = new ToastPositionOptions(); manager.ApplyPosition(); Pump(80);
-            if (!window.IsPositionAnimating) throw new Exception("Changing corners during expansion cancelled movement.");
+            options = new ToastPositionOptions();
+            var swMove = System.Diagnostics.Stopwatch.StartNew();
+            var cancelledOnResize = false;
+            SizeChangedEventHandler onResize = (_, __) =>
+            {
+                if (swMove.ElapsedMilliseconds < 220 && !window.IsPositionAnimating)
+                    cancelledOnResize = true;
+            };
+            window.SizeChanged += onResize;
+            try
+            {
+                manager.ApplyPosition();
+                if (!window.IsPositionAnimating)
+                    throw new Exception("Changing corners during expansion did not start movement.");
+                Pump(40);
+                if (cancelledOnResize)
+                    throw new Exception("Changing corners during expansion cancelled movement on SizeChanged.");
+                if (!window.IsPositionAnimating && swMove.ElapsedMilliseconds < 240)
+                    throw new Exception($"Changing corners during expansion cancelled movement early ({swMove.ElapsedMilliseconds} ms).");
+            }
+            finally { window.SizeChanged -= onResize; }
             Pump(600); Near(window.Left, 116); Near(window.Top, 116 + ToastPlacement.RibbonClearance);
             options = new ToastPositionOptions(true, true); manager.ApplyPosition(); Pump(350);
             window.BeginClose();
@@ -268,7 +298,7 @@ internal static class PositionVisualTests
             if (slide.X <= 0) throw new Exception("Right-aligned toast must exit to right.");
             manager.DismissAllImmediate();
             if (window.IsPositionAnimating || window.PrepareExpansion != null || window.DragStarted != null
-                || window.ConstrainDrag != null)
+                || window.ConstrainDrag != null || window.ConstrainDragPixels != null || window.DragEnded != null)
                 throw new Exception("Forced close retained positioning callbacks/clocks.");
         }
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
@@ -312,6 +342,195 @@ internal static class PositionVisualTests
                 throw new Exception("Cancelled drag leaked into an open action on MouseLeftButtonUp.");
         }
         finally { dragManager.DismissAllImmediate(); dragManager.Dispose(); }
+    }
+
+    /// <summary>
+    /// Regression: (1) dragging a hovered bottom-anchored card must never teleport it downward when rows collapse;
+    /// (2) tool results, thumbnails, status->activity CardId switches, or transient frameUsable=false modals must
+    /// not kill, animate, or resize the window mid-drag; (3) dropping while a thumbnail is open must not pollute
+    /// _compactHeight.
+    /// </summary>
+    private static void CheckDragStabilityUnderLiveUpdates()
+    {
+        var options = new ToastPositionOptions(right: true, bottom: true, dragEnabled: true);
+        var cursor = new Point(-1000, -1000);
+        var owner = new ToastBounds(100, 100, 1000, 600);
+        var work = new ToastBounds(0, 0, 1200, 800);
+        var activity = Activity();
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
+            positionOptions: () => options, positionChanged: value => options = value,
+            geometry: () => Tuple.Create(owner, work), cursorPosition: () => cursor);
+        manager.Render();
+        var window = Window(manager);
+        Pump(350);
+        var thumbPath = CreateTempPng("rvtmcp-drag-stability-thumb.png", 320, 180);
+        try
+        {
+            var restingHeight = window.ActualHeight;
+            // 1. Hover bottom-anchored card so it expands upward, then start dragging Row 0 header.
+            Hover(window, ref cursor);
+            Pump(320);
+            var expandedHeight = window.ActualHeight;
+            if (expandedHeight <= restingHeight + 80)
+                throw new Exception($"Expected hovered bottom-anchored card to expand (resting={restingHeight}, expanded={expandedHeight}).");
+            var topBeforeDrag = window.Top;
+            window.BeginHeaderDrag(new Point(500, 500));
+            window.ContinueHeaderDrag(new Point(512, 500));
+            Pump(20);
+            // Row 0 sits at window.Top; collapsing rows below it must keep window.Top glued to topBeforeDrag (no downward jump).
+            if (Math.Abs(window.Top - topBeforeDrag) > 2.0)
+                throw new Exception($"Dragging a hovered bottom-anchored card jumped vertically ({topBeforeDrag:0.#} -> {window.Top:0.#}).");
+
+            // 2. While dragging: incoming capture thumbnail + new tool must NOT change height or start event waves,
+            // and transient frameUsable=false must NOT close the window mid-drag.
+            var heightDuringDrag = window.ActualHeight;
+            activity.RecordResult("Capture View", "Saved", true, thumbPath, frameUsable: true);
+            manager.Render();
+            Pump(40);
+            if (!ReferenceEquals(Window(manager), window) || !window.IsDragging)
+                throw new Exception("Live tool update interrupted an active drag.");
+            if (Math.Abs(window.ActualHeight - heightDuringDrag) > 0.5)
+                throw new Exception($"Thumbnail mutated card height mid-drag ({heightDuringDrag:0.#} -> {window.ActualHeight:0.#}).");
+            var rings = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings");
+            if (rings[0].HasAnimatedProperties)
+                throw new Exception("Event wave animation started during an active drag.");
+
+            // Transient modal (frameUsable=false) mid-drag parks the aggregator, NOT the live dragged HWND.
+            manager.Tick(frameUsable: false);
+            Pump(20);
+            if (!ReferenceEquals(Window(manager), window) || !window.IsDragging)
+                throw new Exception("Transient frameUsable=false destroyed the window mid-drag.");
+            activity.FlushIfUsable(true);
+
+            // Finish drag: position commits AND the deferred thumbnail now opens cleanly.
+            window.ContinueHeaderDrag(new Point(420, 460));
+            if (!window.FinishHeaderDrag() || !options.HasOffset)
+                throw new Exception("Drag release failed to persist offset.");
+            Pump(350);
+            if (!window.HasExpandedRows || window.ActualHeight < restingHeight + 140)
+                throw new Exception("Deferred thumbnail did not open after drag finished.");
+
+            // 3. Dragging & releasing while a thumbnail is ALREADY open must NOT pollute _compactHeight.
+            var bottomWithThumb = window.Top + window.ActualHeight;
+            window.BeginHeaderDrag(new Point(420, 460));
+            window.ContinueHeaderDrag(new Point(380, 430));
+            if (!window.FinishHeaderDrag())
+                throw new Exception("Second drag with open thumbnail did not commit.");
+            Pump(40);
+            var droppedBottom = window.Top + window.ActualHeight;
+            var compactField = Field<double>(manager, "_compactHeight");
+            if (Math.Abs(compactField - restingHeight) > 1.5)
+                throw new Exception($"Dragging with an open thumbnail polluted _compactHeight ({compactField:0.#} vs resting {restingHeight:0.#}).");
+            // When the thumbnail later closes, the bottom-anchored card keeps its resting bottom edge
+            // and must not ghost-expand hover details after the drag released with pointer outside.
+            activity.RecordResult("List Rooms", "Done", true, null, true);
+            window.Update(new ActivitySnapshot(window.CardId, false, 7, 0, 1, "List Rooms", "Done", true, false, imagePath: null));
+            for (var i = 0; i < 30 && window.HasExpandedRows; i++) Pump(20);
+            Pump(40);
+            if (window.HasExpandedRows)
+                throw new Exception("Thumbnail did not collapse or card ghost-expanded after drag release.");
+            Near(window.Top + window.ActualHeight, droppedBottom);
+
+            // 4. Dragging a status card while a tool result arrives (new CardId) defers replacement until drop
+            // and opens the activity card at the newly saved offset.
+            manager.DismissAllImmediate();
+            options = new ToastPositionOptions(false, false, true);
+            activity.ShowStatus("Glass opacity", "80%", 60);
+            manager.Render();
+            var statusWindow = Window(manager);
+            Pump(40);
+            statusWindow.BeginHeaderDrag(new Point(200, 200));
+            statusWindow.ContinueHeaderDrag(new Point(360, 280));
+            var expectedLeft = statusWindow.Left;
+            var expectedTop = statusWindow.Top;
+            activity.RecordResult("List Walls", "Done", true, null, true);
+            manager.Render();
+            if (!ReferenceEquals(Window(manager), statusWindow) || !statusWindow.IsDragging)
+                throw new Exception("Status-to-activity CardId switch killed an active drag.");
+            statusWindow.FinishHeaderDrag();
+            Pump(60);
+            var activityWindow = Window(manager);
+            if (activityWindow == null || ReferenceEquals(activityWindow, statusWindow))
+                throw new Exception("Deferred activity card did not replace the status card after drag ended.");
+            Near(activityWindow.Left, expectedLeft);
+            Near(activityWindow.Top, expectedTop);
+        }
+        finally
+        {
+            manager.DismissAllImmediate();
+            manager.Dispose();
+            try { if (System.IO.File.Exists(thumbPath)) System.IO.File.Delete(thumbPath); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Regression: users with 2+ monitors can drag the card onto another monitor (including negative coordinates),
+    /// keep it there across 100 ms ticks, and fall back safely onto a remaining monitor when disconnected.
+    /// </summary>
+    private static void CheckMultiMonitorDragAndFallback()
+    {
+        var leftMonitor = new ToastBounds(-1920, 0, 1920, 1040);
+        var primaryMonitor = new ToastBounds(0, 0, 1920, 1040);
+        var rightMonitor = new ToastBounds(1920, 0, 1920, 1040);
+        var owner = new ToastBounds(100, 100, 1200, 700);
+        ToastBounds[] monitors = { leftMonitor, primaryMonitor, rightMonitor };
+        var options = new ToastPositionOptions(false, false, dragEnabled: true);
+        var activity = Activity();
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false,
+            positionOptions: () => options, positionChanged: value => options = value,
+            geometry: () => Tuple.Create(owner, primaryMonitor),
+            workAreas: () => monitors);
+        manager.Render();
+        var window = Window(manager);
+        Pump(40);
+        try
+        {
+            var startLeft = window.Left;
+            // Drag onto the right monitor (past primary's X=1920 edge).
+            var source = PresentationSource.FromVisual(window);
+            var scaleX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            window.BeginHeaderDrag(new Point(200 * scaleX, 200 * scaleX));
+            window.ContinueHeaderDrag(new Point((200 + 2200) * scaleX, 240 * scaleX));
+            if (!window.FinishHeaderDrag() || !options.HasOffset)
+                throw new Exception("Multi-monitor drag did not save offset.");
+            Pump(30);
+            if (window.Left < 1920)
+                throw new Exception($"Card was clamped back onto primary monitor instead of staying on right monitor (Left={window.Left:0.#}, start={startLeft:0.#}).");
+            var rightPosLeft = window.Left;
+            manager.Tick(true);
+            Near(window.Left, rightPosLeft);
+
+            // Drag onto the negative-coordinate left monitor.
+            window.BeginHeaderDrag(new Point(2400 * scaleX, 240 * scaleX));
+            window.ContinueHeaderDrag(new Point((2400 - 3200) * scaleX, 240 * scaleX));
+            window.FinishHeaderDrag();
+            Pump(30);
+            if (window.Left >= 0)
+                throw new Exception($"Card did not move onto negative-coordinate left monitor (Left={window.Left:0.#}).");
+            var leftPosLeft = window.Left;
+            manager.Tick(true);
+            Near(window.Left, leftPosLeft);
+
+            // Simulate unplugging both secondary monitors: Tick must clamp the card safely back onto primary.
+            monitors = new[] { primaryMonitor };
+            manager.Tick(true);
+            Pump(20);
+            if (window.Left < primaryMonitor.Left || window.Left + window.ActualWidth > primaryMonitor.Right + 0.5)
+                throw new Exception($"Unplugging secondary monitor left the card off-screen (Left={window.Left:0.#}).");
+        }
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+    }
+
+    private static string CreateTempPng(string name, int width, int height)
+    {
+        var pixels = new byte[width * height * 3];
+        for (var i = 0; i < pixels.Length; i += 3) { pixels[i] = 0x55; pixels[i + 1] = 0x77; pixels[i + 2] = 0x99; }
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr24, null, pixels, width * 3);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name);
+        using (var fs = System.IO.File.Create(path)) enc.Save(fs);
+        return path;
     }
 
     private static ActivityAggregator Activity()

@@ -54,7 +54,7 @@
     "bim-wiki"
   ],
   "expectedTotalTools": 263,
-  "expectedStandardAllTools": 260,
+  "expectedStandardAllTools": 263,
   "expectedDefaultTools": 66,
   "expectedReadOnlyAllTools": 106,
   "serverCsproj": "src/server/RvtMcp.Server.csproj",

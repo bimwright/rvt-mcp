@@ -11,6 +11,8 @@ namespace RvtMcp.Plugin.Reports.Model
     public static class ReportJson
     {
         public const int SchemaVersion = 1;
+        /// <summary>Maximum JSON nesting depth accepted when reading reports from disk (BW-REPORT-001 RC-SEC-02).</summary>
+        public const int MaxDepth = 32;
         private static readonly JsonSerializerSettings Settings = new JsonSerializerSettings
         {
             DateParseHandling = DateParseHandling.None,
@@ -38,7 +40,7 @@ namespace RvtMcp.Plugin.Reports.Model
             try
             {
                 using (var text = new StringReader(json))
-                using (var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None })
+                using (var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None, MaxDepth = MaxDepth })
                 {
                     var root = JObject.Load(reader);
                     while (reader.Read())

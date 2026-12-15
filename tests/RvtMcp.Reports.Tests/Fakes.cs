@@ -52,10 +52,11 @@ internal sealed class FakeReportsRuntime : IReportsRuntime
         Deleted.Add(reportId);
     }
 
-    public void Post(Action action)
+    public bool Post(Action action)
     {
         if (_dispatcher.CheckAccess()) action();
         else _dispatcher.BeginInvoke(action);
+        return true;
     }
 
     public bool CopyText(string text)
@@ -65,6 +66,27 @@ internal sealed class FakeReportsRuntime : IReportsRuntime
     }
 
     public void RaiseReportsChanged() => ReportsChanged?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Imports add the scripted report to the in-memory list; a missing entry is refused as a bad file.</summary>
+    public Dictionary<string, AgentReport> ImportSources { get; } = new Dictionary<string, AgentReport>();
+    public Dictionary<string, string> ImportedFiles { get; } = new Dictionary<string, string>();
+    public ReportImportOutcome ImportReport(string path)
+    {
+        if (!ImportSources.TryGetValue(path, out var report)) return new ReportImportOutcome { Error = ReportShareError.InvalidFormat };
+        lock (_gate) _reports.Add(report);
+        ImportedFiles[report.ReportId] = @"C:\Synthetic\reports\imported\20261215T080000000Z-" + report.ReportId + ".json";
+        return new ReportImportOutcome { ReportId = report.ReportId };
+    }
+    public List<string> ExportedPaths { get; } = new List<string>();
+    public ReportShareError ExportReport(AgentReport report, string sharedBy, string note, bool includeChanges, string path)
+    {
+        lock (_gate) ExportedPaths.Add(path);
+        return ReportShareError.None;
+    }
+    public string ShareFileName(AgentReport report) => "2026-12-15_synthetic.bwreport";
+    public string ImportedReportPath(string reportId) => reportId != null && ImportedFiles.TryGetValue(reportId, out var path) ? path : null;
+    public string SharedBy { get; set; } = "";
+    public void RememberSharedBy(string name) => SharedBy = name;
 
     public void SetActive(ActiveDocumentIdentity active)
     {

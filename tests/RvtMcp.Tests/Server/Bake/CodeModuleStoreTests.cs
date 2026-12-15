@@ -197,6 +197,11 @@ namespace RvtMcp.Tests
         [InlineData("class Bad { string token=\"sk-examplecredential123456\"; }")]
         [InlineData("class Bad { string password=\"example-private-password\"; }")]
         [InlineData("class Bad { string json=\"{\\\"api_key\\\":\\\"example-private-key\\\"}\"; }")]
+        [InlineData("class Bad { const string Id = \"AKIAIOSFODNN7EXAMPLE\"; }")]
+        [InlineData("class Bad { const string Id = \"ASIAIOSFODNN7EXAMPLE\"; }")]
+        [InlineData("class Bad { const string Pat = \"ghp_1234567890abcdefghij1234567890abcd\"; }")]
+        [InlineData("class Bad { const string Pat = \"github_pat_11AAAAAA0123456789abcdef_XYZ\"; }")]
+        [InlineData("class Bad { const string Pem = \"-----BEGIN RSA PRIVATE KEY-----\"; }")]
         public async Task Persistence_rejects_credential_like_source_without_rewriting_it(string source)
         {
             var error=await Assert.ThrowsAsync<ScriptContractException>(()=>Save("root",source));

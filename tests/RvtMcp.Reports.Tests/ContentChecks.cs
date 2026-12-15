@@ -319,8 +319,8 @@ internal static class ContentChecks
         }
     }
 
-    /// <summary>10. Two-step delete with the danger style; copy sends plain text and shows Success.</summary>
-    public static void DeleteAndCopy()
+    /// <summary>10. Two-step delete with the danger style; the file delete finishes off the UI thread.</summary>
+    public static void Delete()
     {
         using (var s = new Scenario(DisplayMode.Wide).Show())
         {
@@ -333,6 +333,7 @@ internal static class ContentChecks
                 "first click shows the red confirm text, the button as wide as its text");
             Expect(s.Runtime.Deleted.Count == 0, "nothing deleted yet");
             Click(view.DeleteButton);
+            s.WaitForDelete();
             Expect(s.Runtime.Deleted.SequenceEqual(new[] { "r04" }) && s.ViewModel.Reports.All(r => r.ReportId != "r04"), "second click deletes r04");
             Expect(IsDeleteIcon(view.DeleteButton), "button back to the X icon");
             Expect(s.Window.StatusText.Text == L.T("reports.status.deleted"), "deleted status");
@@ -360,6 +361,7 @@ internal static class ContentChecks
             Expect(IsConfirm(body.DeleteButton) && body.DeleteButton.ActualWidth > 24 && body.DeleteButton.ActualHeight == 24,
                 "compact: confirm text, the button as wide as its text");
             Click(body.DeleteButton);
+            s.WaitForDelete();
             Expect(s.Runtime.Deleted.SequenceEqual(new[] { "r05" }) && s.ViewModel.SelectedReport == null, "compact: second click deletes r05");
         }
     }

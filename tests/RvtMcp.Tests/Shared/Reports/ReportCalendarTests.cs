@@ -148,6 +148,7 @@ namespace RvtMcp.Tests.Shared.Reports
             vm.SelectedReport = vm.Reports.Last();
             vm.DeleteCommand.Execute(null);
             vm.DeleteCommand.Execute(null);
+            await vm.PendingDelete.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("Today · 1 report", Assert.Single(vm.Reports).DayHeading);
             Assert.Null(vm.SelectedReport);
         }

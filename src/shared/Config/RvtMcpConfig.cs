@@ -230,6 +230,10 @@ namespace RvtMcp.Plugin
         [JsonProperty("reportsWindow")]
         public JToken ReportsWindow { get; set; }
 
+        /// <summary>The "From" name the Reports window's Share dialog last exported with; empty means none.</summary>
+        [JsonProperty("reportsShareFrom")]
+        public string ReportsShareFrom { get; set; }
+
         /// <summary>Idle duration for the single activity toast. Settings accepts 10, 20, 30, or 60 seconds.</summary>
         [JsonProperty("toastIdleSeconds")]
         public int? ToastIdleSeconds { get; set; }
@@ -238,7 +242,7 @@ namespace RvtMcp.Plugin
         [JsonProperty("toastOpacity")]
         public int? ToastOpacity { get; set; }
 
-        /// <summary>Toast glass appearance: "auto" (follows Revit theme), "light" or "dark".</summary>
+        /// <summary>Toast and Reports appearance: "light" (default) or "dark".</summary>
         [JsonProperty("toastTheme")]
         public string ToastTheme { get; set; }
 
@@ -1215,6 +1219,31 @@ namespace RvtMcp.Plugin
                 box["textScale"] = state.TextScale;
                 box["zoomPercent"] = state.ZoomPercent;
                 root["reportsWindow"] = box;
+            }, out error);
+        }
+
+        /// <summary>Persist only <c>reportsShareFrom</c>; a blank name removes the key. Rejects multi-line or over-long values.</summary>
+        public static bool TrySaveReportsShareFrom(string name, out string error, string configFilePath = null)
+        {
+            var trimmed = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+            if (trimmed != null)
+            {
+                var invalid = trimmed.Length > 80;
+                for (var i = 0; !invalid && i < trimmed.Length; i++)
+                {
+                    var c = trimmed[i];
+                    if (char.IsControl(c) || c == '\u2028' || c == '\u2029') invalid = true;
+                }
+                if (invalid)
+                {
+                    error = "reportsShareFrom must be one line of at most 80 characters.";
+                    return false;
+                }
+            }
+            return TryUpdateConfig(configFilePath, root =>
+            {
+                if (trimmed == null) root.Remove("reportsShareFrom");
+                else root["reportsShareFrom"] = trimmed;
             }, out error);
         }
 

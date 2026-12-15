@@ -260,11 +260,31 @@ jobs:
           path: tests/RvtMcp.Tests/TestResults/*.trx
           retention-days: 14
 
+  toast-wpf:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: toast-wpf
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.404
+
+      - name: Run WPF Toast regression harness
+        run: dotnet run --project tests/RvtMcp.Toast.Tests/RvtMcp.Toast.Tests.csproj -c Release
+
+      - name: Run WPF Settings regression harness
+        run: dotnet run --project tests/RvtMcp.Settings.Tests/RvtMcp.Settings.Tests.csproj -c Release
+
   # The one required check for master: green when every job passed or was skipped for a docs-only PR.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, public-tree, installer, plugin, server, client-setup, tests]
+    needs: [changes, public-tree, installer, plugin, server, client-setup, tests, toast-wpf]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

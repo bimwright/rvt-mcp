@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#対応バージョン"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
+  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-263%20tools-6C47FF" alt="MCP 263 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | ホスト製品 | Autodesk Revit 2022-2027（Windows デスクトップ版、ツール境界は mm） |
 | 構成 | .NET 10 MCP stdio サーバー + 年別インプロセス Revit アドイン |
 | ローカル通信 | Loopback TCP (2022-2024) / Named Pipe (2025-2027)、トークン認証付き |
-| ツール構成 | 24 ツールセット計 260 ツール（adaptive bake 有効時 263、素の起動時 66） |
+| ツール構成 | 24 ツールセット計 263 ツール（素の起動時 66） |
 | 安全制御 | `--read-only`（106 ツール）、PID/ドキュメント固定、警告時ロールバック、バッチ実行 |
 | MCP プロトコル | MCP 2026-07-28 stdio（Tools、Tasks、Skills、Prompts、Resources、権限ヒント、レスポンス予算） |
 | ライセンス | Apache-2.0 |
@@ -155,9 +155,9 @@ Autodesk Revit .NET API (2022-2027)
 | `workflows` | 任意 | 1 | 8 | `revit_workflow_clash_review`, `revit_workflow_model_audit`, `revit_workflow_sheet_set` |
 | `lint` | 任意 | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | 任意 | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
-| `toolbaker` | 任意 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`（+3 adaptive bake ツール） |
+| `toolbaker` | 任意 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
 
-素の起動では **66** ツール（読取専用 38）を登録します。`install.ps1` は `"toolsets": ["all"]` を設定し標準 **260** ツール（読取専用 106）、`--enable-adaptive-bake` 指定時は **263** ツール（+3 提案ツール）になります。全一覧：[docs/tools.md](docs/tools.md) | プロンプトと手順：[docs/workflows.md](docs/workflows.md)。
+素の起動では **66** ツール（読取専用 38）を登録します。`install.ps1` は `"toolsets": ["all"]` を設定し **263** ツール（読取専用 106）になり、3 つの bake 提案ツールを含みます。提案は `--enable-adaptive-bake` を指定するまで空です。全一覧：[docs/tools.md](docs/tools.md) | プロンプトと手順：[docs/workflows.md](docs/workflows.md)。
 
 ## 安全性と権限
 

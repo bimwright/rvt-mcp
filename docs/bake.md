@@ -25,9 +25,17 @@ Or set JSON config:
 
 Config path: `%LOCALAPPDATA%\Bimwright\rvt-mcp\rvtmcp.config.json`.
 
-`BIMWRIGHT_ENABLE_ADAPTIVE_BAKE=1` takes effect at the next MCP server start. If you change the flag while a Claude Code session is active, restart the MCP connection with disconnect -> reconnect via `/mcp` so `list_bake_suggestions`, `accept_bake_suggestion`, and `dismiss_bake_suggestion` appear.
+`BIMWRIGHT_ENABLE_ADAPTIVE_BAKE=1` takes effect at the next MCP server start. If you change the flag while a Claude Code session is active, restart the MCP connection with disconnect -> reconnect via `/mcp` so usage recording starts.
 
-`send_code_to_revit` is part of the default ToolBaker surface and does not require adaptive bake. Adaptive bake only adds `list_bake_suggestions`, `accept_bake_suggestion`, `dismiss_bake_suggestion`, and local usage analysis for suggestions.
+`send_code_to_revit` is part of the default ToolBaker surface and does not require adaptive bake. The suggestion tools `list_bake_suggestions`, `accept_bake_suggestion` and `dismiss_bake_suggestion` register with the `toolbaker` toolset (`--toolsets all`, which `install.ps1` seeds) whether adaptive bake is on or off, as in the other bimwright gateways. Adaptive bake only adds the local usage recording and the analysis that turns it into suggestions.
+
+While adaptive bake is off (the default, `--disable-adaptive-bake`, `BIMWRIGHT_ENABLE_ADAPTIVE_BAKE=0` or `"enableAdaptiveBake": false`):
+
+- Nothing is written to `usage.jsonl` and no suggestion is proposed.
+- `list_bake_suggestions` returns an empty list with `adaptive_bake_enabled: false` and a `message` that says how to turn adaptive bake on. It does not read `bake.db`, so suggestions kept from an earlier opt-in stay hidden.
+- `accept_bake_suggestion` and `dismiss_bake_suggestion` still answer `not_found` for an unknown id. Accepting a suggestion kept from an earlier opt-in cannot bake it: the apply step is refused with `ADAPTIVE_BAKE_DISABLED` before it reaches Revit.
+
+To hide the suggestion tools, leave `toolbaker` out of `--toolsets`, or use `--disable-toolbaker` or `--read-only`.
 
 ## Optional Code Cache
 

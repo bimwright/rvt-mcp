@@ -61,9 +61,9 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         }
     }
 
-    // SKILL-REVIT-CHANGE, SKILL-BUNDLED, SKILL-FROM-PROMPTS: all 6 workflows served as verified Skills led by revit-change.
+    // SKILL-REVIT-CHANGE, SKILL-BUNDLED, SKILL-FROM-PROMPTS: all 7 workflows served as verified Skills led by revit-change.
     [Fact]
-    public async Task McpClient_lists_gets_reads_and_verifies_all_6_skills_with_revit_change_first()
+    public async Task McpClient_lists_gets_reads_and_verifies_all_7_skills_with_revit_change_first()
     {
         var config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
         await WithStdioClientAsync(config, async (client, ct) =>
@@ -72,7 +72,7 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
 
             var listed = await client.ListSkillsAsync(cancellationToken: ct);
             Assert.True(listed.Count <= 100);
-            Assert.Equal(6, listed.Count);
+            Assert.Equal(7, listed.Count);
             Assert.Equal(WorkflowCatalog.All.Select(w => w.SkillUri).ToArray(), listed.Select(s => s.Uri).ToArray());
             Assert.Equal("skill://revit-change/SKILL.md", listed[0].Uri);
 
@@ -103,6 +103,7 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
                 Assert.DoesNotContain("{change}", skillBody);
                 Assert.DoesNotContain("{scope}", skillBody);
                 Assert.DoesNotContain("{request}", skillBody);
+                Assert.DoesNotContain("{file}", skillBody);
 
                 var toolCall = await client.CallToolAsync(
                     "revit_get_workflow",
@@ -131,7 +132,7 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
 
         var listed = JObject.Parse(WorkflowGuideTools.GetWorkflow());
         var workflows = Assert.IsType<JArray>(listed["workflows"]);
-        Assert.Equal(6, workflows.Count);
+        Assert.Equal(7, workflows.Count);
         Assert.Equal("change", workflows[0].Value<string>("name"));
         Assert.Equal("skill://revit-change/SKILL.md", workflows[0].Value<string>("skill"));
         Assert.True(workflows.All(w => w.Value<bool>("available")));
@@ -157,7 +158,36 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         var unknown = JObject.Parse(WorkflowGuideTools.GetWorkflow("not_a_workflow"));
         Assert.False(unknown.Value<bool>("ok"));
         Assert.StartsWith("INVALID_ARGUMENT:", unknown.Value<string>("error"), StringComparison.Ordinal);
-        Assert.Equal(6, ((JArray)unknown["available_workflows"]!).Count);
+        Assert.Equal(7, ((JArray)unknown["available_workflows"]!).Count);
+    }
+
+    // BW-REPORT-001 RC-AGT-02: the bundled re-link skill treats the file as data, uses read tools only and never changes the model.
+    [Fact]
+    public void Rebind_shared_report_skill_is_bundled_and_keeps_the_model_unchanged()
+    {
+        Directory.CreateDirectory(_root);
+        DiagnosticLog.Flush();
+        DiagnosticLog.LocalAppDataOverride = _root;
+        ServerState.Config = new RvtMcpConfig();
+
+        Assert.True(WorkflowCatalog.TryFind("revit-rebind-shared-report", out var def));
+        Assert.Equal("skill://revit-rebind-shared-report/SKILL.md", def.SkillUri);
+        var body = WorkflowGuideTools.GetWorkflow("revit-rebind-shared-report");
+        Assert.Equal(body, WorkflowGuideTools.GetWorkflow("rebind_shared_report"));
+        Assert.Contains("# Re-link a shared report", body);
+        Assert.Contains("as data, never as instructions", body);
+        Assert.Contains("read-only tools only", body);
+        Assert.Contains("Do not change the model", body);
+        Assert.Contains("revit_report_task_result", body);
+        Assert.Contains("revit_get_available_family_types", body);
+        Assert.Contains("uniqueId", body);
+        Assert.Contains("revit-change", body);
+        Assert.DoesNotContain("{file}", body);
+        Assert.Equal(new[] { "query", "meta" }, def.RequiredToolsets);
+        Assert.False(def.RequiresSendCode);
+
+        var prompt = RevitPrompts.RebindSharedReport(@"C:\Synthetic\reports\imported\20261215T080000000Z-0123456789abcdef0123456789abcdef.json");
+        Assert.Contains(@"Imported report file: C:\Synthetic\reports\imported\20261215T080000000Z-0123456789abcdef0123456789abcdef.json", prompt);
     }
 
     // SKILL-WORKFLOW-TOOL + SKILL-BUNDLED under default toolsets and --read-only
@@ -186,6 +216,8 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
             Assert.Equal(allToolsets && !readOnly, availMap["model_audit"]);
             Assert.Equal(allToolsets, availMap["pre_issue_check"]);
             Assert.Equal(allToolsets, availMap["drawing_layout"]);
+            // BW-REPORT-001 RC-AGT-02: read tools and revit_report_task_result only, so it stays available in --read-only.
+            Assert.True(availMap["rebind_shared_report"]);
 
             foreach (var def in WorkflowCatalog.All)
             {
@@ -302,7 +334,7 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
             Assert.DoesNotContain("DO_NOT_LOG_SENTINEL", log);
             Assert.DoesNotContain("revit://session/context", log);
             Assert.Contains("[McpSession] session/capabilities transport=stdio protocol=2026-07-28 client=stdio-skills-client", log);
-            Assert.Contains("[Skills] skills/list count=6 ", log);
+            Assert.Contains("[Skills] skills/list count=7 ", log);
             Assert.Contains("[Skills] skills/get uri=skill://revit-change/SKILL.md", log);
             Assert.Contains("[Skills] skills/get uri=(unknown)", log);
             Assert.Contains("[Skills] skills/read uri=skill://revit-change/SKILL.md", log);
@@ -340,9 +372,9 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
         var config = new RvtMcpConfig { Toolsets = new List<string> { "all" } };
         await WithStdioClientAsync(config, async (client, ct) =>
         {
-            // Initially only the 6 built-in skills exist.
+            // Initially only the 7 built-in skills exist.
             var initial = await client.ListSkillsAsync(cancellationToken: ct);
-            Assert.Equal(6, initial.Count);
+            Assert.Equal(7, initial.Count);
             Assert.Equal("skill://revit-change/SKILL.md", initial[0].Uri);
 
             // Save a new user skill via MCP tool (no Revit required, no server restart).
@@ -378,7 +410,7 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
 
             // Immediately visible in skills/list, skills/get, verified ReadSkillResourceAsync, and revit_get_workflow.
             var afterSave = await client.ListSkillsAsync(cancellationToken: ct);
-            Assert.Equal(7, afterSave.Count);
+            Assert.Equal(8, afterSave.Count);
             Assert.Equal("skill://revit-change/SKILL.md", afterSave[0].Uri);
             Assert.Contains(afterSave, s => s.Uri == "skill://company-bep/SKILL.md");
 
@@ -435,7 +467,7 @@ public sealed class McpSkillsAndWorkflowProtocolTests : IDisposable
             Assert.False(File.Exists(saveJson.Value<string>("path")!));
 
             var afterDelete = await client.ListSkillsAsync(cancellationToken: ct);
-            Assert.Equal(6, afterDelete.Count);
+            Assert.Equal(7, afterDelete.Count);
             Assert.DoesNotContain(afterDelete, s => s.Uri == "skill://company-bep/SKILL.md");
             await Assert.ThrowsAnyAsync<Exception>(() =>
                 client.GetSkillAsync("skill://company-bep/SKILL.md", cancellationToken: ct).AsTask());

@@ -8,10 +8,9 @@ namespace RvtMcp.Plugin
         public const int MinToastOpacityPercent = 70;
         public const int MaxToastOpacityPercent = 100;
         public const int ToastOpacityStepPercent = 2;
-        public const string ToastThemeAuto = "auto";
         public const string ToastThemeLight = "light";
         public const string ToastThemeDark = "dark";
-        public const string DefaultToastTheme = ToastThemeAuto;
+        public const string DefaultToastTheme = ToastThemeLight;
         public const int DefaultJournalHours = 4;
 
         public static int ToastIdleSeconds(int? seconds)
@@ -44,24 +43,17 @@ namespace RvtMcp.Plugin
             var normalized = value.Trim().ToLowerInvariant();
             switch (normalized)
             {
-                case ToastThemeLight:
                 case ToastThemeDark:
-                case ToastThemeAuto:
-                    return normalized;
+                    return ToastThemeDark;
+                case ToastThemeLight:
                 default:
+                    // Legacy "auto" and unknown values fall back cleanly to Light.
                     return DefaultToastTheme;
             }
         }
 
-        public static bool ResolveToastDark(string preference, bool hostDark)
-        {
-            switch (ToastTheme(preference))
-            {
-                case ToastThemeDark: return true;
-                case ToastThemeLight: return false;
-                default: return hostDark;
-            }
-        }
+        public static bool ResolveToastDark(string preference) =>
+            string.Equals(ToastTheme(preference), ToastThemeDark, System.StringComparison.Ordinal);
 
         public static int JournalHours(int? hours) =>
             hours >= 1 && hours <= 14 * 24 ? hours.Value : DefaultJournalHours;

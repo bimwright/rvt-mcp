@@ -63,6 +63,21 @@ internal sealed class Scenario : IDisposable
         H.Pump();
     }
 
+    /// <summary>Waits for the background delete started by a confirmed Delete click (RC-PRF-03), pumping its Post.</summary>
+    public void WaitForDelete()
+    {
+        var task = ViewModel.PendingDelete;
+        var clock = Stopwatch.StartNew();
+        while (!task.IsCompleted)
+        {
+            H.Pump();
+            if (clock.Elapsed > TimeSpan.FromSeconds(20)) throw new TimeoutException("report delete did not finish");
+            Thread.Sleep(2);
+        }
+        task.GetAwaiter().GetResult();
+        H.Pump();
+    }
+
     public ReportListItemViewModel Item(string reportId) => ViewModel.Reports.FirstOrDefault(r => r.ReportId == reportId)
         ?? throw new Exception("FAIL: report " + reportId + " is not listed");
 

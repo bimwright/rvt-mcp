@@ -233,8 +233,8 @@ internal static class Program
             var opacitySlider = Field<Slider>(window, "_toastOpacity");
             var opacityValue = Field<TextBlock>(window, "_toastOpacityValue");
             var themeChoice = Field<ComboBox>(window, "_toastTheme");
-            Expect(themeChoice.Items.Count == 3 && Equals(themeChoice.SelectedValue, RvtMcp.Plugin.PreferenceValues.ToastThemeAuto),
-                "toast appearance defaults to auto with 3 choices (auto/light/dark)");
+            Expect(themeChoice.Items.Count == 2 && Equals(themeChoice.SelectedValue, RvtMcp.Plugin.PreferenceValues.ToastThemeLight),
+                "toast appearance defaults to light with 2 choices (light/dark)");
             themeChoice.SelectedValue = RvtMcp.Plugin.PreferenceValues.ToastThemeDark;
             Pump();
             Expect(settings.ToastTheme == RvtMcp.Plugin.PreferenceValues.ToastThemeDark && settings.ThemeChanges == 1 && !settings.IsDirty,

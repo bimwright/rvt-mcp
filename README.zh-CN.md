@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#支持的版本"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#工具目录"><img src="https://img.shields.io/badge/MCP-260%20tools-6C47FF" alt="MCP 260 tools" /></a>
+  <a href="#工具目录"><img src="https://img.shields.io/badge/MCP-263%20tools-6C47FF" alt="MCP 263 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | 宿主应用 | Autodesk Revit 2022-2027（Windows 桌面版；工具边界单位为毫米） |
 | 架构 | .NET 10 MCP stdio 服务器 + 按 Revit 年份划分的进程内插件 |
 | 本地传输 | Loopback TCP (2022-2024) 与 Named Pipe (2025-2027)，会话令牌认证 |
-| 工具范围 | 24 个工具集共 260 个类型化工具（启用自适应烘焙为 263，默认裸启动 66） |
+| 工具范围 | 24 个工具集共 263 个类型化工具（默认裸启动 66） |
 | 安全控制 | `--read-only`（106 个只读工具）、PID/文档绑定、警告回滚、原子批处理 |
 | MCP 协议 | MCP 2026-07-28 stdio（Tools、Tasks、Skills、Prompts、Resources、权限提示、响应体积预算） |
 | 许可证 | Apache-2.0 |
@@ -155,9 +155,9 @@ Autodesk Revit .NET API (2022-2027)
 | `workflows` | 可选 | 1 | 8 | `revit_workflow_clash_review`, `revit_workflow_model_audit`, `revit_workflow_sheet_set` |
 | `lint` | 可选 | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | 可选 | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
-| `toolbaker` | 可选 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`（+3 个自适应烘焙工具） |
+| `toolbaker` | 可选 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
 
-裸启动注册 **66** 个工具（38 个只读）。`install.ps1` 预设 `"toolsets": ["all"]` 提供 **260** 个标准工具（106 个只读），启用 `--enable-adaptive-bake` 共 **263** 个（+3 个建议工具）。完整目录：[docs/tools.md](docs/tools.md) | 提示词与流程：[docs/workflows.md](docs/workflows.md)。
+裸启动注册 **66** 个工具（38 个只读）。`install.ps1` 预设 `"toolsets": ["all"]` 提供 **263** 个工具（106 个只读），含 3 个烘焙建议工具；启用 `--enable-adaptive-bake` 之前建议列表为空。完整目录：[docs/tools.md](docs/tools.md) | 提示词与流程：[docs/workflows.md](docs/workflows.md)。
 
 ## 安全与权限
 

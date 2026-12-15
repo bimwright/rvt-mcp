@@ -269,7 +269,7 @@ namespace RvtMcp.Plugin.Reports.Changes
         private static ReportDocument Copy(ReportDocument document)
         {
             return new ReportDocument { Token = document.Token, ModelKey = document.ModelKey, Title = document.Title,
-                IsFamily = document.IsFamily, Kind = document.Kind, Ref = null };
+                MatchName = document.MatchName, IsFamily = document.IsFamily, Kind = document.Kind, Ref = null };
         }
 
         private static DocumentState GetDocument(State state, ReportDocument metadata)
@@ -286,25 +286,27 @@ namespace RvtMcp.Plugin.Reports.Changes
 
         private static void MergeElements(State state, DocumentState document, IEnumerable<ReportChangedElement> elements, string kind)
         {
-            foreach (var source in elements)
+            foreach (var source in elements) MergeElement(state, document, source.Id, source.UniqueId, source.Category, kind);
+        }
+
+        private static void MergeElement(State state, DocumentState document, long id, string uniqueId, string category, string kind)
+        {
+            if (!document.Elements.TryGetValue(id, out var existing))
             {
-                if (!document.Elements.TryGetValue(source.Id, out var existing))
-                {
-                    if (document.Elements.Count >= Limit) { state.Truncated = true; continue; }
-                    existing = new Element { Kind = kind };
-                    document.Elements.Add(source.Id, existing);
-                }
-                else if (existing.Kind == "added" && kind == "deleted")
-                {
-                    document.Elements.Remove(source.Id);
-                    continue;
-                }
-                else if (existing.Kind == "added" || (existing.Kind == "modified" && kind == "added")) { }
-                else if (existing.Kind == "deleted" && kind == "added") existing.Kind = "modified";
-                else existing.Kind = kind;
-                if (source.UniqueId != null) existing.UniqueId = source.UniqueId;
-                if (source.Category != null) existing.Category = source.Category;
+                if (document.Elements.Count >= Limit) { state.Truncated = true; return; }
+                existing = new Element { Kind = kind };
+                document.Elements.Add(id, existing);
             }
+            else if (existing.Kind == "added" && kind == "deleted")
+            {
+                document.Elements.Remove(id);
+                return;
+            }
+            else if (existing.Kind == "added" || (existing.Kind == "modified" && kind == "added")) { }
+            else if (existing.Kind == "deleted" && kind == "added") existing.Kind = "modified";
+            else existing.Kind = kind;
+            if (uniqueId != null) existing.UniqueId = uniqueId;
+            if (category != null) existing.Category = category;
         }
 
         private static void MergeState(State target, State source)
@@ -319,8 +321,7 @@ namespace RvtMcp.Plugin.Reports.Changes
             {
                 var document = GetDocument(target, item.Document);
                 foreach (var pair in item.Elements)
-                    MergeElements(target, document, new[] { new ReportChangedElement { Id = pair.Key,
-                        UniqueId = pair.Value.UniqueId, Category = pair.Value.Category } }, pair.Value.Kind);
+                    MergeElement(target, document, pair.Key, pair.Value.UniqueId, pair.Value.Category, pair.Value.Kind);
             }
         }
 
