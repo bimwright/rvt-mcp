@@ -74,9 +74,7 @@ namespace RvtMcp.Plugin.Handlers
                 targetGuid = Guid.NewGuid();
             }
 
-            string defaultSharedParamPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Bimwright", "rvt-mcp", "shared-parameters.txt");
+            string defaultSharedParamPath = SharedParameterFilePath.DefaultPath();
 
             if (!string.IsNullOrWhiteSpace(customPath))
             {

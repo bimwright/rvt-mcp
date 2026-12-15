@@ -33,6 +33,9 @@ namespace Autodesk.Revit.DB {
   }
   public class OptionsA { } public class OptionsB { }
   public class Importer {
+    public Importer(string file, OptionsA options) { }
+    public Importer(int count, OptionsB options) { }
+    public Importer() { }
     public bool Import(string file, OptionsA options, int view, out int id) { id = 0; return true; }
     public int Import(string file, OptionsB options, int view) => 0;
   }
@@ -146,6 +149,27 @@ namespace Autodesk.Revit.UI {
         {
             var hint = Hint("var i = new Importer(); return i.Import(\"f\", new OptionsB(), 1, out int id);", "CS1503");
             Assert.StartsWith("Signature: Importer.Import(string file, OptionsB options, int view) -> int | ", hint);
+        }
+
+        [Fact]
+        public void Missing_out_modifier_ranks_the_out_overload_first()
+        {
+            var hint = Hint("var i = new Importer(); int id = 0; return i.Import(\"f\", new OptionsA(), 1, id);", "CS1620");
+            Assert.StartsWith("Signature: Importer.Import(string file, OptionsA options, int view, out int id) -> bool", hint);
+        }
+
+        [Fact]
+        public void Unexpected_out_modifier_ranks_the_by_value_overload_first()
+        {
+            var hint = Hint("var i = new Importer(); int view = 1; return i.Import(\"f\", new OptionsB(), out view);", "CS1615");
+            Assert.StartsWith("Signature: Importer.Import(string file, OptionsB options, int view) -> int", hint);
+        }
+
+        [Fact]
+        public void Constructor_argument_mismatch_ranks_matching_constructor_first()
+        {
+            var hint = Hint("return new Importer(\"f\", new OptionsB());", "CS1503");
+            Assert.StartsWith("Signature: new Importer(int count, OptionsB options) | ", hint);
         }
 
         [Fact]

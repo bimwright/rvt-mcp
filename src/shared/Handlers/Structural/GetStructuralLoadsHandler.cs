@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
 
@@ -48,20 +49,23 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     if (items.Count >= limit) break;
 
-                    var hostId = TryGetLongParam(load, BuiltInParameter.HOST_ID_PARAM);
+                    var hostId = TryResolveHostId(load);
                     if (elementId.HasValue && hostId != elementId) continue;
+
+                    var force = TryReadForce(load, category);
+                    var moment = TryReadMoment(load, category);
 
                     items.Add(new
                     {
                         id = RevitCompat.GetId(load.Id),
                         load_kind = LoadKind(category),
                         host_id = hostId,
-                        force_x = TryGetDoubleParam(load, BuiltInParameter.LOAD_FORCE_FX),
-                        force_y = TryGetDoubleParam(load, BuiltInParameter.LOAD_FORCE_FY),
-                        force_z = TryGetDoubleParam(load, BuiltInParameter.LOAD_FORCE_FZ),
-                        moment_x = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MX),
-                        moment_y = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MY),
-                        moment_z = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MZ),
+                        force_x = force.X,
+                        force_y = force.Y,
+                        force_z = force.Z,
+                        moment_x = moment.X,
+                        moment_y = moment.Y,
+                        moment_z = moment.Z,
                         case_id = TryGetLongParam(load, BuiltInParameter.LOAD_CASE_ID),
                         case_name = TryGetStringParam(load, BuiltInParameter.LOAD_CASE_NAME)
                     });
@@ -82,6 +86,90 @@ namespace RvtMcp.Plugin.Handlers
             if (category == BuiltInCategory.OST_LineLoads) return "line";
             if (category == BuiltInCategory.OST_AreaLoads) return "area";
             return "unknown";
+        }
+
+        private static long? TryResolveHostId(Element load)
+        {
+            var hostId = TryGetLongParam(load, BuiltInParameter.HOST_ID_PARAM);
+            if (hostId.HasValue && hostId.Value >= 0)
+                return hostId;
+
+            if (load is LoadBase loadBase)
+            {
+                try
+                {
+                    var baseHostId = RevitCompat.GetIdOrNull(loadBase.HostElementId);
+                    if (baseHostId.HasValue && baseHostId.Value >= 0)
+                        return baseHostId;
+                }
+                catch { }
+            }
+
+            return null;
+        }
+
+        private static (double? X, double? Y, double? Z) TryReadForce(Element load, BuiltInCategory category)
+        {
+            double? fx = null, fy = null, fz = null;
+            if (category == BuiltInCategory.OST_PointLoads)
+            {
+                fx = TryGetDoubleParam(load, BuiltInParameter.LOAD_FORCE_FX);
+                fy = TryGetDoubleParam(load, BuiltInParameter.LOAD_FORCE_FY);
+                fz = TryGetDoubleParam(load, BuiltInParameter.LOAD_FORCE_FZ);
+                if (!fx.HasValue && !fy.HasValue && !fz.HasValue && load is PointLoad pt)
+                {
+                    try { var v = pt.Force; if (v != null) return (v.X, v.Y, v.Z); } catch { }
+                }
+            }
+            else if (category == BuiltInCategory.OST_LineLoads)
+            {
+                fx = TryGetDoubleParam(load, BuiltInParameter.LOAD_LINEAR_FORCE_FX1);
+                fy = TryGetDoubleParam(load, BuiltInParameter.LOAD_LINEAR_FORCE_FY1);
+                fz = TryGetDoubleParam(load, BuiltInParameter.LOAD_LINEAR_FORCE_FZ1);
+                if (!fx.HasValue && !fy.HasValue && !fz.HasValue && load is LineLoad line)
+                {
+                    try { var v = line.ForceVector1; if (v != null) return (v.X, v.Y, v.Z); } catch { }
+                }
+            }
+            else if (category == BuiltInCategory.OST_AreaLoads)
+            {
+                fx = TryGetDoubleParam(load, BuiltInParameter.LOAD_AREA_FORCE_FX1);
+                fy = TryGetDoubleParam(load, BuiltInParameter.LOAD_AREA_FORCE_FY1);
+                fz = TryGetDoubleParam(load, BuiltInParameter.LOAD_AREA_FORCE_FZ1);
+                if (!fx.HasValue && !fy.HasValue && !fz.HasValue && load is AreaLoad area)
+                {
+                    try { var v = area.ForceVector1; if (v != null) return (v.X, v.Y, v.Z); } catch { }
+                }
+            }
+
+            return (fx, fy, fz);
+        }
+
+        private static (double? X, double? Y, double? Z) TryReadMoment(Element load, BuiltInCategory category)
+        {
+            double? mx = null, my = null, mz = null;
+            if (category == BuiltInCategory.OST_PointLoads)
+            {
+                mx = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MX);
+                my = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MY);
+                mz = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MZ);
+                if (!mx.HasValue && !my.HasValue && !mz.HasValue && load is PointLoad pt)
+                {
+                    try { var v = pt.Moment; if (v != null) return (v.X, v.Y, v.Z); } catch { }
+                }
+            }
+            else if (category == BuiltInCategory.OST_LineLoads)
+            {
+                mx = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MX1);
+                my = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MY1);
+                mz = TryGetDoubleParam(load, BuiltInParameter.LOAD_MOMENT_MZ1);
+                if (!mx.HasValue && !my.HasValue && !mz.HasValue && load is LineLoad line)
+                {
+                    try { var v = line.MomentVector1; if (v != null) return (v.X, v.Y, v.Z); } catch { }
+                }
+            }
+
+            return (mx, my, mz);
         }
 
         private static double? TryGetDoubleParam(Element element, BuiltInParameter builtInParameter)

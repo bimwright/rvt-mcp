@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace RvtMcp.Plugin
@@ -229,15 +230,37 @@ namespace RvtMcp.Plugin
             var methods = symbols.OfType<IMethodSymbol>().Distinct<IMethodSymbol>(SymbolEqualityComparer.Default).ToArray();
             if (methods.Length == 0 || !methods.All(m => IsApi(m.ContainingType))) return null;
             // The overloads that fit the arguments actually passed come first: Document.Import(string, SATImportOptions, …).
-            var arguments = Arguments(call).Select(a => model.GetTypeInfo(a.Expression).Type).ToArray();
+            var callArguments = Arguments(call).ToArray();
+            var arguments = callArguments.Select(a => model.GetTypeInfo(a.Expression).Type).ToArray();
+            var byRef = callArguments.Select(ArgumentRefKind).ToArray();
             var compilation = model.Compilation as Microsoft.CodeAnalysis.CSharp.CSharpCompilation;
-            var named = System.Text.RegularExpressions.Regex.Match(d.GetMessage(), @"^Argument (\d+):");
-            var focus = named.Success ? int.Parse(named.Groups[1].Value) - 1 : -1;
-            var ranked = methods.Select((m, i) => (m, i, score: Fit(m, arguments, compilation, focus)))
+            var focus = -1;
+            if (onArgument)
+            {
+                var span = d.Location.SourceSpan;
+                for (var i = 0; i < callArguments.Length; i++)
+                {
+                    if (callArguments[i].Span.Contains(span) || callArguments[i].FullSpan.Contains(span))
+                    {
+                        focus = i;
+                        break;
+                    }
+                }
+            }
+            var ranked = methods.Select((m, i) => (m, i, score: Fit(m, arguments, byRef, compilation, focus, d.Id)))
                 .OrderByDescending(x => x.score).ThenBy(x => x.i).Select(x => x.m).ToArray();
             var lines = ranked.Select(Render).Distinct().Take(MaxSignatures).ToArray();
             var more = methods.Length > MaxSignatures ? $" (+{methods.Length - MaxSignatures} more)" : "";
             return lead + string.Join(" | ", lines) + more + ".";
+        }
+
+        private static RefKind ArgumentRefKind(ArgumentSyntax argument)
+        {
+            var kind = argument.RefKindKeyword.Kind();
+            if (kind == Microsoft.CodeAnalysis.CSharp.SyntaxKind.OutKeyword) return RefKind.Out;
+            if (kind == Microsoft.CodeAnalysis.CSharp.SyntaxKind.RefKeyword) return RefKind.Ref;
+            if (kind == Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword) return RefKind.In;
+            return RefKind.None;
         }
 
         private static IEnumerable<ArgumentSyntax> Arguments(ExpressionSyntax call) =>
@@ -246,22 +269,37 @@ namespace RvtMcp.Plugin
             : Enumerable.Empty<ArgumentSyntax>();
 
         /// <summary>
-        /// An overload that accepts the argument the error names ranks first, then the same argument count, then how
-        /// many passed arguments match the parameters.
+        /// An overload that accepts the argument the error points to ranks first, then the same argument count,
+        /// then how many passed arguments match the parameters (including ref/out compatibility).
         /// </summary>
-        private static int Fit(IMethodSymbol method, ITypeSymbol[] arguments, Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, int focus)
+        private static int Fit(IMethodSymbol method, ITypeSymbol[] arguments, RefKind[] byRef, Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, int focus, string diagnosticId)
         {
             var score = method.Parameters.Length == arguments.Length ? 20 : 0;
-            if (focus >= 0 && focus < arguments.Length && focus < method.Parameters.Length && arguments[focus] != null && compilation != null
-                && compilation.ClassifyConversion(arguments[focus], method.Parameters[focus].Type).IsImplicit)
-                score += 50;
+            if (focus >= 0 && focus < arguments.Length && focus < method.Parameters.Length
+                && arguments[focus] != null && compilation != null)
+            {
+                var focusParam = method.Parameters[focus];
+                var refFits = diagnosticId == "CS1620"
+                    ? focusParam.RefKind != RefKind.None
+                    : diagnosticId == "CS1615"
+                        ? focusParam.RefKind == RefKind.None
+                        : focusParam.RefKind == byRef[focus];
+                if (refFits && compilation.ClassifyConversion(arguments[focus], focusParam.Type).IsImplicit)
+                    score += 50;
+            }
             for (var i = 0; i < Math.Min(arguments.Length, method.Parameters.Length); i++)
             {
                 var argument = arguments[i];
-                var parameter = method.Parameters[i].Type;
+                var parameter = method.Parameters[i];
+                if (parameter.RefKind != byRef[i])
+                {
+                    if (byRef[i] != RefKind.None && !(diagnosticId == "CS1615" && i == focus))
+                        score -= 100;
+                    continue;
+                }
                 if (argument == null || argument.TypeKind == TypeKind.Error) continue;
-                if (SymbolEqualityComparer.Default.Equals(argument, parameter)) score += 2;
-                else if (compilation != null && compilation.ClassifyConversion(argument, parameter).IsImplicit) score += 1;
+                if (SymbolEqualityComparer.Default.Equals(argument, parameter.Type)) score += 2;
+                else if (compilation != null && compilation.ClassifyConversion(argument, parameter.Type).IsImplicit) score += 1;
             }
             return score;
         }
