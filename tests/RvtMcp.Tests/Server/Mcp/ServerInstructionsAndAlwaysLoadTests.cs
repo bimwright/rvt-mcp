@@ -28,7 +28,7 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
     private static readonly string[] AlwaysLoadKeys = { "anthropic/alwaysLoad", "antigravity/alwaysLoad" };
     private static readonly string[] ExpectedAlwaysLoadTools =
     {
-        "revit_health", "revit_list_available_targets", "revit_report_task_result", "revit_switch_target"
+        "revit_health", "revit_list_available_targets", "revit_switch_target"
     };
 
     private static readonly string[] SurveyHintTools =
@@ -302,15 +302,15 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
 
     // TOOL-ALWAYSLOAD + INSTR-MAX-2KB + wire UTF-8 caps over JSON-RPC stream transport
     [Theory]
-    [InlineData("", 4)]
-    [InlineData("--toolsets all", 4)]
-    [InlineData("--read-only", 3)]
-    [InlineData("--toolsets all --read-only", 3)]
-    [InlineData("--disable-send-code", 4)]
-    [InlineData("--toolsets all --disable-toolbaker", 4)]
-    [InlineData("--toolsets all --enable-adaptive-bake", 4)]
+    [InlineData("", 3)]
+    [InlineData("--toolsets all", 3)]
+    [InlineData("--read-only", 2)]
+    [InlineData("--toolsets all --read-only", 2)]
+    [InlineData("--disable-send-code", 3)]
+    [InlineData("--toolsets all --disable-toolbaker", 3)]
+    [InlineData("--toolsets all --enable-adaptive-bake", 3)]
     [InlineData("--toolsets query", 0)]
-    [InlineData("--toolsets meta", 4)]
+    [InlineData("--toolsets meta", 3)]
     [InlineData("--toolsets modify", 0)]
     public async Task Wire_stream_exposes_instructions_caps_and_alwaysLoad_across_cli_modes(
         string cliLine, int expectedAlwaysLoadCount)
@@ -415,7 +415,7 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
                         Assert.Null(tool["annotations"]);
                         Assert.Null(meta);
                     }
-                    else if (name == "revit_get_report_history")
+                    else if (name is "revit_get_report_history" or "revit_report_task_result")
                     {
                         foreach (var key in AlwaysLoadKeys)
                             Assert.Null(meta?[key]);

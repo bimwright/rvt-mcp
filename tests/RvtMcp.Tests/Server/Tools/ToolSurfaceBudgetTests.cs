@@ -108,9 +108,9 @@ namespace RvtMcp.Tests
 
         // Eager (alwaysLoad) descriptor caps protect clients with shared customization budgets (e.g. Antigravity's
         // 20,000-token pool where oversized eager tools are evicted largest-first): <= 1,200 UTF-8 bytes per eager
-        // tool (~400 tokens at 3 B/token) and <= 3,600 UTF-8 bytes total per server (~1,200 tokens).
+        // tool (~400 tokens at 3 B/token) and <= 2,800 UTF-8 bytes total per server (~900 tokens for the 3 startup tools).
         internal const int MaxEagerToolBytes = 1200;
-        internal const int MaxServerEagerBytes = 3600;
+        internal const int MaxServerEagerBytes = 2800;
 
         private static int MeasureEagerDescriptorBytes(Tool tool)
         {

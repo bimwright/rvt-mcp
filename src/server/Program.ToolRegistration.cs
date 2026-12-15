@@ -22,14 +22,13 @@ namespace RvtMcp.Server
         internal const string AlwaysLoadMetadataKey = "anthropic/alwaysLoad";
         internal const string AntigravityAlwaysLoadMetadataKey = "antigravity/alwaysLoad";
 
-        // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001): startup routing, health, and task-report tools
-        // stay preloaded when registered; revit_send_code_to_revit and revit_get_report_history never do.
+        // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001 / TOOL-ALWAYSLOAD-BUDGET): only the 3 startup routing/health tools
+        // stay preloaded when registered; revit_report_task_result, revit_send_code_to_revit and revit_get_report_history stay lazy.
         internal static readonly string[] AlwaysLoadToolNames =
         {
             "revit_health",
             "revit_list_available_targets",
-            "revit_switch_target",
-            "revit_report_task_result"
+            "revit_switch_target"
         };
 
         private static IMcpServerBuilder RegisterMcpSurface(
