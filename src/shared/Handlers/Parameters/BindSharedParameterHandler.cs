@@ -74,38 +74,31 @@ namespace RvtMcp.Plugin.Handlers
             if (!ParameterUtils.IsBuiltInGroup(groupTypeId))
                 return CommandResult.Fail($"parameterGroupId '{parameterGroupInput}' is not a built-in parameter group. Omit it for Data ({GroupTypeId.Data.TypeId}).");
 
-            var hasCustomPath = !string.IsNullOrWhiteSpace(customPath);
-            if (hasCustomPath)
-            {
-                var pathError = ExportPathPolicy.ValidateReadFilePath(customPath, "sharedParameterFilePath", new[] { ".txt" }, requireExists: false);
-                if (pathError != null)
-                    return CommandResult.Fail(pathError);
-            }
-
-            string resolvedPath = hasCustomPath ? customPath : null;
-            if (string.IsNullOrEmpty(resolvedPath))
-            {
-                resolvedPath = app.Application.SharedParametersFilename;
-            }
+            if (!SharedParameterFilePath.TryResolveForRead(
+                    customPath, app.Application.SharedParametersFilename, out var resolvedPath, out _, out var pathError))
+                return CommandResult.Fail(pathError);
 
             if (string.IsNullOrEmpty(resolvedPath) || !File.Exists(resolvedPath))
             {
-                return CommandResult.Fail("Shared parameters file does not exist or is not set.");
+                return CommandResult.Fail(
+                    "Shared parameters file does not exist or is not set. " +
+                    "Create one first (e.g. revit_create_shared_parameter) or pass sharedParameterFilePath.");
             }
 
             string originalFilename = app.Application.SharedParametersFilename;
+            bool needsSwitch = !string.Equals(originalFilename, resolvedPath, StringComparison.OrdinalIgnoreCase);
             DefinitionFile defFile = null;
             try
             {
-                if (hasCustomPath)
+                if (needsSwitch)
                 {
-                    app.Application.SharedParametersFilename = customPath;
+                    app.Application.SharedParametersFilename = resolvedPath;
                 }
                 defFile = app.Application.OpenSharedParameterFile();
             }
             finally
             {
-                if (hasCustomPath)
+                if (needsSwitch)
                 {
                     app.Application.SharedParametersFilename = originalFilename;
                 }

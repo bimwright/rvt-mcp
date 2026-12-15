@@ -18,9 +18,13 @@ The `fields`, `filters` and `sortGroup` arguments are JSON array strings:
 }
 ```
 
-Use names present in the active model. A filter or sort field must be included
-in the schedule. ElementId fields accept a numeric ID or an unambiguous name
-within the referenced element category; use an ID when a name is ambiguous.
+Use names present in the active model. `category`, `parameterName`, `fieldName`
+and `phase` are the document's actual Revit display names, which may be
+localized. Call `revit_get_schedulable_fields` before adding a parameter field,
+and `revit_list_phases` when the phase name is uncertain. A filter or sort field
+must be included in the schedule. ElementId fields accept a numeric ID or an
+unambiguous name within the referenced element category; use an ID when a name
+is ambiguous.
 
 `revit_update_schedule_field` takes JSON object strings: use
 `fieldRef="{\"fieldName\":\"Level\"}"` and `changes="{\"hidden\":true}"`
@@ -30,6 +34,22 @@ field name or number is not a JSON object.
 Both create and apply-filter/sort accept boolean `ascending`, or string
 `order` / `sortOrder` with `Ascending` or `Descending`. Conflicting directions
 and invalid alias values are rejected.
+
+`columnWidth` on `revit_add_schedule_field` and `revit_update_schedule_field` is
+in millimeters and sets both `SheetColumnWidth` and `GridColumnWidth`. Their
+responses return the width retained by Revit; `revit_get_schedule_definition`
+reads `SheetColumnWidth` in millimeters. `isTotal` maps to
+`DisplayType=Totals/Standard` (checked via `ScheduleField.CanTotal()`) with
+readback; `isPercentage` is read-only and derived from `FieldType`.
+`displayType` also supports `Min`, `Max` and `MinMax` where Revit permits them.
+
+Calculated (formula/percentage) fields cannot be created or edited through the
+Revit public API: `type="formula"` and the `formula` change key are rejected
+with an explanation. `revit_get_schedule_formulas` reports calculated fields
+with `formulaTextAvailable=false` and, for percentage fields, their
+`percentageOfFieldName` and `percentageByFieldName` operands. Combined-parameter
+fields require at least two segments (`prefix`/`separator`/`suffix` only;
+`truncated`/`numberOfCharacters` are rejected on write and not emitted on read).
 
 `revit_get_schedule_data` reads rendered text through `ViewSchedule.GetCellText`.
 `rows` preserves Revit body-row indices for pagination. The parallel `rowKinds`

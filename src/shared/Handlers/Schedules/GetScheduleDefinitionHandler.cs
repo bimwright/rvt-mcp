@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -11,7 +10,7 @@ namespace RvtMcp.Plugin.Handlers
     public class GetScheduleDefinitionHandler : IRevitCommand
     {
         public string Name => "get_schedule_definition";
-        public string Description => "Get the full structural definition of a schedule: fields (parameter/formula/combined), filters, sort/group, and settings. Identify schedule by `scheduleId` (long) or `scheduleName`.";
+        public string Description => "Get a schedule's fields (including sheet columnWidth in mm), filters, sort/group, and settings. Identify by scheduleId or scheduleName.";
         public string ParametersSchema => @"{""type"":""object"",""properties"":{""scheduleId"":{""type"":""integer""},""scheduleName"":{""type"":""string"",""properties"":{}}}}".Replace(@""",""properties"":{}", string.Empty);
 
         public CommandResult Execute(UIApplication app, string paramsJson)
@@ -91,6 +90,7 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             // Fields
+            var schedulableNames = ScheduleParameterDisplayName.BuildSchedulableMap(doc, definition);
             var fields = new List<object>();
             IList<ScheduleFieldId> fieldOrder = null;
             try { fieldOrder = definition.GetFieldOrder(); } catch { }
@@ -99,7 +99,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 for (var i = 0; i < fieldOrder.Count; i++)
                 {
-                    fields.Add(BuildFieldDto(doc, definition, fieldOrder[i], i));
+                    fields.Add(BuildFieldDto(doc, definition, schedulableNames, fieldOrder[i], i));
                 }
             }
 
@@ -160,7 +160,7 @@ namespace RvtMcp.Plugin.Handlers
             return -1;
         }
 
-        private static object BuildFieldDto(Document doc, ScheduleDefinition definition, ScheduleFieldId fieldId, int fieldIndex)
+        private static object BuildFieldDto(Document doc, ScheduleDefinition definition, IDictionary<long, string> schedulableNames, ScheduleFieldId fieldId, int fieldIndex)
         {
             try
             {
@@ -168,13 +168,18 @@ namespace RvtMcp.Plugin.Handlers
                 if (field == null)
                     return new { _error = "Field is null." };
 
-                string fieldType;
-                bool hasFormula = false;
+                bool isCalculated = false;
+                ScheduleFieldType rawFieldType = ScheduleFieldType.Instance;
+                bool hasFieldType = false;
                 bool isCombined = false;
-                try { hasFormula = GetBoolMember(field, "HasFormula"); } catch { }
+                try { isCalculated = field.IsCalculatedField; } catch { }
+                try { rawFieldType = field.FieldType; hasFieldType = true; } catch { }
                 try { isCombined = field.IsCombinedParameterField; } catch { }
 
-                if (hasFormula) fieldType = "formula";
+                bool isPercentage = hasFieldType && rawFieldType == ScheduleFieldType.Percentage;
+                string fieldType;
+                if (isPercentage) fieldType = "percentage";
+                else if (isCalculated || (hasFieldType && rawFieldType == ScheduleFieldType.Formula)) fieldType = "formula";
                 else if (isCombined) fieldType = "combined";
                 else fieldType = "parameter";
 
@@ -192,34 +197,13 @@ namespace RvtMcp.Plugin.Handlers
                     if (pId != null && pId != ElementId.InvalidElementId)
                     {
                         parameterId = RevitCompat.GetIdOrNull(pId);
-
-                        // Try element lookup (shared/project parameter)
-                        try
-                        {
-                            var pElem = doc.GetElement(pId);
-                            if (pElem != null)
-                                parameterName = pElem.Name;
-                        }
-                        catch { }
-
-                        // Built-in parameter: fall back to LabelUtils
-                        if (string.IsNullOrEmpty(parameterName))
-                        {
-                            try
-                            {
-                                var rawId = RevitCompat.GetId(pId);
-                                if (rawId < int.MinValue || rawId > int.MaxValue) throw new InvalidOperationException();
-                                var bip = (BuiltInParameter)(int)rawId;
-                                if (bip != BuiltInParameter.INVALID)
-                                    parameterName = GetBuiltInParameterLabel(bip);
-                            }
-                            catch { }
-                        }
+                        parameterName = ScheduleParameterDisplayName.Resolve(doc, schedulableNames, pId);
                     }
                 }
                 catch { }
 
-                string formula = TryGetFormula(field);
+                // Revit's public API does not expose calculated-field formula text.
+                string formula = null;
 
                 var combinedSegments = new List<object>();
                 if (isCombined)
@@ -231,7 +215,7 @@ namespace RvtMcp.Plugin.Handlers
                         {
                             foreach (var seg in combined)
                             {
-                                combinedSegments.Add(BuildCombinedSegmentDto(doc, seg));
+                                combinedSegments.Add(BuildCombinedSegmentDto(doc, schedulableNames, seg));
                             }
                         }
                     }
@@ -245,23 +229,10 @@ namespace RvtMcp.Plugin.Handlers
                 try { hidden = field.IsHidden; } catch { }
 
                 double columnWidthMm = 0.0;
-                try { columnWidthMm = GetDoubleMember(field, "ColumnWidth") * 304.8; } catch { }
+                try { columnWidthMm = ScheduleColumnWidth.GetMillimeters(field); } catch { }
 
                 bool isTotal = false;
-                try { isTotal = GetBoolMember(field, "IsTotal"); } catch { }
-
-                // Field.IsPercentage may not exist on all versions; reflect-safe
-                bool isPercentage = false;
-                try
-                {
-                    var prop = typeof(ScheduleField).GetProperty("IsPercentage", BindingFlags.Public | BindingFlags.Instance);
-                    if (prop != null)
-                    {
-                        var v = prop.GetValue(field);
-                        if (v is bool b) isPercentage = b;
-                    }
-                }
-                catch { }
+                try { isTotal = field.DisplayType == ScheduleFieldDisplayType.Totals; } catch { }
 
                 string displayType = null;
                 try { displayType = field.DisplayType.ToString(); } catch { }
@@ -299,137 +270,48 @@ namespace RvtMcp.Plugin.Handlers
             }
         }
 
-        private static string TryGetFormula(ScheduleField field)
-        {
-            // Direct property
-            try
-            {
-                var prop = typeof(ScheduleField).GetProperty("Formula", BindingFlags.Public | BindingFlags.Instance);
-                if (prop != null)
-                {
-                    var v = prop.GetValue(field);
-                    if (v is string s && !string.IsNullOrEmpty(s))
-                        return s;
-                }
-            }
-            catch { }
-
-            // Reflection fallback: GetFormula()
-            try
-            {
-                var method = typeof(ScheduleField).GetMethod("GetFormula", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-                if (method != null)
-                {
-                    var v = method.Invoke(field, null);
-                    if (v is string s && !string.IsNullOrEmpty(s))
-                        return s;
-                }
-            }
-            catch { }
-
-            return null;
-        }
-
-        private static object BuildCombinedSegmentDto(Document doc, object segment)
+        private static object BuildCombinedSegmentDto(Document doc, IDictionary<long, string> schedulableNames, TableCellCombinedParameterData segment)
         {
             try
             {
                 if (segment == null) return new { _error = "Segment is null." };
 
-                var type = segment.GetType();
-
                 string segParamName = null;
+                long? segParamId = null;
                 try
                 {
-                    var paramIdProp = type.GetProperty("ParamId", BindingFlags.Public | BindingFlags.Instance)
-                                      ?? type.GetProperty("ParameterId", BindingFlags.Public | BindingFlags.Instance);
-                    if (paramIdProp != null)
+                    var paramId = segment.ParamId;
+                    if (paramId != null && paramId != ElementId.InvalidElementId)
                     {
-                        var paramId = paramIdProp.GetValue(segment) as ElementId;
-                        if (paramId != null && paramId != ElementId.InvalidElementId)
-                        {
-                            try
-                            {
-                                var pElem = doc.GetElement(paramId);
-                                if (pElem != null)
-                                    segParamName = pElem.Name;
-                            }
-                            catch { }
-
-                            if (string.IsNullOrEmpty(segParamName))
-                            {
-                                try
-                                {
-                                    var rawId = RevitCompat.GetId(paramId);
-                                    if (rawId < int.MinValue || rawId > int.MaxValue) throw new InvalidOperationException();
-                                    var bip = (BuiltInParameter)(int)rawId;
-                                    if (bip != BuiltInParameter.INVALID)
-                                        segParamName = GetBuiltInParameterLabel(bip);
-                                }
-                                catch { }
-                            }
-                        }
+                        segParamId = RevitCompat.GetIdOrNull(paramId);
+                        segParamName = ScheduleParameterDisplayName.Resolve(doc, schedulableNames, paramId);
                     }
                 }
                 catch { }
 
-                var prefix = SafeGetStringProperty(segment, "Prefix");
-                var separator = SafeGetStringProperty(segment, "Separator");
-                var suffix = SafeGetStringProperty(segment, "Suffix");
-                var sampleValue = SafeGetStringProperty(segment, "SampleValue");
+                string prefix = null;
+                string separator = null;
+                string suffix = null;
+                string sampleValue = null;
+                try { prefix = segment.Prefix; } catch { }
+                try { separator = segment.Separator; } catch { }
+                try { suffix = segment.Suffix; } catch { }
+                try { sampleValue = segment.SampleValue; } catch { }
 
-                bool truncate = false;
-                int numberOfCharacters = 0;
-                try
-                {
-                    var truncProp = type.GetProperty("Truncated", BindingFlags.Public | BindingFlags.Instance);
-                    if (truncProp != null)
-                    {
-                        var v = truncProp.GetValue(segment);
-                        if (v is bool b) truncate = b;
-                    }
-                }
-                catch { }
-                try
-                {
-                    var nocProp = type.GetProperty("NumberOfCharacters", BindingFlags.Public | BindingFlags.Instance);
-                    if (nocProp != null)
-                    {
-                        var v = nocProp.GetValue(segment);
-                        if (v is int n) numberOfCharacters = n;
-                    }
-                }
-                catch { }
-
+                // TableCellCombinedParameterData has no Truncated/NumberOfCharacters members in any Revit version.
                 return new
                 {
                     parameterName = segParamName,
+                    parameterId = segParamId,
                     prefix = prefix,
                     separator = separator,
                     suffix = suffix,
-                    sampleValue = sampleValue,
-                    truncated = truncate,
-                    numberOfCharacters = numberOfCharacters
+                    sampleValue = sampleValue
                 };
             }
             catch (Exception ex)
             {
                 return new { _error = ex.Message };
-            }
-        }
-
-        private static string SafeGetStringProperty(object source, string name)
-        {
-            try
-            {
-                var prop = source.GetType().GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
-                if (prop == null) return null;
-                var v = prop.GetValue(source);
-                return v as string;
-            }
-            catch
-            {
-                return null;
             }
         }
 
@@ -579,47 +461,6 @@ namespace RvtMcp.Plugin.Handlers
             }
             catch { }
             return null;
-        }
-
-        private static bool GetBoolMember(object target, string memberName)
-        {
-            try
-            {
-                var prop = target.GetType().GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                var value = prop?.GetValue(target);
-                return value is bool b && b;
-            }
-            catch { return false; }
-        }
-
-        private static double GetDoubleMember(object target, string memberName)
-        {
-            try
-            {
-                var prop = target.GetType().GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                var value = prop?.GetValue(target);
-                return value is double d ? d : 0.0;
-            }
-            catch { return 0.0; }
-        }
-
-        private static string GetBuiltInParameterLabel(BuiltInParameter bip)
-        {
-            try
-            {
-                foreach (var method in typeof(LabelUtils).GetMethods(BindingFlags.Public | BindingFlags.Static))
-                {
-                    if (method.Name != "GetLabelForBuiltInParameter") continue;
-                    var ps = method.GetParameters();
-                    if (ps.Length == 1 && ps[0].ParameterType == typeof(BuiltInParameter))
-                    {
-                        var label = method.Invoke(null, new object[] { bip }) as string;
-                        if (!string.IsNullOrEmpty(label)) return label;
-                    }
-                }
-            }
-            catch { }
-            return bip.ToString();
         }
     }
 }

@@ -89,7 +89,7 @@
     },
     {
       "name": "revit_add_schedule_field",
-      "description_hash": "sha256:4608396dca67e3dd86001daa9c25b3379f5030fc20e54b0c0d4dfb8e57644bd7",
+      "description_hash": "sha256:2f86efa5042f75afcb4552d77453408630c1bd3fe78ce7136879e59df621db5b",
       "inputSchema": {
         "properties": {
           "columnHeading": {
@@ -2456,7 +2456,7 @@
     },
     {
       "name": "revit_create_schedule",
-      "description_hash": "sha256:1b84a8a929297a196b8abdd0caa065336d024fb140e48056a2fd9358d53cc87f",
+      "description_hash": "sha256:7e60358620f1be0042e223e9a2c38cb66339bfb8e5b6dc0ac823fb6db87cd33d",
       "inputSchema": {
         "properties": {
           "category": {
@@ -4877,7 +4877,7 @@
     },
     {
       "name": "revit_get_schedulable_fields",
-      "description_hash": "sha256:c0f56764efc5034b192e75c0bf004bbdbef44edc65bbd46e37514ee946c471fe",
+      "description_hash": "sha256:cafe27bf90e5a14b4fa43ca7e2703bdb8aa79db8e2c1b51c975f373469886e58",
       "inputSchema": {
         "properties": {
           "kindFilter": {
@@ -4941,7 +4941,7 @@
     },
     {
       "name": "revit_get_schedule_definition",
-      "description_hash": "sha256:67e18977e92948e118798947f3676ba8586d5094f4adf90621ca323a05b9f888",
+      "description_hash": "sha256:5a79109f0c8012559e8aed2b3eef933d3231e2e0d553adbe69d885c1d1bab292",
       "inputSchema": {
         "properties": {
           "scheduleId": {
@@ -4965,7 +4965,7 @@
     },
     {
       "name": "revit_get_schedule_formulas",
-      "description_hash": "sha256:0085c137a5bfd72bc6079ca81413a5cc576bd9bcca36b72a2092ff3ce7c1cba4",
+      "description_hash": "sha256:9ba694557c5c9f817fb88587c0368af50d36eb3de90f05e270d8b9467f116463",
       "inputSchema": {
         "properties": {
           "scheduleId": {
@@ -8784,7 +8784,7 @@
     },
     {
       "name": "revit_update_schedule_field",
-      "description_hash": "sha256:e1d36bc1296eaac00df9f2784c1c626aa1f8d2f6dc7ab10c15956394129b018f",
+      "description_hash": "sha256:b3de807f602a620b671c10d439b2278bdf273740c9f3df6c8115fa823c8ac732",
       "inputSchema": {
         "properties": {
           "changes": {

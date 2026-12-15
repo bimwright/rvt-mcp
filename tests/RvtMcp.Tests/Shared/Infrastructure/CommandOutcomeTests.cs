@@ -133,6 +133,29 @@ namespace RvtMcp.Tests
             Assert.True(sessionLog > normalize, "History must record the outcome");
             Assert.DoesNotContain("Success = result.Success", source);
 
+            var publish = source.IndexOf("PublishHistory(request, history, outcome.Success", normalize, StringComparison.Ordinal);
+            var persist = source.IndexOf("failureScope.PersistFinal(preGuard)", normalize, StringComparison.Ordinal);
+            Assert.True(publish >= 0 && persist > publish, "durable receipt must persist after initial history publication");
+
+            var storageRepublish = source.IndexOf("RepublishFlippedOutcome(", persist, StringComparison.Ordinal);
+            var storageRePersist = source.IndexOf("failureScope.PersistFinal(preGuard)", storageRepublish, StringComparison.Ordinal);
+            var responseSerialize = source.IndexOf("var response = preGuard.ToString(Formatting.None);", persist, StringComparison.Ordinal);
+            Assert.True(storageRepublish > persist && storageRePersist > storageRepublish && storageRePersist < responseSerialize,
+                "a storage flip must re-publish and re-persist BEFORE serializing the response");
+
+            var telemetry = source.IndexOf("if ((!logged || !journaled)", responseSerialize, StringComparison.Ordinal);
+            var telemetryRepublish = source.IndexOf("RepublishFlippedOutcome(", telemetry, StringComparison.Ordinal);
+            var telemetryRePersist = source.IndexOf("failureScope.PersistFinal(preGuard)", telemetryRepublish, StringComparison.Ordinal);
+            var telemetrySerialize = source.IndexOf("response = preGuard.ToString(Formatting.None);", telemetry, StringComparison.Ordinal);
+            Assert.True(telemetryRepublish > telemetry && telemetryRePersist > telemetryRepublish && telemetryRePersist < telemetrySerialize,
+                "a telemetry flip must re-publish and re-persist BEFORE re-serializing the response");
+
+            var republishHelper = source.Substring(source.IndexOf("private static JObject RepublishFlippedOutcome(", StringComparison.Ordinal));
+            Assert.Contains("new ChangeHistoryTransfer().Remove(request.History.Id)", republishHelper);
+
+            var failure = ReadSource("Failures", "FailureControl.cs");
+            Assert.Contains("else final.Remove(\"_history\");", failure);
+
             var toast = source.IndexOf("_toastNotifier?.OnCompleted(", sessionLog, StringComparison.Ordinal);
             Assert.True(toast > sessionLog, "toast call must follow the session log on the success path");
             var toastArgs = source.Substring(toast, source.IndexOf(");", toast, StringComparison.Ordinal) - toast);

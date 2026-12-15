@@ -289,5 +289,88 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Equal("first", Assert.Single(store.LoadNewest()).Summary);
             Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
         }
+
+        [Fact]
+        public void Delete_evicts_cache_and_task_map_so_resaving_same_task_creates_fresh_report()
+        {
+            var store = new ReportStore(dir);
+            var first = Report("repeat-task", "first");
+            var saved1 = store.Save(first);
+            Assert.Single(store.LoadNewest());
+
+            store.Delete(saved1.ReportId);
+            Assert.Empty(store.LoadNewest());
+            Assert.False(store.Exists(saved1.ReportId));
+
+            // Malformed IDs (wrong length or non-hex) are ignored safely.
+            store.Delete(saved1.ReportId + "0");
+            store.Delete("not-a-guid");
+
+            var second = Report("repeat-task", "second");
+            var saved2 = store.Save(second);
+            Assert.False(saved2.Replaced);
+            Assert.NotEqual(saved1.ReportId, saved2.ReportId);
+            Assert.Equal("second", Assert.Single(store.LoadNewest()).Summary);
+        }
+
+        [Fact]
+        public void Save_validates_call_references_and_rejects_malformed_inconsistent_or_duplicate_entries()
+        {
+            var store = new ReportStore(dir);
+            var callId = Guid.NewGuid().ToString("N");
+            var session = Guid.NewGuid().ToString("N");
+            var keyA = new string('a', 64);
+            var keyB = new string('b', 64);
+            const string at = "2026-12-15T00:00:00.0000000Z";
+
+            ReportCallReference Valid(string key) => new ReportCallReference
+            {
+                CallId = callId, Session = session, Tool = "create_wall", At = at, ModelKey = key, HistoryRequested = true
+            };
+
+            // Valid multi-model call with consistent metadata and distinct ModelKeys (including null) saves cleanly.
+            var valid = Report("valid-calls");
+            valid.Changes = new ReportChanges { Calls = new List<ReportCallReference> { Valid(keyA), Valid(keyB), Valid(null) } };
+            Assert.False(store.Save(valid).Replaced);
+
+            // Null entry.
+            var withNull = Report("null-call");
+            withNull.Changes = new ReportChanges { Calls = new List<ReportCallReference> { null } };
+            Assert.Throws<ArgumentException>(() => store.Save(withNull));
+
+            // Invalid call_id.
+            var badId = Report("bad-id");
+            var badIdRef = Valid(keyA); badIdRef.CallId = "short";
+            badId.Changes = new ReportChanges { Calls = new List<ReportCallReference> { badIdRef } };
+            Assert.Throws<ArgumentException>(() => store.Save(badId));
+
+            // Invalid model_key (uppercase / non-hex / wrong length).
+            var badKey = Report("bad-key");
+            var badKeyRef = Valid(new string('A', 64));
+            badKey.Changes = new ReportChanges { Calls = new List<ReportCallReference> { badKeyRef } };
+            Assert.Throws<ArgumentException>(() => store.Save(badKey));
+
+            // Inconsistent timestamp across entries sharing the same call_id.
+            var mismatchedAt = Report("mismatched-at");
+            var secondRef = Valid(keyB); secondRef.At = "2026-12-15T00:00:01.0000000Z";
+            mismatchedAt.Changes = new ReportChanges { Calls = new List<ReportCallReference> { Valid(keyA), secondRef } };
+            Assert.Throws<ArgumentException>(() => store.Save(mismatchedAt));
+
+            // Duplicate (call_id, model_key).
+            var duplicate = Report("duplicate");
+            duplicate.Changes = new ReportChanges { Calls = new List<ReportCallReference> { Valid(keyA), Valid(keyA) } };
+            Assert.Throws<ArgumentException>(() => store.Save(duplicate));
+
+            // Over 1024 references.
+            var tooMany = Report("too-many");
+            tooMany.Changes = new ReportChanges
+            {
+                Calls = Enumerable.Range(0, 1025).Select(_ => new ReportCallReference
+                {
+                    CallId = Guid.NewGuid().ToString("N"), Session = session, Tool = "create_wall", At = at, ModelKey = keyA, HistoryRequested = true
+                }).ToList()
+            };
+            Assert.Throws<ArgumentException>(() => store.Save(tooMany));
+        }
     }
 }

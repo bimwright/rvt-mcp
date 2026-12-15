@@ -454,7 +454,14 @@ namespace RvtMcp.Plugin.Handlers
         private static bool HasValue(JObject request, string key)
         {
             var token = request[key];
-            return token != null && token.Type != JTokenType.Null;
+            if (token == null || token.Type == JTokenType.Null)
+                return false;
+
+            // The MCP tool layer and batch callers may forward omitted optional strings as "".
+            if (token.Type == JTokenType.String)
+                return !string.IsNullOrWhiteSpace(token.Value<string>());
+
+            return true;
         }
 
         private static bool SafeIsReadOnly(Parameter parameter)

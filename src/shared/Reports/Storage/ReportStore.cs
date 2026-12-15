@@ -51,6 +51,7 @@ namespace RvtMcp.Plugin.Reports.Storage
                     saved = new SavedReport { Id = id, CreatedUtc = ReportJson.FormatUtc(now),
                         Path = Path.Combine(_directory, now.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture) + "-" + id + ".json") };
                 }
+                ValidateCallReferences(report.Changes?.Calls);
                 report.ReportId = saved.Id;
                 report.CreatedUtc = saved.CreatedUtc;
                 report.UpdatedUtc = ReportJson.FormatUtc(now);
@@ -59,6 +60,28 @@ namespace RvtMcp.Plugin.Reports.Storage
                 _tasks[key] = saved;
                 return new ReportSaveResult { ReportId = saved.Id, Replaced = replaced };
             }
+        }
+
+        private static void ValidateCallReferences(List<ReportCallReference> refs)
+        {
+            if (refs == null) return;
+            if (refs.Count > 1024 || refs.Any(r => r == null || r.CallId?.Length != 32 || r.Session?.Length != 32
+                || !Guid.TryParseExact(r.CallId, "N", out _) || !Guid.TryParseExact(r.Session, "N", out _)
+                || string.IsNullOrEmpty(r.Tool) || r.Tool.Length > 160 || r.At == null || r.At.Length > 64
+                // New writes use "o" (7 fractional digits); older saved reports may use a shorter
+                // ISO-8601 form, so accept any round-trip parseable UTC timestamp on restore/resend.
+                || !DateTime.TryParse(r.At, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _)
+                || r.ModelKey != null && (r.ModelKey.Length != 64 || !r.ModelKey.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f'))))
+                throw new ArgumentException("Invalid report call references.", "report");
+            if (refs.GroupBy(r => r.CallId, StringComparer.Ordinal).Any(g => g.Count() > 100
+                || g.Select(r => r.Session).Distinct(StringComparer.Ordinal).Count() != 1
+                || g.Select(r => r.Tool).Distinct(StringComparer.Ordinal).Count() != 1
+                || g.Select(r => r.At).Distinct(StringComparer.Ordinal).Count() != 1
+                || g.Select(r => r.HistoryRequested).Distinct().Count() != 1))
+                throw new ArgumentException("Invalid report call references.", "report");
+            // (callId, modelKey) tuple identity: a null and an empty key stay distinct.
+            var keys = new HashSet<(string, string)>(refs.Select(r => (r.CallId, r.ModelKey)));
+            if (keys.Count != refs.Count) throw new ArgumentException("Duplicate report call references.", "report");
         }
 
         /// <summary>Imported reports keep at most this many files; an import past it deletes the oldest (RC-SHR-04).</summary>
@@ -297,16 +320,27 @@ namespace RvtMcp.Plugin.Reports.Storage
 
         public void Delete(string reportId)
         {
-            if (!Guid.TryParseExact(reportId, "N", out var ignored)) return;
+            if (reportId?.Length != 32 || !Guid.TryParseExact(reportId, "N", out var parsed)) return;
+            var normalized = parsed.ToString("N");
             lock (_gate)
             {
                 if (Directory.Exists(_directory))
-                    foreach (var path in Directory.GetFiles(_directory, "*-" + reportId + ".json")) File.Delete(path);
+                    foreach (var path in Directory.GetFiles(_directory, "*-" + normalized + ".json"))
+                    {
+                        File.Delete(path);
+                        _cache.Remove(path);
+                    }
+                foreach (var key in _tasks.Where(kv => string.Equals(kv.Value.Id, normalized, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList())
+                    _tasks.Remove(key);
             }
             lock (_importGate)
             {
                 if (Directory.Exists(ImportedDirectory))
-                    foreach (var path in Directory.GetFiles(ImportedDirectory, "*-" + reportId + ".json")) File.Delete(path);
+                    foreach (var path in Directory.GetFiles(ImportedDirectory, "*-" + normalized + ".json"))
+                    {
+                        File.Delete(path);
+                        lock (_gate) _cache.Remove(path);
+                    }
             }
         }
 

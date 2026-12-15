@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Mechanical;
+using Autodesk.Revit.DB.Plumbing;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -21,7 +23,8 @@ namespace RvtMcp.Plugin.Handlers
             "connectors is an array of {element_id, connector_index} objects identifying the connectors to join: " +
             "elbow/union/transition require exactly 2, tee requires 3, cross requires 4. " +
             "connector_index is the connector_id from get_mep_element_connectors, not the ordinal. " +
-            "Returns the created fitting's id and category.";
+            "Returns the created fitting's id and category. When Revit rejects the fitting, the error names " +
+            "the likely cause when the MEP curve type has no fitting family wired to its routing preferences.";
 
         public string ParametersSchema => @"{""type"":""object"",""required"":[""fitting_kind"",""connectors""],""properties"":{""fitting_kind"":{""type"":""string"",""enum"":[""elbow"",""tee"",""union"",""cross"",""transition""]},""connectors"":{""type"":""array"",""description"":""Array of {element_id, connector_index} objects. connector_index is the connector_id from get_mep_element_connectors. elbow/union/transition need 2, tee needs 3, cross needs 4."",""items"":{""type"":""object"",""properties"":{""element_id"":{""type"":""integer""},""connector_index"":{""type"":""integer"",""description"":""Connector id: the connector_id field from get_mep_element_connectors, NOT the ordinal.""}}}}}}";
 
@@ -165,7 +168,8 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     if (tx.HasStarted()) tx.RollBack();
                     return Error(fittingKind,
-                        "Failed to create " + fittingKind + " fitting: " + ex.Message);
+                        "Failed to create " + fittingKind + " fitting: " + ex.Message +
+                        DiagnoseFittingFailure(doc, connectors, fittingKind));
                 }
             }
         }
@@ -186,6 +190,111 @@ namespace RvtMcp.Plugin.Handlers
                     error = message
                 }
             };
+        }
+
+        /// <summary>
+        /// Revit's fitting factory methods throw bare InvalidOperationException ("failed to insert
+        /// elbow") whenever the MEP curve type has no fitting family wired to the matching routing
+        /// preference group. Inspect any MEPCurve among the connectors and diagnose only when the
+        /// routing preference group is empty.
+        /// </summary>
+        private static string DiagnoseFittingFailure(Document doc, Connector[] connectors, string fittingKind)
+        {
+            try
+            {
+                if (doc == null || connectors == null || connectors.Length == 0)
+                    return string.Empty;
+
+                MEPCurve curve = null;
+                foreach (var c in connectors)
+                {
+                    if (c?.Owner is MEPCurve mc)
+                    {
+                        curve = mc;
+                        break;
+                    }
+                }
+                if (curve == null)
+                    return string.Empty;
+
+                BuiltInCategory fittingCategory;
+                string categoryLabel;
+                if (curve is Pipe || curve is FlexPipe)
+                {
+                    fittingCategory = BuiltInCategory.OST_PipeFitting;
+                    categoryLabel = "pipe fittings";
+                }
+                else if (curve is Duct || curve is FlexDuct)
+                {
+                    fittingCategory = BuiltInCategory.OST_DuctFitting;
+                    categoryLabel = "duct fittings";
+                }
+                else
+                {
+                    // CableTray, Conduit, or other MEPCurve types do not use duct/pipe routing preferences.
+                    return string.Empty;
+                }
+
+                var curveType = doc.GetElement(curve.GetTypeId()) as MEPCurveType;
+                if (curveType == null)
+                    return string.Empty;
+
+                var rpm = curveType.RoutingPreferenceManager;
+                if (rpm == null)
+                    return string.Empty;
+
+                RoutingPreferenceRuleGroupType groupType;
+                switch (fittingKind)
+                {
+                    case "elbow":
+                        groupType = RoutingPreferenceRuleGroupType.Elbows;
+                        break;
+                    case "tee":
+                    case "cross":
+                        groupType = RoutingPreferenceRuleGroupType.Junctions;
+                        break;
+                    case "union":
+                        groupType = RoutingPreferenceRuleGroupType.Unions;
+                        break;
+                    case "transition":
+                        groupType = RoutingPreferenceRuleGroupType.Transitions;
+                        break;
+                    default:
+                        return string.Empty;
+                }
+
+                var groupRules = 0;
+                try { groupRules = rpm.GetNumberOfRules(groupType); } catch { return string.Empty; }
+
+                if (groupRules > 0)
+                    return string.Empty; // Group is wired; failure has another cause — do not mislead.
+
+                var fittingSymbols = 0;
+                try
+                {
+                    fittingSymbols = new FilteredElementCollector(doc)
+                        .OfCategory(fittingCategory)
+                        .OfClass(typeof(FamilySymbol))
+                        .GetElementCount();
+                }
+                catch { }
+
+                if (fittingSymbols == 0)
+                    return " Likely cause: the document has no " + categoryLabel +
+                           " family loaded, and the type '" + curveType.Name + "' has 0 " + groupType +
+                           " routing preference rules, so Revit has nothing to insert. " +
+                           "Fix: load a fitting family (e.g. revit_load_family_from_path) and add a " +
+                           groupType + " routing preference rule to the type.";
+
+                return " Likely cause: the type '" + curveType.Name + "' has 0 " + groupType +
+                       " routing preference rules, so Revit does not know which fitting to insert. " +
+                       "Fix: add a " + groupType + " routing preference rule pointing at a " +
+                       categoryLabel + " family symbol to the type.";
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         private static ConnectorManager GetConnectorManager(Element el)

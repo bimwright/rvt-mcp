@@ -53,25 +53,15 @@ namespace RvtMcp.Plugin.Handlers
             if (limit < 1 || limit > 5000)
                 return CommandResult.Fail("limit must be between 1 and 5000.");
 
-            var hasCustomPath = !string.IsNullOrWhiteSpace(customPath);
-            if (hasCustomPath)
-            {
-                var pathError = ExportPathPolicy.ValidateReadFilePath(customPath, "sharedParameterFilePath", new[] { ".txt" }, requireExists: false);
-                if (pathError != null)
-                    return CommandResult.Fail(pathError);
-            }
-
-            string resolvedPath = hasCustomPath ? customPath : null;
-            if (string.IsNullOrEmpty(resolvedPath))
-            {
-                resolvedPath = app.Application.SharedParametersFilename;
-            }
+            if (!SharedParameterFilePath.TryResolveForRead(
+                    customPath, app.Application.SharedParametersFilename, out var resolvedPath, out var usedDefaultFallback, out var pathError))
+                return CommandResult.Fail(pathError);
 
             if (string.IsNullOrEmpty(resolvedPath) || !File.Exists(resolvedPath))
             {
                 return CommandResult.Ok(new
                 {
-                    sharedParameterFilePath = resolvedPath ?? string.Empty,
+                    sharedParameterFilePath = usedDefaultFallback ? string.Empty : (resolvedPath ?? string.Empty),
                     exists = false,
                     groupCount = 0,
                     definitionCount = 0,
@@ -83,13 +73,14 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             string originalFilename = app.Application.SharedParametersFilename;
+            bool needsSwitch = !string.Equals(originalFilename, resolvedPath, StringComparison.OrdinalIgnoreCase);
             DefinitionFile defFile = null;
 
             try
             {
-                if (hasCustomPath)
+                if (needsSwitch)
                 {
-                    app.Application.SharedParametersFilename = customPath;
+                    app.Application.SharedParametersFilename = resolvedPath;
                 }
 
                 defFile = app.Application.OpenSharedParameterFile();
@@ -100,7 +91,7 @@ namespace RvtMcp.Plugin.Handlers
             }
             finally
             {
-                if (hasCustomPath)
+                if (needsSwitch)
                 {
                     app.Application.SharedParametersFilename = originalFilename;
                 }

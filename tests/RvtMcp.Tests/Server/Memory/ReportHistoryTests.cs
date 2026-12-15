@@ -93,5 +93,71 @@ namespace RvtMcp.Tests
             File.WriteAllText(path, new JObject { ["schema_version"] = 1, ["report_id"] = _id }.ToString(Formatting.None) + " trailing");
             Assert.ThrowsAny<JsonException>(() => _lookup.Read(_id));
         }
+
+        [Fact]
+        public void Null_or_non_object_changes_and_source_return_no_provenance_instead_of_throwing()
+        {
+            var dir = Path.Combine(_root, "reports");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "20261031-" + _id + ".json");
+
+            File.WriteAllText(path, new JObject
+            {
+                ["schema_version"] = 1,
+                ["report_id"] = _id,
+                ["source"] = new JObject { ["capture_scope"] = "client" },
+                ["changes"] = JValue.CreateNull()
+            }.ToString(Formatting.None));
+
+            var page = _lookup.Read(_id);
+            Assert.Equal("no_provenance", page.Value<string>("status"));
+            Assert.Equal("client", page.Value<string>("scope"));
+            Assert.Empty(page["calls"]);
+
+            File.WriteAllText(path, new JObject
+            {
+                ["schema_version"] = 1,
+                ["report_id"] = _id,
+                ["source"] = JValue.CreateNull(),
+                ["changes"] = "legacy-non-object"
+            }.ToString(Formatting.None));
+
+            page = _lookup.Read(_id);
+            Assert.Equal("no_provenance", page.Value<string>("status"));
+            Assert.Equal("process", page.Value<string>("scope"));
+            Assert.Empty(page["calls"]);
+        }
+
+        [Fact]
+        public void Partial_sqlite_failure_clears_stale_evidence_fields()
+        {
+            var payload = ChangeHistoryTests.Capture(count: 1);
+            _store.Ingest(payload);
+            var modelKey = payload["activeModel"].Value<string>("key");
+            _store.Record(modelKey, new[] { payload.Value<string>("callId") },
+                new JObject { ["request"] = "req", ["goal"] = "goal", ["reason"] = "reason" });
+            Save(Reference(payload));
+
+            // Drop change_call_elements so the first query populates result and the second throws SqliteException.
+            var dbPath = Path.Combine(_root, "projects", modelKey + ".db");
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + dbPath + ";Pooling=False"))
+            {
+                db.Open();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = "DROP TABLE change_call_elements;";
+                cmd.ExecuteNonQuery();
+            }
+
+            var call = Call();
+            Assert.Equal("unavailable", call.Value<string>("status"));
+            Assert.Empty(call["elements"]);
+            Assert.Null(call["at"]);
+            Assert.Null(call["success"]);
+            Assert.Null(call["complete"]);
+            Assert.Null(call["total_elements"]);
+            Assert.Null(call["record_id"]);
+            Assert.Null(call["reason_status"]);
+            Assert.Null(call["reason"]);
+        }
     }
 }

@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -77,7 +79,13 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             _content.Children.Clear();
             var calls = page?["calls"] as JArray;
-            if (calls == null || calls.Count == 0) _content.Children.Add(Line(Status(page?.Value<string>("status"))));
+            if (calls == null || calls.Count == 0)
+            {
+                if (page?.Value<int?>("total_calls") > 0 && _detail.HistoryCallOffset > 0)
+                    _content.Children.Add(Line(L.T("reports.history.pageEmpty")));
+                else
+                    _content.Children.Add(Line(Status(page?.Value<string>("status") == "references" ? "no_provenance" : page?.Value<string>("status"))));
+            }
             else foreach (var token in calls)
             {
                 var call = token as JObject;
@@ -93,9 +101,17 @@ namespace RvtMcp.Plugin.Reports.Views
                     cardStack.Children.Add(Line(L.T("reports.history.record") + ": " + (call.Value<string>("record_id") ?? "—")));
                     cardStack.Children.Add(Line(L.T("reports.history.reason") + ": " + Status(call.Value<string>("reason_status"))));
                     if (call["reason"] != null && call["reason"].Type != JTokenType.Null) cardStack.Children.Add(Line(Value(call["reason"])));
-                    foreach (var element in call["elements"] as JArray ?? new JArray())
+                    var elements = call["elements"] as JArray ?? new JArray();
+                    if (elements.Count == 0 && call.Value<int?>("total_elements") == 0)
+                        cardStack.Children.Add(Line(L.T("reports.history.noElements")));
+                    else if (elements.Count == 0 && call.Value<int?>("total_elements") > 0)
+                        cardStack.Children.Add(Line(L.T(_detail.HistoryElementOffset > 0
+                            ? "reports.history.elementsPageEmpty"
+                            : "reports.history.elementsUnavailable")));
+                    foreach (var element in elements)
                     {
-                        cardStack.Children.Add(Line(element.Value<string>("kind") + " · " + element.Value<long>("id") + " · " + element.Value<string>("category"), mono: true));
+                        cardStack.Children.Add(Line(string.Join(" · ", new[] { element.Value<string>("kind"), "#" + element.Value<long>("id"), element.Value<string>("category") }
+                            .Where(part => !string.IsNullOrEmpty(part))), mono: true));
                         cardStack.Children.Add(Line(L.T("reports.history.before") + ": " + Value(element["before"]), mono: true));
                         cardStack.Children.Add(Line(L.T("reports.history.after") + ": " + Value(element["after"]), mono: true));
                     }
@@ -129,6 +145,20 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             if (value == null || value.Type == JTokenType.Null) return L.T("reports.history.notCaptured");
             var text = value.ToString(Formatting.None);
+            // A stored parameter row is { parameter, value, display, truncated }: show it as a readable pair.
+            if (value is JObject obj && obj["value"] != null && obj["value"].Type != JTokenType.Null)
+            {
+                var display = obj["display"]?.Type == JTokenType.String ? obj.Value<string>("display")
+                    : obj["value"] is JValue scalar ? Convert.ToString(scalar.Value, CultureInfo.InvariantCulture)
+                    : obj["value"].ToString(Formatting.None);
+                var prefix = obj["parameter"]?.Type == JTokenType.String ? obj.Value<string>("parameter") + " = " : "";
+                var suffix = obj.Value<bool?>("truncated") == true ? " … " + L.T("reports.history.valueTruncated") : "";
+                text = prefix + display + suffix;
+                // Extra evidence (for example a survey snapshot) must remain visible next to the parameter value.
+                var extras = obj.Properties().Where(p => p.Name != "parameter" && p.Name != "value" && p.Name != "display" && p.Name != "truncated")
+                    .Select(p => p.Name + ": " + p.Value.ToString(Formatting.None)).ToList();
+                if (extras.Count > 0) text += "\n" + string.Join("\n", extras);
+            }
             return text.Length <= 2048 ? text : text.Substring(0, 2048) + "… " + L.T("reports.history.valueTruncated");
         }
 

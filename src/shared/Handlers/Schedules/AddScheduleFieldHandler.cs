@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -11,7 +10,7 @@ namespace RvtMcp.Plugin.Handlers
     public class AddScheduleFieldHandler : IRevitCommand
     {
         public string Name => "add_schedule_field";
-        public string Description => "Add one new field to an existing schedule. Supports parameter or combined-parameter kinds via a discriminated-union spec (formula fields cannot be created through the Revit API). Optional insertIndex, columnHeading, hidden, columnWidth (mm).";
+        public string Description => "Add one new field to an existing schedule. Supports parameter (localized parameterName from get_schedulable_fields) or combined-parameter kinds (>=2 segments); formula fields cannot be created through the Revit API. Optional insertIndex, columnHeading, hidden, columnWidth (mm; returns retained width).";
         public string ParametersSchema => @"{""type"":""object"",""properties"":{""scheduleId"":{""type"":""integer""},""scheduleName"":{""type"":""string""},""field"":{""type"":""object""},""insertIndex"":{""type"":""integer""},""columnHeading"":{""type"":""string""},""hidden"":{""type"":""boolean"",""default"":false},""columnWidth"":{""type"":""number""}},""required"":[""field""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
@@ -122,16 +121,11 @@ namespace RvtMcp.Plugin.Handlers
                         try { addedField.IsHidden = hiddenToken.Value<bool>(); } catch { }
                     }
 
-                    if (columnWidthToken != null &&
-                        (columnWidthToken.Type == JTokenType.Float || columnWidthToken.Type == JTokenType.Integer))
+                    if (columnWidthToken != null && columnWidthToken.Type != JTokenType.Null)
                     {
-                        try
-                        {
-                            var widthMm = columnWidthToken.Value<double>();
-                            if (widthMm > 0.0)
-                                TrySetDoubleMember(addedField, "ColumnWidth", widthMm / 304.8); // mm -> feet
-                        }
-                        catch { }
+                        if (columnWidthToken.Type != JTokenType.Float && columnWidthToken.Type != JTokenType.Integer)
+                            throw new InvalidOperationException("columnWidth must be a finite number greater than zero (mm).");
+                        ScheduleColumnWidth.SetMillimeters(addedField, columnWidthToken.Value<double>());
                     }
 
                     // Insert at clamped index, if requested
@@ -157,6 +151,7 @@ namespace RvtMcp.Plugin.Handlers
                         fieldId = finalIndex,
                         fieldIndex = finalIndex,
                         fieldName = finalName,
+                        columnWidth = ScheduleColumnWidth.GetMillimeters(addedField),
                         type = fieldKind
                     });
                 }
@@ -231,16 +226,6 @@ namespace RvtMcp.Plugin.Handlers
 
         // ---- helpers ----
 
-        private static void TrySetDoubleMember(object target, string memberName, double value)
-        {
-            try
-            {
-                var prop = target.GetType().GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                if (prop != null && prop.CanWrite) prop.SetValue(target, value);
-            }
-            catch { }
-        }
-
         private static int GetFieldIndex(ScheduleDefinition definition, ScheduleField field)
         {
             try
@@ -305,7 +290,7 @@ namespace RvtMcp.Plugin.Handlers
                 return GetFieldIndex(definition, field);
             }
 
-            return clamped;
+            return GetFieldIndex(definition, field);
         }
     }
 }

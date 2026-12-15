@@ -13,7 +13,9 @@ namespace RvtMcp.Plugin.Handlers
     /// <summary>
     /// set_system_classification — Add MEP elements to an existing duct/piping system,
     /// or (when system_id is omitted) report each element's current system membership
-    /// read-only via connector inspection.
+    /// read-only via connector inspection. Membership is read from connector.MEPSystem:
+    /// MechanicalSystem.Elements can remain empty for physically connected ducts/pipes,
+    /// so connectors are the authoritative membership signal.
     /// </summary>
     public class SetSystemClassificationHandler : IRevitCommand
     {
@@ -22,9 +24,11 @@ namespace RvtMcp.Plugin.Handlers
         public string Description =>
             "Add MEP elements to an existing mechanical (duct) or piping system, or report current " +
             "system membership. Provide element_ids (MEP element ElementIds). Supply system_id to add " +
-            "those elements to the target MechanicalSystem or PipingSystem inside a transaction; the " +
-            "element must have a free connector of the matching domain. Omit system_id for a read-only " +
-            "report of each element's current system membership (no transaction).";
+            "those elements to the target MechanicalSystem or PipingSystem inside a transaction: " +
+            "elements whose connectors already belong to the target system are reported as already_member " +
+            "(or failed when assigned to a different system), only free connectors of the matching domain " +
+            "are passed to Add, and connector membership is re-read to confirm the assignment took effect. " +
+            "Omit system_id for a read-only report of each element's current system membership (no transaction).";
 
         public string ParametersSchema => @"{""type"":""object"",""required"":[""element_ids""],""properties"":{""element_ids"":{""type"":""array"",""items"":{""type"":""integer""},""description"":""MEP element ElementIds to add to the system.""},""system_id"":{""type"":""integer"",""description"":""Target MechanicalSystem or PipingSystem ElementId. If omitted, the handler only reports current membership (read-only).""}}}";
 
@@ -174,22 +178,6 @@ namespace RvtMcp.Plugin.Handlers
             string systemIdText = systemId.ToString(CultureInfo.InvariantCulture);
             Domain targetDomain = mechSystem != null ? Domain.DomainHvac : Domain.DomainPiping;
 
-            // Pre-compute existing members so we can classify already-member elements.
-            var existingMembers = new HashSet<long>();
-            try
-            {
-                ElementSet members = mechSystem != null ? mechSystem.Elements : pipeSystem.Elements;
-                if (members != null)
-                {
-                    foreach (Element member in members)
-                    {
-                        if (member == null) continue;
-                        existingMembers.Add(RevitCompat.GetId(member.Id));
-                    }
-                }
-            }
-            catch { }
-
             var added = new List<string>();
             var alreadyMember = new List<string>();
             var failed = new List<object>();
@@ -210,48 +198,95 @@ namespace RvtMcp.Plugin.Handlers
                             continue;
                         }
 
-                        if (existingMembers.Contains(id))
-                        {
-                            alreadyMember.Add(idText);
-                            continue;
-                        }
-
                         // MEP systems are built from connectors, not elements:
                         // MechanicalSystem/PipingSystem.Add takes a ConnectorSet.
-                        ConnectorManager connMgr = null;
-                        try
-                        {
-                            if (element is MEPCurve)
-                                connMgr = ((MEPCurve)element).ConnectorManager;
-                            else if (element is FamilyInstance)
-                            {
-                                var mepModel = ((FamilyInstance)element).MEPModel;
-                                if (mepModel != null) connMgr = mepModel.ConnectorManager;
-                            }
-                        }
-                        catch { }
-
+                        var connMgr = GetConnectorManager(element);
                         if (connMgr == null)
                         {
                             failed.Add(new { element_id = idText, error = "Element has no MEP connectors; cannot add it to a system." });
                             continue;
                         }
 
-                        if (!HasEndConnectorInDomain(connMgr, targetDomain))
+                        // Authoritative membership lives on the connectors (MechanicalSystem.Elements
+                        // can stay empty even for physically connected ducts).
+                        var systemIds = new List<long>();
+                        var freeConnectors = new List<Connector>();
+                        var hasEndInDomain = false;
+                        CollectConnectorState(connMgr, targetDomain, systemIds, freeConnectors, ref hasEndInDomain);
+
+                        if (systemIds.Count > 0)
                         {
-                            failed.Add(new { element_id = idText, error = "Element has no free End connector in the target system domain (" + targetDomain + "); not added." });
+                            if (systemIds.Contains(systemId))
+                            {
+                                alreadyMember.Add(idText);
+                                continue;
+                            }
+
+                            failed.Add(new
+                            {
+                                element_id = idText,
+                                error = "Element is already assigned to another system (connector system id " +
+                                        string.Join(", ", systemIds.Select(s => s.ToString(CultureInfo.InvariantCulture))) +
+                                        "). Duct/pipe elements join a system through physical connections; connect them to the network instead."
+                            });
+                            continue;
+                        }
+
+                        if (!hasEndInDomain)
+                        {
+                            failed.Add(new { element_id = idText, error = "Element has no End connector in the target system domain (" + targetDomain + "); not added." });
+                            continue;
+                        }
+
+                        if (freeConnectors.Count == 0)
+                        {
+                            failed.Add(new
+                            {
+                                element_id = idText,
+                                error = "Element has no free connector: every connector in the target domain is already used by a physical connection. Connect the element to the target network instead."
+                            });
                             continue;
                         }
 
                         try
                         {
-                            if (mechSystem != null)
-                                mechSystem.Add(connMgr.Connectors);
-                            else
-                                pipeSystem.Add(connMgr.Connectors);
+                            var freeSet = new ConnectorSet();
+                            foreach (var connector in freeConnectors)
+                                freeSet.Insert(connector);
 
-                            added.Add(idText);
-                            existingMembers.Add(id);
+                            if (mechSystem != null)
+                                mechSystem.Add(freeSet);
+                            else
+                                pipeSystem.Add(freeSet);
+
+                            // Revit's Add can return without throwing while leaving membership unchanged.
+                            var verifyIds = new List<long>();
+                            var verifyFree = new List<Connector>();
+                            var verifyHasEnd = false;
+                            CollectConnectorState(connMgr, targetDomain, verifyIds, verifyFree, ref verifyHasEnd);
+
+                            if (verifyIds.Contains(systemId))
+                            {
+                                added.Add(idText);
+                            }
+                            else if (verifyIds.Count > 0)
+                            {
+                                failed.Add(new
+                                {
+                                    element_id = idText,
+                                    error = "Revit assigned the element to system id " +
+                                            string.Join(", ", verifyIds.Select(s => s.ToString(CultureInfo.InvariantCulture))) +
+                                            " instead of the requested " + systemIdText + "."
+                                });
+                            }
+                            else
+                            {
+                                failed.Add(new
+                                {
+                                    element_id = idText,
+                                    error = "Revit accepted the add but the element still reports no system membership; the assignment did not take effect."
+                                });
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -300,23 +335,45 @@ namespace RvtMcp.Plugin.Handlers
             return null;
         }
 
-        private static bool HasEndConnectorInDomain(ConnectorManager connMgr, Domain targetDomain)
+        /// <summary>
+        /// Reads the connector-level system state of one element: which systems its connectors
+        /// already belong to, which End connectors in the target domain are still free, and whether
+        /// it has any End connector in the target domain at all.
+        /// </summary>
+        private static void CollectConnectorState(
+            ConnectorManager connMgr,
+            Domain targetDomain,
+            List<long> systemIds,
+            List<Connector> freeConnectors,
+            ref bool hasEndInDomain)
         {
             ConnectorSet connectors = null;
-            try { connectors = connMgr.Connectors; } catch { connectors = null; }
-            if (connectors == null) return false;
+            try { connectors = connMgr.Connectors; } catch { }
+            if (connectors == null) return;
 
             foreach (Connector connector in connectors)
             {
                 try
                 {
-                    if (connector.ConnectorType == ConnectorType.End && connector.Domain == targetDomain)
-                        return true;
+                    if (connector.ConnectorType != ConnectorType.End || connector.Domain != targetDomain)
+                        continue;
+
+                    hasEndInDomain = true;
+
+                    MEPSystem sys = null;
+                    try { sys = connector.MEPSystem; } catch { }
+                    if (sys != null)
+                    {
+                        long sysId = RevitCompat.GetId(sys.Id);
+                        if (!systemIds.Contains(sysId)) systemIds.Add(sysId);
+                        continue;
+                    }
+
+                    if (!connector.IsConnected)
+                        freeConnectors.Add(connector);
                 }
                 catch { }
             }
-
-            return false;
         }
 
         private static bool TryReadIdArray(JObject request, string propertyName, out List<long> ids, out string error)

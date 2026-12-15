@@ -22,7 +22,29 @@ namespace RvtMcp.Plugin.Handlers
             var data = Build(doc, definition.GetSchedulableFields(), segments, path + ".segments");
             if (!definition.IsValidCombinedParameters(data))
                 throw new InvalidOperationException(path + ".segments: " + NotAccepted);
-            return definition.InsertCombinedParameterField(data, name, index);
+            var field = definition.InsertCombinedParameterField(data, name, index);
+            if (field == null)
+                throw new InvalidOperationException("InsertCombinedParameterField returned null; no combined field was created.");
+            if (!field.IsCombinedParameterField)
+                throw new InvalidOperationException("Revit did not mark the new field as a combined-parameter field.");
+            var retained = field.GetCombinedParameters();
+            if (retained == null || retained.Count != data.Count)
+                throw new InvalidOperationException(
+                    $"Revit did not retain all combined segments (requested {data.Count}, retained {retained?.Count ?? 0}).");
+            return field;
+        }
+
+        /// <summary>Replaces the segment list of an existing combined field and verifies readback.</summary>
+        internal static void SetSegments(ScheduleDefinition definition, ScheduleField field, IList<TableCellCombinedParameterData> data)
+        {
+            if (!definition.IsValidCombinedParameters(data))
+                throw new InvalidOperationException("combinedParameters: " + NotAccepted);
+            field.SetCombinedParameters(data);
+            var retained = field.GetCombinedParameters();
+            var appliedCount = retained?.Count ?? 0;
+            if (appliedCount != data.Count)
+                throw new InvalidOperationException(
+                    $"Revit did not apply the new combined segment list (requested {data.Count}, field now has {appliedCount}).");
         }
 
         /// <summary>Builds segment data; <paramref name="path"/> names the segment array in errors.</summary>
@@ -41,6 +63,11 @@ namespace RvtMcp.Plugin.Handlers
                 var segment = segments[i] as JObject;
                 if (segment == null)
                     throw new InvalidOperationException($"{path}[{i}] must be an object.");
+
+                if (segment["truncated"] != null || segment["truncate"] != null || segment["numberOfCharacters"] != null)
+                    throw new InvalidOperationException(
+                        $"{path}[{i}]: truncated/numberOfCharacters are not supported. " +
+                        "The Revit API (TableCellCombinedParameterData) has no truncation members in any version, so truncation can only be set in the Revit UI.");
 
                 var item = TableCellCombinedParameterData.Create();
                 item.ParamId = ResolveParameterId(doc, schedulable, segment, $"{path}[{i}]");

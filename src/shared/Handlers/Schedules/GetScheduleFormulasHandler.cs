@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -11,14 +10,8 @@ namespace RvtMcp.Plugin.Handlers
     public class GetScheduleFormulasHandler : IRevitCommand
     {
         public string Name => "get_schedule_formulas";
-        public string Description => "Extract all calculated (formula) and combined-parameter fields from a schedule, with parsed formula dependencies. Useful for auditing, debugging, or copying formulas between schedules.";
+        public string Description => "Extract calculated (formula/percentage) and combined-parameter fields from a schedule. Revit's public API does not expose calculated-field formula text (reports formulaTextAvailable=false; percentage fields report percentageOfFieldName/percentageByFieldName); combined fields return segments.";
         public string ParametersSchema => @"{""type"":""object"",""properties"":{""scheduleId"":{""type"":""integer""},""scheduleName"":{""type"":""string""}}}";
-
-        // Operator tokens used to split a formula text into identifier candidates.
-        private static readonly string[] FormulaSplitTokens =
-        {
-            "+", "-", "*", "/", "(", ")", ",", "<=", ">=", "!=", "<", ">", "=", "&&", "||", "!", "%"
-        };
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -70,8 +63,6 @@ namespace RvtMcp.Plugin.Handlers
             if (definition == null)
                 return CommandResult.Fail("Schedule has no definition.");
 
-            // Build name → field index map (stable inside this schedule definition).
-            var nameToFieldId = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             IList<ScheduleFieldId> fieldOrder = null;
             try { fieldOrder = definition.GetFieldOrder(); }
             catch (Exception ex)
@@ -81,40 +72,29 @@ namespace RvtMcp.Plugin.Handlers
             if (fieldOrder == null)
                 fieldOrder = new List<ScheduleFieldId>();
 
-            // First pass: collect all field names so dependency parsing can resolve them.
-            var collectedFields = new List<Tuple<ScheduleField, int>>(fieldOrder.Count);
-            for (var i = 0; i < fieldOrder.Count; i++)
-            {
-                var fid = fieldOrder[i];
-                ScheduleField sf = null;
-                try { sf = definition.GetField(fid); }
-                catch { sf = null; }
-                if (sf == null) continue;
-
-                collectedFields.Add(Tuple.Create(sf, i));
-
-                string fname = null;
-                try { fname = sf.GetName(); } catch { fname = null; }
-                if (string.IsNullOrEmpty(fname)) continue;
-
-                if (!nameToFieldId.ContainsKey(fname))
-                    nameToFieldId[fname] = i;
-            }
-
-            // Second pass: extract formula + combined-parameter fields.
+            // Extract calculated (formula/percentage) + combined-parameter fields.
+            var schedulableNames = ScheduleParameterDisplayName.BuildSchedulableMap(doc, definition);
             var formulaItems = new List<object>();
             int totalFormulaFields = 0;
             int totalCombinedFields = 0;
 
-            foreach (var item in collectedFields)
+            for (var fieldIndex = 0; fieldIndex < fieldOrder.Count; fieldIndex++)
             {
-                var field = item.Item1;
-                var fieldIndex = item.Item2;
+                ScheduleField field = null;
+                try { field = definition.GetField(fieldOrder[fieldIndex]); }
+                catch { field = null; }
+                if (field == null) continue;
                 string fieldName = null;
                 try { fieldName = field.GetName(); } catch { fieldName = null; }
 
-                bool hasFormula = false;
-                try { hasFormula = GetBoolProperty(field, "HasFormula"); } catch { hasFormula = false; }
+                bool isCalculated = false;
+                ScheduleFieldType rawFieldType = ScheduleFieldType.Instance;
+                bool hasFieldType = false;
+                try { isCalculated = field.IsCalculatedField; } catch { isCalculated = false; }
+                try { rawFieldType = field.FieldType; hasFieldType = true; } catch { hasFieldType = false; }
+
+                bool isPercentage = hasFieldType && rawFieldType == ScheduleFieldType.Percentage;
+                bool isFormulaField = isCalculated || isPercentage || (hasFieldType && rawFieldType == ScheduleFieldType.Formula);
 
                 bool isCombined = false;
                 try { isCombined = field.IsCombinedParameterField; } catch { isCombined = false; }
@@ -122,29 +102,28 @@ namespace RvtMcp.Plugin.Handlers
                 string specTypeId = null;
                 try { specTypeId = field.GetSpecTypeId()?.TypeId; } catch { specTypeId = null; }
 
-                if (hasFormula)
+                if (isFormulaField)
                 {
                     totalFormulaFields++;
 
-                    string formulaText = ReadFormulaText(field);
-                    bool isPercentage = false;
-                    try { isPercentage = GetBoolProperty(field, "IsPercentage"); } catch { isPercentage = false; }
-
-                    string percentageOfFieldName = ResolvePercentageOfFieldName(field, definition);
-
-                    var dependsOn = ParseFormulaDependencies(formulaText, nameToFieldId);
+                    // Revit's public API does not expose calculated-field formula text.
+                    string formulaText = null;
+                    string percentageOfFieldName = isPercentage ? ResolvePercentageOperand(definition, SafeGet(() => field.PercentageOf)) : null;
+                    string percentageByFieldName = isPercentage ? ResolvePercentageOperand(definition, SafeGet(() => field.PercentageBy)) : null;
 
                     formulaItems.Add(new
                     {
                         fieldId = fieldIndex,
                         fieldIndex = fieldIndex,
                         name = fieldName,
-                        kind = "formula",
+                        kind = isPercentage ? "percentage" : "formula",
+                        formulaTextAvailable = false,
                         formula = formulaText,
                         specTypeId = specTypeId,
                         isPercentage = isPercentage,
                         percentageOfFieldName = percentageOfFieldName,
-                        dependsOn = dependsOn
+                        percentageByFieldName = percentageByFieldName,
+                        dependsOn = Array.Empty<string>()
                     });
                 }
                 else if (isCombined)
@@ -152,12 +131,8 @@ namespace RvtMcp.Plugin.Handlers
                     totalCombinedFields++;
 
                     var combinedSegments = new List<object>();
-                    System.Collections.IEnumerable combined = null;
-                    try
-                    {
-                        var method = typeof(ScheduleField).GetMethod("GetCombinedParameters", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-                        combined = method?.Invoke(field, null) as System.Collections.IEnumerable;
-                    }
+                    IList<TableCellCombinedParameterData> combined = null;
+                    try { combined = field.GetCombinedParameters(); }
                     catch { combined = null; }
 
                     if (combined != null)
@@ -170,8 +145,8 @@ namespace RvtMcp.Plugin.Handlers
                             long? segParamId = null;
                             try
                             {
-                                var paramId = GetElementIdProperty(c, "ParamId") ?? GetElementIdProperty(c, "ParameterId");
-                                segParamName = ResolveCombinedParamName(doc, paramId);
+                                var paramId = c.ParamId;
+                                segParamName = ScheduleParameterDisplayName.Resolve(doc, schedulableNames, paramId);
                                 segParamId = RevitCompat.GetIdOrNull(paramId);
                             }
                             catch
@@ -183,15 +158,14 @@ namespace RvtMcp.Plugin.Handlers
                             string prefix = null;
                             string separator = null;
                             string suffix = null;
-                            bool truncate = false;
-                            int numberOfCharacters = 0;
+                            string sampleValue = null;
 
-                            try { prefix = GetStringProperty(c, "Prefix"); } catch { prefix = null; }
-                            try { separator = GetStringProperty(c, "Separator"); } catch { separator = null; }
-                            try { suffix = GetStringProperty(c, "Suffix"); } catch { suffix = null; }
-                            try { truncate = GetBoolProperty(c, "Truncated"); } catch { truncate = false; }
-                            try { numberOfCharacters = GetIntProperty(c, "NumberOfCharacters"); } catch { numberOfCharacters = 0; }
+                            try { prefix = c.Prefix; } catch { prefix = null; }
+                            try { separator = c.Separator; } catch { separator = null; }
+                            try { suffix = c.Suffix; } catch { suffix = null; }
+                            try { sampleValue = c.SampleValue; } catch { sampleValue = null; }
 
+                            // TableCellCombinedParameterData has no Truncated/NumberOfCharacters members in any Revit version.
                             combinedSegments.Add(new
                             {
                                 parameterName = segParamName,
@@ -199,8 +173,7 @@ namespace RvtMcp.Plugin.Handlers
                                 prefix = prefix,
                                 separator = separator,
                                 suffix = suffix,
-                                truncated = truncate,
-                                numberOfCharacters = numberOfCharacters
+                                sampleValue = sampleValue
                             });
                         }
                     }
@@ -227,244 +200,24 @@ namespace RvtMcp.Plugin.Handlers
             });
         }
 
-        /// <summary>
-        /// Tries to read the formula string from a ScheduleField.
-        /// Prefers a direct "Formula" property; falls back to a "GetFormula()" method.
-        /// </summary>
-        private static string ReadFormulaText(ScheduleField field)
+        private static ScheduleFieldId SafeGet(Func<ScheduleFieldId> getter)
         {
-            if (field == null) return null;
-
-            try
-            {
-                var t = field.GetType();
-                var prop = t.GetProperty("Formula", BindingFlags.Public | BindingFlags.Instance);
-                if (prop != null && prop.CanRead)
-                {
-                    var v = prop.GetValue(field, null);
-                    if (v != null) return v.ToString();
-                }
-            }
-            catch { }
-
-            try
-            {
-                var t = field.GetType();
-                var m = t.GetMethod("GetFormula", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-                if (m != null)
-                {
-                    var v = m.Invoke(field, null);
-                    if (v != null) return v.ToString();
-                }
-            }
-            catch { }
-
-            return null;
-        }
-
-        /// <summary>
-        /// Attempt to resolve the field-name referenced by a percentage formula's "PercentageOf"
-        /// (or "PercentageOfFieldId") member. Returns null on miss.
-        /// TODO: API surface may vary across Revit versions; reflection keeps us version-tolerant.
-        /// </summary>
-        private static string ResolvePercentageOfFieldName(ScheduleField field, ScheduleDefinition definition)
-        {
-            if (field == null || definition == null) return null;
-
-            try
-            {
-                var t = field.GetType();
-
-                // Try a direct "PercentageOf" property first.
-                var propPctOf = t.GetProperty("PercentageOf", BindingFlags.Public | BindingFlags.Instance);
-                if (propPctOf != null && propPctOf.CanRead)
-                {
-                    var v = propPctOf.GetValue(field, null);
-                    var resolved = TryResolveScheduleFieldName(v, definition);
-                    if (resolved != null) return resolved;
-                }
-
-                // Then "PercentageOfFieldId".
-                var propPctOfId = t.GetProperty("PercentageOfFieldId", BindingFlags.Public | BindingFlags.Instance);
-                if (propPctOfId != null && propPctOfId.CanRead)
-                {
-                    var v = propPctOfId.GetValue(field, null);
-                    var resolved = TryResolveScheduleFieldName(v, definition);
-                    if (resolved != null) return resolved;
-                }
-            }
-            catch { }
-
-            return null;
-        }
-
-        private static string TryResolveScheduleFieldName(object idObj, ScheduleDefinition definition)
-        {
-            if (idObj == null || definition == null) return null;
-
-            try
-            {
-                var sfid = idObj as ScheduleFieldId;
-                if (sfid != null)
-                {
-                    var sf = definition.GetField(sfid);
-                    if (sf != null) return sf.GetName();
-                }
-            }
-            catch { }
-
-            return null;
-        }
-
-        /// <summary>
-        /// Tokenizes a formula string on common operators/punctuation, then matches each
-        /// token (case-insensitive, brackets/whitespace stripped) against the known field
-        /// names. Returns the original field-name casing, de-duplicated.
-        /// </summary>
-        private static string[] ParseFormulaDependencies(string formula, Dictionary<string, int> nameToFieldId)
-        {
-            if (string.IsNullOrEmpty(formula) || nameToFieldId == null || nameToFieldId.Count == 0)
-                return Array.Empty<string>();
-
-            var working = StripBrackets(formula);
-            var canonicalNames = nameToFieldId.Keys.ToArray();
-
-            var matched = new List<string>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var canon in canonicalNames)
-            {
-                if (string.IsNullOrWhiteSpace(canon)) continue;
-                if (working.IndexOf(canon, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    if (seen.Add(canon)) matched.Add(canon);
-                }
-            }
-
-            return matched.ToArray();
-        }
-
-        private static string StripBrackets(string token)
-        {
-            if (string.IsNullOrEmpty(token)) return token;
-            // Remove all '[' and ']' characters anywhere in the token.
-            var sb = new System.Text.StringBuilder(token.Length);
-            foreach (var ch in token)
-            {
-                if (ch == '[' || ch == ']') continue;
-                sb.Append(ch);
-            }
-            return sb.ToString();
-        }
-
-        private static ElementId GetElementIdProperty(object source, string propertyName)
-        {
-            if (source == null) return null;
-            try
-            {
-                var prop = source.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
-                return prop?.GetValue(source) as ElementId;
-            }
+            try { return getter(); }
             catch { return null; }
         }
 
-        private static string GetStringProperty(object source, string propertyName)
+        private static string ResolvePercentageOperand(ScheduleDefinition definition, ScheduleFieldId operandId)
         {
-            if (source == null) return null;
+            if (definition == null || operandId == null || operandId == ScheduleFieldId.InvalidScheduleFieldId)
+                return null;
             try
             {
-                var prop = source.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
-                return prop?.GetValue(source) as string;
-            }
-            catch { return null; }
-        }
-
-        private static bool GetBoolProperty(object source, string propertyName)
-        {
-            if (source == null) return false;
-            try
-            {
-                var prop = source.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
-                var value = prop?.GetValue(source);
-                return value is bool b && b;
-            }
-            catch { return false; }
-        }
-
-        private static int GetIntProperty(object source, string propertyName)
-        {
-            if (source == null) return 0;
-            try
-            {
-                var prop = source.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
-                var value = prop?.GetValue(source);
-                return value is int i ? i : 0;
-            }
-            catch { return 0; }
-        }
-
-        /// <summary>
-        /// Resolve a combined-parameter segment's parameter name:
-        ///   InvalidElementId → null
-        ///   Project/shared parameter element → doc.GetElement(...).Name
-        ///   Built-in parameter id (negative) → LabelUtils.GetLabelForBuiltInParameter(...)
-        ///   Fallback → "param:{id}"
-        /// </summary>
-        private static string ResolveCombinedParamName(Document doc, ElementId paramId)
-        {
-            try
-            {
-                if (paramId == null || paramId == ElementId.InvalidElementId)
-                    return null;
-
-                // Try resolving as a real element first (project/shared parameter element).
-                try
-                {
-                    var pEl = doc.GetElement(paramId);
-                    if (pEl != null && !string.IsNullOrEmpty(pEl.Name))
-                        return pEl.Name;
-                }
-                catch { }
-
-                // Try BuiltInParameter (negative ids) without using version-specific ElementId accessors.
-                try
-                {
-                    long raw = RevitCompat.GetId(paramId);
-                    if (raw < 0 && raw >= int.MinValue)
-                    {
-                        var bip = (BuiltInParameter)(int)raw;
-                        var label = GetBuiltInParameterLabel(bip);
-                        if (!string.IsNullOrEmpty(label))
-                            return label;
-                    }
-                }
-                catch { }
-
-                return "param:" + RevitCompat.GetId(paramId);
+                return definition.GetField(operandId)?.GetName();
             }
             catch
             {
                 return null;
             }
-        }
-
-        private static string GetBuiltInParameterLabel(BuiltInParameter bip)
-        {
-            try
-            {
-                foreach (var method in typeof(LabelUtils).GetMethods(BindingFlags.Public | BindingFlags.Static))
-                {
-                    if (method.Name != "GetLabelForBuiltInParameter") continue;
-                    var ps = method.GetParameters();
-                    if (ps.Length == 1 && ps[0].ParameterType == typeof(BuiltInParameter))
-                    {
-                        var label = method.Invoke(null, new object[] { bip }) as string;
-                        if (!string.IsNullOrEmpty(label)) return label;
-                    }
-                }
-            }
-            catch { }
-            return bip.ToString();
         }
     }
 }

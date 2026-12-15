@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -13,10 +12,10 @@ namespace RvtMcp.Plugin.Handlers
         public string Name => "update_schedule_field";
 
         public string Description =>
-            "Modify an existing schedule field's properties: columnHeading, hidden, columnWidth, " +
-            "horizontalAlignment, headingOrientation, combinedParameters (only if combined; at least two segments), isTotal, " +
-            "isPercentage, displayType. The Revit API cannot change a calculated field's formula. Cannot change " +
-            "the underlying parameter of a parameter field — use remove + add instead.";
+            "Modify an existing schedule field's properties: columnHeading, hidden, columnWidth (mm; returns retained width), " +
+            "horizontalAlignment, headingOrientation, combinedParameters (only if combined; at least two segments), " +
+            "isTotal (maps to DisplayType=Totals/Standard), and displayType. isPercentage is read-only from FieldType. " +
+            "The Revit API cannot change a calculated field's formula. Cannot change the underlying parameter — delete in Revit and re-add.";
 
         public string ParametersSchema =>
             @"{""type"":""object"",""properties"":{""scheduleId"":{""type"":""integer""},""scheduleName"":{""type"":""string""},""fieldRef"":{""type"":""object"",""properties"":{""fieldId"":{""type"":""integer""},""fieldName"":{""type"":""string""}}},""changes"":{""type"":""object""}},""required"":[""fieldRef"",""changes""]}";
@@ -150,7 +149,8 @@ namespace RvtMcp.Plugin.Handlers
 
             if (changes["parameterName"] != null || changes["parameterId"] != null)
                 return CommandResult.Fail(
-                    "Cannot change a field's underlying parameter. Remove the field and add a new one with the desired parameter.");
+                    "Cannot change a field's underlying parameter. There is no remove-field tool; " +
+                    "delete the field in the Revit schedule field editor and then call revit_add_schedule_field with the desired parameter.");
 
             var applied = new List<string>();
             var skipped = new List<object>();
@@ -195,12 +195,12 @@ namespace RvtMcp.Plugin.Handlers
                                         break;
                                     }
                                     var mm = val.Value<double>();
-                                    if (mm <= 0)
+                                    if (double.IsNaN(mm) || double.IsInfinity(mm) || mm <= 0.0)
                                     {
-                                        skipped.Add(new { key, reason = "columnWidth must be > 0." });
+                                        skipped.Add(new { key, reason = "columnWidth must be a finite number greater than zero (mm)." });
                                         break;
                                     }
-                                    TrySetDoubleMember(targetField, "ColumnWidth", mm / 304.8);
+                                    ScheduleColumnWidth.SetMillimeters(targetField, mm);
                                     applied.Add(key);
                                     break;
                                 }
@@ -265,15 +265,9 @@ namespace RvtMcp.Plugin.Handlers
                                         skipped.Add(new { key, reason = ex.Message });
                                         break;
                                     }
-                                    if (!definition.IsValidCombinedParameters(combinedList))
-                                    {
-                                        skipped.Add(new { key, reason = "combinedParameters: " + ScheduleCombinedField.NotAccepted });
-                                        break;
-                                    }
-
                                     try
                                     {
-                                        targetField.SetCombinedParameters(combinedList);
+                                        ScheduleCombinedField.SetSegments(definition, targetField, combinedList);
                                         applied.Add(key);
                                     }
                                     catch (Exception ex)
@@ -289,32 +283,28 @@ namespace RvtMcp.Plugin.Handlers
                                         skipped.Add(new { key, reason = "Expected boolean." });
                                         break;
                                     }
-                                    if (!IsNumericSpec(targetField))
+                                    var wantTotal = val.Value<bool>();
+                                    if (wantTotal && !targetField.CanTotal())
                                     {
-                                        skipped.Add(new { key, reason = "isTotal only applies to numeric fields (Length/Area/Volume/Number/Integer/Currency)." });
+                                        skipped.Add(new { key, reason = "Revit ScheduleField.CanTotal() is false for this field." });
                                         break;
                                     }
-                                    if (!TrySetBoolMember(targetField, "IsTotal", val.Value<bool>(), out var totalErr))
-                                    {
-                                        skipped.Add(new { key, reason = totalErr });
-                                        break;
-                                    }
+                                    var expectedDisplayType = wantTotal
+                                        ? ScheduleFieldDisplayType.Totals
+                                        : ScheduleFieldDisplayType.Standard;
+                                    targetField.DisplayType = expectedDisplayType;
+                                    if (targetField.DisplayType != expectedDisplayType)
+                                        throw new InvalidOperationException("Revit did not retain the requested totals display type.");
                                     applied.Add(key);
                                     break;
                                 }
                                 case "isPercentage":
                                 {
-                                    if (val.Type != JTokenType.Boolean)
+                                    skipped.Add(new
                                     {
-                                        skipped.Add(new { key, reason = "Expected boolean." });
-                                        break;
-                                    }
-                                    if (!TrySetBoolMember(targetField, "IsPercentage", val.Value<bool>(), out var pctErr))
-                                    {
-                                        skipped.Add(new { key, reason = pctErr });
-                                        break;
-                                    }
-                                    applied.Add(key);
+                                        key,
+                                        reason = "isPercentage is read-only and derived from ScheduleField.FieldType. Create percentage fields in the Revit UI; use displayType for Standard/Totals/Min/Max/MinMax."
+                                    });
                                     break;
                                 }
                                 case "displayType":
@@ -334,6 +324,8 @@ namespace RvtMcp.Plugin.Handlers
                                     try
                                     {
                                         targetField.DisplayType = dt;
+                                        if (targetField.DisplayType != dt)
+                                            throw new InvalidOperationException("Revit did not retain the requested displayType.");
                                         applied.Add(key);
                                     }
                                     catch (Exception ex)
@@ -387,6 +379,7 @@ namespace RvtMcp.Plugin.Handlers
                 fieldId = finalFieldIndex,
                 fieldIndex = finalFieldIndex,
                 fieldName = finalFieldName,
+                columnWidth = ScheduleColumnWidth.GetMillimeters(targetField),
                 applied = applied.ToArray(),
                 skipped = skipped.ToArray()
             });
@@ -401,81 +394,5 @@ namespace RvtMcp.Plugin.Handlers
             }
             return -1;
         }
-
-        private static void TrySetDoubleMember(object target, string memberName, double value)
-        {
-            try
-            {
-                var prop = target.GetType().GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                if (prop != null && prop.CanWrite) prop.SetValue(target, value);
-            }
-            catch { }
-        }
-
-        /// <summary>
-        /// Detect whether the field's spec type is "numeric" enough to legally support IsTotal.
-        /// </summary>
-        private static bool IsNumericSpec(ScheduleField field)
-        {
-            try
-            {
-                var spec = field.GetSpecTypeId();
-                if (spec == null) return false;
-                if (spec == SpecTypeId.Length) return true;
-                if (spec == SpecTypeId.Area) return true;
-                if (spec == SpecTypeId.Volume) return true;
-                if (spec == SpecTypeId.Number) return true;
-                if (spec == SpecTypeId.Currency) return true;
-
-                // SpecTypeId.Int.Integer — reflection-tolerant lookup; the nested "Int" class
-                // exists in newer Revit API surfaces and we want to remain version-safe.
-                try
-                {
-                    var intNested = typeof(SpecTypeId).GetNestedType("Int", BindingFlags.Public | BindingFlags.Static);
-                    if (intNested != null)
-                    {
-                        var intProp = intNested.GetProperty("Integer", BindingFlags.Public | BindingFlags.Static);
-                        if (intProp != null)
-                        {
-                            var v = intProp.GetValue(null) as ForgeTypeId;
-                            if (v != null && spec == v) return true;
-                        }
-                    }
-                }
-                catch { }
-
-                return false;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Sets a bool-typed property on ScheduleField via reflection. Returns false with
-        /// a reason if the property does not exist / isn't writable / throws.
-        /// </summary>
-        private static bool TrySetBoolMember(ScheduleField field, string memberName, bool value, out string error)
-        {
-            error = null;
-            try
-            {
-                var prop = typeof(ScheduleField).GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
-                if (prop == null || !prop.CanWrite)
-                {
-                    error = memberName + " is not writable in this Revit version.";
-                    return false;
-                }
-                prop.SetValue(field, value);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = "Set " + memberName + " failed: " + ex.Message;
-                return false;
-            }
-        }
-
     }
 }

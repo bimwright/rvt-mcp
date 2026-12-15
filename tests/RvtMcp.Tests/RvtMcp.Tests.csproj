@@ -39,8 +39,10 @@
     <Compile Include="../../src/shared/Handlers/Rooms/AutoRoomLimit.cs" Link="Shared/Handlers/Rooms/AutoRoomLimit.cs" />
     <Compile Include="../../src/shared/Handlers/Materials/MaterialAssignmentInput.cs" Link="Shared/Handlers/Materials/MaterialAssignmentInput.cs" />
     <Compile Include="../../src/shared/Handlers/Parameters/ParameterUpdateSummary.cs" Link="Shared/Handlers/Parameters/ParameterUpdateSummary.cs" />
+    <Compile Include="../../src/shared/Handlers/Parameters/SharedParameterFilePath.cs" Link="Shared/Handlers/Parameters/SharedParameterFilePath.cs" />
     <Compile Include="../../src/shared/Handlers/Workflows/SheetSetInput.cs" Link="Shared/Handlers/Workflows/SheetSetInput.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleFieldKindInput.cs" Link="Shared/Handlers/Schedules/ScheduleFieldKindInput.cs" />
+    <Compile Include="../../src/shared/Handlers/Schedules/ScheduleColumnWidthContract.cs" Link="Shared/Handlers/Schedules/ScheduleColumnWidthContract.cs" />
     <Compile Include="../../src/shared/Handlers/Export/ExportFileName.cs" Link="Shared/Handlers/Export/ExportFileName.cs" />
     <Compile Include="../../src/shared/Handlers/Geometry/NearestFace.cs" Link="Shared/Handlers/Geometry/NearestFace.cs" />
     <Compile Include="../../src/shared/Infrastructure/Responses/CreatedElementId.cs" Link="Shared/Infrastructure/Responses/CreatedElementId.cs" />
