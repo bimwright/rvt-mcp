@@ -16,6 +16,8 @@ namespace RvtMcp.Plugin.Presentation.History
         private readonly Dictionary<string, string> _journalBodies = new Dictionary<string, string>(StringComparer.Ordinal);
         private McpCallEntry _selectedEntry;
         private string _search = "", _filter = "all", _kind = "all";
+        private bool _showServerDescription;
+        private bool _suppressTransientSelectionClear;
         private int _sessionGeneration, _rerunGeneration;
         private int _languageVersion;
         private bool _disposed;
@@ -41,6 +43,7 @@ namespace RvtMcp.Plugin.Presentation.History
         public string SearchText { get => _search; set => SetProperty(ref _search, value ?? ""); }
         public string ResultFilter { get => _filter; set { if (value != null) SetProperty(ref _filter, value); } }
         public string KindFilter { get => _kind; set { if (value != null) SetProperty(ref _kind, value); } }
+        public bool ShowServerDescription { get => _showServerDescription; set => SetProperty(ref _showServerDescription, value); }
         public int LanguageVersion => _languageVersion;
         public string LoadPastLabel => L.T("history.toolbar.loadPast");
         public string RerunLabel => L.T(RerunCommand.IsRunning ? "history.rerun.running" : "history.rerun.button");
@@ -51,6 +54,7 @@ namespace RvtMcp.Plugin.Presentation.History
             get => _selectedEntry;
             set
             {
+                if (_suppressTransientSelectionClear && value == null) return;
                 if (!SetProperty(ref _selectedEntry, value)) return;
                 RerunOutput = null;
                 RerunError = null;
@@ -58,10 +62,24 @@ namespace RvtMcp.Plugin.Presentation.History
                 RerunCommand.RaiseCanExecuteChanged();
             }
         }
+        internal void RunPreservingSelection(Action action)
+        {
+            var previous = _suppressTransientSelectionClear;
+            _suppressTransientSelectionClear = true;
+            try { action(); }
+            finally { _suppressTransientSelectionClear = previous; }
+        }
 
         public void Activate() { if (!_disposed) { _runtime.Activate(); OnLanguageChanged(null, EventArgs.Empty); } }
         public void Deactivate() => _runtime.Deactivate();
         public string Description(string toolName) => _runtime.Description(toolName);
+        public string ParametersSchema(string toolName) => _runtime.ParametersSchema(toolName);
+        public string ServerDescription(McpCallEntry entry)
+        {
+            if (entry == null) return null;
+            if (!string.IsNullOrWhiteSpace(entry.ServerDescription)) return entry.ServerDescription;
+            return _runtime.ServerDescription(entry.ToolName);
+        }
         public bool Matches(McpCallEntry entry)
         {
             if (entry == null) return false;
@@ -73,7 +91,7 @@ namespace RvtMcp.Plugin.Presentation.History
         }
         private static bool Contains(string value, string term) => value != null && value.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
 
-        public bool CanRerun(McpCallEntry entry) => entry != null && !entry.IsHistorical && !entry.ParamsTruncated && entry.Script == null
+        public bool CanRerun(McpCallEntry entry) => entry != null && !entry.IsHistorical && !entry.IsBatchChild && !entry.ParamsTruncated && entry.Script == null
             && (entry.ToolName != "send_code_to_revit" || !string.IsNullOrEmpty(entry.CodeSnippet) || ResolveCode(entry) != null);
         private string ResolveCode(McpCallEntry entry)
         {

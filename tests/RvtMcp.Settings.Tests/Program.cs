@@ -73,6 +73,10 @@ internal static class Program
                 FailureModelPickerChecks.Run(args.Length == 2 ? args[1] : null);
                 return 0;
             }
+            if (args.Length >= 1 && args[0] == "--history-demo")
+                return HistoryDemoHost.RunDemo(args.Length >= 3 && args[1] == "--lang" ? args[2] : "en");
+            if (args.Length >= 2 && args[0] == "--history-snapshot")
+                return HistoryDemoHost.RunSnapshot(args[1], args.Length >= 4 && args[2] == "--lang" ? args[3] : "en", Save);
             if (args.Length == 1 && args[0] == "--demo")
                 return Demo();
             if (args.Length == 2 && args[0] == "--snapshot")

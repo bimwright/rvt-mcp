@@ -96,24 +96,26 @@ namespace RvtMcp.Plugin.Views
         <Setter Property=""Template"">
             <Setter.Value>
                 <ControlTemplate TargetType=""{x:Type Button}"">
-                    <Border x:Name=""ButtonBorder""
-                            Background=""{TemplateBinding Background}""
-                            BorderThickness=""{TemplateBinding BorderThickness}""
-                            CornerRadius=""6""
-                            RenderTransformOrigin=""0.5,0.5"">
-                        <Border.BorderBrush>
-                            <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FFE0E0E0""/>
-                        </Border.BorderBrush>
-                        <Border.Effect>
-                            <DropShadowEffect Color=""#20000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""6"" Opacity=""0.35""/>
-                        </Border.Effect>
-                        <Border.RenderTransform>
+                    <Grid RenderTransformOrigin=""0.5,0.5"" SnapsToDevicePixels=""True"" UseLayoutRounding=""True"">
+                        <Grid.RenderTransform>
                             <ScaleTransform x:Name=""PressScale"" ScaleX=""1"" ScaleY=""1""/>
-                        </Border.RenderTransform>
+                        </Grid.RenderTransform>
+                        <Border x:Name=""ButtonBorder""
+                                Background=""{TemplateBinding Background}""
+                                BorderThickness=""{TemplateBinding BorderThickness}""
+                                CornerRadius=""6""
+                                SnapsToDevicePixels=""True"">
+                            <Border.BorderBrush>
+                                <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FFD0D7DE""/>
+                            </Border.BorderBrush>
+                            <Border.Effect>
+                                <DropShadowEffect Color=""#18000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""3"" Opacity=""0.25""/>
+                            </Border.Effect>
+                        </Border>
                         <ContentPresenter HorizontalAlignment=""Center""
                                           VerticalAlignment=""Center""
                                           Margin=""{TemplateBinding Padding}""/>
-                    </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property=""IsMouseOver"" Value=""True"">
                             <Trigger.EnterActions>
@@ -197,24 +199,26 @@ namespace RvtMcp.Plugin.Views
         <Setter Property=""Template"">
             <Setter.Value>
                 <ControlTemplate TargetType=""{x:Type Button}"">
-                    <Border x:Name=""ButtonBorder""
-                            Background=""{TemplateBinding Background}""
-                            BorderThickness=""{TemplateBinding BorderThickness}""
-                            CornerRadius=""6""
-                            RenderTransformOrigin=""0.5,0.5"">
-                        <Border.BorderBrush>
-                            <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FF005A9E""/>
-                        </Border.BorderBrush>
-                        <Border.Effect>
-                            <DropShadowEffect Color=""#20000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""6"" Opacity=""0.35""/>
-                        </Border.Effect>
-                        <Border.RenderTransform>
+                    <Grid RenderTransformOrigin=""0.5,0.5"" SnapsToDevicePixels=""True"" UseLayoutRounding=""True"">
+                        <Grid.RenderTransform>
                             <ScaleTransform x:Name=""PressScale"" ScaleX=""1"" ScaleY=""1""/>
-                        </Border.RenderTransform>
+                        </Grid.RenderTransform>
+                        <Border x:Name=""ButtonBorder""
+                                Background=""{TemplateBinding Background}""
+                                BorderThickness=""{TemplateBinding BorderThickness}""
+                                CornerRadius=""6""
+                                SnapsToDevicePixels=""True"">
+                            <Border.BorderBrush>
+                                <SolidColorBrush x:Name=""AnimatedBorderBrush"" Color=""#FF005A9E""/>
+                            </Border.BorderBrush>
+                            <Border.Effect>
+                                <DropShadowEffect Color=""#18000000"" Direction=""270"" ShadowDepth=""1"" BlurRadius=""3"" Opacity=""0.25""/>
+                            </Border.Effect>
+                        </Border>
                         <ContentPresenter HorizontalAlignment=""Center""
                                           VerticalAlignment=""Center""
                                           Margin=""{TemplateBinding Padding}""/>
-                    </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property=""IsMouseOver"" Value=""True"">
                             <Trigger.EnterActions>

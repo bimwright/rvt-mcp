@@ -29,8 +29,9 @@ namespace RvtMcp.Plugin
     public sealed class CommandDispatcher
     {
         public TestCommand GetCommand(string name) => null;
+        public TestCommand GetBakedCommand(string name) => null;
     }
-    public sealed class TestCommand { public string Description { get; set; } }
+    public sealed class TestCommand { public string Description { get; set; } public string ParametersSchema { get; set; } }
     public sealed class McpEventHandler
     {
         public Action<PendingRequest> OnEnqueue;

@@ -53,6 +53,9 @@ namespace RvtMcp.ToolCatalog
         [JsonProperty("short_description_en")]
         public string ShortDescriptionEn { get; }
 
+        [JsonProperty("full_description_en", NullValueHandling = NullValueHandling.Ignore)]
+        public string FullDescriptionEn { get; }
+
         [JsonProperty("summary_key")]
         public string SummaryKey { get; }
 
@@ -65,11 +68,13 @@ namespace RvtMcp.ToolCatalog
             string toolset,
             string shortDescriptionEn,
             string summaryKey,
-            TimeoutPolicy timeout)
+            TimeoutPolicy timeout,
+            string fullDescriptionEn = null)
         {
             McpName = mcpName ?? string.Empty;
             Toolset = toolset ?? string.Empty;
             ShortDescriptionEn = shortDescriptionEn ?? string.Empty;
+            FullDescriptionEn = string.IsNullOrWhiteSpace(fullDescriptionEn) ? null : fullDescriptionEn;
             SummaryKey = summaryKey;
             Timeout = timeout;
         }
@@ -212,6 +217,16 @@ namespace RvtMcp.ToolCatalog
                 if (string.IsNullOrWhiteSpace(description) || ScalarLength(description) > 160)
                     return ToolCatalogValidationResult.Invalid("Catalog tool descriptions must be 1-160 Unicode scalar values.");
 
+                string fullDescription = null;
+                if (entryObject.TryGetValue("full_description_en", out var fullToken) && fullToken.Type != JTokenType.Null)
+                {
+                    if (fullToken.Type != JTokenType.String)
+                        return ToolCatalogValidationResult.Invalid("Catalog full_description_en must be a string when supplied.");
+                    fullDescription = fullToken.Value<string>();
+                    if (ScalarLength(fullDescription) > 4096)
+                        return ToolCatalogValidationResult.Invalid("Catalog full tool descriptions must be at most 4096 Unicode scalar values.");
+                }
+
                 var timeoutObject = entryObject["timeout"] as JObject;
                 var timeoutResult = ParseTimeout(timeoutObject);
                 if (!timeoutResult.IsValid)
@@ -222,7 +237,8 @@ namespace RvtMcp.ToolCatalog
                     toolset,
                     description,
                     entryObject.Value<string>("summary_key"),
-                    timeoutResult.Timeout));
+                    timeoutResult.Timeout,
+                    fullDescription));
             }
 
             if (cataloguedCount.Value < tools.Count)
@@ -373,6 +389,35 @@ namespace RvtMcp.ToolCatalog
         public static ToolCatalog Current
         {
             get { lock (Gate) return _current; }
+        }
+
+        private static readonly Dictionary<string, string> WireToMcpAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["apply_bake"] = "revit_accept_bake_suggestion"
+        };
+
+        /// <summary>
+        /// Resolves a plugin wire command name (or MCP name) to its current catalog entry.
+        /// </summary>
+        public static ToolCatalogEntry FindTool(string commandName)
+        {
+            if (string.IsNullOrWhiteSpace(commandName)) return null;
+            var catalog = Current;
+            if (catalog == null) return null;
+            string alias;
+            var targetName = WireToMcpAliases.TryGetValue(commandName, out alias)
+                ? alias
+                : commandName.StartsWith("revit_", StringComparison.OrdinalIgnoreCase)
+                    ? commandName
+                    : "revit_" + commandName;
+            for (var i = 0; i < catalog.Tools.Count; i++)
+            {
+                var entry = catalog.Tools[i];
+                if (string.Equals(entry.McpName, targetName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(entry.McpName, commandName, StringComparison.OrdinalIgnoreCase))
+                    return entry;
+            }
+            return null;
         }
 
         public static string Error

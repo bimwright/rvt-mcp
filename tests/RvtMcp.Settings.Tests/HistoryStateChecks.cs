@@ -73,7 +73,7 @@ internal static class HistoryStateChecks
         Expect(lateRuntime.Requests == 1 && lateVm.RerunOutput == null && lateRuntime.Disposals == 1, "disposing UI does not replay or present an already-sent operation");
 
         var windowRuntime = new Runtime();
-        windowRuntime.Entries.Add(new McpCallEntry { Index = 1, ToolName = "create_level", ParamsJson = "{}", Success = true });
+        windowRuntime.Entries.Add(new McpCallEntry { Index = 1, ToolName = "create_level", ToolDescription = "Create a level.", ParamsJson = "{}", Success = true });
         var window = new HistoryWindow(windowRuntime, dialogs);
         try
         {
@@ -90,8 +90,229 @@ internal static class HistoryStateChecks
             windowRuntime.Entries.Add(scriptEntry);
             var activityGrid = Field<DataGrid>(view, "_grid"); activityGrid.SelectedItem = scriptEntry; Pump();
             Expect(!button.IsEnabled, "real History disables enhanced rerun even with a source display copy");
-            Expect(Field<TextBlock>(view, "_warningLabel").Text.Replace("\u200B", "") == RvtMcp.Plugin.Localization.L.T("script.history.freshInputs"),
+            var warningLabel = Field<TextBlock>(view, "_warningLabel");
+            Expect(warningLabel.TextWrapping == System.Windows.TextWrapping.Wrap, "WHAT warning label must wrap long messages");
+            Expect(warningLabel.Text.Replace("\u200B", "") == RvtMcp.Plugin.Localization.L.T("script.history.freshInputs"),
                 "real History explains that fresh inputs and module identity are required");
+            // Left group header shows Commands (N) and filtered count.
+            var activityGroup = Field<GroupBox>(view, "_activityGroup");
+            Expect(Equals(activityGroup.Header, RvtMcp.Plugin.Localization.L.T("history.group.commands", ("count", 2))),
+                "left panel header uses Commands (N), got: " + activityGroup.Header);
+            // WHAT Server description appends above Plugin description when tool name is clicked,
+            // is selectable (read-only TextBox without U+200B), and explains LLM context via tooltip.
+            activityGrid.SelectedItem = windowRuntime.Entries[0]; Pump();
+            var whatName = Field<TextBlock>(view, "_whatName");
+            var whatDesc = Field<TextBox>(view, "_whatDesc");
+            var serverRow = Field<Grid>(view, "_serverDescRow");
+            var serverDescBox = Field<TextBox>(view, "_serverDescBox");
+            var serverBadge = Field<Border>(view, "_serverBadge");
+            Expect(!shell.Activities.ShowServerDescription && serverRow.Visibility == System.Windows.Visibility.Collapsed,
+                "WHAT starts with Server description collapsed");
+            Expect(whatDesc.IsReadOnly && whatDesc.Text == (windowRuntime.Entries[0].ToolDescription ?? ""),
+                "Plugin description renders in a selectable read-only TextBox");
+            var clickArgs = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = System.Windows.UIElement.MouseLeftButtonUpEvent
+            };
+            whatName.RaiseEvent(clickArgs); Pump();
+            Expect(shell.Activities.ShowServerDescription && serverRow.Visibility == System.Windows.Visibility.Visible,
+                "clicking tool name appends Server description row");
+            Expect(serverDescBox.IsReadOnly && serverDescBox.Text == "Full server description for revit_create_level.",
+                "Server description is selectable without invisible soft-wrap characters");
+            Expect(whatDesc.Visibility == System.Windows.Visibility.Visible && whatDesc.Text == (windowRuntime.Entries[0].ToolDescription ?? ""),
+                "Plugin description remains visible below Server description (append, not replace)");
+            Expect(serverDescBox.FontStyle == whatDesc.FontStyle && Math.Abs(serverDescBox.FontSize - whatDesc.FontSize) < 0.01,
+                "Server description keeps the exact same font style and size as Plugin description");
+            Expect(serverBadge.ToolTip is ToolTip badgeTip && serverDescBox.ToolTip is ToolTip descTip
+                && Plain((TextBlock)badgeTip.Content) == RvtMcp.Plugin.Localization.L.T("history.what.serverTooltip")
+                && Plain((TextBlock)descTip.Content) == RvtMcp.Plugin.Localization.L.T("history.what.serverTooltip"),
+                "Server badge and description carry the LLM-context tooltip");
+            activityGrid.SelectedItem = scriptEntry; Pump();
+            Expect(serverDescBox.Text == RvtMcp.Plugin.Localization.L.T("history.what.serverUnavailable"),
+                "Server row displays fallback when server catalog lacks the tool");
+            whatName.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = System.Windows.UIElement.MouseLeftButtonUpEvent
+            }); Pump();
+            Expect(!shell.Activities.ShowServerDescription && serverRow.Visibility == System.Windows.Visibility.Collapsed,
+                "clicking tool name again hides Server description row");
+            // Each section card (WHAT, INPUT, RUN, OUTPUT) can collapse and re-expand independently.
+            foreach (var sectionField in new[] { "_whatCardSection", "_inputCardSection", "_runCardSection", "_outputCardSection" })
+            {
+                var sec = view.GetType().GetField(sectionField, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(view);
+                var toggle = (Button)sec.GetType().GetField("Toggle").GetValue(sec);
+                var content = (Border)sec.GetType().GetField("Content").GetValue(sec);
+                Expect(content.Visibility == System.Windows.Visibility.Visible, sectionField + " starts expanded");
+                typeof(Button).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(toggle, null); Pump();
+                Expect(content.Visibility == System.Windows.Visibility.Collapsed, sectionField + " collapses on toggle click");
+                typeof(Button).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(toggle, null); Pump();
+                Expect(content.Visibility == System.Windows.Visibility.Visible, sectionField + " expands again on second toggle click");
+            }
+            // RUN card sits between INPUT and OUTPUT and populates execution metrics.
+            var runCard = Field<Border>(view, "_runCard");
+            var runGrid = Field<Grid>(view, "_runGrid");
+            Expect(runCard.Visibility == System.Windows.Visibility.Visible && runGrid.Children.Count >= 12,
+                "RUN card is visible with execution metric rows");
+            // Burst grouping splits calls separated by >= 5 minutes.
+            var olderBurst = new McpCallEntry { Index = 4, ToolName = "get_current_view_info", ParamsJson = "{}", Success = true, Timestamp = DateTime.Now.AddMinutes(-10) };
+            windowRuntime.Entries[0].Timestamp = DateTime.Now;
+            scriptEntry.Timestamp = DateTime.Now.AddSeconds(5);
+            windowRuntime.Entries.Add(olderBurst); Pump();
+            var viewSource = Field<System.Windows.Data.CollectionViewSource>(view, "_viewSource");
+            Expect(viewSource.View.Groups != null && viewSource.View.Groups.Count == 2,
+                "burst grouping splits entries >= 5 minutes apart into 2 groups, got: " + (viewSource.View.Groups?.Count ?? 0));
+            // Time column sorts by Timestamp (not formatted TimeLabel) so sorting away and back restores burst grouping.
+            var colTime = Field<DataGridColumn>(view, "_colTime");
+            Expect(colTime.SortMemberPath == nameof(McpCallEntry.Timestamp), "Time column must sort by Timestamp");
+            viewSource.View.SortDescriptions.Clear();
+            viewSource.View.SortDescriptions.Add(new System.ComponentModel.SortDescription(nameof(McpCallEntry.ToolName), System.ComponentModel.ListSortDirection.Ascending));
+            typeof(ActivityHistoryView).GetMethod("RefreshViewWithGrouping", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(view, null); Pump();
+            Expect(viewSource.View.Groups == null || viewSource.View.Groups.Count == 0, "sorting by non-time column temporarily clears burst groups");
+            viewSource.View.SortDescriptions.Clear();
+            viewSource.View.SortDescriptions.Add(new System.ComponentModel.SortDescription(colTime.SortMemberPath, System.ComponentModel.ListSortDirection.Descending));
+            typeof(ActivityHistoryView).GetMethod("RefreshViewWithGrouping", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(view, null); Pump();
+            Expect(viewSource.View.Groups != null && viewSource.View.Groups.Count == 2, "sorting back by Time column restores burst groups");
+            // Structured INPUT shows "No input needed" for zero-parameter tools and typed signature + defaults for schema tools.
+            activityGrid.SelectedItem = olderBurst; Pump();
+            var noInputText = CollectText(Field<ContentControl>(view, "_inputContent").Content as System.Windows.DependencyObject);
+            Expect(noInputText.Contains(RvtMcp.Plugin.Localization.L.T("history.input.noInputNeeded")),
+                "zero-parameter schema tool renders no-input-needed message, got: " + noInputText);
+            var levelCall = new McpCallEntry { Index = 5, ToolName = "create_level", ParamsJson = "{\"name\":\"Level 02\"}", Success = true, Timestamp = DateTime.Now.AddSeconds(10) };
+            windowRuntime.Entries.Add(levelCall); Pump();
+            activityGrid.SelectedItem = levelCall; Pump();
+            var levelInputText = CollectText(Field<ContentControl>(view, "_inputContent").Content as System.Windows.DependencyObject);
+            Expect(levelInputText.Contains("name") && levelInputText.Contains("\"Level 02\"") && levelInputText.Contains("elevation") && levelInputText.Contains("0"),
+                "schema INPUT renders passed value and omitted default, got: " + levelInputText);
+            // Adding a live entry while displaying Re-run output must not wipe SelectedEntry or RerunOutput.
+            windowRuntime.Next = new TaskCompletionSource<HistoryRerunOutput>();
+            var liveRerunTask = shell.Activities.RerunCommand.ExecuteAsync();
+            windowRuntime.Complete(); PumpUntil(liveRerunTask);
+            Expect(shell.Activities.RerunOutput != null && Field<bool>(view, "_detailShowsRerun"), "rerun displays output before new entry arrives");
+            windowRuntime.Entries.Add(new McpCallEntry { Index = 6, ToolName = "create_level", ParamsJson = "{\"name\":\"Level 02\"}", Success = true, Timestamp = DateTime.Now.AddSeconds(12) });
+            Pump();
+            Expect(ReferenceEquals(shell.Activities.SelectedEntry, levelCall) && shell.Activities.RerunOutput != null && Field<bool>(view, "_detailShowsRerun"),
+                "live Entries.Add refresh must preserve SelectedEntry and RerunOutput");
+            // Expanding batch_execute shows numbered sub-commands (e.g. 1.1, 1.2) and selecting a child shows its own schema INPUT.
+            var batchCall = new McpCallEntry
+            {
+                Index = 7,
+                ToolName = "batch_execute",
+                ParamsJson = "{\"commands\":[{\"command\":\"create_level\",\"params\":{\"name\":\"L3\"}},{\"command\":\"get_current_view_info\",\"params\":{}}]}",
+                ResultJson = "{\"results\":[{\"index\":0,\"ok\":true,\"data\":{\"id\":901}},{\"index\":1,\"ok\":true,\"data\":{\"viewName\":\"3D\"}}],\"rolledBack\":false}",
+                Success = true,
+                Timestamp = DateTime.Now.AddSeconds(20)
+            };
+            windowRuntime.Entries.Add(batchCall); Pump();
+            view.ToggleBatchExpanded(batchCall); Pump();
+            var batchChildren = activityGrid.Items.OfType<McpCallEntry>().Where(e => e.IsBatchChild && e.BatchParent == batchCall).ToList();
+            Expect(batchChildren.Count == 2, "expanding batch_execute adds 2 child rows in the grid");
+            var rowLabels = Field<System.Collections.Generic.Dictionary<McpCallEntry, string>>(view, "_rowNumberLabels");
+            Expect(rowLabels[batchCall] == "1" && rowLabels[batchChildren[0]] == "1.1" && rowLabels[batchChildren[1]] == "1.2",
+                "batch parent and children receive hierarchical 1 / 1.1 / 1.2 numbering");
+            activityGrid.SelectedItem = batchChildren[0]; Pump();
+            Expect(!shell.Activities.CanRerun(batchChildren[0]) && Field<Button>(view, "_backToBatchButton").Visibility == System.Windows.Visibility.Visible,
+                "selecting a batch child disables rerun and shows back-to-batch button");
+            var childInputText = CollectText(Field<ContentControl>(view, "_inputContent").Content as System.Windows.DependencyObject);
+            Expect(childInputText.Contains("create_level") && childInputText.Contains("\"L3\"") && childInputText.Contains("elevation"),
+                "batch child INPUT renders typed code view with its own schema, got: " + childInputText);
+            view.ToggleBatchExpanded(batchCall); Pump();
+
+            // Regression: tabular output keys containing brackets, commas, and underscores bind cleanly without WPF path errors or access-key stripping.
+            using (var tableBindings = new WpfBindingErrors())
+            {
+                var specialKeysEntry = new McpCallEntry
+                {
+                    Index = 8,
+                    ToolName = "query_elements",
+                    ParamsJson = "{}",
+                    ResultJson = "{\"rows\":[{\"Area [m²]\":\"42.5\",\"Cost, Total\":\"1000\",\"element_id\":77}]}",
+                    Success = true,
+                    Timestamp = DateTime.Now.AddSeconds(22)
+                };
+                windowRuntime.Entries.Add(specialKeysEntry); Pump();
+                activityGrid.SelectedItem = specialKeysEntry; Pump();
+                var outContainer = Field<StackPanel>(view, "_outputContainer");
+                var outGrid = FindVisualDescendant<DataGrid>(outContainer);
+                Expect(outGrid != null && outGrid.Columns.Count == 3, "special-key tabular output renders 3 DataGrid columns");
+                Expect(outGrid.Columns[2].Header is TextBlock hdr && hdr.Text == "element_id",
+                    "DataGrid column header uses literal TextBlock so underscores are not parsed as access keys");
+                tableBindings.AssertClean();
+            }
+
+            // Regression: expanded batch_execute(continueOnError=true) with a failed child under ResultFilter="failed" keeps parent visible (no orphan 0.x).
+            var mixedBatch = new McpCallEntry
+            {
+                Index = 9,
+                ToolName = "batch_execute",
+                ParamsJson = "{\"commands\":[{\"command\":\"create_level\",\"params\":{\"name\":\"Ok\"}},{\"command\":\"create_level\",\"params\":{\"name\":\"Bad\"}}],\"continueOnError\":true}",
+                ResultJson = "{\"results\":[{\"index\":0,\"ok\":true,\"data\":{\"id\":1}},{\"index\":1,\"ok\":false,\"error\":\"boom\"}],\"rolledBack\":false}",
+                Success = true,
+                Timestamp = DateTime.Now.AddSeconds(25)
+            };
+            windowRuntime.Entries.Add(mixedBatch); Pump();
+            view.ToggleBatchExpanded(mixedBatch); Pump();
+            shell.Activities.ResultFilter = "failed"; Pump();
+            var visibleUnderFailed = activityGrid.Items.OfType<McpCallEntry>().ToList();
+            Expect(visibleUnderFailed.Contains(mixedBatch), "expanded batch parent stays visible when a child matches failed filter");
+            var failedChild = visibleUnderFailed.FirstOrDefault(e => e.IsBatchChild && e.BatchParent == mixedBatch);
+            Expect(failedChild != null && !failedChild.Success, "matching failed batch child stays visible");
+            var failedLabels = Field<System.Collections.Generic.Dictionary<McpCallEntry, string>>(view, "_rowNumberLabels");
+            Expect(!failedLabels[failedChild].StartsWith("0.", StringComparison.Ordinal),
+                "filtered batch child must inherit parent row number, got: " + failedLabels[failedChild]);
+            activityGrid.SelectedItem = failedChild; Pump();
+            typeof(Button).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(Field<Button>(view, "_backToBatchButton"), null); Pump();
+            Expect(ReferenceEquals(activityGrid.SelectedItem, mixedBatch), "Back to batch_execute selects parent batch even under failed filter");
+            shell.Activities.ResultFilter = "all"; Pump();
+            view.ToggleBatchExpanded(mixedBatch); Pump();
+
+            // Regression: clicking a batch jump chip when sorted by non-time column restores Time sort and selects the child.
+            activityGrid.SelectedItem = mixedBatch; Pump();
+            viewSource.View.SortDescriptions.Clear();
+            viewSource.View.SortDescriptions.Add(new System.ComponentModel.SortDescription(nameof(McpCallEntry.ToolName), System.ComponentModel.ListSortDirection.Ascending));
+            typeof(ActivityHistoryView).GetMethod("RefreshViewWithGrouping", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(view, null); Pump();
+            var firstChip = FindVisualDescendant<Button>(Field<ContentControl>(view, "_inputContent"));
+            Expect(firstChip != null, "batch INPUT exposes clickable sub-command jump chips");
+            typeof(Button).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(firstChip, null); Pump();
+            Expect(activityGrid.SelectedItem is McpCallEntry jumpedChild && jumpedChild.IsBatchChild && jumpedChild.BatchParent == mixedBatch,
+                "clicking batch jump chip while sorted by ToolName restores Time sort and selects child");
+            Expect(viewSource.View.SortDescriptions.Count == 3
+                && viewSource.View.SortDescriptions[0].PropertyName == nameof(McpCallEntry.Timestamp)
+                && viewSource.View.SortDescriptions[1].PropertyName == nameof(McpCallEntry.Index)
+                && viewSource.View.SortDescriptions[2].PropertyName == nameof(McpCallEntry.BatchChildOrder),
+                "Time sort preserves Timestamp -> Index -> BatchChildOrder ordering");
+
+            // Regression: sorting by Time column keeps Index tie-breaker before BatchChildOrder on identical timestamps.
+            var sameTs = DateTime.Now.AddSeconds(40);
+            var sameTsBatchA = new McpCallEntry
+            {
+                Index = 10,
+                ToolName = "batch_execute",
+                ParamsJson = "{\"commands\":[{\"command\":\"get_current_view_info\",\"params\":{}}]}",
+                ResultJson = "{\"results\":[{\"index\":0,\"ok\":true,\"data\":{}}],\"rolledBack\":false}",
+                Success = true,
+                Timestamp = sameTs
+            };
+            var sameTsBatchB = new McpCallEntry
+            {
+                Index = 11,
+                ToolName = "batch_execute",
+                ParamsJson = "{\"commands\":[{\"command\":\"get_current_view_info\",\"params\":{}}]}",
+                ResultJson = "{\"results\":[{\"index\":0,\"ok\":true,\"data\":{}}],\"rolledBack\":false}",
+                Success = true,
+                Timestamp = sameTs
+            };
+            windowRuntime.Entries.Add(sameTsBatchA);
+            windowRuntime.Entries.Add(sameTsBatchB); Pump();
+            view.ToggleBatchExpanded(sameTsBatchA);
+            view.ToggleBatchExpanded(sameTsBatchB); Pump();
+            viewSource.View.SortDescriptions.Clear();
+            viewSource.View.SortDescriptions.Add(new System.ComponentModel.SortDescription(nameof(McpCallEntry.Timestamp), System.ComponentModel.ListSortDirection.Descending));
+            typeof(ActivityHistoryView).GetMethod("RefreshViewWithGrouping", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(view, null); Pump();
+            var orderedSameTs = activityGrid.Items.OfType<McpCallEntry>().Where(e => e.Timestamp == sameTs).ToList();
+            Expect(orderedSameTs.Count == 4 && ReferenceEquals(orderedSameTs[0], sameTsBatchB) && ReferenceEquals(orderedSameTs[1].BatchParent, sameTsBatchB)
+                && ReferenceEquals(orderedSameTs[2], sameTsBatchA) && ReferenceEquals(orderedSameTs[3].BatchParent, sameTsBatchA),
+                "equal-timestamp batches keep their children grouped directly under their own parent via Index tie-breaker");
+
             activityGrid.SelectedItem = windowRuntime.Entries[0]; Pump();
             window.ShowIssues(); Pump();
             Expect(shell.SelectedTab == HistoryTab.Issues, "host entry selects Issues tab");
@@ -108,6 +329,32 @@ internal static class HistoryStateChecks
         }
         finally { window.CloseForShutdown(); }
         Expect(windowRuntime.Disposals == 1 && windowRuntime.Subscribers == 0, "terminal close disposes the shell and child runtime once");
+
+        // Regression: real HistoryRuntime.Rerun redacts send_code_to_revit result payloads via BakeRedactor.
+        var realLog = new McpSessionLog();
+        var realHandler = new McpEventHandler();
+        PendingRequest capturedPending = null;
+        realHandler.OnEnqueue = p => capturedPending = p;
+        var fakeEvent = new Autodesk.Revit.UI.ExternalEvent
+        {
+            OnRaise = () => capturedPending.Tcs.TrySetResult("{\"success\":true,\"data\":{\"result\":\"secret_output_text\",\"stdout\":\"user C:\\\\Users\\\\Alice\\\\secret.rvt\"}}")
+        };
+        using (var realRuntime = new RvtMcp.Plugin.Infrastructure.UI.HistoryRuntime(realLog, new CommandDispatcher(), realHandler, fakeEvent))
+        {
+            var rerunTask = realRuntime.Rerun(new HistoryRerunRequest
+            {
+                OriginalIndex = 1,
+                ToolName = "send_code_to_revit",
+                ParamsJson = "{\"code\":\"return 1;\"}"
+            });
+            PumpUntil(rerunTask);
+            var rerunOut = rerunTask.GetAwaiter().GetResult();
+            Expect(rerunOut.Entry.ResultJson != null
+                && !rerunOut.Entry.ResultJson.Contains("secret_output_text")
+                && !rerunOut.Entry.ResultJson.Contains("Alice"),
+                "HistoryRuntime.Rerun must redact send_code_to_revit result fields and paths, got: " + rerunOut.Entry.ResultJson);
+        }
+
         Console.WriteLine("PASS: History VM filters, frozen/single rerun, confirmation, error, late completion and real tab/status/lifetime wiring");
     }
 
@@ -139,8 +386,9 @@ internal static class HistoryStateChecks
                 shell.SelectedTab = HistoryTab.Activities; Pump();
                 Expect(Field<TextBlock>(view, "_whatName").Text == next.ToolName,
                     "WHAT agrees with current selection after hidden eviction / " + completion);
-                Expect(((TextBlock)Field<ContentControl>(view, "_inputContent").Content).Text.Trim() == "name: B",
-                    "INPUT agrees with current selection after hidden eviction / " + completion);
+                var displayedInput = CollectText(Field<ContentControl>(view, "_inputContent").Content as System.Windows.DependencyObject);
+                Expect(displayedInput.Contains("name") && displayedInput.Contains("\"B\""),
+                    "INPUT agrees with current selection after hidden eviction / " + completion + ", got: " + displayedInput);
                 if (completion == "pending") { runtime.Complete(); PumpUntil(task); }
                 if (completion == "failure")
                     Expect(vm.RerunError != null && Field<StackPanel>(view, "_outputContainer").Children.OfType<TextBlock>()
@@ -160,6 +408,51 @@ internal static class HistoryStateChecks
     }
 
     private static T Field<T>(object value, string name) => (T)value.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(value);
+    private static string Plain(TextBlock text) => string.Concat(text.Inlines.OfType<System.Windows.Documents.Run>().Select(run => run.Text));
+    private static T FindVisualDescendant<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
+    {
+        if (root == null) return null;
+        if (root is T match) return match;
+        foreach (var child in System.Windows.LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is System.Windows.DependencyObject dep)
+            {
+                var found = FindVisualDescendant<T>(dep);
+                if (found != null) return found;
+            }
+        }
+        if (root is System.Windows.Media.Visual)
+        {
+            var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+            for (var i = 0; i < count; i++)
+            {
+                var found = FindVisualDescendant<T>(System.Windows.Media.VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static string CollectText(System.Windows.DependencyObject root)
+    {
+        if (root == null) return string.Empty;
+        var parts = new System.Collections.Generic.List<string>();
+        void Walk(System.Windows.DependencyObject node)
+        {
+            if (node == null) return;
+            if (node is TextBlock tb && !string.IsNullOrEmpty(tb.Text)) parts.Add(tb.Text);
+            else if (node is TextBox box && !string.IsNullOrEmpty(box.Text)) parts.Add(box.Text);
+            else if (node is RichTextBox rtb && rtb.Document != null)
+            {
+                var text = new System.Windows.Documents.TextRange(rtb.Document.ContentStart, rtb.Document.ContentEnd).Text.Trim();
+                if (!string.IsNullOrEmpty(text)) parts.Add(text);
+            }
+            foreach (var child in System.Windows.LogicalTreeHelper.GetChildren(node))
+                if (child is System.Windows.DependencyObject dep) Walk(dep);
+        }
+        Walk(root);
+        return string.Join(" | ", parts);
+    }
     private static void Expect(bool condition, string message) { if (!condition) throw new Exception(message); }
     private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
     private static void PumpUntil(Task task)
@@ -194,6 +487,12 @@ internal static class HistoryStateChecks
         public void ClearSession() { Clears++; Entries.Clear(); }
         public void RefreshSummaries() { }
         public string Description(string tool) => tool;
+        public string ServerDescription(string tool) => tool == "create_level" ? "Full server description for revit_create_level." : null;
+        public string ParametersSchema(string tool) => tool == "get_current_view_info"
+            ? "{\"type\":\"object\",\"properties\":{}}"
+            : tool == "create_level"
+                ? "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"elevation\":{\"type\":\"number\",\"default\":0},\"createPlanView\":{\"type\":\"boolean\"}},\"required\":[\"name\"]}"
+                : null;
         public string FindCode(string hash) => hash == "fixture" ? "return 2;" : null;
         public void OpenLogs() { }
         public void Dispose() { Disposals++; }

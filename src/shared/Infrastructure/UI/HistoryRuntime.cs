@@ -39,7 +39,15 @@ namespace RvtMcp.Plugin.Infrastructure.UI
             try { if (_dispatcher.CheckAccess()) publish(); else _dispatcher.BeginInvoke(publish); } catch { }
         }
         public void RefreshSummaries() { foreach (var entry in Entries) McpSessionLog.RefreshSummary(entry); }
-        public string Description(string toolName) => _commands.GetCommand(toolName)?.Description;
+        public string Description(string toolName) =>
+            _commands.GetCommand(toolName)?.Description ?? _commands.GetBakedCommand(toolName)?.Description;
+        public string ParametersSchema(string toolName) =>
+            _commands.GetCommand(toolName)?.ParametersSchema ?? _commands.GetBakedCommand(toolName)?.ParametersSchema;
+        public string ServerDescription(string toolName)
+        {
+            var entry = RvtMcp.ToolCatalog.ToolCatalogStore.FindTool(toolName);
+            return entry?.FullDescriptionEn ?? entry?.ShortDescriptionEn;
+        }
         public string FindCode(string hash) => SendCodeJournal.TryFindCodeByHash(hash);
         public void ClearSession() => _log.Clear();
         public int LoadPastSessions()
@@ -86,12 +94,35 @@ namespace RvtMcp.Plugin.Infrastructure.UI
             string json = null;
             try { json = result.Data != null ? Newtonsoft.Json.JsonConvert.SerializeObject(result.Data) : null; } catch { }
             var bounded = json != null && json.Length > 10240 ? json.Substring(0, 10240) : json;
+            var inputBytes = System.Text.Encoding.UTF8.GetByteCount(request.ParamsJson ?? string.Empty);
+            var outputBytes = System.Text.Encoding.UTF8.GetByteCount((result.Success ? json : result.Error) ?? string.Empty);
+            var outputTruncated = result.Success && json != null && json.Length > 10240;
             // The native handler already recorded this execution; do not add it twice.
             var recorded = Entries.FirstOrDefault(e => e.CallId == pending.LogId);
             if (recorded != null) recorded.RerunOfIndex = request.OriginalIndex;
+            var isSendCode = string.Equals(request.ToolName, "send_code_to_revit", StringComparison.OrdinalIgnoreCase);
+            // Always present the privacy-redacted output (never raw wire output for send_code_to_revit).
+            var safeResultJson = recorded != null
+                ? recorded.ResultJson
+                : BakeRedactor.RedactForBake(bounded, redactResultFields: isSendCode);
+            var safeError = recorded != null
+                ? recorded.ErrorMessage
+                : McpResponsePrivacy.RedactErrorForResponse(result.Error);
             // Logging still completes if its originating UI is hidden/disposed; it never retries the request.
             return new HistoryRerunOutput { Entry = new McpCallEntry { ToolName = request.ToolName,
-                Success = result.Success, ResultJson = bounded, ErrorMessage = result.Error, DurationMs = sw.ElapsedMilliseconds },
+                Success = recorded != null ? recorded.Success : result.Success,
+                ParamsJson = recorded != null ? recorded.ParamsJson : request.ParamsJson,
+                ResultJson = safeResultJson, ErrorMessage = safeError,
+                DurationMs = sw.ElapsedMilliseconds, Timestamp = DateTime.Now, RerunOfIndex = request.OriginalIndex,
+                ServerDescription = recorded?.ServerDescription,
+                InputBytes = recorded?.InputBytes ?? inputBytes,
+                OutputBytes = recorded?.OutputBytes ?? outputBytes,
+                OutputTruncated = recorded != null ? recorded.OutputTruncated : outputTruncated,
+                OutputSpilled = recorded != null && recorded.OutputSpilled,
+                SpillPath = recorded?.SpillPath,
+                Script = recorded?.Script,
+                Task = recorded?.Task,
+                Operation = recorded?.Operation },
                 OriginalIndex = request.OriginalIndex, OriginalResultJson = request.OriginalResultJson, CompletedAt = DateTime.Now };
         }
         public void Dispose() { if (_disposed) return; Deactivate(); _disposed = true; }

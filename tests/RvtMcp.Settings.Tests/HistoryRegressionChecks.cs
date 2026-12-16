@@ -147,28 +147,51 @@ internal static class HistoryRegressionChecks
             {
                 var code = string.Join("\n", Enumerable.Repeat("return @\"C:\\Temp\\very_long_model_name.rvt\"; // keep_exact_value", lines));
                 var input = (UIElement)Call(window, "BuildInputControl", new McpCallEntry { ToolName = "send_code_to_revit", CodeSnippet = code });
-                var box = input as TextBox ?? (TextBox)((Expander)input).Content;
+                var box = FindRichTextBox(input);
                 if (input is Expander expander) expander.Content = null;
-                var expected = string.Join("", code.Split('\n').Select((line, i) => $"{i + 1,3} | {line}{Environment.NewLine}"));
-                Expect(box.Text == expected, "code rendering must not insert invisible characters");
-                Expect(box.TextWrapping == TextWrapping.Wrap, "code still wraps through WPF layout");
-                Expect(CopyText(box) == expected, "WPF code copy preserves the original display content");
+                var expected = string.Join(Environment.NewLine, code.Split('\n'));
+                var plain = PlainRichText(box);
+                Expect(plain == expected, "code rendering must not insert invisible characters or line-number prefixes into selectable text");
+                Expect(CopyRichText(box) == expected, "WPF code copy preserves the original source code cleanly");
             }
             var sql = "SELECT dbo.Some_Table FROM dbo.Model_Table WHERE path = 'C:\\Temp\\model.rvt'";
-            var sqlInput = (TextBox)Call(window, "BuildInputControl", new McpCallEntry {
+            var sqlInput = (UIElement)Call(window, "BuildInputControl", new McpCallEntry {
                 ToolName = "query_fixture", ParamsJson = new JObject { ["sql"] = sql }.ToString() });
-            var sqlDisplay = "sql:" + Environment.NewLine + "  SELECT dbo.Some_Table \n  FROM dbo.Model_Table \n  WHERE path = 'C:\\Temp\\model.rvt'" + Environment.NewLine;
-            Expect(sqlInput.Text == sqlDisplay, "SQL formatting preserves identifiers and paths without U+200B");
-            Expect(CopyText(sqlInput) == sqlDisplay, "WPF SQL copy preserves the formatted text");
+            var sqlBox = FindRichTextBox(sqlInput);
+            var sqlExpected = "SELECT dbo.Some_Table" + Environment.NewLine + "FROM dbo.Model_Table" + Environment.NewLine + "WHERE path = 'C:\\Temp\\model.rvt'";
+            Expect(PlainRichText(sqlBox) == sqlExpected, "SQL formatting preserves identifiers and paths without U+200B");
+            Expect(CopyRichText(sqlBox) == sqlExpected, "WPF SQL copy preserves the formatted text");
             // A genuine invisible character in source data must not be stripped by a copy workaround.
             var original = "return \"intentional\u200Bvalue\";";
-            var literal = (TextBox)Call(window, "BuildInputControl", new McpCallEntry { ToolName = "send_code_to_revit", CodeSnippet = original });
-            Expect(CopyText(literal) == "  1 | " + original + Environment.NewLine, "copy retains characters actually present in source data");
+            var literalInput = (UIElement)Call(window, "BuildInputControl", new McpCallEntry { ToolName = "send_code_to_revit", CodeSnippet = original });
+            var literal = FindRichTextBox(literalInput);
+            Expect(CopyRichText(literal) == original, "copy retains characters actually present in source data");
         }
         finally { window.Close(); }
     }
 
-    private static string CopyText(TextBox box)
+    private static RichTextBox FindRichTextBox(DependencyObject root)
+    {
+        if (root is RichTextBox rtb) return rtb;
+        if (root == null) return null;
+        foreach (var child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is DependencyObject dep)
+            {
+                var found = FindRichTextBox(dep);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static string PlainRichText(RichTextBox box)
+    {
+        var range = new System.Windows.Documents.TextRange(box.Document.ContentStart, box.Document.ContentEnd);
+        return range.Text.TrimEnd('\r', '\n');
+    }
+
+    private static string CopyRichText(RichTextBox box)
     {
         string text = null;
         DataObjectCopyingEventHandler handler = (sender, args) => {
@@ -176,9 +199,17 @@ internal static class HistoryRegressionChecks
             args.CancelCommand(); // Exercise native Copy without replacing the user's clipboard.
         };
         DataObject.AddCopyingHandler(box, handler);
-        var host = new Window { Content = box, Width = 500, Height = 180, ShowInTaskbar = false };
-        try { host.Show(); Pump(); box.Focus(); box.SelectAll(); box.Copy(); return text; }
+        var host = new Window { Content = box.Parent == null ? (UIElement)box : DetachRoot(box), Width = 500, Height = 180, ShowInTaskbar = false };
+        try { host.Show(); Pump(); box.Focus(); box.SelectAll(); box.Copy(); return text?.TrimEnd('\r', '\n'); }
         finally { host.Content = null; host.Close(); DataObject.RemoveCopyingHandler(box, handler); }
+    }
+
+    private static UIElement DetachRoot(RichTextBox box)
+    {
+        if (box.Parent is Grid g) g.Children.Remove(box);
+        else if (box.Parent is ContentControl cc) cc.Content = null;
+        else if (box.Parent is Decorator d) d.Child = null;
+        return box;
     }
 
     private static void LocalizedModelKinds()

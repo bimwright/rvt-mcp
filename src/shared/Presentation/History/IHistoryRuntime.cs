@@ -15,6 +15,8 @@ namespace RvtMcp.Plugin.Presentation.History
         void ClearSession();
         void RefreshSummaries();
         string Description(string toolName);
+        string ServerDescription(string toolName);
+        string ParametersSchema(string toolName);
         string FindCode(string hash);
         void OpenLogs();
         Task<HistoryRerunOutput> Rerun(HistoryRerunRequest request);
