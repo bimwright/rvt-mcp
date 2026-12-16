@@ -553,6 +553,10 @@ namespace RvtMcp.Plugin.Views
             // Re-run results live in _outputContainer — a locale swap must not wipe them.
             if (restoreSelection || (!_rerunInProgress && !_detailShowsRerun))
                 ShowEntry(_selectedEntry);
+            else if (_detailShowsRerun && _vm.RerunError != null)
+                RenderRerunError();
+            else if (_detailShowsRerun && _vm.RerunOutput != null)
+                RenderRerun();
         }
 
         private DockPanel CreateToolbar()
@@ -1769,10 +1773,11 @@ namespace RvtMcp.Plugin.Views
 
             _outputContainer.Children.Clear();
             var headerBar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            var rerunSucceeded = output.Entry.Success;
             headerBar.Children.Add(new Border
             {
-                Background = FrozenBrush(0xEC, 0xFD, 0xF5),
-                BorderBrush = FrozenBrush(0xA7, 0xF3, 0xD0),
+                Background = rerunSucceeded ? FrozenBrush(0xEC, 0xFD, 0xF5) : FrozenBrush(0xFE, 0xF2, 0xF2),
+                BorderBrush = rerunSucceeded ? FrozenBrush(0xA7, 0xF3, 0xD0) : FrozenBrush(0xFE, 0xCA, 0xCA),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(6, 2, 6, 2),
@@ -1782,7 +1787,7 @@ namespace RvtMcp.Plugin.Views
                     Text = L.T("history.rerun.resultHeader", ("time", output.CompletedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture))),
                     FontWeight = FontWeights.SemiBold,
                     FontSize = 10.5,
-                    Foreground = FrozenBrush(0x06, 0x5F, 0x46)
+                    Foreground = rerunSucceeded ? FrozenBrush(0x06, 0x5F, 0x46) : FrozenBrush(0x99, 0x1B, 0x1B)
                 }
             });
 
@@ -1852,8 +1857,8 @@ namespace RvtMcp.Plugin.Views
             _detailShowsRerun = _vm.RerunOutput != null || _vm.RerunError != null;
             // Selection can change through collection eviction while this renderer is detached.
             ApplyLocalization(restoreSelection: true);
-            if (_vm.RerunOutput != null) RenderRerun();
-            else if (_vm.RerunError != null) RenderRerunError();
+            if (_vm.RerunError != null) RenderRerunError();
+            else if (_vm.RerunOutput != null) RenderRerun();
         }
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
@@ -1864,10 +1869,100 @@ namespace RvtMcp.Plugin.Views
         private void RenderRerunError()
         {
             _detailShowsRerun = true;
+            var failText = L.T("history.footer.fail");
+            var errorBrush = FrozenBrush(0xC5, 0x30, 0x30);
+
+            // Replace any stale RUN card metadata from a prior rerun with the current error state.
+            _runGrid.Children.Clear();
+            _runGrid.RowDefinitions.Clear();
+            _runGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var statusLabel = new TextBlock
+            {
+                Text = L.T("history.run.status"),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = FrozenBrush(0x64, 0x74, 0x8B),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            Grid.SetRow(statusLabel, 0);
+            Grid.SetColumn(statusLabel, 0);
+            _runGrid.Children.Add(statusLabel);
+
+            var statusValue = new TextBlock
+            {
+                Text = "✗ " + failText,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = errorBrush,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            Grid.SetRow(statusValue, 0);
+            Grid.SetColumn(statusValue, 1);
+            _runGrid.Children.Add(statusValue);
+
+            if (_selectedEntry != null)
+            {
+                var kind = ToolActivityClassifier.Classify(_selectedEntry.ToolName);
+                var kindText = L.T(kind == ToolActivityKind.Write ? "history.kind.write" : "history.kind.read");
+                var kindLabel = new TextBlock
+                {
+                    Text = L.T("history.run.kind"),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = FrozenBrush(0x64, 0x74, 0x8B),
+                    Margin = new Thickness(16, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                Grid.SetRow(kindLabel, 0);
+                Grid.SetColumn(kindLabel, 2);
+                _runGrid.Children.Add(kindLabel);
+
+                var kindValue = new TextBlock
+                {
+                    Text = kindText,
+                    FontSize = 11.5,
+                    Foreground = FrozenBrush(0x1E, 0x29, 0x3B),
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                Grid.SetRow(kindValue, 0);
+                Grid.SetColumn(kindValue, 3);
+                _runGrid.Children.Add(kindValue);
+            }
+
+            _runCardSection.AccentBar.BorderBrush = errorBrush;
+            _runCardSection.Meta.Text = "✗ " + failText;
+            _runText = L.T("history.run.status") + ": ✗ " + failText + Environment.NewLine + (_vm.RerunError ?? "");
+
+            _outputCardSection.AccentBar.BorderBrush = errorBrush;
+            _outputCardSection.Meta.Text = failText;
             _outputText = _vm.RerunError;
             UpdateCopyButtons();
+
             _outputContainer.Children.Clear();
-            _outputContainer.Children.Add(new TextBlock { Text = SoftWrap(_vm.RerunError), Foreground = Brushes.Red, TextWrapping = TextWrapping.Wrap });
+            _outputContainer.Children.Add(new Border
+            {
+                Background = FrozenBrush(0xFE, 0xF2, 0xF2),
+                BorderBrush = FrozenBrush(0xFE, 0xCA, 0xCA),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 0, 0, 6),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Child = new TextBlock
+                {
+                    Text = "✗ " + failText,
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 10.5,
+                    Foreground = FrozenBrush(0x99, 0x1B, 0x1B)
+                }
+            });
+            _outputContainer.Children.Add(new TextBlock
+            {
+                Text = SoftWrap(_vm.RerunError),
+                Foreground = errorBrush,
+                TextWrapping = TextWrapping.Wrap
+            });
         }
         private void OnViewModelChanged(object sender, PropertyChangedEventArgs e)
         {
