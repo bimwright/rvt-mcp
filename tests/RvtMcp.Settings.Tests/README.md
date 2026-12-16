@@ -43,8 +43,13 @@ The history checks link the production view source, not a copy of its enablement
 ```powershell
 dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --demo
 dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --snapshot <folder>
+dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --history-demo
+dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --history-demo --lang ja
+dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --history-snapshot <folder>
 ```
 
-`--demo` opens the window with sample data; Apply / Discard work in memory only.
-`--snapshot` renders each tab to `<folder>/<tab>.png`, plus `license.png`, at 150 % scale (the Toast tab with one staged change).
+`--demo` opens `SettingsWindow` with sample data; Apply / Discard work in memory only.
+`--history-demo` opens `HistoryWindow` with synthetic entries covering normal calls, table output, long/script/redacted `send_code_to_revit`, truncated params, errors, historical sessions (Load Latest), and in-memory Re-run. Pass `--lang <code>` (for example `ja`, `fr`, `de`, `zh-CN`) to preview another locale.
+`--snapshot` renders each Settings tab to `<folder>/<tab>.png`, plus `license.png`, at 150 % scale (the Toast tab with one staged change).
+`--history-snapshot` renders each History Detail state to `<folder>/*.png` at 150 % scale.
 This harness is separate from the cross-platform xUnit suite and does not establish live Revit acceptance.

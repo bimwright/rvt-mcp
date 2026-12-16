@@ -24,6 +24,12 @@
     <Compile Include="../../src/shared/Handlers/Mep/DuctSectionInput.cs" Link="Shared/Handlers/Mep/DuctSectionInput.cs" />
     <Compile Include="..\..\src\shared\Presentation\Common\ObservableObject.cs" Link="Shared\Presentation\Common\ObservableObject.cs" />
     <Compile Include="..\..\src\shared\Presentation\Common\RelayCommand.cs" Link="Shared\Presentation\Common\RelayCommand.cs" />
+    <Compile Include="..\..\src\shared\Presentation\Common\StatusViewModel.cs" Link="Shared\Presentation\Common\StatusViewModel.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityBatchInspector.cs" Link="Shared\Presentation\History\ActivityBatchInspector.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityCodeFormatter.cs" Link="Shared\Presentation\History\ActivityCodeFormatter.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityHistoryGrouping.cs" Link="Shared\Presentation\History\ActivityHistoryGrouping.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityInputInspector.cs" Link="Shared\Presentation\History\ActivityInputInspector.cs" />
+    <Compile Include="..\..\src\shared\Presentation\History\ActivityRunSummary.cs" Link="Shared\Presentation\History\ActivityRunSummary.cs" />
     <Compile Include="..\..\src\shared\Reports\Presentation\**\*.cs" LinkBase="Shared\Reports\Presentation" />
     <Compile Include="..\..\src\shared\Reports\Binding\**\*.cs" LinkBase="Shared\Reports\Binding" />
     <Compile Include="..\..\src\shared\Reports\Changes\**\*.cs" Exclude="..\..\src\shared\Reports\Changes\ReportCallContext.cs" LinkBase="Shared\Reports\Changes" />

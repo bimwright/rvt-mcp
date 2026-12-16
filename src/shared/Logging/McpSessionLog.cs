@@ -23,6 +23,18 @@ namespace RvtMcp.Plugin
         public string ResultJson { get; set; }
         public string Summary { get; set; }
         public string ToolDescription { get; set; }
+        /// <summary>Full description exposed by the MCP server to the agent, when known.</summary>
+        public string ServerDescription { get; set; }
+        /// <summary>Exact UTF-8 byte length of the raw input payload before in-memory truncation.</summary>
+        public int? InputBytes { get; set; }
+        /// <summary>Exact UTF-8 byte length of the wire output/error (or pre-spill payload size when spilled).</summary>
+        public int? OutputBytes { get; set; }
+        /// <summary>ResultJson exceeded the 10 KiB in-memory display cap and was truncated.</summary>
+        public bool OutputTruncated { get; set; }
+        /// <summary>Oversized output was spilled to a local file rather than returned inline.</summary>
+        public bool OutputSpilled { get; set; }
+        /// <summary>Trusted local spill path set directly by the host when <see cref="OutputSpilled"/> is true (never parsed from untrusted JSON).</summary>
+        public string SpillPath { get; set; }
         public int? RerunOfIndex { get; set; }
         /// <summary>ParamsJson exceeded the in-memory cap and was truncated — entry cannot be re-run.</summary>
         public bool ParamsTruncated { get; set; }
@@ -36,10 +48,23 @@ namespace RvtMcp.Plugin
         public JObject Script { get; set; }
         public JObject Task { get; set; }
         public JObject Operation { get; set; }
-        /// <summary>Grid label: historical rows get a date prefix to separate them from live rows.</summary>
-        public string TimeLabel => IsHistorical
-            ? Timestamp.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
-            : Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        /// <summary>Non-null for synthetic child rows expanded beneath a <c>batch_execute</c> call.</summary>
+        public McpCallEntry BatchParent { get; set; }
+        /// <summary>1-based position inside the parent <c>batch_execute</c> (e.g. 1 → "15.1").</summary>
+        public int BatchChildIndex { get; set; }
+        /// <summary>True when an earlier failure stopped the batch before this sub-command ran.</summary>
+        public bool BatchSkipped { get; set; }
+        /// <summary>True when per-subcommand result data was unavailable (e.g. parent batch output was spilled or truncated).</summary>
+        public bool BatchOutcomeUnknown { get; set; }
+        public bool IsBatchChild => BatchParent != null;
+        /// <summary>Sort tie-breaker keeping expanded batch children immediately after their parent in order.</summary>
+        public int BatchChildOrder => BatchParent != null ? BatchChildIndex : 0;
+        /// <summary>Grid label: historical rows get a date prefix; batch children show a subtle nesting marker.</summary>
+        public string TimeLabel => IsBatchChild
+            ? "↳"
+            : IsHistorical
+                ? Timestamp.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
+                : Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
     }
 
     public class McpSessionLog

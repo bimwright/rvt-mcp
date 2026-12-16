@@ -369,6 +369,42 @@ namespace RvtMcp.Plugin
                         response = preGuard.ToString(Formatting.None);
                     }
 
+                    var outputSpilled = false;
+                    string trustedSpillPath = null;
+                    int outputBytes = 0;
+                    var outputTruncated = false;
+                    int inputBytes = 0;
+                    RvtMcp.ToolCatalog.ToolCatalogEntry serverCatalogEntry = null;
+                    try
+                    {
+                        var spilledData = preGuard["data"] as JObject;
+                        var outputModeToken = spilledData?["output_mode"];
+                        var pathToken = spilledData?["path"];
+                        var originalByteCountToken = spilledData?["original_response_byte_count"];
+                        var rawSpillPath = pathToken != null && pathToken.Type == JTokenType.String ? pathToken.Value<string>() : null;
+                        outputSpilled = spilledData != null
+                            && outputModeToken != null && outputModeToken.Type == JTokenType.String
+                            && string.Equals(outputModeToken.Value<string>(), "file", StringComparison.Ordinal)
+                            && originalByteCountToken != null && originalByteCountToken.Type == JTokenType.Integer
+                            && !string.IsNullOrWhiteSpace(rawSpillPath);
+                        if (outputSpilled)
+                        {
+                            trustedSpillPath = rawSpillPath;
+                            var rawCount = originalByteCountToken.Value<long>();
+                            outputBytes = rawCount < 0 ? 0 : rawCount > int.MaxValue ? int.MaxValue : (int)rawCount;
+                        }
+                        else
+                        {
+                            // Measure pre-redaction resultJson when available so send_code_to_revit reports accurate agent payload size.
+                            var rawOutput = outcome.Success ? (resultJson ?? responseResultJson) : outcome.Error;
+                            outputBytes = System.Text.Encoding.UTF8.GetByteCount(rawOutput ?? string.Empty);
+                        }
+                        outputTruncated = outcome.Success && !outputSpilled && responseResultJson != null && responseResultJson.Length > 10240;
+                        inputBytes = System.Text.Encoding.UTF8.GetByteCount(request.ParamsJson ?? string.Empty);
+                        serverCatalogEntry = RvtMcp.ToolCatalog.ToolCatalogStore.FindTool(request.CommandName);
+                    }
+                    catch { }
+
                     _sessionLog?.Add(new McpCallEntry
                     {
                         ToolName = request.CommandName,
@@ -380,6 +416,12 @@ namespace RvtMcp.Plugin
                         CodeSnippet = codeSnippet,
                         ResultJson = sessionResult,
                         ToolDescription = command.Description,
+                        ServerDescription = serverCatalogEntry?.FullDescriptionEn ?? serverCatalogEntry?.ShortDescriptionEn,
+                        InputBytes = inputBytes,
+                        OutputBytes = outputBytes,
+                        OutputTruncated = outputTruncated,
+                        OutputSpilled = outputSpilled,
+                        SpillPath = trustedSpillPath,
                         Script = audit["_script"] as JObject,
                         Task = audit["_task"] as JObject,
                         Operation = preGuard["_operation"] as JObject,

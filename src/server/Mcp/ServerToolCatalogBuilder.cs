@@ -93,8 +93,9 @@ namespace RvtMcp.Server
                     var name = string.IsNullOrWhiteSpace(attribute.Name) ? method.Name : attribute.Name;
                     if (string.IsNullOrWhiteSpace(name)) continue;
 
-                    var description = method.GetCustomAttribute<DescriptionAttribute>()?.Description;
-                    description = ToShortDescription(description);
+                    var rawDescription = method.GetCustomAttribute<DescriptionAttribute>()?.Description;
+                    var description = ToShortDescription(rawDescription);
+                    var fullDescription = ToFullDescription(rawDescription);
                     var timeout = BuildTimeout(name);
 
                     entries.Add(new ToolCatalogEntry(
@@ -102,7 +103,8 @@ namespace RvtMcp.Server
                         toolset,
                         description,
                         summaryKey: null,
-                        timeout));
+                        timeout,
+                        fullDescription));
                 }
             }
 
@@ -180,6 +182,15 @@ namespace RvtMcp.Server
 
             var normalized = string.Join(" ", value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
             return ToolCatalogCodec.TruncateScalars(normalized, 160);
+        }
+
+        private static string ToFullDescription(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return null;
+
+            var normalized = string.Join(" ", value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            return ToolCatalogCodec.TruncateScalars(normalized, 4096);
         }
 
         private static string GetServerVersion()
