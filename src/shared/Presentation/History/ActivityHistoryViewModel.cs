@@ -16,6 +16,7 @@ namespace RvtMcp.Plugin.Presentation.History
         private readonly Dictionary<string, string> _journalBodies = new Dictionary<string, string>(StringComparer.Ordinal);
         private McpCallEntry _selectedEntry;
         private string _search = "", _filter = "all", _kind = "all";
+        private string _rerunErrorMessage;
         private bool _showServerDescription;
         private bool _suppressTransientSelectionClear;
         private int _sessionGeneration, _rerunGeneration;
@@ -58,6 +59,7 @@ namespace RvtMcp.Plugin.Presentation.History
                 if (!SetProperty(ref _selectedEntry, value)) return;
                 RerunOutput = null;
                 RerunError = null;
+                _rerunErrorMessage = null;
                 UpdateSelectionStatus();
                 RerunCommand.RaiseCanExecuteChanged();
             }
@@ -119,6 +121,7 @@ namespace RvtMcp.Plugin.Presentation.History
             SelectedEntry = null;
             RerunOutput = null;
             RerunError = null;
+            _rerunErrorMessage = null;
             SetStatus("");
             OnPropertyChanged(nameof(SelectedEntry));
         }
@@ -143,6 +146,7 @@ namespace RvtMcp.Plugin.Presentation.History
             if (_disposed || _rerunGeneration != _sessionGeneration) return;
             RerunOutput = output;
             RerunError = null;
+            _rerunErrorMessage = null;
             OnPropertyChanged(nameof(RerunOutput));
             SetStatus($"{output.Entry.DurationMs}ms · {(output.Entry.Success ? L.T("history.footer.ok") : L.T("history.footer.fail"))}{L.T("history.footer.rerunOf", ("index", output.OriginalIndex))}",
                 output.Entry.Success ? UiTone.Neutral : UiTone.Error);
@@ -150,8 +154,11 @@ namespace RvtMcp.Plugin.Presentation.History
         private void OnRerunError(Exception error)
         {
             if (_disposed || _rerunGeneration != _sessionGeneration) return;
-            RerunError = L.T("history.rerun.failed", ("message", error.Message));
+            RerunOutput = null;
+            _rerunErrorMessage = error?.Message ?? L.T("history.output.unknownError");
+            RerunError = L.T("history.rerun.failed", ("message", _rerunErrorMessage));
             OnPropertyChanged(nameof(RerunError));
+            SetStatus(RerunError, UiTone.Error);
         }
         private void OnRunningChanged(object sender, PropertyChangedEventArgs e) { if (!_disposed) OnPropertyChanged(nameof(RerunLabel)); }
         private void OnLanguageChanged(object sender, EventArgs e)
@@ -159,10 +166,15 @@ namespace RvtMcp.Plugin.Presentation.History
             if (_disposed || _languageVersion == _runtime.LanguageVersion) return;
             _languageVersion = _runtime.LanguageVersion;
             _runtime.RefreshSummaries();
+            if (_rerunErrorMessage != null)
+            {
+                RerunError = L.T("history.rerun.failed", ("message", _rerunErrorMessage));
+                SetStatus(RerunError, UiTone.Error);
+            }
             OnPropertyChanged(nameof(LanguageVersion));
             OnPropertyChanged(nameof(LoadPastLabel));
             OnPropertyChanged(nameof(RerunLabel));
-            if (RerunOutput == null && !RerunCommand.IsRunning) UpdateSelectionStatus();
+            if (RerunOutput == null && RerunError == null && !RerunCommand.IsRunning) UpdateSelectionStatus();
         }
         private void UpdateSelectionStatus()
         {

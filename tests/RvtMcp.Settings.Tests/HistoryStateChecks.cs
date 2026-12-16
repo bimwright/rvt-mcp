@@ -192,6 +192,70 @@ internal static class HistoryStateChecks
             Pump();
             Expect(ReferenceEquals(shell.Activities.SelectedEntry, levelCall) && shell.Activities.RerunOutput != null && Field<bool>(view, "_detailShowsRerun"),
                 "live Entries.Add refresh must preserve SelectedEntry and RerunOutput");
+
+            // Regression (P2): throwing rerun right after a successful rerun on the same entry must clear RerunOutput, green header, and stale RUN metadata.
+            windowRuntime.Next = new TaskCompletionSource<HistoryRerunOutput>();
+            var throwingRerunTask = shell.Activities.RerunCommand.ExecuteAsync();
+            windowRuntime.Next.SetException(new InvalidOperationException("fixture rerun exception"));
+            PumpUntil(throwingRerunTask);
+            var crimson = System.Windows.Media.Color.FromRgb(0xC5, 0x30, 0x30);
+            var roseBg = System.Windows.Media.Color.FromRgb(0xFE, 0xF2, 0xF2);
+            var greenBg = System.Windows.Media.Color.FromRgb(0xEC, 0xFD, 0xF5);
+            var runCardSec = view.GetType().GetField("_runCardSection", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(view);
+            var outCardSec = view.GetType().GetField("_outputCardSection", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(view);
+            var runAccent = (System.Windows.Media.SolidColorBrush)((Border)runCardSec.GetType().GetField("AccentBar").GetValue(runCardSec)).BorderBrush;
+            var outAccent = (System.Windows.Media.SolidColorBrush)((Border)outCardSec.GetType().GetField("AccentBar").GetValue(outCardSec)).BorderBrush;
+            var runMeta = ((TextBlock)runCardSec.GetType().GetField("Meta").GetValue(runCardSec)).Text;
+            var outMeta = ((TextBlock)outCardSec.GetType().GetField("Meta").GetValue(outCardSec)).Text;
+            var failText = RvtMcp.Plugin.Localization.L.T("history.footer.fail");
+            var expectedRerunError = RvtMcp.Plugin.Localization.L.T("history.rerun.failed", ("message", "fixture rerun exception"));
+            Expect(shell.Activities.RerunOutput == null && shell.Activities.RerunError == expectedRerunError,
+                $"throwing rerun must clear RerunOutput and record RerunError (RerunOutput={(shell.Activities.RerunOutput == null ? "null" : "set")}, RerunError={shell.Activities.RerunError ?? "null"})");
+            Expect(shell.Activities.StatusTone == UiTone.Error && shell.Activities.StatusText == shell.Activities.RerunError,
+                "throwing rerun must update footer StatusTone and StatusText to Error");
+            Expect(runAccent.Color == crimson && outAccent.Color == crimson,
+                "throwing rerun must turn RUN and OUTPUT AccentBar crimson");
+            Expect(runMeta.Contains(failText) && !runMeta.Contains(RvtMcp.Plugin.Localization.L.T("history.footer.ok")) && outMeta == failText,
+                "throwing rerun must replace stale OK metadata with FAIL");
+            var errOutputText = CollectText(Field<StackPanel>(view, "_outputContainer"));
+            var expectedHeaderPrefix = RvtMcp.Plugin.Localization.L.T("history.rerun.resultHeader", ("time", "__TIME__"))
+                .Split(new[] { "__TIME__" }, StringSplitOptions.None)[0];
+            Expect(!errOutputText.Contains(expectedHeaderPrefix) && errOutputText.Contains(expectedRerunError),
+                "throwing rerun output must remove previous green Re-run result header, got: " + errOutputText);
+
+            // Tab roundtrip while RerunError is active must retain error chrome instead of reviving stale RerunOutput.
+            window.ShowIssues(); Pump();
+            shell.SelectedTab = HistoryTab.Activities; Pump();
+            outMeta = ((TextBlock)outCardSec.GetType().GetField("Meta").GetValue(outCardSec)).Text;
+            Expect(outMeta == failText && CollectText(Field<StackPanel>(view, "_outputContainer")).Contains(expectedRerunError),
+                "tab roundtrip must keep RerunError active and OUTPUT meta FAIL");
+
+            // Language refresh while RerunError is active must preserve RerunError and error status.
+            windowRuntime.RaiseLanguageChanged(); Pump();
+            Expect(shell.Activities.RerunError == expectedRerunError
+                && shell.Activities.StatusTone == UiTone.Error && shell.Activities.StatusText == shell.Activities.RerunError,
+                "language refresh must preserve active RerunError and error status");
+
+            // Language refresh on a failed historical/script entry must preserve its recorded error details.
+            activityGrid.SelectedItem = scriptEntry; Pump();
+            windowRuntime.RaiseLanguageChanged(); Pump();
+            var scriptOutText = CollectText(Field<StackPanel>(view, "_outputContainer"));
+            Expect(scriptOutText.Contains("TASK_FAILED"),
+                "language refresh on failed entry must preserve recorded error details, got: " + scriptOutText);
+
+            // Non-throwing failed rerun (Success = false) must render rose Re-run result pill instead of green.
+            activityGrid.SelectedItem = levelCall; Pump();
+            windowRuntime.Next = new TaskCompletionSource<HistoryRerunOutput>();
+            var softFailRerunTask = shell.Activities.RerunCommand.ExecuteAsync();
+            windowRuntime.CompleteFailed("command failed");
+            PumpUntil(softFailRerunTask);
+            var rerunPill = Field<StackPanel>(view, "_outputContainer").Children.OfType<WrapPanel>().FirstOrDefault()?.Children.OfType<Border>().FirstOrDefault();
+            var rerunPillColor = (rerunPill?.Background as System.Windows.Media.SolidColorBrush)?.Color;
+            Expect(rerunPill != null && rerunPillColor == roseBg && rerunPillColor != greenBg,
+                "failed non-throwing rerun pill must use rose background, not green");
+
+            // Restore clean selection before continuing batch checks.
+            activityGrid.SelectedItem = levelCall; Pump();
             // Expanding batch_execute shows numbered sub-commands (e.g. 1.1, 1.2) and selecting a child shows its own schema INPUT.
             var batchCall = new McpCallEntry
             {
@@ -474,13 +538,16 @@ internal static class HistoryStateChecks
         public ObservableCollection<McpCallEntry> Entries { get; } = new ObservableCollection<McpCallEntry>();
         public event EventHandler LanguageChanged;
         public int Subscribers => LanguageChanged?.GetInvocationList().Length ?? 0;
-        public int LanguageVersion => 1;
+        public int LanguageVersion { get; private set; } = 1;
         public int Requests, Loads, Clears, Disposals, Activations, Deactivations;
         public HistoryRerunRequest LastRequest;
         public TaskCompletionSource<HistoryRerunOutput> Next = new TaskCompletionSource<HistoryRerunOutput>();
         public Task<HistoryRerunOutput> Rerun(HistoryRerunRequest request) { Requests++; LastRequest = request; return Next.Task; }
         public void Complete() => Next.SetResult(new HistoryRerunOutput { OriginalIndex = LastRequest.OriginalIndex,
             Entry = new McpCallEntry { Success = true, ToolName = LastRequest.ToolName, ResultJson = "{}" }, CompletedAt = DateTime.Now });
+        public void CompleteFailed(string error) => Next.SetResult(new HistoryRerunOutput { OriginalIndex = LastRequest.OriginalIndex,
+            Entry = new McpCallEntry { Success = false, ToolName = LastRequest.ToolName, ErrorMessage = error }, CompletedAt = DateTime.Now });
+        public void RaiseLanguageChanged() { LanguageVersion++; LanguageChanged?.Invoke(this, EventArgs.Empty); }
         public void Activate() { Activations++; }
         public void Deactivate() { Deactivations++; }
         public int LoadPastSessions() { Loads++; return 0; }
