@@ -36,16 +36,22 @@ internal static class HistoryStateChecks
             vm.RerunCommand.Execute(null);
             Expect(runtime.Requests == 1 && runtime.LastRequest.ToolName == "create_level" && runtime.LastRequest.ParamsJson.Contains("first"), "busy/selection changes cannot replace frozen request");
             runtime.Complete(); PumpUntil(task);
-            Expect(!vm.RerunCommand.IsRunning && vm.RerunOutput.OriginalIndex == 1, "completion reports original row");
+            Expect(!vm.RerunCommand.IsRunning && vm.RerunOutput == null && vm.RerunError == null,
+                "completing rerun after switching to row B must not overwrite row B's RUN/OUTPUT state");
+            vm.SelectedEntry = first;
+            runtime.Next = new TaskCompletionSource<HistoryRerunOutput>();
+            task = vm.RerunCommand.ExecuteAsync();
+            runtime.Complete(); PumpUntil(task);
+            Expect(!vm.RerunCommand.IsRunning && vm.RerunOutput?.OriginalIndex == 1, "completion on active row reports original row");
             vm.SelectedEntry = first;
             runtime.Next = new TaskCompletionSource<HistoryRerunOutput>();
             task = vm.RerunCommand.ExecuteAsync();
             runtime.Next.SetException(new InvalidOperationException("fixture dispatch error")); PumpUntil(task);
-            Expect(!vm.RerunCommand.IsRunning && vm.RerunError != null && runtime.Requests == 2, "failure is observed without retry");
+            Expect(!vm.RerunCommand.IsRunning && vm.RerunError != null && runtime.Requests == 3, "failure is observed without retry");
             vm.SelectedEntry = new McpCallEntry { ToolName = "send_code_to_revit", CodeSnippet = "return 1;", ParamsJson = "{}" };
             dialogs.Accept = false;
             PumpUntil(vm.RerunCommand.ExecuteAsync());
-            Expect(dialogs.RerunConfirms == 1 && runtime.Requests == 2, "cancelled send-code confirmation dispatches nothing");
+            Expect(dialogs.RerunConfirms == 1 && runtime.Requests == 3, "cancelled send-code confirmation dispatches nothing");
             vm.SelectedEntry = new McpCallEntry { ToolName = "send_code_to_revit", ParamsJson = "{\"code_hash\":\"fixture\"}" };
             Expect(vm.CanRerun(vm.SelectedEntry), "redacted code is resolved through journal boundary");
             dialogs.Accept = true;
@@ -276,6 +282,8 @@ internal static class HistoryStateChecks
             activityGrid.SelectedItem = batchChildren[0]; Pump();
             Expect(!shell.Activities.CanRerun(batchChildren[0]) && Field<Button>(view, "_backToBatchButton").Visibility == System.Windows.Visibility.Visible,
                 "selecting a batch child disables rerun and shows back-to-batch button");
+            Expect(!shell.Activities.StatusText.Contains("0ms"),
+                "batch child status footer omits misleading 0ms duration, got: " + shell.Activities.StatusText);
             var childInputText = CollectText(Field<ContentControl>(view, "_inputContent").Content as System.Windows.DependencyObject);
             Expect(childInputText.Contains("create_level") && childInputText.Contains("\"L3\"") && childInputText.Contains("elevation"),
                 "batch child INPUT renders typed code view with its own schema, got: " + childInputText);
@@ -454,11 +462,9 @@ internal static class HistoryStateChecks
                 Expect(displayedInput.Contains("name") && displayedInput.Contains("\"B\""),
                     "INPUT agrees with current selection after hidden eviction / " + completion + ", got: " + displayedInput);
                 if (completion == "pending") { runtime.Complete(); PumpUntil(task); }
-                if (completion == "failure")
-                    Expect(vm.RerunError != null && Field<StackPanel>(view, "_outputContainer").Children.OfType<TextBlock>()
-                        .Any(text => text.Text.Replace("\u200B", "") == vm.RerunError), "reload retains failed rerun output");
-                else Expect(vm.RerunOutput?.OriginalIndex == first.Index && Field<StackPanel>(view, "_outputContainer").Children.Count > 0,
-                    "reload retains successful rerun output attributed to original row");
+                // Since first was evicted and selection moved to next, first's rerun must not overwrite next's output/error.
+                Expect(vm.RerunOutput == null && vm.RerunError == null,
+                    "hidden eviction rerun completion for evicted row must not clobber newly selected row / " + completion);
                 runtime.Next = new TaskCompletionSource<HistoryRerunOutput>();
                 task = vm.RerunCommand.ExecuteAsync();
                 Expect(runtime.Requests == 2 && runtime.LastRequest.ToolName == next.ToolName && runtime.LastRequest.ParamsJson == next.ParamsJson,
@@ -467,7 +473,38 @@ internal static class HistoryStateChecks
             }
             finally { window.CloseForShutdown(); Pump(); }
             bindings.AssertClean();
-            Console.WriteLine("PASS: hidden History selection, displayed input, rerun output and next request / " + completion);
+            Console.WriteLine("PASS: hidden History selection, displayed input, rerun isolation and next request / " + completion);
+        }
+
+        // Verify hidden tab completion retains RerunOutput / RerunError when the original row stays selected across tab switch.
+        foreach (var outcome in new[] { "success", "failure" })
+        {
+            using var bindings = new WpfBindingErrors();
+            var runtime = new Runtime();
+            var entry = new McpCallEntry { Index = 10, ToolName = "create_level", ParamsJson = "{\"name\":\"Stay\"}", Success = true, Timestamp = DateTime.Now };
+            runtime.Entries.Add(entry);
+            var window = new HistoryWindow(runtime, new Dialogs());
+            try
+            {
+                window.Show(); Pump();
+                var shell = (HistoryShellViewModel)window.DataContext;
+                var vm = shell.Activities;
+                var view = Field<ActivityHistoryView>(window, "_activitiesView");
+                vm.SelectedEntry = entry; Pump();
+                var task = vm.RerunCommand.ExecuteAsync();
+                window.ShowIssues(); Pump();
+                if (outcome == "success") { runtime.Complete(); PumpUntil(task); }
+                else { runtime.Next.SetException(new InvalidOperationException("hidden reload failure")); PumpUntil(task); }
+                shell.SelectedTab = HistoryTab.Activities; Pump();
+                if (outcome == "failure")
+                    Expect(vm.RerunError != null && Field<StackPanel>(view, "_outputContainer").Children.OfType<TextBlock>()
+                        .Any(text => text.Text.Replace("\u200B", "") == vm.RerunError), "reload retains failed rerun output when row stays selected");
+                else
+                    Expect(vm.RerunOutput?.OriginalIndex == entry.Index && Field<StackPanel>(view, "_outputContainer").Children.Count > 0,
+                        "reload retains successful rerun output when row stays selected");
+            }
+            finally { window.CloseForShutdown(); Pump(); }
+            bindings.AssertClean();
         }
     }
 

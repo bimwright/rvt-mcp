@@ -15,6 +15,7 @@ namespace RvtMcp.Plugin.Presentation.History
         private readonly IHistoryDialogs _dialogs;
         private readonly Dictionary<string, string> _journalBodies = new Dictionary<string, string>(StringComparer.Ordinal);
         private McpCallEntry _selectedEntry;
+        private McpCallEntry _rerunEntry;
         private string _search = "", _filter = "all", _kind = "all";
         private string _rerunErrorMessage;
         private bool _showServerDescription;
@@ -119,6 +120,7 @@ namespace RvtMcp.Plugin.Presentation.History
             _sessionGeneration++;
             _runtime.ClearSession();
             SelectedEntry = null;
+            _rerunEntry = null;
             RerunOutput = null;
             RerunError = null;
             _rerunErrorMessage = null;
@@ -129,6 +131,7 @@ namespace RvtMcp.Plugin.Presentation.History
         {
             _rerunGeneration = _sessionGeneration;
             var entry = SelectedEntry;
+            _rerunEntry = entry;
             var request = new HistoryRerunRequest { ToolName = entry.ToolName, ParamsJson = entry.ParamsJson,
                 OriginalIndex = entry.Index, OriginalResultJson = entry.ResultJson };
             if (entry.ToolName == "send_code_to_revit")
@@ -143,7 +146,7 @@ namespace RvtMcp.Plugin.Presentation.History
                 if (!_dialogs.ConfirmRerun(redacted)) return;
             }
             var output = await _runtime.Rerun(request);
-            if (_disposed || _rerunGeneration != _sessionGeneration) return;
+            if (_disposed || _rerunGeneration != _sessionGeneration || !ReferenceEquals(SelectedEntry, _rerunEntry)) return;
             RerunOutput = output;
             RerunError = null;
             _rerunErrorMessage = null;
@@ -153,7 +156,7 @@ namespace RvtMcp.Plugin.Presentation.History
         }
         private void OnRerunError(Exception error)
         {
-            if (_disposed || _rerunGeneration != _sessionGeneration) return;
+            if (_disposed || _rerunGeneration != _sessionGeneration || !ReferenceEquals(SelectedEntry, _rerunEntry)) return;
             RerunOutput = null;
             _rerunErrorMessage = error?.Message ?? L.T("history.output.unknownError");
             RerunError = L.T("history.rerun.failed", ("message", _rerunErrorMessage));
@@ -180,6 +183,17 @@ namespace RvtMcp.Plugin.Presentation.History
         {
             var entry = SelectedEntry;
             if (entry == null) { SetStatus(""); return; }
+            if (entry.IsBatchChild)
+            {
+                var status = entry.BatchOutcomeUnknown
+                    ? "? " + L.T("history.batch.outcomeUnknown")
+                    : entry.BatchSkipped
+                        ? "– " + L.T("history.batch.skipped")
+                        : entry.Success ? L.T("history.footer.ok") : L.T("history.footer.fail");
+                SetStatus($"{status} · {entry.TimeLabel}",
+                    entry.BatchSkipped || entry.BatchOutcomeUnknown || entry.Success ? UiTone.Neutral : UiTone.Error);
+                return;
+            }
             var rerun = entry.RerunOfIndex.HasValue ? L.T("history.footer.rerunOf", ("index", entry.RerunOfIndex.Value)) : "";
             var session = entry.IsHistorical ? L.T("history.footer.session", ("tag", entry.SessionTag)) : "";
             SetStatus($"{entry.DurationMs}ms · {(entry.Success ? L.T("history.footer.ok") : L.T("history.footer.fail"))} · {entry.TimeLabel}{rerun}{session}",
