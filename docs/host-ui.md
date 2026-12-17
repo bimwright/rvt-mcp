@@ -38,6 +38,6 @@ Full link syntax, limits, retention, and storage details: [agent-reports.md](age
 
 ## History, Issues, and Settings
 
-- **History:** lists calls in the current session with timing, sanitized arguments, and outcomes.
+- **History -> Activities:** lists calls grouped into bursts (5 minutes or one session). A `revit_batch_execute` row expands into its sub-commands. Each call shows WHAT (the tool's description), INPUT (highlighted C# for `send_code`, typed parameters, baked-tool and batch views), RUN (status, duration, estimated tokens, input and output sizes) and OUTPUT (highlighted JSON, a Table view for row arrays, the local spill receipt). **Re-run** runs a call again and shows what changed. Arguments and output are sanitized; History opens spill files only from the local spill folder.
 - **History -> Issues:** displays incidents recorded in the local SQLite failure ledger (`%LOCALAPPDATA%\Bimwright\rvt-mcp\failures\ledger.db`), lets you review warnings/errors, and offers **Reset** (backs up to `failures\backups\` before clearing). See [controlled-failures.md](controlled-failures.md).
-- **Settings:** configures warning policy (`rollback` vs `accept-and-log` with **Apply / Discard**), `send_code` journal retention (`1h` to `14d`), toast preferences, and UI language. See [configuration.md](configuration.md).
+- **Settings:** configures warning policy (`rollback` vs `accept-and-log` with **Apply / Discard**), `send_code` journal retention (`1h` to `14d`), toast preferences (glass opacity 50-100%), and UI language. **Experimental -> Preview changes as images** turns on `revit_preview_changes`; restart the MCP client to apply. See [configuration.md](configuration.md).
