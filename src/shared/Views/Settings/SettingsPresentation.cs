@@ -16,7 +16,7 @@ namespace RvtMcp.Plugin.Views.Settings
         bool ToastEnabled { get; set; }
         /// <summary>Wordmark on the activity card. Applied and saved immediately, not staged.</summary>
         bool ShowBranding { get; set; }
-        /// <summary>Frosted glass background opacity (70-100%, step 2). Previews live while dragging; saved once on commit.</summary>
+        /// <summary>Frosted glass background opacity (50-100%, step 2). Previews live while dragging; saved once on commit.</summary>
         int ToastOpacity { get; set; }
         /// <summary>Toast and Reports glass appearance: "light" (default) or "dark". Applies and saves immediately with live preview.</summary>
         string ToastTheme { get; set; }

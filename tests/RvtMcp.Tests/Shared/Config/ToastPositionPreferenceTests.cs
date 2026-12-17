@@ -89,8 +89,11 @@ namespace RvtMcp.Tests
 
         [Theory]
         [InlineData(null, 80)]
-        [InlineData(0, 70)]
-        [InlineData(50, 70)]
+        [InlineData(0, 50)]
+        [InlineData(30, 50)]
+        [InlineData(49, 50)]
+        [InlineData(50, 50)]
+        [InlineData(51, 52)]
         [InlineData(70, 70)]
         [InlineData(71, 72)]
         [InlineData(88, 88)]

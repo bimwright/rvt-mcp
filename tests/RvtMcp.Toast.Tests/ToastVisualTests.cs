@@ -1309,18 +1309,18 @@ internal static class ToastVisualTests
                 throw new Exception($"80% glass opacity must scale linearly (~204 alpha) and sit strictly below 88% (got 80%={alpha80}, 88%={alpha88}).");
 
             // Dragging updates both opacity and status body in place (same HWND & CardId, zero flicker).
-            opacity = 70;
+            opacity = 50; // the minimum
             manager.ApplyGlassOpacity();
-            if (!activity.UpdateVisibleStatus("Glass opacity", "70%", 4))
+            if (!activity.UpdateVisibleStatus("Glass opacity", "50%", 4))
                 throw new Exception("UpdateVisibleStatus did not update the visible preview card.");
             manager.Render();
             Pump(40);
             var sameWindow = Field<McpToastWindow>(manager, "_window");
-            var alpha70 = MidAlpha(glassBody);
+            var alpha50 = MidAlpha(glassBody);
             if (!ReferenceEquals(window, sameWindow) || sameWindow.CardId != cardId)
                 throw new Exception("Live opacity preview recreated the toast window instead of updating in place.");
-            if (alpha70 >= alpha80 || alpha80 >= alpha88 || root.Opacity != 1 || toolText.Opacity != 1)
-                throw new Exception($"70% < 80% < 88% glass must lower only background alpha ({alpha70} / {alpha80} / {alpha88}) while keeping text crisp.");
+            if (Math.Abs(alpha50 - 128) > 2 || alpha50 >= alpha80 || alpha80 >= alpha88 || root.Opacity != 1 || toolText.Opacity != 1)
+                throw new Exception($"50% (~128 alpha) < 80% < 88% glass must lower only background alpha ({alpha50} / {alpha80} / {alpha88}) while keeping text crisp.");
             if (Math.Abs(window.ActualWidth - width) > 0.1 || Math.Abs(window.ActualHeight - height) > 0.1)
                 throw new Exception("Changing glass opacity resized the toast card.");
 
@@ -1361,7 +1361,7 @@ internal static class ToastVisualTests
                 throw new Exception("Live opacity change on an open activity card must update its glass background in place.");
         }
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
-        Console.WriteLine("PASS: 70-100% glass opacity scales only background alpha, previews live in place without flicker, and preserves activity cards");
+        Console.WriteLine("PASS: 50-100% glass opacity scales only background alpha, previews live in place without flicker, and preserves activity cards");
     }
 
     private static void CheckHostIdentityIntro()

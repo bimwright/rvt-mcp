@@ -506,7 +506,7 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// Builds the frosted glass inner surface at <paramref name="opacityPercent"/> (70-100%, step 2).
+        /// Builds the frosted glass inner surface at <paramref name="opacityPercent"/> (50-100%, step 2).
         /// Uses pure vertical lighting (uniform across X) so the capsule never develops an optical waist pinch,
         /// and scales alpha linearly with the actual percentage (80% means ~80% alpha, 100% means 255).
         /// </summary>
