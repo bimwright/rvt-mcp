@@ -79,6 +79,10 @@
     "calls": [],
     "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
   },
+  "revit_set_schedule_appearance:bad_columnWidths": {
+    "calls": [],
+    "result": "Error: INVALID_ARGUMENT: an argument that takes JSON text is not valid JSON (Unexpected character encountered while parsing value: n. Path '', line 0, position 0.) Pass the JSON object or array shown in the parameter description, not a plain name or number."
+  },
   "revit_set_titleblock_parameters:bad_parameters": {
     "calls": [
       {

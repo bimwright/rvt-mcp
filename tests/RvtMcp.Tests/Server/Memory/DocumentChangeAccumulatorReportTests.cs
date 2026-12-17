@@ -45,5 +45,24 @@ namespace RvtMcp.Tests.Server.Memory
             changes.ObserveAll(Enumerable.Range(1, 10), "added", id => { resolved++; return new DocumentChangeAccumulator.ObservedElement(id, null, null); });
             Assert.Equal(DocumentChangeAccumulator.TrackingLimit + 1, resolved);
         }
+
+        [Fact]
+        public void Net_zero_add_delete_keeps_transaction_when_includeNetZero_is_true()
+        {
+            var changes = new DocumentChangeAccumulator();
+            changes.AddTransaction("Create temporary");
+            changes.Observe(100, "added", "Walls", "u-100");
+            changes.AddTransaction("Delete temporary");
+            changes.Observe(100, "deleted");
+
+            Assert.True(changes.HasObservedActivity);
+            Assert.Null(changes.Snapshot("Model.rvt"));
+
+            var netZero = changes.Snapshot("Model.rvt", includeNetZero: true);
+            Assert.NotNull(netZero);
+            Assert.Equal("net_zero", netZero.Value<string>("status"));
+            Assert.Equal(new[] { "Create temporary", "Delete temporary" }, netZero["transactions"]!.Values<string>());
+            Assert.Empty(changes.HistoryElements());
+        }
     }
 }

@@ -11,8 +11,8 @@
 
 Every tool except `revit_send_code_to_revit` declares explicit MCP permission hints. Transient selection, active-view, and zoom changes count as read-only; tools that can write files are excluded from read-only mode even when their default output is inline (agent reports are allowed because they only write per-user report data).
 
-- Full standard catalog (`--toolsets all`): **263 tools**, including the 3 bake suggestion tools; `--enable-adaptive-bake` adds no tools, it only turns on the opt-in usage recording behind suggestions.
-- Bare default (`query,create,view,meta`): **66 tools** (**38** read-only).
+- Full standard catalog (`--toolsets all`): **265 tools**, including the 3 bake suggestion tools; `--enable-adaptive-bake` adds no tools, it only turns on the opt-in usage recording behind suggestions.
+- Bare default (`query,create,view,meta`): **67 tools** (**38** read-only).
 - Full read-only mode (`--toolsets all --read-only`): **106 read-only tools** listed below.
 
 `revit_send_code_to_revit`, `revit_run_baked_tool`, and `revit_report_task_result` must be called directly; `revit_batch_execute` rejects them. `revit_send_code_to_revit` carries no read-only annotations: keep it out of automatic approvals and confirm each arbitrary-code call.

@@ -202,14 +202,16 @@ namespace RvtMcp.Plugin
                     // before returning. All metadata was captured while it was valid.
                     foreach (var captured in _documents.Values)
                     {
-                        var summary = captured.Changes.Snapshot(captured.Title);
-                        if (summary != null) documents.Add(new JObject
+                        if (!captured.Changes.HasObservedActivity) continue;
+                        var summary = captured.Changes.Snapshot(captured.Title, includeNetZero: true);
+                        if (captured.Identity == null) Incomplete = true;
+                        documents.Add(new JObject
                         {
                             ["model"] = captured.Identity, ["summary"] = summary,
                             ["elements"] = captured.Changes.HistoryElements()
                         });
                     }
-                if (documents.Count == 0) return null;
+                if (documents.Count == 0 && !Incomplete) return null;
                 return new JObject { ["activeModel"] = Identity(activeDocument), ["documents"] = documents,
                     ["complete"] = batchRolledBack || !Incomplete };
             }

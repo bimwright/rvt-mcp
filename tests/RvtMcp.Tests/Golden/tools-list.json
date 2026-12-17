@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 263,
+  "tool_count": 265,
   "tools": [
     {
       "name": "revit_accept_bake_suggestion",
@@ -2112,7 +2112,7 @@
     },
     {
       "name": "revit_create_point_based_element",
-      "description_hash": "sha256:bca6104d60cd8e11cee3962c2e78baf0ee92a3141efb1bb61cf37a614d5dcfc5",
+      "description_hash": "sha256:423e270758f844143c19a3c58f2196184774090fad31fbd6a915e80675045d4a",
       "inputSchema": {
         "properties": {
           "host_id": {
@@ -2122,6 +2122,30 @@
           "level": {
             "description": "",
             "type": "String"
+          },
+          "reference_direction_x": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_direction_y": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_direction_z": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_plane_id": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "reference_plane_name": {
+            "description": "",
+            "type": "String"
+          },
+          "rotation_degrees": {
+            "description": "",
+            "type": "Nullable`1"
           },
           "typeId": {
             "description": "",
@@ -2333,6 +2357,77 @@
           "origin_x_mm",
           "origin_y_mm",
           "origin_z_mm"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "revit_create_reference_plane",
+      "description_hash": "sha256:1dbb7864b27a17821c67c91864f3d4142111334705b6ebc26e0f40fb5e18e8f5",
+      "inputSchema": {
+        "properties": {
+          "bubbleLengthMm": {
+            "description": "",
+            "type": "Double"
+          },
+          "name": {
+            "description": "",
+            "type": "String"
+          },
+          "normalX": {
+            "description": "",
+            "type": "Double"
+          },
+          "normalY": {
+            "description": "",
+            "type": "Double"
+          },
+          "normalZ": {
+            "description": "",
+            "type": "Double"
+          },
+          "originX": {
+            "description": "",
+            "type": "Double"
+          },
+          "originY": {
+            "description": "",
+            "type": "Double"
+          },
+          "originZ": {
+            "description": "",
+            "type": "Double"
+          },
+          "xDirectionX": {
+            "description": "",
+            "type": "Double"
+          },
+          "xDirectionY": {
+            "description": "",
+            "type": "Double"
+          },
+          "xDirectionZ": {
+            "description": "",
+            "type": "Double"
+          }
+        },
+        "required": [
+          "name",
+          "originX",
+          "originY",
+          "originZ",
+          "xDirectionX",
+          "xDirectionY",
+          "xDirectionZ",
+          "normalX",
+          "normalY",
+          "normalZ"
         ],
         "type": "object"
       },
@@ -6495,7 +6590,7 @@
     },
     {
       "name": "revit_place_schedule_on_sheet",
-      "description_hash": "sha256:d4059864b1e5adc8c756ca3c2f506173699d024d30718fd7b3f300b8af4f504d",
+      "description_hash": "sha256:23fbd8759a72b65d491cdd3b16ab54d9128e9a61a3f321085eb07d61ba6e53c1",
       "inputSchema": {
         "properties": {
           "scheduleId": {
@@ -6505,6 +6600,10 @@
           "scheduleName": {
             "description": "",
             "type": "String"
+          },
+          "segmentIndex": {
+            "description": "",
+            "type": "Int32"
           },
           "sheetId": {
             "description": "",
@@ -7928,6 +8027,50 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "revit_set_schedule_appearance",
+      "description_hash": "sha256:fcf1de304c009e2e1e9c0a76070e1f57a3ae49296822f08caf275be87bc1a7df",
+      "inputSchema": {
+        "properties": {
+          "bodyTextSizeMm": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "columnWidths": {
+            "description": "JSON object of schedule field name to width in millimeters, e.g. {\"Mark\":74,\"Volume\":40}. Field names are the schedule's own (localized) column names; an unknown name fails the whole call and lists the available fields.",
+            "type": "String"
+          },
+          "headerTextSizeMm": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "rowHeightMm": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "scheduleId": {
+            "description": "",
+            "type": "Nullable`1"
+          },
+          "scheduleName": {
+            "description": "",
+            "type": "String"
+          },
+          "titleTextSizeMm": {
+            "description": "",
+            "type": "Nullable`1"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
       }
