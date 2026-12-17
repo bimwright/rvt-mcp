@@ -35,6 +35,7 @@ namespace RvtMcp.Plugin
             ["create_material"] = "material_id",
             ["create_view_filter"] = "filter_id",
             ["create_group_from_elements"] = "groupId",
+            ["create_reference_plane"] = "plane_id",
             ["create_view_template_from_view"] = "templateId",
             ["create_foundation_isolated"] = "created_id",
             ["create_foundation_wall"] = "created_id",

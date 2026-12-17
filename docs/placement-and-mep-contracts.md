@@ -4,13 +4,13 @@ These changes address issues #11-#13 and shipped in **v0.6.2**. Update both the 
 
 ## Place a door, window, or furniture instance
 
-`revit_create_point_based_element` accepts `typeId`, `x`, `y`, optional `z` (default 0), `level` (name), and optional `host_id`. Coordinates are model coordinates in millimeters. Resolve IDs from the active document; linked-model IDs are not local hosts.
+`revit_create_point_based_element` accepts `typeId`, `x`, `y`, optional `z` (default 0), `level` (name), optional `host_id`, optional `rotation_degrees` (incremental counterclockwise degrees about vertical Z for level-based families or about the plane normal for `WorkPlaneBased` families), and work-plane selectors `reference_plane_id` / `reference_plane_name` plus `reference_direction_x/y/z`. Coordinates are model coordinates in millimeters. Resolve IDs from the active document; linked-model IDs are not local hosts.
 
 | Family placement type | Behavior |
 |---|---|
-| `OneLevelBased` | Place by point and level. An unnecessary `host_id` is ignored with a warning. |
+| `OneLevelBased` | Place by point and level. An unnecessary `host_id` or reference plane is ignored with a warning. |
 | `OneLevelBasedHosted` | Require `host_id`; hosted doors/windows require a local wall. Use the host + level overload. |
-| `WorkPlaneBased` | Reject: a host element alone does not identify a face/work plane and orientation. |
+| `WorkPlaneBased` | Require `reference_plane_id` or unique `reference_plane_name` (create a named model plane with `revit_create_reference_plane`), with `x/y/z` on that plane (within 1 mm). Optional `reference_direction_x/y/z` sets the local X axis in the plane. |
 | Other types | Reject as unsupported by this tool. |
 
 There is no automatic host search. If a hosted family fails because its host is missing, resolve the intended host from the user's context; ask when that choice is unclear. Family-list tools do not currently expose `FamilyPlacementType`. An explicitly named missing level is an error; omitting the name retains the lowest-level default.
