@@ -159,7 +159,7 @@ Once bound, `auto` or year selectors cannot move the binding to another instance
 
 ### Read-Only Session Procedure
 
-`revit_switch_target` changes session routing and is excluded in `--read-only` mode (105 tools with all toolsets). Call `revit_list_available_targets`, start the gateway with `--read-only --target pid:<n>`, and restart the gateway with a new `--target` whenever the target changes.
+`revit_switch_target` changes session routing and is excluded in `--read-only` mode (106 tools with all toolsets). Call `revit_list_available_targets`, start the gateway with `--read-only --target pid:<n>`, and restart the gateway with a new `--target` whenever the target changes.
 
 ### Target Error Codes
 
