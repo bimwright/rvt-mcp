@@ -77,9 +77,10 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $clientConfig) | Out-Null
 @{mcpServers=@{'rvt-mcp'=@{command=(Join-Path $oldServer 'rvt-mcp.exe');args=@('--read-only','--toolsets','query');env=@{BIMWRIGHT_TARGET='2024'}};other=@{command='other.exe'}}} |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $clientConfig
 $clientHash=(Get-FileHash -LiteralPath $clientConfig).Hash
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 foreach ($year in 2022..2027) {
     $root=Get-AddinsRoot $year
-    Expand-Archive -LiteralPath (Join-Path $OldPackage "plugins/RvtMcp.Plugin.R$($year-2000).zip") -DestinationPath "$root/RvtMcp"
+    [IO.Compression.ZipFile]::ExtractToDirectory([IO.Path]::GetFullPath((Join-Path $OldPackage "plugins/RvtMcp.Plugin.R$($year-2000).zip")), [IO.Path]::GetFullPath("$root/RvtMcp"))
     Move-Item -LiteralPath "$root/RvtMcp/RvtMcp.R$($year-2000).addin" -Destination $root
 }
 $oldServerHash=(Get-FileHash (Join-Path $oldServer 'rvt-mcp.exe')).Hash
@@ -97,7 +98,7 @@ $pluginResults=@()
 foreach ($year in $Years) {
     $root=Get-AddinsRoot $year
     $reference=Join-Path $Sandbox "reference/$year"
-    Expand-Archive -LiteralPath (Join-Path $NewPackage "plugins/RvtMcp.Plugin.R$($year-2000).zip") -DestinationPath $reference
+    [IO.Compression.ZipFile]::ExtractToDirectory([IO.Path]::GetFullPath((Join-Path $NewPackage "plugins/RvtMcp.Plugin.R$($year-2000).zip")), [IO.Path]::GetFullPath($reference))
     $files=@(Get-ChildItem $reference -File -Recurse)
     foreach ($file in $files) {
         $relative=$file.FullName.Substring($reference.Length+1)

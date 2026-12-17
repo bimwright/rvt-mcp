@@ -619,6 +619,14 @@ function Assert-PluginArchive([string]$Zip, [string]$AddinFile, [int]$Year) {
     } finally { $archive.Dispose() }
 }
 
+function Expand-PluginArchive([string]$Zip, [string]$Destination) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    # Use the 2-argument .NET Framework 4.8 / .NET 8+ overload directly instead
+    # of Expand-Archive, which fails under Windows PowerShell 5.1 when a parent
+    # process passes PowerShell 7's Microsoft.PowerShell.Archive on PSModulePath.
+    [IO.Compression.ZipFile]::ExtractToDirectory([IO.Path]::GetFullPath($Zip), [IO.Path]::GetFullPath($Destination))
+}
+
 function Assert-SetupManifest([string]$Root, $Manifest) {
     if (-not $Manifest) { return } # Legacy plugin-only ZIP layout has no manifest.
     if (-not $Manifest.files) { throw 'Setup manifest has no file checksums.' }
@@ -2300,7 +2308,7 @@ try {
             New-Item -ItemType Directory -Path $script:installStage | Out-Null
             foreach ($year in $targetYears) {
                 $zip = Join-Path $pluginSourceDir ("RvtMcp.Plugin.R{0:D2}.zip" -f ($year - 2000))
-                Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $script:installStage "$year")
+                Expand-PluginArchive -Zip $zip -Destination (Join-Path $script:installStage "$year")
             }
             if ($serverSourceDir) {
                 Copy-Item -LiteralPath $serverSourceDir -Destination (Join-Path $script:installStage 'server') -Recurse
