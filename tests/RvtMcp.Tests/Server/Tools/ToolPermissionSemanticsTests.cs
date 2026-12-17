@@ -102,7 +102,8 @@ namespace RvtMcp.Tests
 
         private static MethodInfo[] Tools()
         {
-            var config = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableAdaptiveBake = true };
+            // Every tool in code, including the experimental, off-by-default revit_preview_changes.
+            var config = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableAdaptiveBake = true, EnablePreviewChanges = true };
             return Program.ResolveRegisteredToolMethods(ToolsetFilter.Resolve(config), config).ToArray();
         }
     }

@@ -11,6 +11,7 @@ internal sealed class FakeSettings : ISettingsPresentation
 {
     private int _idle = 20;
     private bool _cache;
+    private bool _preview;
     private bool _persist;
     private int _hours = 4;
     private string _warningPolicy = "rollback";
@@ -38,6 +39,7 @@ internal sealed class FakeSettings : ISettingsPresentation
     public bool ToastDragEnabled { get => ToastPosition.DragEnabled; set => SetToastPosition(ToastPosition.WithDrag(value)); }
     public int SavedIdle = 20;
     public bool SavedCache;
+    public bool SavedPreview;
     public bool SavedPersist;
     public int SavedHours = 4;
     /// <summary>Config key whose Apply write should fail.</summary>
@@ -74,9 +76,10 @@ internal sealed class FakeSettings : ISettingsPresentation
     public RvtMcp.Plugin.ToastPositionOptions ToastPosition { get; private set; } = new RvtMcp.Plugin.ToastPositionOptions();
     public int ToastIdleSeconds { get => _idle; set { _idle = value; Changed(); } }
     public bool CacheSendCodeBodies { get => _cache; set { _cache = value; Changed(); } }
+    public bool EnablePreviewChanges { get => _preview; set { _preview = value; Changed(); } }
     public bool PersistSendCodeBodies { get => _persist; set { _persist = value; Changed(); } }
     public int PersistSendCodeBodiesHours { get => _hours; set { _hours = value; Changed(); } }
-    public bool IsDirty => _idle != SavedIdle || _cache != SavedCache || _persist != SavedPersist || _hours != SavedHours || _warningPolicy != SavedWarningPolicy;
+    public bool IsDirty => _idle != SavedIdle || _cache != SavedCache || _preview != SavedPreview || _persist != SavedPersist || _hours != SavedHours || _warningPolicy != SavedWarningPolicy;
     public string ImmediateWarning { get; private set; }
     public string ImmediateWarningKey { get; private set; }
     public string RevitYear { get; set; } = "2024";
@@ -170,6 +173,7 @@ internal sealed class FakeSettings : ISettingsPresentation
         }
         if (_idle != SavedIdle) Commit("toastIdleSeconds", () => SavedIdle = _idle);
         if (_cache != SavedCache) Commit("cacheSendCodeBodies", () => SavedCache = _cache);
+        if (_preview != SavedPreview) Commit("enablePreviewChanges", () => SavedPreview = _preview);
         if (_persist != SavedPersist) Commit("persistSendCodeBodies", () => SavedPersist = _persist);
         if (_hours != SavedHours) Commit("persistSendCodeBodiesHours", () => SavedHours = _hours);
         if (_warningPolicy != SavedWarningPolicy) Commit("warningPolicy", () => SavedWarningPolicy = _warningPolicy);
@@ -185,6 +189,7 @@ internal sealed class FakeSettings : ISettingsPresentation
         Feedback = null;
         _idle = SavedIdle;
         _cache = SavedCache;
+        _preview = SavedPreview;
         _persist = SavedPersist;
         _hours = SavedHours;
         _warningPolicy = SavedWarningPolicy;

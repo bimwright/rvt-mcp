@@ -29,7 +29,8 @@ namespace RvtMcp.Plugin
         public const string EnvEnableToolbaker           = "BIMWRIGHT_ENABLE_TOOLBAKER";
         public const string EnvEnableAdaptiveBake        = "BIMWRIGHT_ENABLE_ADAPTIVE_BAKE";
         public const string EnvCacheSendCodeBodies       = "BIMWRIGHT_CACHE_SEND_CODE_BODIES";
-        public const string EnvEnableToast               = "BIMWRIGHT_ENABLE_TOAST";
+        public const string EnvEnablePreviewChanges      = "BIMWRIGHT_ENABLE_PREVIEW_CHANGES";
+        public const string EnvEnableToast            = "BIMWRIGHT_ENABLE_TOAST";
         public const string EnvAutoStartTransport        = "BIMWRIGHT_AUTO_START_TRANSPORT";
         public const string EnvPersistSendCodeBodies     = "BIMWRIGHT_PERSIST_SEND_CODE_BODIES";
         public const string EnvPersistSendCodeBodiesTtl  = "BIMWRIGHT_PERSIST_SEND_CODE_BODIES_TTL";
@@ -53,6 +54,8 @@ namespace RvtMcp.Plugin
         public const bool DefaultEnableToolbaker           = true;
         public const bool DefaultEnableAdaptiveBake        = false;
         public const bool DefaultCacheSendCodeBodies       = false;
+        /// <summary>revit_preview_changes is experimental: registered only when the user turns it on.</summary>
+        public const bool DefaultEnablePreviewChanges      = false;
         public const bool DefaultEnableToast               = true;
         public const bool DefaultAutoStartTransport        = true;
         public const bool DefaultShowBranding              = false;
@@ -191,6 +194,9 @@ namespace RvtMcp.Plugin
 
         [JsonProperty("cacheSendCodeBodies")]
         public bool? CacheSendCodeBodies { get; set; }
+
+        [JsonProperty("enablePreviewChanges")]
+        public bool? EnablePreviewChanges { get; set; }
 
         [JsonProperty("enableToast")]
         public bool? EnableToast { get; set; }
@@ -414,6 +420,7 @@ namespace RvtMcp.Plugin
         public bool EnableToolbakerOrDefault       => EnableToolbaker    ?? DefaultEnableToolbaker;
         public bool EnableAdaptiveBakeOrDefault    => EnableAdaptiveBake ?? DefaultEnableAdaptiveBake;
         public bool CacheSendCodeBodiesOrDefault  => CacheSendCodeBodies ?? DefaultCacheSendCodeBodies;
+        public bool EnablePreviewChangesOrDefault => EnablePreviewChanges ?? DefaultEnablePreviewChanges;
         public bool EnableToastOrDefault          => EnableToast       ?? DefaultEnableToast;
         public bool AutoStartTransportOrDefault   => AutoStartTransport ?? DefaultAutoStartTransport;
         public bool ShowBrandingOrDefault         => ShowBranding      ?? DefaultShowBranding;
@@ -569,6 +576,7 @@ namespace RvtMcp.Plugin
             config.EnableAdaptiveBake = false;
             config.AllowLanBind = false;
             config.CacheSendCodeBodies = false;
+            config.EnablePreviewChanges = false;
             config.PersistSendCodeBodies = false;
             config.PersistSendCodeBodiesUntil = null;
         }
@@ -580,6 +588,7 @@ namespace RvtMcp.Plugin
             "enableToolbaker",
             "enableAdaptiveBake",
             "allowLanBind",
+            "enablePreviewChanges",
         };
 
         private static bool TryParseAndDeserializeStrictConfig(
@@ -756,6 +765,9 @@ namespace RvtMcp.Plugin
             var cacheBodies = ParseBool(lookup(EnvCacheSendCodeBodies));
             if (cacheBodies.HasValue) config.CacheSendCodeBodies = cacheBodies;
 
+            var previewChanges = ParseBool(lookup(EnvEnablePreviewChanges));
+            if (previewChanges.HasValue) config.EnablePreviewChanges = previewChanges;
+
             var enableToast = ParseBool(lookup(EnvEnableToast));
             if (enableToast.HasValue) config.EnableToast = enableToast;
 
@@ -882,6 +894,12 @@ namespace RvtMcp.Plugin
                         break;
                     case "--no-cache-send-code-bodies":
                         config.CacheSendCodeBodies = false;
+                        break;
+                    case "--enable-preview-changes":
+                        config.EnablePreviewChanges = true;
+                        break;
+                    case "--disable-preview-changes":
+                        config.EnablePreviewChanges = false;
                         break;
                     case "--persist-send-code-bodies":
                         {
@@ -1023,6 +1041,7 @@ namespace RvtMcp.Plugin
             public int? PersistSendCodeBodiesHours { get; set; }
             public bool? PersistSendCodeBodies { get; set; }
             public bool? CacheSendCodeBodies { get; set; }
+            public bool? EnablePreviewChanges { get; set; }
             public string WarningPolicy { get; set; }
             public int? FailureElementIndexLimit { get; set; }
         }
@@ -1393,7 +1412,8 @@ namespace RvtMcp.Plugin
 
             if (patch.PersistSendCodeBodiesHours.HasValue
                 || patch.PersistSendCodeBodies.HasValue
-                || patch.CacheSendCodeBodies.HasValue)
+                || patch.CacheSendCodeBodies.HasValue
+                || patch.EnablePreviewChanges.HasValue)
             {
                 string error;
                 var ok = TryUpdateConfig(configFilePath, root =>
@@ -1405,6 +1425,9 @@ namespace RvtMcp.Plugin
 
                     if (patch.CacheSendCodeBodies.HasValue)
                         root["cacheSendCodeBodies"] = patch.CacheSendCodeBodies.Value;
+
+                    if (patch.EnablePreviewChanges.HasValue)
+                        root["enablePreviewChanges"] = patch.EnablePreviewChanges.Value;
 
                     var now = DateTimeOffset.UtcNow;
                     var currentHours = NormalizePersistSendCodeBodiesHours(root.Value<int?>("persistSendCodeBodiesHours"));
@@ -1460,6 +1483,11 @@ namespace RvtMcp.Plugin
                     result.Applied.Add("cacheSendCodeBodies");
                 else if (patch.CacheSendCodeBodies.HasValue && !ok)
                     result.Failed.Add(new ApplyFailure("cacheSendCodeBodies", error));
+
+                if (patch.EnablePreviewChanges.HasValue && ok)
+                    result.Applied.Add("enablePreviewChanges");
+                else if (patch.EnablePreviewChanges.HasValue && !ok)
+                    result.Failed.Add(new ApplyFailure("enablePreviewChanges", error));
             }
 
             if (patch.WarningPolicy != null)

@@ -131,7 +131,8 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
 
     private static Tool[] AllProtocolTools()
     {
-        var config = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableAdaptiveBake = true };
+        // Every tool in code, including the experimental, off-by-default revit_preview_changes.
+        var config = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableAdaptiveBake = true, EnablePreviewChanges = true };
         return Program.CreateRegisteredTools(ToolsetFilter.Resolve(config), config)
             .Select(t => t.ProtocolTool).ToArray();
     }

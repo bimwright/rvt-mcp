@@ -65,8 +65,18 @@ namespace RvtMcp.Server
                 .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
                 .Where(method => method.GetCustomAttribute<McpServerToolAttribute>() != null)
                 .Where(method => config?.ReadOnlyOrDefault != true
-                    || method.GetCustomAttribute<McpServerToolAttribute>().ReadOnly);
+                    || method.GetCustomAttribute<McpServerToolAttribute>().ReadOnly)
+                .Where(method => IncludeExperimentalTool(method.GetCustomAttribute<McpServerToolAttribute>().Name, config));
         }
+
+        internal const string PreviewChangesToolName = "revit_preview_changes";
+
+        /// <summary>
+        /// Experimental tools stay unlisted unless their switch is on, whatever the toolsets say
+        /// (revit_preview_changes: --enable-preview-changes, BIMWRIGHT_ENABLE_PREVIEW_CHANGES, "enablePreviewChanges").
+        /// </summary>
+        internal static bool IncludeExperimentalTool(string toolName, RvtMcpConfig config)
+            => toolName != PreviewChangesToolName || config?.EnablePreviewChangesOrDefault == true;
 
         internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, HashSet<string> enabled, RvtMcpConfig config)
             => mcp.WithTools(CreateRegisteredTools(enabled, config));
