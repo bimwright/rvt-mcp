@@ -1365,7 +1365,7 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// Updates only the frosted glass background alpha (70-100%, step 2) in place so
+        /// Updates only the frosted glass background alpha (50-100%, step 2) in place so
         /// text, icons and the optical rim stay crisp with zero flicker or relayout.
         /// </summary>
         public void SetGlassOpacity(int opacityPercent)

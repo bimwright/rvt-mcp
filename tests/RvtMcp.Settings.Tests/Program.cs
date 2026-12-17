@@ -246,9 +246,9 @@ internal static class Program
             settings.SetImmediateWarning("toastTheme", "toastTheme: could not be saved");
             Expect(errors["toastTheme"].Visibility == Visibility.Visible, "theme save warning renders under the appearance row");
 
-            Expect(opacitySlider.Minimum == 70 && opacitySlider.Maximum == 100 && opacitySlider.TickFrequency == 2
+            Expect(opacitySlider.Minimum == 50 && opacitySlider.Maximum == 100 && opacitySlider.TickFrequency == 2
                 && opacitySlider.IsSnapToTickEnabled && opacityValue.Text == "80%",
-                "opacity slider spans 70-100% in 2% steps and formats its percentage readout");
+                "opacity slider spans 50-100% in 2% steps and formats its percentage readout");
             opacitySlider.Value = 76;
             Pump();
             Expect(settings.ToastOpacity == 76 && opacityValue.Text == "76%" && settings.OpacityPreviews == 1 && settings.OpacityCommits == 0,
