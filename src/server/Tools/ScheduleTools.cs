@@ -78,5 +78,16 @@ namespace RvtMcp.Server
                 var parsedSettings = string.IsNullOrWhiteSpace(settings) ? null : JObject.Parse(settings);
                 return new { scheduleId, scheduleName, filters = parsedFilters, sortGroup = parsedSortGroup, settings = parsedSettings };
             });
+
+        [McpServerTool(Name = "revit_set_schedule_appearance", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Replace a schedule's printed appearance; restore it with Revit Undo. Sets body rowHeightMm (Revit 2024+), bodyTextSizeMm, headerTextSizeMm and titleTextSizeMm (reusing a matching TextNoteType or duplicating the default type), and columnWidths as a JSON object keyed by the schedule's actual field names in mm, e.g. {\"Mark\":74}. Every value is read back before commit. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> SetScheduleAppearance(
+            long? scheduleId = null, string scheduleName = "",
+            double? rowHeightMm = null, double? bodyTextSizeMm = null, double? headerTextSizeMm = null, double? titleTextSizeMm = null,
+            [System.ComponentModel.Description("JSON object of schedule field name to width in millimeters, e.g. {\"Mark\":74,\"Volume\":40}. Field names are the schedule's own (localized) column names; an unknown name fails the whole call and lists the available fields.")] string columnWidths = null)
+            => await ToolGateway.CallWithParamsAsync("set_schedule_appearance", () =>
+            {
+                var parsedColumnWidths = string.IsNullOrWhiteSpace(columnWidths) ? null : JObject.Parse(columnWidths);
+                return new { scheduleId, scheduleName, rowHeightMm, bodyTextSizeMm, headerTextSizeMm, titleTextSizeMm, columnWidths = parsedColumnWidths };
+            });
     }
 }

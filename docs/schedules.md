@@ -56,3 +56,18 @@ fields require at least two segments (`prefix`/`separator`/`suffix` only;
 array identifies `header`, `blank`, `text` and `data` rows; use this array when
 counting data rows. `text` covers other native text-only rows, including group
 labels, without claiming that every body row is an element.
+
+## On-sheet appearance and segmented placement
+
+- `revit_set_schedule_appearance` sets body `rowHeightMm` (Revit 2024+; earlier
+  versions refuse before opening a transaction), `bodyTextSizeMm`,
+  `headerTextSizeMm`, `titleTextSizeMm` (reusing an existing `TextNoteType`
+  matching size and default font/bold/italic style within 0.01 mm, or
+  duplicating the default text type), and `columnWidths` (JSON object mapping
+  localized schedule field names to mm). Every change is validated before edit
+  and read back before commit.
+- `revit_place_schedule_on_sheet` accepts `segmentIndex` (default `0`, Revit
+  2022.1+ for non-zero segments) and returns `segmentIndex` and `segmentCount`.
+  Re-placing a segment already on the target sheet returns the existing
+  `schedule_instance_id` and its actual coordinates (`already_present: true`)
+  without opening a transaction or creating a duplicate.

@@ -41,6 +41,7 @@ namespace RvtMcp.Plugin
             Register(new Handlers.CreateSurfaceBasedElementHandler());
             Register(new Handlers.CreateLevelHandler());
             Register(new Handlers.CreateGridHandler());
+            Register(new Handlers.CreateReferencePlaneHandler());
             Register(new Handlers.CreateRoomHandler());
             Register(new Handlers.CreateGroupFromElementsHandler());
             Register(new Handlers.CreateMeshShapesHandler());
@@ -94,6 +95,7 @@ namespace RvtMcp.Plugin
             Register(new Handlers.AddScheduleFieldHandler());
             Register(new Handlers.UpdateScheduleFieldHandler());
             Register(new Handlers.ApplyScheduleFilterSortHandler());
+            Register(new Handlers.SetScheduleAppearanceHandler());
             // Phase 13: Families
             Register(new Handlers.ListLoadedFamiliesHandler());
             Register(new Handlers.LoadFamilyFromPathHandler());

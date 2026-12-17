@@ -64,6 +64,7 @@ namespace RvtMcp.Tests
             yield return Bad("revit_apply_schedule_filter_sort", "filters", "not json");
             yield return Bad("revit_apply_schedule_filter_sort", "sortGroup", "not json");
             yield return Bad("revit_apply_schedule_filter_sort", "settings", "not json");
+            yield return Bad("revit_set_schedule_appearance", "columnWidths", "not json");
             yield return Bad("revit_set_titleblock_parameters", "parameters", null);
             yield return Bad("revit_renumber_sheets", "items", 42);
             yield return Bad("revit_set_view_crop", "bounds_json", "not json");
