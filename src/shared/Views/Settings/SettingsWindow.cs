@@ -50,6 +50,7 @@ namespace RvtMcp.Plugin.Views.Settings
         private ComboBox _warningPolicy;
         private TextBlock _warningPolicyCaption;
         private CheckBox _cacheSendCodeBodies;
+        private CheckBox _enablePreviewChanges;
         private CheckBox _persistSendCodeBodies;
         private ComboBox _journalHours;
         private CheckBox _toastEnabled;
@@ -142,6 +143,7 @@ namespace RvtMcp.Plugin.Views.Settings
             Bind(_toastSnoozed, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, nameof(ISettingsPresentation.ToastSnoozed), BindingMode.TwoWay);
             Bind(_showBranding, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, nameof(ISettingsPresentation.ShowBranding), BindingMode.TwoWay);
             Bind(_cacheSendCodeBodies, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, nameof(ISettingsPresentation.CacheSendCodeBodies), BindingMode.TwoWay);
+            Bind(_enablePreviewChanges, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, nameof(ISettingsPresentation.EnablePreviewChanges), BindingMode.TwoWay);
             Bind(_persistSendCodeBodies, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, nameof(ISettingsPresentation.PersistSendCodeBodies), BindingMode.TwoWay);
             Bind(_toastDrag, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, nameof(ISettingsPresentation.ToastDragEnabled), BindingMode.TwoWay);
             _language.SelectedValuePath = "Tag";
@@ -354,6 +356,14 @@ namespace RvtMcp.Plugin.Views.Settings
                 Row(journalLabel,
                     RowCaption("settings.general.keepJournal.help", "Writes submitted C# to a local journal until the duration ends."),
                     journalControls, "persistSendCodeBodies", "persistSendCodeBodiesHours")));
+
+            page.Children.Add(SectionTitle("settings.general.experimental", "Experimental"));
+            var previewLabel = RowLabel("settings.general.previewChanges", "Preview changes as images");
+            _enablePreviewChanges = Switch(previewLabel);
+            page.Children.Add(Card(
+                Row(previewLabel,
+                    RowCaption("settings.general.previewChanges.help", "Lets the agent show before, after and diff images of small moves, then roll them back. Restart the MCP client to apply."),
+                    _enablePreviewChanges, "enablePreviewChanges")));
             return page;
         }
 

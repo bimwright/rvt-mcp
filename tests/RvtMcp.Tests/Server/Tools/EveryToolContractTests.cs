@@ -60,6 +60,7 @@ namespace RvtMcp.Tests
             ["revit_create_surface_based_element:points"] = "[[0,0,0],[1000,0,0],[1000,1000,0]]",
             ["revit_create_mep_fitting:connectors"] = "[{\"elementId\":1,\"connectorIndex\":0},{\"elementId\":2,\"connectorIndex\":0}]",
             ["revit_batch_execute:commands"] = "[{\"command\":\"get_current_view_info\",\"params\":{}}]",
+            ["revit_preview_changes:commands"] = "[{\"command\":\"move_elements\",\"params\":{\"elementIds\":[1]}}]",
             ["revit_create_filled_region:points"] = new object[] { new object[] { 0.0, 0.0 }, new object[] { 1000.0, 0.0 }, new object[] { 1000.0, 1000.0 } },
             ["revit_create_room_separator:points"] = new object[] { new object[] { 0.0, 0.0 }, new object[] { 1000.0, 0.0 } },
             ["revit_create_dimensions:references"] = new object[] { new JObject { ["elementId"] = 1 }, new JObject { ["elementId"] = 2 } },

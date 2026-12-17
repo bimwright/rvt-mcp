@@ -26,6 +26,8 @@ namespace RvtMcp.Plugin.Views.Settings
         ToastPositionOptions ToastPosition { get; }
         int ToastIdleSeconds { get; set; }
         bool CacheSendCodeBodies { get; set; }
+        /// <summary>Experimental revit_preview_changes. Staged; the MCP server reads it when it starts.</summary>
+        bool EnablePreviewChanges { get; set; }
         string WarningPolicy { get; set; }
         bool IsWarningPolicyWriteDisabled { get; }
         bool PersistSendCodeBodies { get; set; }

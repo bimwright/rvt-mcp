@@ -16,6 +16,7 @@ namespace RvtMcp.Tests
             "settings.general.state.listenerStopped", "settings.general.state.connected",
             "settings.general.state.waiting", "settings.general.notApplicable",
             "settings.general.cacheBodies", "settings.general.keepJournal", "settings.general.journalDuration",
+            "settings.general.experimental", "settings.general.previewChanges", "settings.general.previewChanges.help",
             "settings.toast.heading", "settings.toast.enabled", "settings.toast.idle", "settings.toast.help",
             "settings.toast.brand", "settings.toast.brand.help",
             "settings.toast.opacity", "settings.toast.opacity.help",

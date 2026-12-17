@@ -53,7 +53,7 @@
     "ipt-mcp",
     "bim-wiki"
   ],
-  "expectedTotalTools": 263,
+  "expectedTotalTools": 264,
   "expectedStandardAllTools": 263,
   "expectedDefaultTools": 66,
   "expectedReadOnlyAllTools": 106,

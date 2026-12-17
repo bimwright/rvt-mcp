@@ -34,6 +34,10 @@ namespace RvtMcp.Tests
             Path.GetDirectoryName(typeof(ToolsListSnapshotTests).Assembly.Location)!,
             "..", "..", "..", "Golden", "tools-list-structural.json");
 
+        private static readonly string PreviewChangesGoldenPath = Path.Combine(
+            Path.GetDirectoryName(typeof(ToolsListSnapshotTests).Assembly.Location)!,
+            "..", "..", "..", "Golden", "tools-list-preview-changes.json");
+
         [Fact]
         public void Tools_list_matches_golden_snapshot()
         {
@@ -63,6 +67,16 @@ namespace RvtMcp.Tests
             });
 
             SnapshotSerializer.VerifyGolden(StructuralGoldenPath, captured, "ToolsListSnapshot");
+        }
+
+        // The experimental revit_preview_changes is listed only when the user turns it on.
+        [Fact]
+        public void All_toolsets_with_preview_changes_on_match_golden_snapshot()
+        {
+            var config = AllToolsetsConfig(enableAdaptiveBake: false);
+            config.EnablePreviewChanges = true;
+
+            SnapshotSerializer.VerifyGolden(PreviewChangesGoldenPath, CaptureToolsList(config), "ToolsListSnapshot");
         }
 
         // Q9 9.4 (owner decision 2026-12-13): the suggestion tools follow the toolbaker toolset, so
@@ -267,7 +281,8 @@ namespace RvtMcp.Tests
             var tools = toolClasses
                 .SelectMany(cls => cls.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance)
                     .Where(m => m.GetCustomAttribute<McpServerToolAttribute>() != null)
-                    .Where(m => !config.ReadOnlyOrDefault || m.GetCustomAttribute<McpServerToolAttribute>()!.ReadOnly))
+                    .Where(m => !config.ReadOnlyOrDefault || m.GetCustomAttribute<McpServerToolAttribute>()!.ReadOnly)
+                    .Where(m => Program.IncludeExperimentalTool(m.GetCustomAttribute<McpServerToolAttribute>()!.Name, config)))
                 .Select(ToToolMetadata)
                 .ToArray();
 

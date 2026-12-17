@@ -55,6 +55,7 @@ namespace RvtMcp.Plugin.Presentation.Settings
         public bool PersistSendCodeBodies { get; set; }
         public int PersistSendCodeBodiesHours { get; set; }
         public bool CacheSendCodeBodies { get; set; }
+        public bool EnablePreviewChanges { get; set; }
         public string WarningPolicy { get; set; }
     }
 
@@ -65,6 +66,7 @@ namespace RvtMcp.Plugin.Presentation.Settings
         public bool? PersistSendCodeBodies { get; set; }
         public int? PersistSendCodeBodiesHours { get; set; }
         public bool? CacheSendCodeBodies { get; set; }
+        public bool? EnablePreviewChanges { get; set; }
         public string WarningPolicy { get; set; }
     }
 }

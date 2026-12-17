@@ -25,6 +25,7 @@ namespace RvtMcp.Plugin.Views.Settings
         private bool _persistSendCodeBodies;
         private int _persistSendCodeBodiesHours;
         private bool _cacheSendCodeBodies;
+        private bool _enablePreviewChanges;
         private string _warningPolicy;
         private string _baselineWarningPolicy;
         private bool _warningPolicyDirty;
@@ -32,10 +33,12 @@ namespace RvtMcp.Plugin.Views.Settings
         private bool _baselinePersistSendCodeBodies;
         private int _baselinePersistSendCodeBodiesHours;
         private bool _baselineCacheSendCodeBodies;
+        private bool _baselineEnablePreviewChanges;
         private bool _toastIdleDirty;
         private bool _persistSendCodeBodiesDirty;
         private bool _persistSendCodeBodiesHoursDirty;
         private bool _cacheSendCodeBodiesDirty;
+        private bool _enablePreviewChangesDirty;
         private string _selectedLanguage;
         private bool _disposed;
         private int _lastLanguageVersion;
@@ -125,6 +128,12 @@ namespace RvtMcp.Plugin.Views.Settings
             get => _cacheSendCodeBodies;
             set => SetStaged(ref _cacheSendCodeBodies, value, ref _cacheSendCodeBodiesDirty, nameof(CacheSendCodeBodies));
         }
+
+        public bool EnablePreviewChanges
+        {
+            get => _enablePreviewChanges;
+            set => SetStaged(ref _enablePreviewChanges, value, ref _enablePreviewChangesDirty, nameof(EnablePreviewChanges));
+        }
         public bool IsWarningPolicyWriteDisabled => _runtime.IsWarningPolicyWriteDisabled;
         public string WarningPolicy
         {
@@ -163,8 +172,9 @@ namespace RvtMcp.Plugin.Views.Settings
             _persistSendCodeBodies = _baselinePersistSendCodeBodies = values.PersistSendCodeBodies;
             _persistSendCodeBodiesHours = _baselinePersistSendCodeBodiesHours = values.PersistSendCodeBodiesHours;
             _cacheSendCodeBodies = _baselineCacheSendCodeBodies = values.CacheSendCodeBodies;
+            _enablePreviewChanges = _baselineEnablePreviewChanges = values.EnablePreviewChanges;
             _warningPolicy = _baselineWarningPolicy = values.WarningPolicy;
-            _toastIdleDirty = _persistSendCodeBodiesDirty = _persistSendCodeBodiesHoursDirty = _cacheSendCodeBodiesDirty = _warningPolicyDirty = false;
+            _toastIdleDirty = _persistSendCodeBodiesDirty = _persistSendCodeBodiesHoursDirty = _cacheSendCodeBodiesDirty = _enablePreviewChangesDirty = _warningPolicyDirty = false;
             _lastLanguageVersion = _runtime.LanguageVersion;
             _selectedLanguage = values.SelectedLanguage;
             IsDirty = false;
@@ -181,6 +191,7 @@ namespace RvtMcp.Plugin.Views.Settings
                 PersistSendCodeBodiesHours = _persistSendCodeBodiesHoursDirty ? (int?)PersistSendCodeBodiesHours : null,
                 PersistSendCodeBodies = _persistSendCodeBodiesDirty ? (bool?)PersistSendCodeBodies : null,
                 CacheSendCodeBodies = _cacheSendCodeBodiesDirty ? (bool?)CacheSendCodeBodies : null,
+                EnablePreviewChanges = _enablePreviewChangesDirty ? (bool?)EnablePreviewChanges : null,
                 WarningPolicy = _warningPolicyDirty ? WarningPolicy : null,
             });
             if (result.JournalWasExpired)
@@ -210,13 +221,18 @@ namespace RvtMcp.Plugin.Views.Settings
                 _baselineCacheSendCodeBodies = CacheSendCodeBodies;
                 _cacheSendCodeBodiesDirty = false;
             }
+            if (result.Applied.Contains("enablePreviewChanges"))
+            {
+                _baselineEnablePreviewChanges = EnablePreviewChanges;
+                _enablePreviewChangesDirty = false;
+            }
             if (result.Applied.Contains("warningPolicy") || warningPolicyBlocked)
             {
                 _warningPolicy = _baselineWarningPolicy = _runtime.EffectiveWarningPolicy;
                 _warningPolicyDirty = false;
                 OnPropertyChanged(nameof(WarningPolicy));
             }
-            IsDirty = _toastIdleDirty || _persistSendCodeBodiesHoursDirty || _persistSendCodeBodiesDirty || _cacheSendCodeBodiesDirty || _warningPolicyDirty;
+            IsDirty = _toastIdleDirty || _persistSendCodeBodiesHoursDirty || _persistSendCodeBodiesDirty || _cacheSendCodeBodiesDirty || _enablePreviewChangesDirty || _warningPolicyDirty;
             OnPropertyChanged(nameof(IsDirty));
             LastApplyReport = result;
             Feedback = result.Succeeded ? SettingsText.Text("settings.footer.applied", "Applied") : null;
@@ -424,8 +440,9 @@ namespace RvtMcp.Plugin.Views.Settings
             else if (name == nameof(PersistSendCodeBodies)) dirty = !Equals(value, _baselinePersistSendCodeBodies);
             else if (name == nameof(PersistSendCodeBodiesHours)) dirty = !Equals(value, _baselinePersistSendCodeBodiesHours);
             else if (name == nameof(CacheSendCodeBodies)) dirty = !Equals(value, _baselineCacheSendCodeBodies);
+            else if (name == nameof(EnablePreviewChanges)) dirty = !Equals(value, _baselineEnablePreviewChanges);
             else if (name == nameof(WarningPolicy)) dirty = !Equals(value, _baselineWarningPolicy);
-            IsDirty = _toastIdleDirty || _persistSendCodeBodiesDirty || _persistSendCodeBodiesHoursDirty || _cacheSendCodeBodiesDirty || _warningPolicyDirty;
+            IsDirty = _toastIdleDirty || _persistSendCodeBodiesDirty || _persistSendCodeBodiesHoursDirty || _cacheSendCodeBodiesDirty || _enablePreviewChangesDirty || _warningPolicyDirty;
             if (IsDirty) Feedback = null;
             OnPropertyChanged(name);
             OnPropertyChanged(nameof(IsDirty));

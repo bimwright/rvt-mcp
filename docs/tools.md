@@ -1,6 +1,6 @@
 # Tool Catalog
 
-Complete reference for all **263** built-in MCP tools registered by `rvt-mcp` across **24** toolsets.
+Complete reference for all **263** built-in MCP tools registered by `rvt-mcp` across **24** toolsets, plus the experimental `revit_preview_changes`, which is off by default.
 
 ## Surface Modes
 
@@ -132,6 +132,9 @@ Move, rotate, color, set parameters, change types, assign worksets, and set wall
 | `revit_set_element_parameter_values` | No |  |
 | `revit_set_type_parameter_values` | No |  |
 | `revit_set_wall_top` | No |  |
+| `revit_preview_changes` | No | Experimental, off by default (see below) |
+
+Experimental and not counted in the section total: `revit_preview_changes` shows before, after and diff images of a `move_elements` batch, then rolls it back. It is listed only when you turn it on with `--enable-preview-changes`, `BIMWRIGHT_ENABLE_PREVIEW_CHANGES=1`, `"enablePreviewChanges": true` or Settings -> General -> Experimental, and restart the MCP client. Use it for small moves in one view; it does not preview new elements or design options and is not meant for large workshared models yet.
 
 ## delete (Optional) - 1 tools (0 read-only)
 

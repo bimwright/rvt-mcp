@@ -86,6 +86,7 @@ namespace RvtMcp.Plugin.Infrastructure.UI
                 PersistSendCodeBodies = _snapshot.IsPersistSendCodeBodiesActive(),
                 PersistSendCodeBodiesHours = _snapshot.PersistSendCodeBodiesHoursOrDefault,
                 CacheSendCodeBodies = _snapshot.CacheSendCodeBodiesOrDefault,
+                EnablePreviewChanges = _snapshot.EnablePreviewChangesOrDefault,
                 WarningPolicy = _snapshot.WarningPolicyOrDefault,
             };
         }
@@ -104,6 +105,7 @@ namespace RvtMcp.Plugin.Infrastructure.UI
                 PersistSendCodeBodies = changes.PersistSendCodeBodies,
                 PersistSendCodeBodiesHours = changes.PersistSendCodeBodiesHours,
                 CacheSendCodeBodies = changes.CacheSendCodeBodies,
+                EnablePreviewChanges = changes.EnablePreviewChanges,
                 WarningPolicy = blocked ? null : changes.WarningPolicy,
             });
             var report = new SettingsApplyReport { JournalWasExpired = expired || applied.JournalWasExpired };
@@ -128,6 +130,7 @@ namespace RvtMcp.Plugin.Infrastructure.UI
                 if (applied.Applied.Contains("persistSendCodeBodiesHours")) _app.Config.PersistSendCodeBodiesHours = changes.PersistSendCodeBodiesHours;
                 if (applied.Applied.Contains("persistSendCodeBodies")) _app.Config.PersistSendCodeBodies = changes.PersistSendCodeBodies;
                 if (applied.Applied.Contains("cacheSendCodeBodies")) _app.Config.CacheSendCodeBodies = changes.CacheSendCodeBodies;
+                if (applied.Applied.Contains("enablePreviewChanges")) _app.Config.EnablePreviewChanges = changes.EnablePreviewChanges;
             }
             return report;
         }
@@ -145,6 +148,7 @@ namespace RvtMcp.Plugin.Infrastructure.UI
                 _app.Config.PersistSendCodeBodiesUntil = persisted.PersistSendCodeBodiesUntil;
                 _app.Config.PersistSendCodeBodiesRequiresExplicitEnable = persisted.PersistSendCodeBodiesRequiresExplicitEnable;
                 _app.Config.CacheSendCodeBodies = persisted.CacheSendCodeBodies;
+                _app.Config.EnablePreviewChanges = persisted.EnablePreviewChanges;
                 _app.Config.WarningPolicy = persisted.WarningPolicy?.DeepClone();
             }
             catch { /* The writer already reported failure; refresh must not relabel a successful save. */ }

@@ -110,9 +110,10 @@ namespace RvtMcp.Tests
         [Fact]
         public void All_tools_have_explicit_hints_except_send_code_and_read_only_registration_matches_them()
         {
-            var full = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableAdaptiveBake = true };
+            // Every tool in code, including the experimental, off-by-default revit_preview_changes.
+            var full = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableAdaptiveBake = true, EnablePreviewChanges = true };
             var methods = Program.ResolveRegisteredToolMethods(ToolsetFilter.Resolve(full), full).ToArray();
-            Assert.Equal(263, methods.Length);
+            Assert.Equal(264, methods.Length);
             foreach (var method in methods)
             {
                 var attr = method.GetCustomAttribute<McpServerToolAttribute>();

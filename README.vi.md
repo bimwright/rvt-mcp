@@ -156,6 +156,7 @@ Chỉ hỗ trợ Revit desktop đầy đủ (không hỗ trợ Revit Viewer). G�
 | `lint` | Tùy chọn | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | Tùy chọn | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | Tùy chọn | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
+| `modify` (thử nghiệm) | Tắt | 0 | 1 | `revit_preview_changes`, chỉ hiện khi bật `--enable-preview-changes` hoặc trong Settings, xem [docs/tools.md](docs/tools.md#modify-optional---9-tools-0-read-only) |
 
 Khởi chạy trần bật **66** công cụ (38 chỉ đọc). `install.ps1` cài sẵn `"toolsets": ["all"]` với **263** công cụ (106 chỉ đọc), gồm cả 3 công cụ đề xuất bake; danh sách đề xuất để trống cho đến khi bạn bật `--enable-adaptive-bake`. Danh mục đầy đủ: [docs/tools.md](docs/tools.md) | Prompt và quy trình: [docs/workflows.md](docs/workflows.md).
 
