@@ -72,6 +72,8 @@
     <Compile Include="..\shared\Infrastructure\LegacyDataMigration.cs" Link="Shared\Infrastructure\LegacyDataMigration.cs" />
     <Compile Include="..\shared\Infrastructure\ToolReadPolicy.cs" Link="Shared\Infrastructure\ToolReadPolicy.cs" />
     <Compile Include="..\shared\Handlers\Runtime\BatchExecutor.cs" Link="Shared\Handlers\Runtime\BatchExecutor.cs" />
+    <Compile Include="..\shared\Handlers\Views\CaptureCropRules.cs" Link="Shared\Handlers\Views\CaptureCropRules.cs" />
+    <Compile Include="..\shared\Handlers\Views\PreviewRules.cs" Link="Shared\Handlers\Views\PreviewRules.cs" />
     <Compile Include="..\shared\Reports\Model\ReportLimits.cs" Link="Shared\Reports\Model\ReportLimits.cs" />
     <Compile Include="..\shared\Infrastructure\RuntimeIdentity.cs" Link="Shared\Infrastructure\RuntimeIdentity.cs" />
     <Compile Include="..\shared\Survey\SurveyContract.cs" Link="Shared\Survey\SurveyContract.cs" />

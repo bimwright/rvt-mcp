@@ -3915,6 +3915,28 @@
       "result": "Error: golden probe failure"
     }
   },
+  "revit_preview_changes": {
+    "success": {
+      "calls": [
+        {
+          "command": "preview_changes",
+          "params": "{\"commands\":[{\"command\":\"move_elements\",\"params\":{\"elementIds\":[1]}}],\"view_id\":null,\"pixel_size\":1024,\"frame\":\"changes\"}",
+          "timeout": null
+        }
+      ],
+      "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
+    },
+    "failure": {
+      "calls": [
+        {
+          "command": "preview_changes",
+          "params": "{\"commands\":[{\"command\":\"move_elements\",\"params\":{\"elementIds\":[1]}}],\"view_id\":null,\"pixel_size\":1024,\"frame\":\"changes\"}",
+          "timeout": null
+        }
+      ],
+      "result": "Error: golden probe failure"
+    }
+  },
   "revit_project_point_onto_face": {
     "success": {
       "calls": [

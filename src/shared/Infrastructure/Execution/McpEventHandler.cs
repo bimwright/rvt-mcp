@@ -219,7 +219,8 @@ namespace RvtMcp.Plugin
                                 && result.Data != null && JObject.FromObject(result.Data).Value<bool>("rolledBack")
                                 // capture_view_image: the marks it hid for the export were shown again (group rolled back),
                                 // including when ExportImage failed after the group rolled back.
-                                || request.CommandName == "capture_view_image"
+                                // preview_changes: the previewed commands were rolled back, also when the preview itself failed.
+                                || (request.CommandName == "capture_view_image" || request.CommandName == "preview_changes")
                                 && (failureScope.BatchRolledBack
                                     || (result.Data != null && JObject.FromObject(result.Data).Value<bool?>("group_rolled_back") == true));
                         }

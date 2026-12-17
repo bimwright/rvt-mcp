@@ -131,6 +131,7 @@
   "revit_get_current_target": "Report which Revit instance this MCP server will route the NEXT command to.",
   "revit_switch_target": "Switch active Revit connection to a specific version when multiple Revits are running.",
   "revit_batch_execute": "Run multiple MCP commands atomically inside one Revit TransactionGroup (single undo on success).",
+  "revit_preview_changes": "Show before, after and diff images of what commands would do, then roll them back. Supports move_elements.",
   "revit_set_project_info": "Set typed fields on doc.ProjectInformation. Params: name, number, client_name, address, status, issue_date (all optional, at least one required). Returns chang…",
   "revit_purge_unused": "Conservative purge of unused loadable family symbols. MVP supports targets=['families'] only. Skips in-place families and symbols with any placed instance. dry…",
   "revit_analyze_usage_patterns": "Analyze MCP tool usage. Returns session stats (call counts, success rates, top tools, flags)",
