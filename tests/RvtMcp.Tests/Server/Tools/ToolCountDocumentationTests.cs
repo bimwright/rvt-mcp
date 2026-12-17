@@ -15,6 +15,8 @@ namespace RvtMcp.Tests
             var goldenRoot = Path.Combine(root, "tests", "RvtMcp.Tests", "Golden");
             var standard = ReadToolCount(Path.Combine(goldenRoot, "tools-list.json"));
             var adaptive = ReadToolCount(Path.Combine(goldenRoot, "tools-list-adaptive-bake.json"));
+            // docs/tools.md lists every tool in code, including the experimental, off-by-default revit_preview_changes.
+            var everyTool = ReadToolCount(Path.Combine(goldenRoot, "tools-list-preview-changes.json"));
 
             foreach (var readmeName in new[] { "README.md", "README.vi.md", "README.zh-CN.md", "README.ja.md" })
             {
@@ -29,7 +31,7 @@ namespace RvtMcp.Tests
             Assert.Contains("| `--toolsets all` | **" + standard + "**", toolsDoc);
             Assert.Contains("| `all` + adaptive bake | **" + adaptive + "**", toolsDoc);
             var documentedToolRows = Regex.Matches(toolsDoc, @"^\| `revit_[a-z0-9_]+` \| (Yes|No) \|", RegexOptions.Multiline).Count;
-            Assert.Equal(adaptive, documentedToolRows);
+            Assert.Equal(everyTool, documentedToolRows);
 
             var changelog = File.ReadAllText(Path.Combine(root, "CHANGELOG.md"));
             Assert.Contains("`--toolsets all` **" + standard + "**, adaptive bake **" + adaptive + "**", changelog);

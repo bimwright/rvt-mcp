@@ -156,6 +156,7 @@ Full Revit desktop only (Revit Viewer is not supported). Release Setup ZIPs pack
 | `lint` | Optional | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | Optional | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | Optional | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
+| `modify` (experimental) | Off | 0 | 1 | `revit_preview_changes`, listed only with `--enable-preview-changes` or Settings, see [docs/tools.md](docs/tools.md#modify-optional---9-tools-0-read-only) |
 
 Bare startup registers **66** tools (38 read-only). `install.ps1` seeds `"toolsets": ["all"]` for **263** tools (106 read-only), including the 3 bake suggestion tools; suggestions stay empty until you opt in with `--enable-adaptive-bake`. Complete catalog: [docs/tools.md](docs/tools.md) | Prompts and workflows: [docs/workflows.md](docs/workflows.md).
 

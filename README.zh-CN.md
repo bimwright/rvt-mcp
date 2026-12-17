@@ -156,6 +156,7 @@ Autodesk Revit .NET API (2022-2027)
 | `lint` | 可选 | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | 可选 | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | 可选 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
+| `modify`（实验性） | 关闭 | 0 | 1 | `revit_preview_changes`，仅在使用 `--enable-preview-changes` 或在 Settings 中开启后列出，见 [docs/tools.md](docs/tools.md#modify-optional---9-tools-0-read-only) |
 
 裸启动注册 **66** 个工具（38 个只读）。`install.ps1` 预设 `"toolsets": ["all"]` 提供 **263** 个工具（106 个只读），含 3 个烘焙建议工具；启用 `--enable-adaptive-bake` 之前建议列表为空。完整目录：[docs/tools.md](docs/tools.md) | 提示词与流程：[docs/workflows.md](docs/workflows.md)。
 

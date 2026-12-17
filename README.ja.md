@@ -156,6 +156,7 @@ Autodesk Revit .NET API (2022-2027)
 | `lint` | 任意 | 4 | 4 | `revit_analyze_view_naming_patterns`, `revit_detect_firm_profile`, `revit_get_model_warnings_summary` |
 | `structural` | 任意 | 3 | 12 | `revit_create_structural_column`, `revit_create_structural_beam`, `revit_create_rebar_set` |
 | `toolbaker` | 任意 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
+| `modify`（実験的） | オフ | 0 | 1 | `revit_preview_changes`。`--enable-preview-changes` または Settings で有効にした場合のみ表示。[docs/tools.md](docs/tools.md#modify-optional---9-tools-0-read-only) 参照 |
 
 素の起動では **66** ツール（読取専用 38）を登録します。`install.ps1` は `"toolsets": ["all"]` を設定し **263** ツール（読取専用 106）になり、3 つの bake 提案ツールを含みます。提案は `--enable-adaptive-bake` を指定するまで空です。全一覧：[docs/tools.md](docs/tools.md) | プロンプトと手順：[docs/workflows.md](docs/workflows.md)。
 

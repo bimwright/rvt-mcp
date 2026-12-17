@@ -4,7 +4,7 @@
 
 | Version | Date | Available as |
 |---|---|---|
-| v2.6.0 | 2026-12-15 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.6.0): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
+| v2.6.0 | 2026-12-17 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.6.0): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.3 | 2026-12-06 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.3): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.2 | 2026-11-26 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.2): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.1 | 2026-11-23 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.1): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
@@ -31,7 +31,7 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
-## v2.6.0 - 2026-12-15
+## v2.6.0 - 2026-12-17
 
 MCP 2026-07-28 (SDK 2.4.1, Tasks, Skills), Optical Glass activity toast, `.bwreport` report sharing, the family installer contract (BW-INSTALL-001), controlled failure & element-creation fixes, and always-load tool metadata budget hardening.
 
@@ -92,6 +92,19 @@ MCP 2026-07-28 (SDK 2.4.1, Tasks, Skills), Optical Glass activity toast, `.bwrep
 - Change capture stops reading elements once a call passes the 50,000-element tracking limit, since those changes are discarded anyway. A report with many element links looks up each document once.
 - **Behaviour change:** when nothing was selected, a `revit_switch_target(verify=true)` whose verification fails now selects nothing, as in ipt-mcp and nwd-mcp. Before, the instance that failed verification stayed selected but unconfirmed, and reads went to it. Now `revit_get_current_target` reports no binding and the start-up selector (`auto` or `--target`), so the next call binds as it would have before the switch. The refusal keeps its error code, reports `restored_previous: true`, and its `verifyError` ends with "The selection is unchanged".
 
+### History: Activities tab
+
+- Redesign the History **Activities** tab ([#147](https://github.com/bimwright/rvt-mcp/pull/147)): commands are grouped into bursts (5 minutes or one session), `revit_batch_execute` rows expand into their sub-commands, and each call shows WHAT (the tool's full description), INPUT (highlighted C# for `send_code`, typed parameters, baked-tool and batch views), RUN (status, duration, estimated tokens, input and output sizes) and OUTPUT (highlighted JSON, a Table view for row arrays, the local spill receipt and Re-run differences).
+- History opens only spill files inside the local spill folder (no UNC, relative, out-of-root or reparse paths), and Re-run results are redacted like other stored output.
+- A Re-run that fails after an earlier successful Re-run no longer leaves the old green result on screen, and switching rows while a Re-run is running no longer shows its result on the wrong row ([#148](https://github.com/bimwright/rvt-mcp/pull/148), [#149](https://github.com/bimwright/rvt-mcp/pull/149)).
+
+### Experimental: preview changes as images
+
+- New experimental tool `revit_preview_changes` (thanks to [@yarinsa](https://github.com/yarinsa), [#138](https://github.com/bimwright/rvt-mcp/issues/138), [#139](https://github.com/bimwright/rvt-mcp/pull/139)). It takes the `commands` list of `revit_batch_execute`, runs it, exports one view before and after, rolls everything back and returns before, after and diff images, so a user can approve a change from the chat without screen access. After approval the agent sends the same list to `revit_batch_execute`. Only `move_elements` can be previewed. On a workshared model, elements the user does not own are refused, and any element left borrowed is listed.
+- **Off by default.** The tool is listed only when the user turns it on with `--enable-preview-changes`, `BIMWRIGHT_ENABLE_PREVIEW_CHANGES=1`, `"enablePreviewChanges": true` or the new Settings -> General -> Experimental switch, even with `--toolsets all`; restart the MCP client after changing it. `--read-only` still hides it. Catalog counts above do not include it.
+- Its description tells the agent to use it only for small moves in one view, not for creating elements, comparing design options or large workshared models.
+- `revit_batch_execute` and `revit_capture_view_image` now share their command loop and outside-crop mark detection with the preview; their results are unchanged.
+
 ### Report sharing
 
 - The Reports window can **Share** a report as a `.bwreport` file (sender, optional note, recorded changes optional) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files leave out session tokens, model keys, call IDs and History, and summary, body, sender and note are masked again. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show who shared them, open elements by `unique_id`, and are never read by the agent's report tools. See [docs/agent-reports.md](docs/agent-reports.md#sharing-a-report).
@@ -101,7 +114,7 @@ MCP 2026-07-28 (SDK 2.4.1, Tasks, Skills), Optical Glass activity toast, `.bwrep
 
 - Upgrade `ModelContextProtocol` to `2.4.1` (MCP `2026-07-28` while staying compatible with `2025-11-25` clients) on the `stdio`-only server, adding `ModelContextProtocol.Extensions.Tasks` and `ModelContextProtocol.Extensions.Skills`.
 - Add opt-in MCP Tasks (SEP-2663) backed by the local operation ledger for `revit_clash_detection`, `revit_batch_export_sheets`, `revit_export_ifc`, and `revit_export_nwc`, with fast completion wakeup (`TerminalSignal`), honest post-dispatch cancellation reporting, and completion-based TTL retention.
-- Add bundled MCP Skills (6 workflows led by `skill://revit-change/SKILL.md`), read-only `revit_get_workflow` fallback in `meta`, and user-defined Markdown skills stored under `%LOCALAPPDATA%\Bimwright\rvt-mcp\skills\<name>\SKILL.md` (`revit_save_skill`, `revit_delete_skill`) with reparse-point/junction rejection, control-character name validation, and `CONFIG_CORRUPT` / `--read-only` fail-closed guards.
+- Add bundled MCP Skills (7 workflows, with `revit-rebind-shared-report` above, led by `skill://revit-change/SKILL.md`), read-only `revit_get_workflow` fallback in `meta`, and user-defined Markdown skills stored under `%LOCALAPPDATA%\Bimwright\rvt-mcp\skills\<name>\SKILL.md` (`revit_save_skill`, `revit_delete_skill`) with reparse-point/junction rejection, control-character name validation, and `CONFIG_CORRUPT` / `--read-only` fail-closed guards.
 - Mark every served user skill as user-saved, not bimwright guidance, and add `--disable-user-skills` / `BIMWRIGHT_ENABLE_USER_SKILLS=0` / `"enableUserSkills": false` to stop serving and editing user skills.
 - `revit_save_skill` strips pasted SKILL.md frontmatter only when it is frontmatter: content that opens with a Markdown rule (`---`) is kept whole, and a frontmatter `name` or `required_toolsets` that the call does not carry is refused instead of dropped.
 - Add Layer 1 passive adoption logging (`[McpSession]`, `[Skills]`, `[Workflows]`, `[Tasks]`) in `DiagnosticLog`.

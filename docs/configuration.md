@@ -35,6 +35,7 @@ After changing server flags or `rvtmcp.config.json`, restart the MCP client conn
 | ToolBaker surface | `--enable-toolbaker` / `--disable-toolbaker` | `BIMWRIGHT_ENABLE_TOOLBAKER` | `enableToolbaker` |
 | Adaptive bake (default off; records local usage for bake suggestions; the suggestion tools register with `toolbaker` either way, see [bake.md](bake.md)) | `--enable-adaptive-bake` / `--disable-adaptive-bake` | `BIMWRIGHT_ENABLE_ADAPTIVE_BAKE=1` | `enableAdaptiveBake` |
 | Cache `send_code` bodies (bake clusters) | `--cache-send-code-bodies` / `--no-cache-send-code-bodies` | `BIMWRIGHT_CACHE_SEND_CODE_BODIES=1` | `cacheSendCodeBodies` |
+| Experimental `revit_preview_changes` (default off; listed only when on, even with `--toolsets all`; Settings -> General -> **Preview changes as images**; restart the MCP client to apply) | `--enable-preview-changes` / `--disable-preview-changes` | `BIMWRIGHT_ENABLE_PREVIEW_CHANGES=1` | `enablePreviewChanges` |
 | Persist `send_code` journal | `--persist-send-code-bodies` / `--no-persist-send-code-bodies` | `BIMWRIGHT_PERSIST_SEND_CODE_BODIES=1` | `persistSendCodeBodies` |
 | Journal TTL (1h-14d) | `--persist-send-code-bodies-for 4h` | `BIMWRIGHT_PERSIST_SEND_CODE_BODIES_TTL` | `persistSendCodeBodiesUntil` |
 | Completion toast (default on) | ribbon **Toast** | `BIMWRIGHT_ENABLE_TOAST=0` | `enableToast` |
