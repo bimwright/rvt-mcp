@@ -1235,6 +1235,97 @@ if (`$script:bwNativeType) { throw 'The native lookup unexpectedly loaded' }
             Stop-ServerStubs
         }
     }
+    Test 'IC-PAR-04 Windows PowerShell 5.1 install succeeds when PSModulePath shadows Microsoft.PowerShell.Archive with PowerShell 7' {
+        $ps51 = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
+        Assert ($null -ne $ps51) 'Windows PowerShell 5.1 (powershell.exe) not found'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $caseRoot = Join-Path $testRoot ('ic-par-04-' + [guid]::NewGuid().ToString('N'))
+        $setupDir = Join-Path $caseRoot 'setup'
+        $boxAppData = Join-Path $caseRoot 'profile\appdata'
+        $boxLocalAppData = Join-Path $caseRoot 'profile\localappdata'
+        $boxUserProfile = Join-Path $caseRoot 'profile\userprofile'
+        $resultFile = Join-Path $caseRoot 'result.json'
+        New-Item -ItemType Directory -Path "$setupDir\plugins", "$setupDir\server", $boxAppData, $boxLocalAppData, $boxUserProfile -Force | Out-Null
+
+        $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+        foreach ($name in 'install.ps1', 'install-contract.ps1', 'uninstall.ps1', 'uninstall-all.ps1') {
+            Copy-Item -LiteralPath (Join-Path $repoRoot "scripts/$name") -Destination (Join-Path $setupDir $name) -Force
+        }
+        Copy-Item -LiteralPath (Join-Path $repoRoot 'AGENTS.md') -Destination (Join-Path $setupDir 'AGENTS.md') -Force
+        Copy-Item -LiteralPath $stubExe -Destination (Join-Path $setupDir 'server\rvt-mcp.exe') -Force
+
+        $year = 2025
+        $yy = '25'
+        $zipStage = Join-Path $caseRoot 'zip-stage'
+        New-Item -ItemType Directory -Path $zipStage -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $zipStage "RvtMcp.R$yy.addin"), (New-AddinXml $year "ic-par-04-$year"))
+        [IO.File]::WriteAllText((Join-Path $zipStage 'RvtMcp.Plugin.dll'), 'ic-par-04-plugin')
+        $zipPath = Join-Path $setupDir "plugins\RvtMcp.Plugin.R$yy.zip"
+        [IO.Compression.ZipFile]::CreateFromDirectory($zipStage, $zipPath)
+
+        $prefix = [IO.Path]::GetFullPath($setupDir).TrimEnd('\') + '\'
+        $manifestFiles = @(Get-ChildItem -LiteralPath $setupDir -Recurse -File | Sort-Object FullName | ForEach-Object {
+            [ordered]@{ path = $_.FullName.Substring($prefix.Length).Replace('\', '/'); sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = $_.Length }
+        })
+        $manifestObj = [ordered]@{
+            name                = 'RvtMcp.Setup'
+            version             = '99.0.0'
+            commit              = 'fixture'
+            dirty               = $false
+            platform            = 'win-x64'
+            packedYears         = @($year)
+            supportedYears      = @($year)
+            supportedRevitYears = @($year)
+            server              = [ordered]@{ command = 'server/rvt-mcp.exe'; selfContained = $true; requiresDotnet = $false }
+            plugins             = @([ordered]@{ year = $year; path = "plugins/RvtMcp.Plugin.R$yy.zip"; sha256 = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = (Get-Item -LiteralPath $zipPath).Length })
+            files               = $manifestFiles
+        }
+        [IO.File]::WriteAllText((Join-Path $setupDir 'manifest.json'), ($manifestObj | ConvertTo-Json -Depth 10))
+
+        # Prefer the real PowerShell 7 Modules folder when installed; otherwise
+        # place a synthetic shadow module first on PSModulePath that throws the
+        # same 3-arg ExtractToDirectory error PS 5.1 hits under PS 7's module.
+        $ps7Modules = 'C:\Program Files\PowerShell\7\Modules'
+        if (Test-Path -LiteralPath (Join-Path $ps7Modules 'Microsoft.PowerShell.Archive\Microsoft.PowerShell.Archive.psm1') -PathType Leaf) {
+            $shadowDir = $ps7Modules
+        } else {
+            $shadowDir = Join-Path $caseRoot 'shadow-modules'
+            $modDir = Join-Path $shadowDir 'Microsoft.PowerShell.Archive'
+            New-Item -ItemType Directory -Path $modDir -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $modDir 'Microsoft.PowerShell.Archive.psd1') -Value "@{ ModuleVersion = '9.9.9'; RootModule = 'Microsoft.PowerShell.Archive.psm1'; FunctionsToExport = @('Expand-Archive') }"
+            Set-Content -LiteralPath (Join-Path $modDir 'Microsoft.PowerShell.Archive.psm1') -Value 'function Expand-Archive { throw ''Cannot find an overload for "ExtractToDirectory" and the argument count: "3".'' }'
+        }
+        $winPsModules = Join-Path $env:WINDIR 'system32\WindowsPowerShell\v1.0\Modules'
+        # Spawn powershell.exe via ProcessStartInfo (not pwsh's `&` operator,
+        # which strips PS7's $PSHOME\Modules before launching powershell.exe).
+        # Non-PowerShell parents (Node, Python, Git Bash, AI agents) pass the
+        # inherited PSModulePath verbatim through CreateProcess.
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $ps51
+        $installScript = Join-Path $setupDir 'install.ps1'
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$installScript`" -Years `"$year`" -ResultPath `"$resultFile`""
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.EnvironmentVariables['PSModulePath'] = "$shadowDir;$winPsModules"
+        $psi.EnvironmentVariables['APPDATA'] = $boxAppData
+        $psi.EnvironmentVariables['LOCALAPPDATA'] = $boxLocalAppData
+        $psi.EnvironmentVariables['USERPROFILE'] = $boxUserProfile
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $stdout = $proc.StandardOutput.ReadToEnd()
+        $stderr = $proc.StandardError.ReadToEnd()
+        $proc.WaitForExit()
+        $code = $proc.ExitCode
+        $out = "$stdout`n$stderr"
+        Assert ($code -eq 0) "PS 5.1 install with shadowed PSModulePath failed (exit $code): $out"
+        Assert (Test-Path -LiteralPath $resultFile -PathType Leaf) 'Missing install result JSON'
+        $res = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
+        Assert ($res.outcome -eq 'ok') "Expected outcome ok, got $($res.outcome)"
+        $installedDll = Join-Path $boxAppData "Autodesk\Revit\Addins\$year\RvtMcp\RvtMcp.Plugin.dll"
+        $installedAddin = Join-Path $boxAppData "Autodesk\Revit\Addins\$year\RvtMcp.R$yy.addin"
+        Assert ((Test-Path -LiteralPath $installedDll -PathType Leaf) -and (Get-Content -LiteralPath $installedDll -Raw).Trim() -eq 'ic-par-04-plugin') 'Plugin DLL not extracted'
+        Assert (Test-Path -LiteralPath $installedAddin -PathType Leaf) 'Addin manifest not installed'
+    }
 } finally {
     Stop-ServerStubs
     $env:USERPROFILE = $savedUserProfile
