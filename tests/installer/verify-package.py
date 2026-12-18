@@ -174,8 +174,9 @@ def main():
     if args.live_2027:
         env = None
     report["profileMode"] = "real-profile-live-opt-in" if args.live_2027 else "disposable-package-only"
+    default_count = repo_json("docs/readme-contract.json")["expectedDefaultTools"]
     all_count = repo_json("tests/RvtMcp.Tests/Golden/tools-list.json")["tool_count"]
-    for mode, flags, expected in (("default", ["--toolsets", "query,create,view,meta"], 66),
+    for mode, flags, expected in (("default", ["--toolsets", "query,create,view,meta"], default_count),
                                   ("all", ["--toolsets", "all"], all_count)):
         client = Client(exe, package.parent / f"smoke-{mode}-stderr.log", flags + ["--target", "2027"], env)
         try:
