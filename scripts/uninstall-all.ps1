@@ -21,7 +21,8 @@
        %LOCALAPPDATA%\Bimwright\rvt-mcp\ (and a leftover legacy
        %LOCALAPPDATA%\RvtMcp\, if one still exists). A server copy that an MCP
        client is still running is kept whole and reported; close that client
-       and run again. Everything else there - settings, locales\, ToolBaker
+       and run again. The setup\ folder and the Installed apps entry of the
+       Windows Setup (.exe) go too. Everything else - settings, locales\, ToolBaker
        data (bake.db + sidecars, baked\), firm-profiles\, shared-parameters.txt,
        the .migrated-from-bimwright and .migrated-from-rvtmcp-v2 markers, logs,
        journals, captures and anything unrecognized - is kept. -Purge deletes
@@ -58,6 +59,11 @@
   shared-parameters.txt, migration markers, journals, captures and logs.
   Combine with -KeepLogs to still keep logs.
 
+.PARAMETER KeepWindowsSetup
+  Leave the setup\ folder and the Installed apps entry of the Windows Setup
+  (.exe). Its uninstaller passes this switch because it runs from that folder
+  and removes both itself.
+
 .EXAMPLE
   pwsh scripts/uninstall-all.ps1 -WhatIf
   pwsh scripts/uninstall-all.ps1 -Yes
@@ -68,6 +74,7 @@ param(
     [switch]$Yes,
     [switch]$KeepLogs,
     [switch]$Purge,
+    [switch]$KeepWindowsSetup,
     [string]$ResultPath
 )
 
@@ -93,6 +100,26 @@ function Remove-ServerCopy([string]$Dir) {
     }
     try { Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction Stop; return $true }
     catch { Write-Warning ("Could not fully remove {0}: {1}" -f $Dir, $_.Exception.Message); return $false }
+}
+
+# Duplicated from install.ps1 on purpose, as above.
+# Installed apps entries that the Windows Setup (.exe) registered for this folder.
+# Matched by folder, so an entry of another profile or product is never touched.
+function Get-WindowsSetupEntries([string]$SetupDir) {
+    $want = [IO.Path]::GetFullPath($SetupDir).TrimEnd('\')
+    foreach ($key in @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue)) {
+        $location = [string]$key.GetValue('InstallLocation')
+        if ($location -and $location.TrimEnd('\') -eq $want) { $key.PSPath }
+    }
+}
+
+function Remove-WindowsSetupEntries([string]$SetupDir) {
+    foreach ($entry in @(Get-WindowsSetupEntries $SetupDir)) {
+        if ($PSCmdlet.ShouldProcess($entry, 'Remove Installed apps entry')) {
+            Remove-Item -LiteralPath $entry -Recurse -Force
+            Write-Host '[step4] removed the Installed apps entry of the Windows Setup'
+        }
+    }
 }
 
 # No prompt (BW-INSTALL-001): without -Yes or -WhatIf the plan is reported and
@@ -209,7 +236,8 @@ function Invoke-Step4-Discovery {
         $script:serverInUse += $inUse
     }
 
-    if ($Purge -and -not $KeepLogs -and $inUse.Count -eq 0) {
+    $windowsSetup = Join-Path $Root 'setup'
+    if ($Purge -and -not $KeepLogs -and $inUse.Count -eq 0 -and -not ($KeepWindowsSetup -and (Test-Path -LiteralPath $windowsSetup))) {
         if ($PSCmdlet.ShouldProcess($Root, 'Remove-Item -Recurse')) {
             try {
                 Remove-Item -LiteralPath $Root -Recurse -Force
@@ -222,6 +250,7 @@ function Invoke-Step4-Discovery {
                 return
             }
         }
+        Remove-WindowsSetupEntries $windowsSetup
         $verb = if ($WhatIfPreference) { 'preview remove' } else { 'removed' }
         Write-Host ("[step4] {0} {1}" -f $verb, $Root)
         $script:handled += 'step4-discovery'
@@ -241,6 +270,11 @@ function Invoke-Step4-Discovery {
             $preserved += $e.Name
             continue
         }
+        if ($e.Name -eq 'setup' -and $e.PSIsContainer) {
+            # Not user data. Kept while the sweep is incomplete, so removal can be repeated from Installed apps.
+            if ($KeepWindowsSetup) { continue }
+            if ($inUse.Count) { $preserved += $e.Name; continue }
+        }
         $remove = $false
         if ($Purge) {
             if (-not $KeepLogs) {
@@ -252,7 +286,7 @@ function Invoke-Step4-Discovery {
             }
         } else {
             # Sweep both generations even when only an older version was installed.
-            $remove = ($e.Name -in @('rvt', 'server', 'spill')) -or
+            $remove = ($e.Name -in @('rvt', 'server', 'spill', 'setup')) -or
                 (-not $e.PSIsContainer -and $e.Name -match '^revit-\d{4}(?:-\d+)?\.json$')
         }
         if (-not $remove) {
@@ -271,6 +305,7 @@ function Invoke-Step4-Discovery {
             }
         }
     }
+    if (-not $KeepWindowsSetup -and ($WhatIfPreference -or -not (Test-Path -LiteralPath $windowsSetup))) { Remove-WindowsSetupEntries $windowsSetup }
     if (-not $WhatIfPreference -and (Test-Path -LiteralPath $Root) -and @(Get-ChildItem -LiteralPath $Root -Force).Count -eq 0) {
         try {
             Remove-Item -LiteralPath $Root -Force

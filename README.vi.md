@@ -75,7 +75,11 @@ Dán prompt sau vào AI agent có quyền chạy lệnh cục bộ (Claude, Anti
 Check the current version of Revit in this PC and install the BIMwright rvt-mcp latest release for me
 ```
 
-### Cách 2: Cài đặt thủ công (PowerShell Setup ZIP)
+### Cách 2: Cài đặt thủ công (Windows Setup hoặc PowerShell ZIP)
+
+**Windows Setup (.exe, từ v2.6.1):** tải `RvtMcp.Setup-<tag>-win-x64.exe` từ [GitHub Releases](https://github.com/bimwright/rvt-mcp/releases/latest), đóng Revit, chạy file, rồi chọn phiên bản Revit và các ứng dụng AI cần kết nối. Không cần quyền quản trị. File chưa có chữ ký số, nên hãy đối chiếu với file `.sha256` nếu Windows hỏi lại trước khi chạy. Muốn gỡ, vào **Windows Settings -> Apps -> Installed apps -> rvt-mcp**.
+
+**PowerShell Setup ZIP:**
 
 1. **Tải bản phát hành mới nhất:** mở [GitHub Releases](https://github.com/bimwright/rvt-mcp/releases/latest), tải `RvtMcp.Setup-<tag>-win-x64.zip` và giải nén.
 2. **Chạy bộ cài:** đóng Revit, mở PowerShell tại thư mục vừa giải nén, xem trước với `-WhatIf` rồi cài đặt:

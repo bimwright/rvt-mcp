@@ -4,7 +4,7 @@ The quick path is in the [README](../README.md#quick-start). This page has the d
 
 ## What the installer does
 
-Client machines should use the setup ZIP from [GitHub Releases](https://github.com/bimwright/rvt-mcp/releases/latest). It bundles a self-contained MCP server and Revit 2022-2027 plugins - no .NET SDK, NuGet global tool, or source clone. AI agents follow [AGENTS.md](../AGENTS.md).
+Client machines should use the Windows Setup (`.exe`) or the setup ZIP from [GitHub Releases](https://github.com/bimwright/rvt-mcp/releases/latest). Both carry the same files. The package bundles a self-contained MCP server and Revit 2022-2027 plugins - no .NET SDK, NuGet global tool, or source clone. AI agents follow [AGENTS.md](../AGENTS.md).
 
 The installer detects Revit 2022-2027 (a year counts when its `Revit.exe` exists), installs the matching add-ins and the server at the fixed path `%LOCALAPPDATA%\Bimwright\rvt-mcp\server\current\rvt-mcp.exe`, checks that the server starts and verifies the add-ins against the package. It also seeds `%LOCALAPPDATA%\Bimwright\rvt-mcp\rvtmcp.config.json` with `"toolsets": ["all"]` when the file doesn't already set `toolsets` - so a fresh install exposes the full tool surface, while your own `toolsets` choice survives upgrades (a bare `rvt-mcp.exe` without the file still defaults to `query,create,view,meta`).
 
@@ -13,6 +13,32 @@ Without `-Client` (or with `-Client none`), it leaves MCP client configs untouch
 Do **not** install v0.5.0 or earlier ZIPs. Do **not** `dotnet tool install -g Bimwright.Rvt.Server` (legacy 0.1-0.3). Do **not** use NuGet instead of this ZIP on a Revit client machine - the tool package has no add-in.
 
 On a fresh machine, follow the [README verification steps](../README.md#quick-start) after installing and registering the MCP client.
+
+## Windows Setup (.exe)
+
+From v2.6.1, `RvtMcp.Setup-v<version>-win-x64.exe` is the same package with a wizard in front. Every step is done by the `install.ps1` and `uninstall-all.ps1` described on this page, so the result, the checks and the rollback are the same.
+
+1. Compare the file with its `.sha256` asset: `Get-FileHash .\RvtMcp.Setup-v<version>-win-x64.exe`. The file is not code-signed yet, so Windows SmartScreen may show a warning.
+2. Close Revit and run the file as your normal Windows user. It needs no administrator rights.
+3. Choose the Revit versions. A version that already has rvt-mcp is always updated with the rest, because every installed Revit version must match the server.
+4. Tick the AI apps to connect. None is ticked for you, and an app that already starts this server needs no tick. Claude Desktop uses the [`.mcpb` extension](#claude-desktop-mcpb) instead.
+5. Check the plan and click **Install**. Nothing changes before that. The last page says what is left to do; "installed" does not mean that Revit and your AI app are connected yet, so follow [Verify and hand off](#verify-and-hand-off).
+
+**Update:** run the newer `.exe`, or let an agent run the newer ZIP. Both update the same installation.
+
+**Remove:** open **Windows Settings > Apps > Installed apps > rvt-mcp > Uninstall**. The downloaded `.exe` is not needed. It removes the same parts as `uninstall-all.ps1 -Yes` and asks whether to keep your settings and history; keeping them is the default.
+
+Switches for an unattended run, for example by an IT administrator for the signed-in user:
+
+| Command | Effect |
+|---|---|
+| `RvtMcp.Setup-v<version>-win-x64.exe /VERYSILENT /SUPPRESSMSGBOXES` | Install for every detected Revit version; connect no AI app |
+| `... /YEARS=2025,2026` | Only these Revit versions (plus those that already have rvt-mcp) |
+| `... /CLIENTS=codex,vscode` | Also connect these AI apps, with the names `install.ps1 -Client` takes |
+| `... /LOG="C:\path\setup.log"` | Write the log there instead of `%TEMP%` |
+| `"%LOCALAPPDATA%\Bimwright\rvt-mcp\setup\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES` | Remove rvt-mcp and keep user data; add `/PURGE` to delete user data too |
+
+A silent run that cannot finish (Revit is open, an AI app cannot be configured) ends with a non-zero exit code and changes nothing. AI agents should keep using the ZIP and [AGENTS.md](../AGENTS.md), which report a JSON result.
 
 ## Claude Desktop: choose one registration route
 
@@ -162,6 +188,8 @@ For older v0.8.1/v0.6.x profiles, v1.0.0 introduced the move from `%LOCALAPPDATA
 After recovery, repeat the [three verification stages](#verify-and-hand-off). A closed Revit session or a pending Desktop restart is not a reason to uninstall or purge an otherwise valid installation. If recovery remains blocked, report the old/new versions, target client/install type and exact error at <https://github.com/bimwright/rvt-mcp/issues>; do not attach personal profile data or authentication tokens.
 
 ## Uninstall
+
+If you installed with the Windows Setup, use **Windows Settings > Apps > Installed apps > rvt-mcp**. The script below works for both kinds of installation and removes that entry as well.
 
 From the setup ZIP root (or the repo's `scripts/`):
 

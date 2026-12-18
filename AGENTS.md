@@ -9,7 +9,7 @@ This file is the install protocol for an AI agent with permission to run PowerSh
 
 **What you can do:**
 
-- Install the client setup ZIP from GitHub Releases (`RvtMcp.Setup-*-win-x64.zip`).
+- Install the client setup ZIP from GitHub Releases (`RvtMcp.Setup-*-win-x64.zip`). The `.exe` beside it is the same package with a wizard for people; as an agent, use the ZIP, because it reports a JSON plan and result. The ZIP also updates or removes an installation made with the `.exe`.
 - Deploy the bundled add-in into `%APPDATA%\Autodesk\Revit\Addins\<year>\` for every installed Revit year, and the bundled server to a fixed per-user path.
 - Connect the requested MCP client(s) with `install.ps1 -Client <names>` (or `-Client all` when the user asks for every detected client). Without `-Client`, the installer changes no client config. Claude Desktop uses the `.mcpb` extension from the GitHub release, not `-Client claude-desktop`.
 - Verify installation, target-client connection and Revit handshake separately; troubleshoot failures and verify any attempted rollback.
