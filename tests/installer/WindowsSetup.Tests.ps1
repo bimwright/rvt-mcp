@@ -78,13 +78,51 @@ function Install-Exe([string[]]$Arguments = @()) {
 }
 # The uninstaller hands over to a copy of itself; its work is done when the Installed apps entry is gone.
 function Uninstall-Exe([string[]]$Arguments = @()) {
-    $null = Invoke-Exe (Join-Path $script:setupDir 'unins000.exe') $Arguments
+    $code = Invoke-Exe (Join-Path $script:setupDir 'unins000.exe') $Arguments
+    Assert ($code -eq 0) "The uninstaller exited with $code.`n$(Get-LogTail)"
     for ($i = 0; $i -lt 100 -and (Test-Path -LiteralPath $script:setupDir); $i++) { Start-Sleep -Milliseconds 100 }
 }
 function Invoke-Script([string]$Name, [string[]]$Arguments) {
     $ErrorActionPreference = 'Continue'
     $output = & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:payload $Name) @Arguments 2>&1 | Out-String
     return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output }
+}
+# Calls setup-bridge.ps1 as the wizard does and returns the INI file it writes: section -> key -> value.
+function Invoke-Bridge([string]$Action, [string[]]$Arguments = @()) {
+    $answer = Join-Path $script:case ([guid]::NewGuid().ToString('N') + '.ini')
+    $ErrorActionPreference = 'Continue'
+    $output = & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $productRepo 'scripts/windows-setup/setup-bridge.ps1') -Action $Action -Engine $script:payload -Answer $answer @Arguments 2>&1 | Out-String
+    $facts = @{ Code = $LASTEXITCODE }
+    $ErrorActionPreference = 'Stop'
+    Assert (Test-Path -LiteralPath $answer) "The bridge wrote no answer: $output"
+    foreach ($line in [IO.File]::ReadAllLines($answer)) {
+        if ($line -match '^\[(\w+)\]$') { $section = $Matches[1]; $facts[$section] = @{} }
+        elseif ($line -match '^(\w+)=(.*)$') { $facts[$section][$Matches[1]] = $Matches[2] }
+    }
+    return $facts
+}
+function Get-Listed($Section, [string]$Key = 'text') { for ($i = 0; $i -lt [int]$Section['count']; $i++) { $Section["$Key$i"] } }
+# Something that keeps a removal from finishing, until Stop-Blocker.
+function Start-Blocker([string]$Kind) {
+    switch ($Kind) {
+        'add-in' { return [IO.File]::Open((Join-Path (Get-ProductPluginPath $year) 'RvtMcp.Plugin.dll'), 'Open', 'Read', 'None') }
+        'data' {
+            Write-Text (Join-Path $script:root 'bake.db') 'x'
+            return [IO.File]::Open((Join-Path $script:root 'bake.db'), 'Open', 'Read', 'None')
+        }
+        'old server' {
+            $exe = Join-Path $env:LOCALAPPDATA 'RvtMcp\rvt\server\current\rvt-mcp.exe'
+            New-Item -ItemType Directory -Path (Split-Path -Parent $exe) -Force | Out-Null
+            Copy-Item -LiteralPath $stub -Destination $exe
+            return Start-Process -FilePath $exe -ArgumentList 'wait' -WindowStyle Hidden -PassThru
+        }
+        'AI app config' { Write-Text $script:cursor '{ "mcpServers": { "rvt-mcp": '; return $null }
+    }
+}
+function Stop-Blocker($Blocker) {
+    if ($Blocker -is [Diagnostics.Process]) { Stop-Started $Blocker }
+    elseif ($Blocker) { $Blocker.Dispose() }
+    else { Write-Text $script:cursor '{ "mcpServers": {} }' }
 }
 function Start-FakeRevit {
     $exe = Join-Path $script:case 'Revit.exe'
@@ -96,6 +134,8 @@ function Get-Files([string]$Root) {
     if (-not (Test-Path -LiteralPath $Root)) { return '' }
     return (@(Get-ChildItem -LiteralPath $Root -Recurse -File -Force | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($Root.Length) + '|' + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join "`n")
 }
+# AI app settings and Revit add-ins, without the caches that Windows itself writes into a new profile.
+function Get-ProfileFiles { return ((((Get-Files $env:USERPROFILE) + "`n" + (Get-Files $env:APPDATA)) -split "`n" | Where-Object { $_ -notmatch '\\Microsoft\\Windows\\' }) -join "`n") }
 
 try {
     $stub = Join-Path $testRoot 'stub.exe'
@@ -146,13 +186,60 @@ try {
     }
     Test 'IC-GUI-04 An AI app that cannot be connected stops Setup before any change' {
         New-Case
-        $before = Get-Files $script:case
+        $before = Get-ProfileFiles
+        Assert ($before -match 'mcp\.json' -and $before -match 'cline_mcp_settings\.json') 'Empty fixture'
         $code = Invoke-Exe $script:setupExe @("/YEARS=$year", '/CLIENTS=codex')
-        Remove-Item -LiteralPath $script:log
         Assert ($code -ne 0) 'Setup reported success'
         Assert (-not (Test-Path -LiteralPath $script:root) -and -not (Test-Path -LiteralPath $installedApps)) 'Setup changed something'
-        Assert ([IO.File]::ReadAllText($script:cursor) -match 'keep') 'Cursor config changed'
-        Assert ($before) 'Empty fixture'
+        Assert ((Get-ProfileFiles) -ceq $before) "Setup changed an AI app or a Revit folder: $(Get-ProfileFiles)"
+    }
+    Test 'IC-GUI-04 IC-YRS-01 A requested Revit version outside the package stops Setup before any change' {
+        New-Case
+        $code = Invoke-Exe $script:setupExe @("/YEARS=$year,$($Product.NotPackedYear)")
+        Assert ($code -ne 0) 'Setup left out a requested Revit version and reported success'
+        Assert (-not (Test-Path -LiteralPath $script:root) -and -not (Test-Path -LiteralPath $installedApps)) 'Setup changed something'
+    }
+    Test 'IC-GUI-04 IC-LAY-03 The plan names an old data folder that would stop the install' {
+        New-Case
+        Write-Text (Join-Path $env:LOCALAPPDATA 'RvtMcp\a.txt') 'x'
+        Write-Text (Join-Path $script:root 'b.txt') 'x'
+        $notes = @(Get-Listed (Invoke-Bridge 'Preview' @('-Years', "$year")).warnings)
+        Assert ($notes.Count -eq 1 -and $notes[0] -match 'RvtMcp' -and $notes[0] -match 'before you click Install') "Both folders exist: $($notes -join ' | ')"
+        New-Case
+        $server = Start-Blocker 'old server'
+        try { $notes = @(Get-Listed (Invoke-Bridge 'Preview' @('-Years', "$year")).warnings) } finally { Stop-Blocker $server }
+        Assert ($notes.Count -eq 1 -and $notes[0] -match 'Close your AI apps before you click Install') "Old server running: $($notes -join ' | ')"
+    }
+    Test 'IC-GUI-03 An old entry can be ticked only when Setup can update it' {
+        New-Case
+        $old = (Join-Path $script:root 'server\2.4.0\rvt-mcp.exe').Replace('\', '\\')
+        Write-Text $script:cursor ('{ "mcpServers": { "rvt-mcp": { "command": "' + $old + '" } } }')
+        Write-Text (Join-Path $env:CODEX_HOME 'config.toml') ("[mcp_servers.rvt-mcp]`ncommand = `"$old`"`n")
+        $apps = (Invoke-Bridge 'Inspect').clients
+        $states = @{}
+        for ($i = 0; $i -lt [int]$apps.count; $i++) { $states[$apps["id$i"]] = $apps["state$i"] + '|' + $apps["reason$i"] }
+        Assert ($states.cursor -like 'old|*') "Cursor: $($states.cursor)"
+        Assert ($states.codex -eq 'unusable|codex CLI not on PATH') "Codex without its CLI: $($states.codex)"
+    }
+    Test 'IC-GUI-03 IC-OUT-07 Cherry Studio gets its link on the last page instead of advice to tick it again' {
+        New-Case
+        New-Item -ItemType Directory -Path (Join-Path $env:APPDATA 'Cherry Studio') | Out-Null
+        $apps = (Invoke-Bridge 'Inspect').clients
+        Assert (@(Get-Listed $apps 'state')[[array]::IndexOf(@(Get-Listed $apps 'id'), 'cherry-studio')] -eq 'link') 'Cherry Studio is listed like an app that Setup configures itself'
+        $facts = Invoke-Bridge 'Install' @('-Years', "$year", '-Client', 'cherry-studio')
+        Assert ($facts.Code -eq 0 -and $facts.clients.link0 -like 'cherrystudio://mcp/install?servers=*') "No link: $($facts.clients.link0)"
+        $steps = @(Get-Listed $facts.steps) -join ' | '
+        Assert ($steps -match 'Finish connecting Cherry Studio' -and $steps -notmatch 'tick') "Steps: $steps"
+    }
+    Test 'IC-GUI-03 IC-CLI-05 Claude Desktop with an old entry is sent to its extension, not to the app list' {
+        New-Case
+        $old = (Join-Path $script:root 'server\2.4.0\rvt-mcp.exe').Replace('\', '\\')
+        Write-Text (Join-Path $env:APPDATA 'Claude\claude_desktop_config.json') ('{ "mcpServers": { "rvt-mcp": { "command": "' + $old + '" } } }')
+        $steps = @(Get-Listed (Invoke-Bridge 'Install' @('-Years', "$year")).steps | Where-Object { $_ -match 'older rvt-mcp' })
+        Assert ($steps.Count -eq 1 -and $steps[0] -match 'Claude Desktop' -and $steps[0] -match 'extension' -and $steps[0] -notmatch 'tick') "Steps: $($steps -join ' | ')"
+        Write-Text $script:cursor ('{ "mcpServers": { "rvt-mcp": { "command": "' + $old + '" } } }')
+        $steps = @(Get-Listed (Invoke-Bridge 'Install' @('-Years', "$year")).steps | Where-Object { $_ -match 'older rvt-mcp' })
+        Assert ($steps.Count -eq 2 -and $steps[0] -match 'Cursor' -and $steps[0] -match 'tick' -and $steps[0] -notmatch 'Claude Desktop') "Steps: $($steps -join ' | ')"
     }
     Test 'IC-GUI-04 IC-HST-01 A running Revit stops Setup and leaves no Installed apps entry' {
         New-Case
@@ -213,7 +300,8 @@ try {
         Install-Exe
         $before = Get-Files $script:root
         $revit = Start-FakeRevit
-        try { $null = Invoke-Exe (Join-Path $script:setupDir 'unins000.exe') @() } finally { Stop-Started $revit }
+        try { $code = Invoke-Exe (Join-Path $script:setupDir 'unins000.exe') @() } finally { Stop-Started $revit }
+        Assert ($code -ne 0) 'The uninstaller reported success'
         Assert ((Get-Files $script:root) -ceq $before) 'Files changed'
         Assert (Test-Path -LiteralPath $installedApps) 'The uninstaller unregistered itself'
     }
@@ -221,10 +309,58 @@ try {
         New-Case
         Install-Exe
         $server = Start-Process -FilePath $script:serverExe -ArgumentList 'wait' -WindowStyle Hidden -PassThru
-        try { $null = Invoke-Exe (Join-Path $script:setupDir 'unins000.exe') @() } finally { Stop-Started $server }
+        try { $code = Invoke-Exe (Join-Path $script:setupDir 'unins000.exe') @() } finally { Stop-Started $server }
+        Assert ($code -ne 0) 'The uninstaller reported success'
         Assert ((Test-Path -LiteralPath $installedApps) -and (Test-Path -LiteralPath $script:setupDir)) 'The uninstaller unregistered itself'
         Uninstall-Exe
         Assert (-not (Test-Path -LiteralPath $installedApps) -and -not (Test-Path -LiteralPath $script:serverExe)) 'The second run did not finish'
+    }
+    Test 'IC-GUI-07 IC-UNI-03 The Windows uninstaller names the parts it could not remove' {
+        foreach ($case in @(('add-in', "Revit $year add-in"), ('AI app config', 'Cursor: '), ('data', 'bake.db'))) {
+            New-Case
+            Assert ((Invoke-Bridge 'Install' @('-Years', "$year")).Code -eq 0) 'Install failed'
+            New-Item -ItemType Directory -Path $script:setupDir | Out-Null
+            $blocker = Start-Blocker $case[0]
+            try { $facts = Invoke-Bridge 'Uninstall' @(if ($case[0] -eq 'data') { '-Purge' }) } finally { Stop-Blocker $blocker }
+            $kept = @(Get-Listed $facts.kept)
+            Assert ($facts.Code -eq 40 -and $kept.Count -eq 1 -and $kept[0] -match [regex]::Escape($case[1])) "$($case[0]): exit $($facts.Code), listed: $($kept -join ' | ')"
+        }
+    }
+    # An update with the ZIP replaces uninstall-all.ps1 but not setup-bridge.ps1 or the uninstaller, so
+    # this call and these fields must keep working for every bridge that is already installed.
+    Test 'IC-GUI-05 IC-OUT-05 uninstall-all.ps1 keeps the switches and result fields an installed bridge uses' {
+        New-Case
+        Assert ((Invoke-Script 'install.ps1' @('-Years', "$year")).Code -eq 0) 'install.ps1 failed'
+        Write-Text (Join-Path $script:setupDir 'unins000.exe') 'x'
+        $json = Join-Path $script:case 'result.json'
+        $run = Invoke-Script 'uninstall-all.ps1' @('-Yes', '-Purge', '-KeepWindowsSetup', '-ResultPath', $json)
+        Assert ($run.Code -eq 0) "uninstall-all.ps1 exited with $($run.Code): $($run.Output)"
+        Assert ((@(Get-ChildItem -LiteralPath $script:root -Force | ForEach-Object { $_.Name }) -join ',') -eq 'setup') '-KeepWindowsSetup did not leave exactly the setup folder'
+        $result = [IO.File]::ReadAllText($json) | ConvertFrom-Json
+        $names = @($result.PSObject.Properties | ForEach-Object { $_.Name })
+        foreach ($name in 'outcome', 'errors', 'host', 'server', 'plugins', 'clients', 'data', 'next_steps', 'warnings') { Assert ($names -contains $name) "The result has no $name" }
+        Assert ($result.server.PSObject.Properties['old_copies'] -and $result.data.PSObject.Properties['remaining'] -and $result.plugins[0].action -eq 'removed') 'A nested field changed'
+    }
+    Test 'IC-GUI-08 IC-UNI-03 An incomplete uninstall-all.ps1 keeps the setup folder and its entry, and a second run removes them' {
+        foreach ($kind in 'add-in', 'AI app config', 'old server', 'data') {
+            $arguments = @('-Yes') + @(if ($kind -eq 'data') { '-Purge' })
+            New-Case
+            Install-Exe
+            $blocker = Start-Blocker $kind
+            try { $run = Invoke-Script 'uninstall-all.ps1' $arguments } finally { Stop-Blocker $blocker }
+            Assert ($run.Code -eq 40) "${kind}: uninstall-all.ps1 exited with $($run.Code): $($run.Output)"
+            Assert ((Test-Path -LiteralPath (Join-Path $script:setupDir 'unins000.exe')) -and (Test-Path -LiteralPath $installedApps)) "${kind}: the way to repeat the removal is gone"
+            $run = Invoke-Script 'uninstall-all.ps1' $arguments
+            Assert ($run.Code -eq 0) "${kind}: the second run exited with $($run.Code): $($run.Output)"
+            Assert (-not (Test-Path -LiteralPath $script:setupDir) -and -not (Test-Path -LiteralPath $installedApps)) "${kind}: left behind after the second run"
+        }
+    }
+    Test 'IC-GUI-08 uninstall-all.ps1 removes an Installed apps entry whose uninstaller is gone' {
+        New-Case
+        Install-Exe
+        Remove-Item -LiteralPath $script:root -Recurse -Force
+        $run = Invoke-Script 'uninstall-all.ps1' @('-Yes')
+        Assert ($run.Code -eq 0 -and -not (Test-Path -LiteralPath $installedApps)) "Entry left (exit $($run.Code))"
     }
     Test 'IC-GUI-08 uninstall-all.ps1 also removes the setup folder and its Installed apps entry' {
         foreach ($purge in $false, $true) {

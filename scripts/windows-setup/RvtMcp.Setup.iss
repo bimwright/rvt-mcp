@@ -9,6 +9,9 @@
 #ifndef Stage
   #error Build with scripts/package-windows-setup.ps1
 #endif
+#if Ver < EncodeVer(6, 5, 2)
+  #error Inno Setup 6.5.2 or later is needed for the .png images
+#endif
 #define Product "rvt-mcp"
 #define Repo "https://github.com/bimwright/rvt-mcp"
 
@@ -68,13 +71,14 @@ WelcomeLabel1=Connect your AI app to Revit
 WelcomeLabel2=This installs [name/ver] for your Windows account. It needs no administrator rights.%n%nSave your work and close Revit before you continue. AI apps can stay open; restart them afterwards.%n%nNext, Setup checks which Revit versions and AI apps this PC has. Nothing changes until you click Install.
 ReadyLabel1=Check the plan below. Nothing has changed on this PC yet.
 ConfirmUninstall=Remove %1?%n%nThis removes the add-in from every Revit version, the server, and the rvt-mcp entry in your AI apps. Close Revit first.
-UninstalledAll=rvt-mcp was removed. Restart the AI apps that used it.
+; Also shown after "Leave them and finish", so it does not claim that everything is gone.
+UninstalledAll=The uninstaller has finished. Restart the AI apps that used rvt-mcp.
 
 [Code]
 var
   YearsPage, ClientsPage: TInputOptionWizardPage;
   BusyPage: TOutputMarqueeProgressWizardPage;
-  Years, Clients: TArrayOfString;
+  Years, Clients, ClientNames: TArrayOfString;
   Facts: String;
   Counter: Integer;
   Extracted, DesktopFound: Boolean;
@@ -211,12 +215,15 @@ begin
     Text := 'Revit ' + Years[I];
     if (Action = 'updated') or (Action = 'refreshed') then
       Text := Text + '  (installed, will be updated)'
-    else if Action <> 'installed' then
-      Text := Text + '  (not in this release, will be removed)';
+    else if Action = 'dropped' then
+      Text := Text + '  (not in this release, will be removed)'
+    else if Action = 'blocked' then
+      Text := Text + '  (not in this release)';
     YearsPage.Add(Text);
-    YearsPage.Values[I] := (Action = 'installed') or (Action = 'updated') or (Action = 'refreshed');
+    { A blocked year was asked for with /YEARS=; left ticked, install.ps1 refuses it by name. }
+    YearsPage.Values[I] := Action <> 'dropped';
     { install.ps1 keeps every installed year on one release, so those are not a choice. }
-    YearsPage.CheckListBox.ItemEnabled[I] := Action = 'installed';
+    YearsPage.CheckListBox.ItemEnabled[I] := (Action = 'installed') or (Action = 'blocked');
   end;
   if GetArrayLength(Years) = 0 then
     SetIntro(YearsPage, 'Setup found no Revit 2022-2027 on this PC. Install Revit, then click Back and Next to check again.')
@@ -231,6 +238,7 @@ var
 begin
   ClientsPage.CheckListBox.Items.Clear;
   SetArrayLength(Clients, 0);
+  SetArrayLength(ClientNames, 0);
   DesktopFound := False;
   for I := 0 to FactCount('clients') - 1 do begin
     Id := Fact('clients', 'id' + IntToStr(I));
@@ -243,17 +251,21 @@ begin
     SetArrayLength(Clients, N + 1);
     Clients[N] := Id;
     Text := Fact('clients', 'name' + IntToStr(I));
+    SetArrayLength(ClientNames, N + 1);
+    ClientNames[N] := Text;
     if State = 'connected' then
       Text := Text + '  (already connected)'
     else if State = 'old' then
       Text := Text + '  (starts an older rvt-mcp; tick to update)'
+    else if State = 'link' then
+      Text := Text + '  (you finish this one with a link on the last page)'
     else if State = 'custom' then
       Text := Text + '  (has its own rvt-mcp setting; Setup leaves it as it is)'
     else if State = 'unusable' then
       Text := Text + '  (' + Fact('clients', 'reason' + IntToStr(I)) + ')';
     ClientsPage.Add(Text);
     ClientsPage.Values[N] := State = 'connected';
-    ClientsPage.CheckListBox.ItemEnabled[N] := (State = 'new') or (State = 'old');
+    ClientsPage.CheckListBox.ItemEnabled[N] := (State = 'new') or (State = 'old') or (State = 'link');
   end;
   if GetArrayLength(Clients) = 0 then
     Text := 'Setup found no AI app it can connect. You can connect one later.'
@@ -337,6 +349,9 @@ var
 begin
   if Fact('result', 'running') = '1' then
     Result := 'Revit is running. Close it before you click Install.' + NewLine + NewLine;
+  Text := FactList('warnings', 'text');
+  if Text <> '' then
+    Result := Result + 'Please note:' + NewLine + Text + NewLine;
   Text := Fact('result', 'installed');
   if Text <> '' then
     Result := Result + 'Update rvt-mcp ' + Text + ' to {#Version}' + NewLine
@@ -353,7 +368,7 @@ begin
   Text := '';
   for I := 0 to GetArrayLength(Clients) - 1 do
     if ClientsPage.Values[I] and ClientsPage.CheckListBox.ItemEnabled[I] then
-      Text := Text + Space + ClientsPage.CheckListBox.ItemCaption[I] + NewLine;
+      Text := Text + Space + ClientNames[I] + NewLine;
   if Text = '' then
     Text := Space + 'None; no AI app setting changes' + NewLine;
   Result := Result + Text + NewLine + 'Your rvt-mcp settings and history are kept.';
@@ -386,7 +401,7 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 var
   I, Top: Integer;
-  Text: String;
+  Text, Notes, Link: String;
 begin
   if CurPageID <> wpFinished then
     exit;
@@ -399,10 +414,18 @@ begin
   if Text <> '' then
     Text := 'These AI apps could not be connected:' + #13#10 + Text + #13#10;
   Text := Text + 'What is left to do:' + #13#10 + FactList('steps', 'text');
+  Notes := FactList('warnings', 'text');
+  if Notes <> '' then
+    Text := Text + #13#10 + 'Please note:' + #13#10 + Notes;
   WizardForm.FinishedLabel.Caption := Text;
   WizardForm.FinishedLabel.AutoSize := True;
   WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
   Top := WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(8);
+  for I := 0 to FactCount('clients') - 1 do begin
+    Link := Fact('clients', 'link' + IntToStr(I));
+    if Link <> '' then
+      AddLink('Finish connecting ' + Fact('clients', 'name' + IntToStr(I)), Link, Top);
+  end;
   AddLink('How to connect an AI app', '{#Repo}/blob/master/docs/mcp-client-wiring.md', Top);
   if DesktopFound then
     AddLink('Claude Desktop extension (.mcpb) for this version', '{#Repo}/releases/tag/v{#Version}', Top);
@@ -468,12 +491,12 @@ begin
         Abort;
     end else if Code = 40 then begin
       Kept := FactList('kept', 'text');
-      for I := 0 to FactCount('clients') - 1 do
-        if Fact('clients', 'action' + IntToStr(I)) = 'failed' then
-          Kept := Kept + '- ' + Fact('clients', 'name' + IntToStr(I)) + ': ' + Fact('clients', 'reason' + IntToStr(I)) + #13#10;
+      if Kept = '' then
+        Kept := Fact('result', 'message') + #13#10 + 'Log: ' + ExpandConstant('{log}');
       case SuppressibleTaskDialogMsgBox('Some parts could not be removed',
-        'Close your AI apps and click Try again.' + #13#10#13#10 + Kept,
-        mbError, MB_YESNOCANCEL, ['Try again', 'Leave them and finish'], 0, IDCANCEL) of
+        'Close the programs that use them, such as your AI apps, then click Try again.' + #13#10#13#10 + Kept,
+        mbError, MB_YESNOCANCEL, ['Try again', 'Leave them and finish' + #13#10 +
+        'They stay on this PC, and rvt-mcp is no longer listed in Installed apps.'], 0, IDCANCEL) of
         IDNO: exit;
         IDCANCEL: Abort;
       end;

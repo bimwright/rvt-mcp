@@ -45,17 +45,21 @@ function Add-List([string]$Section, [object[]]$Items) {
 
 # connected: starts this server. old: starts another rvt-mcp copy, can be
 # repointed. custom: an entry install.ps1 leaves alone. unusable: -Client would
-# refuse it, for the given reason.
+# refuse it, for the given reason. link: install.ps1 only hands over a link.
 function Get-ClientState($State) {
     if ($State.has_entry -and $State.points_to_current) { return 'connected' }
     if ($State.has_entry) {
         $leaf = if ($State.command) { ([string]$State.command -split '[\\/]')[-1] } else { '' }
-        if ($leaf -in 'rvt-mcp.exe', 'RvtMcp.Server.exe') { return 'old' }
-        return 'custom'
+        if ($leaf -notin 'rvt-mcp.exe', 'RvtMcp.Server.exe') { return 'custom' }
     }
     if ($State.reason -and $State.reason -ne 'not requested') { return 'unusable' }
+    if ($State.has_entry) { return 'old' }
+    if ($State.id -eq 'cherry-studio') { return 'link' }
     return 'new'
 }
+
+# The link that finishes a handoff (IC-OUT-07), if install.ps1 gave one.
+function Get-ClientLink($State) { if ($State.action -eq 'handoff' -and $State.reason -match '[a-z]+://\S+$') { $Matches[0] } }
 
 # install.ps1 words its next steps for an agent with a shell; a wizard user
 # needs the same step in terms of this Setup.
@@ -63,10 +67,41 @@ function Get-StepText($Step) {
     switch ([string]$Step.code) {
         'RESTART_HOST'     { if ($Action -eq 'Uninstall') { return $null } else { return 'Open Revit, then open a model.' } }
         'RESTART_CLIENT'   { return 'Restart the AI apps that use rvt-mcp.' }
-        'CONFIGURE_CLIENT' { return 'Connect an AI app: run this Setup again and tick it, or add it by hand.' }
-        'REPOINT_CLIENT'   { return 'Some AI apps still start an older rvt-mcp. Run this Setup again and tick them.' }
+        'CONFIGURE_CLIENT' { if ($handoffs.Count) { return $null } else { return 'Connect an AI app: run this Setup again and tick it, or add it by hand.' } }
+        'REPOINT_CLIENT'   {
+            # The detail starts with the client ids: "codex, claude-desktop still start ...".
+            $ids = ([string]$Step.detail -split ' still start ')[0] -split ', '
+            $apps = @($ids | Where-Object { $_ -ne 'claude-desktop' } | ForEach-Object { Get-ClientName $_ })
+            if ($apps.Count) { 'Still on an older rvt-mcp: {0}. Run this Setup again and tick them; the list says why if one cannot be ticked.' -f ($apps -join ', ') }
+            if ($ids -contains 'claude-desktop') { 'Claude Desktop still starts an older rvt-mcp. Install its extension again (link below).' }
+            return
+        }
         'RUN_HEALTH_CHECK' { return 'Ask your AI app to run revit_health to check the connection.' }
         default            { return [string]$Step.detail }
+    }
+}
+
+# Same for warnings. Those about old server copies are left out: the wizard does not manage these.
+function Get-WarningText($Warning) {
+    switch ([string]$Warning.code) {
+        'LEGACY_ROOT_IN_USE'       { return 'Close your AI apps before you click Install. One of them still runs rvt-mcp from {0}, and that folder has to move.' -f $result.legacy_roots[0].path }
+        'LEGACY_ROOT_CONFLICT'     { return 'Move one of two data folders elsewhere before you click Install: {0} or {1}. Setup cannot tell which one holds your data.' -f $result.legacy_roots[0].path, $result.data.root }
+        'CLIENT_REFERENCE_UNKNOWN' { return $null }
+        default                    { return [string]$Warning.message }
+    }
+}
+
+# What a partial removal left behind, with the reason when there is one.
+function Get-KeptText {
+    $copies = @($result.server.old_copies | Where-Object { $_ } | ForEach-Object { $_.path })
+    $copies
+    foreach ($plugin in $result.plugins) { if ($plugin.action -eq 'failed') { 'Revit {0} add-in: {1}' -f $plugin.year, $plugin.path } }
+    foreach ($state in $result.clients) { if ($state.action -eq 'failed') { '{0}: {1}' -f (Get-ClientName $state.id), $state.reason } }
+    # Without -Purge, data.remaining is what the user chose to keep.
+    if ($Purge) {
+        foreach ($path in $result.data.remaining) {
+            if (-not @($copies | Where-Object { $_.StartsWith($path + '\', [StringComparison]::OrdinalIgnoreCase) }).Count) { $path }
+        }
     }
 }
 
@@ -93,6 +128,7 @@ if ([IO.File]::Exists($json)) { $result = [IO.File]::ReadAllText($json) | Conver
 $lines.Add('[result]')
 Add-Line 'code' $code
 if ($result) {
+    $handoffs = @($result.clients | Where-Object { Get-ClientLink $_ })
     Add-Line 'outcome' $result.outcome
     Add-Line 'message' (@($result.errors | ForEach-Object { $_.message }) -join ' ')
     Add-Line 'installed' $(if ($result.installed_before) { $result.installed_before.version })
@@ -100,11 +136,14 @@ if ($result) {
     Add-Line 'server' $(if ($result.mcp_entry) { $result.mcp_entry.command })
     Add-List 'years' @(foreach ($plugin in $result.plugins) { [ordered]@{ year = $plugin.year; action = $plugin.action } })
     Add-List 'clients' @(foreach ($state in $result.clients) {
-        [ordered]@{ id = $state.id; name = (Get-ClientName $state.id); state = (Get-ClientState $state); action = $state.action; reason = $state.reason }
+        [ordered]@{ id = $state.id; name = (Get-ClientName $state.id); state = (Get-ClientState $state); action = $state.action; reason = $state.reason; link = (Get-ClientLink $state) }
     })
-    Add-List 'warnings' @(foreach ($warning in $result.warnings) { @{ text = $warning.message } })
-    Add-List 'steps' @(foreach ($step in $result.next_steps) { $text = Get-StepText $step; if ($text) { @{ text = $text } } })
-    Add-List 'kept' @(if ($Action -eq 'Uninstall' -and $result.server) { foreach ($copy in $result.server.old_copies) { @{ text = $copy.path } } })
+    Add-List 'warnings' @(foreach ($warning in $result.warnings) { $text = Get-WarningText $warning; if ($text) { @{ text = $text } } })
+    Add-List 'steps' @(
+        foreach ($state in $handoffs) { @{ text = 'Click "Finish connecting {0}" below and confirm it in the app.' -f (Get-ClientName $state.id) } }
+        foreach ($step in $result.next_steps) { foreach ($text in @(Get-StepText $step)) { if ($text) { @{ text = $text } } } }
+    )
+    Add-List 'kept' @(if ($Action -eq 'Uninstall') { foreach ($text in @(Get-KeptText)) { @{ text = $text } } })
 }
 # UTF-16 with a BOM: the encoding Windows reads INI files in without loss.
 [IO.File]::WriteAllLines($Answer, $lines, [Text.Encoding]::Unicode)

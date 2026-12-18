@@ -6,8 +6,8 @@
 .DESCRIPTION
   Run scripts/package-client-setup.ps1 first. This script compiles
   scripts/windows-setup/RvtMcp.Setup.iss over that same stage folder, so the
-  .exe and the ZIP of one release carry identical files. It needs Inno Setup 6
-  (https://jrsoftware.org/isinfo.php) and does not install it.
+  .exe and the ZIP of one release carry identical files. It needs Inno Setup
+  6.5.2 or a later 6.x (https://jrsoftware.org/isinfo.php) and does not install it.
 
   Output: RvtMcp.Setup-v<version>-win-x64.exe and its .sha256.
 
@@ -39,7 +39,7 @@ if (-not $Compiler) {
         Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 }
 if (-not $Compiler -or -not (Test-Path -LiteralPath $Compiler -PathType Leaf)) {
-    throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php or pass -Compiler <path to ISCC.exe>.'
+    throw 'Inno Setup 6 was not found. Install 6.5.2 or a later 6.x from https://jrsoftware.org/isinfo.php or pass -Compiler <path to ISCC.exe>.'
 }
 
 function Get-Sha256Lower([string]$Path) {
