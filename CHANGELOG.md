@@ -31,6 +31,13 @@
 
 Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/releases/latest). v0.1.0–v0.5.0 are kept as git tags for history; any GitHub Releases for them are no longer published, and the legacy NuGet package `Bimwright.Rvt.Server` (0.1–0.3) is obsolete.
 
+## Unreleased
+
+- Catalog counts: `--toolsets all` **265**, adaptive bake **265**, and bare defaults **67** (`--read-only` stays **106**).
+- Add `revit_create_reference_plane` and extend `revit_create_point_based_element` with `WorkPlaneBased` reference-plane hosting (`reference_plane_id`, unambiguous `reference_plane_name`, `reference_direction_x/y/z`) and optional `rotation_degrees` applied and verified in the same transaction across Revit 2022–2027 (adapted from `@xiuchuan666`, `#83`).
+- Add `revit_set_schedule_appearance` (body `rowHeightMm` on Revit 2024+, style-matched body/header/title text sizes in mm, per-field `columnWidths` with readback) and add `segmentIndex` + idempotent existing-placement readback to `revit_place_schedule_on_sheet` with Revit 2022.0 fallback (adapted from `@xiuchuan666`, `#83`).
+- Preserve `net_zero` committed transactions (where add/delete events cancel to zero net diff) in local change history snapshots (`DocumentChangeAccumulator.HasObservedActivity`, adapted from `@xiuchuan666`, `#83`).
+
 ## v2.6.0 - 2026-12-17
 
 MCP 2026-07-28 (SDK 2.4.1, Tasks, Skills), Optical Glass activity toast, `.bwreport` report sharing, the family installer contract (BW-INSTALL-001), controlled failure & element-creation fixes, and always-load tool metadata budget hardening.

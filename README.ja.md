@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/rvt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#対応バージョン"><img src="https://img.shields.io/badge/Revit-2022--2027-186BFF" alt="Revit 2022-2027" /></a>
-  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-263%20tools-6C47FF" alt="MCP 263 tools" /></a>
+  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-265%20tools-6C47FF" alt="MCP 265 tools" /></a>
   <a href="https://github.com/bimwright/rvt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/rvt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | ホスト製品 | Autodesk Revit 2022-2027（Windows デスクトップ版、ツール境界は mm） |
 | 構成 | .NET 10 MCP stdio サーバー + 年別インプロセス Revit アドイン |
 | ローカル通信 | Loopback TCP (2022-2024) / Named Pipe (2025-2027)、トークン認証付き |
-| ツール構成 | 24 ツールセット計 263 ツール（素の起動時 66） |
+| ツール構成 | 24 ツールセット計 265 ツール（素の起動時 67） |
 | 安全制御 | `--read-only`（106 ツール）、PID/ドキュメント固定、警告時ロールバック、バッチ実行 |
 | MCP プロトコル | MCP 2026-07-28 stdio（Tools、Tasks、Skills、Prompts、Resources、権限ヒント、レスポンス予算） |
 | ライセンス | Apache-2.0 |
@@ -133,13 +133,13 @@ Autodesk Revit .NET API (2022-2027)
 | ツールセット | 標準 | 読取専用 | 件数 | 例 |
 |---|---:|---:|---:|---|
 | `query` | はい | 17 | 17 | `revit_get_current_view_info`, `revit_ai_element_filter`, `revit_survey_change_impact` |
-| `create` | はい | 0 | 7 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
+| `create` | はい | 0 | 8 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | はい | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
 | `meta` | はい | 18 | 31 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
 | `documents` | 任意 | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | 任意 | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | 任意 | 0 | 1 | `revit_delete_element` |
-| `schedule` | 任意 | 6 | 10 | `revit_list_schedules`, `revit_get_schedule_data`, `revit_create_schedule` |
+| `schedule` | 任意 | 6 | 11 | `revit_list_schedules`, `revit_get_schedule_data`, `revit_create_schedule` |
 | `families` | 任意 | 4 | 10 | `revit_list_loaded_families`, `revit_load_family_from_path`, `revit_audit_families` |
 | `graphics` | 任意 | 3 | 12 | `revit_create_view_filter`, `revit_override_element_graphics`, `revit_list_phases` |
 | `export` | 任意 | 2 | 16 | `revit_export_pdf`, `revit_export_dwg`, `revit_export_ifc`, `revit_batch_export_sheets` |
@@ -158,7 +158,7 @@ Autodesk Revit .NET API (2022-2027)
 | `toolbaker` | 任意 | 1 | 5 | `revit_list_baked_tools`, `revit_run_baked_tool`, `revit_list_bake_suggestions` |
 | `modify`（実験的） | オフ | 0 | 1 | `revit_preview_changes`。`--enable-preview-changes` または Settings で有効にした場合のみ表示。[docs/tools.md](docs/tools.md#modify-optional---9-tools-0-read-only) 参照 |
 
-素の起動では **66** ツール（読取専用 38）を登録します。`install.ps1` は `"toolsets": ["all"]` を設定し **263** ツール（読取専用 106）になり、3 つの bake 提案ツールを含みます。提案は `--enable-adaptive-bake` を指定するまで空です。全一覧：[docs/tools.md](docs/tools.md) | プロンプトと手順：[docs/workflows.md](docs/workflows.md)。
+素の起動では **67** ツール（読取専用 38）を登録します。`install.ps1` は `"toolsets": ["all"]` を設定し **265** ツール（読取専用 106）になり、3 つの bake 提案ツールを含みます。提案は `--enable-adaptive-bake` を指定するまで空です。全一覧：[docs/tools.md](docs/tools.md) | プロンプトと手順：[docs/workflows.md](docs/workflows.md)。
 
 ## 安全性と権限
 
@@ -178,7 +178,7 @@ Autodesk Revit .NET API (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI エージェント向け導入・運用手順 |
 | [docs/install.md](docs/install.md) | Setup ZIP、更新、削除、NuGet、Claude Desktop MCPB、ソースビルド |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 設定 |
-| [docs/tools.md](docs/tools.md) | 24 ツールセット全 263 組み込み MCP ツール一覧 |
+| [docs/tools.md](docs/tools.md) | 24 ツールセット全 265 組み込み MCP ツール一覧 |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、JSON 設定、レスポンス予算、ログ保持 |
 | [docs/safety.md](docs/safety.md) | ターゲット/ドキュメント固定、106 読取専用リスト、権限、C# スクリプト、ヘルス |
 | [docs/host-ui.md](docs/host-ui.md) | リボン操作、通知トースト、History、Issues、Reports ウィンドウ、15 言語 UI |

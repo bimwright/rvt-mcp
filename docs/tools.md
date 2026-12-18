@@ -1,14 +1,14 @@
 # Tool Catalog
 
-Complete reference for all **263** built-in MCP tools registered by `rvt-mcp` across **24** toolsets, plus the experimental `revit_preview_changes`, which is off by default.
+Complete reference for all **265** built-in MCP tools registered by `rvt-mcp` across **24** toolsets, plus the experimental `revit_preview_changes`, which is off by default.
 
 ## Surface Modes
 
 | Mode | Tools | Read-only | Notes |
 |---|---:|---:|---|
-| Bare `rvt-mcp.exe` | **66** | 38 | Default toolsets: `query`, `create`, `view`, `meta` |
-| `--toolsets all` | **263** | 106 | Full standard catalog, including the 3 bake suggestion tools; seeded by `install.ps1` in `rvtmcp.config.json` |
-| `all` + adaptive bake | **263** | 106 | Same tools; `--enable-adaptive-bake` only turns on the local usage recording that produces suggestions |
+| Bare `rvt-mcp.exe` | **67** | 38 | Default toolsets: `query`, `create`, `view`, `meta` |
+| `--toolsets all` | **265** | 106 | Full standard catalog, including the 3 bake suggestion tools; seeded by `install.ps1` in `rvtmcp.config.json` |
+| `all` + adaptive bake | **265** | 106 | Same tools; `--enable-adaptive-bake` only turns on the local usage recording that produces suggestions |
 | `--toolsets all --read-only` | **106** | 106 | Strips all write, file-export, and code-execution tools |
 
 Personal baked tools created with ToolBaker are additional to these built-in counts. Lengths are millimetres at the tool boundary. Pass `--toolsets <csv>` or configure `toolsets` in `rvtmcp.config.json` to narrow or expand the exposed surface. See [configuration.md](configuration.md) and [safety.md](safety.md).
@@ -37,9 +37,9 @@ Read-only inspection of views, selections, filters, statistics, parameters, rela
 | `revit_list_worksets` | Yes |  |
 | `revit_survey_change_impact` | Yes |  |
 
-## create (Default) - 7 tools (0 read-only)
+## create (Default) - 8 tools (0 read-only)
 
-Create grids, levels, rooms, line/point/surface-based elements, and groups.
+Create grids, levels, reference planes, rooms, line/point/surface-based elements, and groups.
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
@@ -48,6 +48,7 @@ Create grids, levels, rooms, line/point/surface-based elements, and groups.
 | `revit_create_level` | No |  |
 | `revit_create_line_based_element` | No |  |
 | `revit_create_point_based_element` | No |  |
+| `revit_create_reference_plane` | No |  |
 | `revit_create_room` | No |  |
 | `revit_create_surface_based_element` | No |  |
 
@@ -144,9 +145,9 @@ Delete elements by ID.
 |---|---:|---|
 | `revit_delete_element` | No |  |
 
-## schedule (Optional) - 10 tools (6 read-only)
+## schedule (Optional) - 11 tools (6 read-only)
 
-List, inspect, create, configure, filter, sort, and query Revit schedules; see [schedules.md](schedules.md).
+List, inspect, create, configure, style, filter, sort, and query Revit schedules; see [schedules.md](schedules.md).
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
@@ -159,6 +160,7 @@ List, inspect, create, configure, filter, sort, and query Revit schedules; see [
 | `revit_get_schedule_definition` | Yes |  |
 | `revit_get_schedule_formulas` | Yes |  |
 | `revit_list_schedules` | Yes |  |
+| `revit_set_schedule_appearance` | No |  |
 | `revit_update_schedule_field` | No |  |
 
 ## families (Optional) - 10 tools (4 read-only)

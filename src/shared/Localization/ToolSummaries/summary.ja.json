@@ -234,5 +234,7 @@
   "revit_workflow_data_roundtrip": "Export/import category parameter data with validation. output=file writes the response report as NDJSON to a local same-machine absolute path with bounded prev…",
   "revit_workflow_view_cleanup": "Analyze unused views, empty schedules, and naming outliers, with guarded optional deletion of safe candidates.",
   "revit_workflow_naming_normalization": "Analyze and optionally rename views, sheets, levels, and grids using deterministic normalization or a token pattern.",
-  "revit_workflow_takeoff_report": "Generate category, quantity, material, and optional cost takeoff reports. output=file writes relational SQLite to a local same-machine absolute path with schem…"
+  "revit_workflow_takeoff_report": "Generate category, quantity, material, and optional cost takeoff reports. output=file writes relational SQLite to a local same-machine absolute path with schem…",
+  "revit_create_reference_plane": "原点（mm）・面内 X 方向・法線から名前付き参照平面を作成。作業平面ベースのファミリをホストします。",
+  "revit_set_schedule_appearance": "Set a schedule's row height (Revit 2024+), body/header/title text sizes (mm) and column widths (field to mm). Values are read back."
 }

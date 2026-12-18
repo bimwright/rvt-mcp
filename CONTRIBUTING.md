@@ -73,7 +73,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the conceptual model. Quick reference
 | Path | What lives here |
 |------|-----------------|
 | `src/server/` | MCP server, tool registration, stdio entry point |
-| `src/shared/Handlers/` | Command handlers grouped by domain (Schedules, Mep, Views, Sheets, Parameters, etc.); one file per handler; 66 tools on bare CLI, 263 with all toolsets (adaptive bake adds no tools) |
+| `src/shared/Handlers/` | Command handlers grouped by domain (Schedules, Mep, Views, Sheets, Parameters, etc.); one file per handler; 67 tools on bare CLI, 265 with all toolsets (adaptive bake adds no tools) |
 | `src/shared/Handlers/Runtime/` | Batch execution, including `BatchExecutor` |
 | `src/shared/Infrastructure/` | Shared helpers, with `Execution/`, `Responses/` and `ChangeTracking/` subfolders |
 | `src/shared/Transport/` | `ITransportServer`, TCP + Named Pipe implementations |
