@@ -19,6 +19,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $Setup = (Resolve-Path -LiteralPath $Setup).ProviderPath
 if (-not $Stage) { $Stage = Join-Path (Split-Path -Parent $Setup) 'stage' }
+$Stage = (Resolve-Path -LiteralPath $Stage).ProviderPath
 $manifest = [IO.File]::ReadAllText((Join-Path $Stage 'manifest.json')) | ConvertFrom-Json
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\${AppId}_is1"
 if (Test-Path -LiteralPath $entry) { throw 'rvt-mcp is installed with the Windows Setup on this account. Run this check on another account or machine.' }
