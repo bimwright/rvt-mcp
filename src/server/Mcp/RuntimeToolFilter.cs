@@ -53,6 +53,11 @@ namespace RvtMcp.Server
                             // context — surface the §6.10 envelope, not a bare exception.
                             result = TextResult(MetaTools.TargetEnvelope(targetCtx.Payload, targetCtx.Operation), failed: true);
                         }
+                        catch (Exception ex) when (ex is not OperationCanceledException && GatewayFile.Replaced)
+                        {
+                            // A tool that needs a library this process can no longer load fails before its own error handling.
+                            result = TextResult(new JObject { ["success"] = false, ["error"] = GatewayFile.Message }, failed: true);
+                        }
                         if (targetCtx.Payload != null)
                             result = TextResult(MetaTools.TargetEnvelope(targetCtx.Payload, targetCtx.Operation), failed: true);
                         return Apply(request.Params, result, config, session, durationMs: clock.ElapsedMilliseconds,

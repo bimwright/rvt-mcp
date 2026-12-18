@@ -169,6 +169,7 @@ Every code except `TARGET_INTERRUPTED` means the command was **not** sent:
 |---|---|---|
 | `NO_TARGET` | No live instance matches the selector | Call `revit_list_available_targets`; start Revit/add-in or fix selector |
 | `TARGET_UNAVAILABLE` | Bound instance is alive but unreachable (listener stopped or restarting) | Retry shortly or ask the user to start MCP in that Revit; do not switch silently |
+| `GATEWAY_RESTART_REQUIRED` | rvt-mcp was updated while this server process was running, so it can no longer load its own files | Ask the user to quit the MCP client completely, end any remaining `rvt-mcp.exe`, and start the client again; do not retry |
 | `TARGET_BUSY` | Handshake timed out (5 s); another gateway holds the connection or Revit is busy | Retry later; do not run two gateways against one instance |
 | `TARGET_LOST` | Explicitly pinned instance exited | Inspect `candidates`, confirm with the user, then switch to `pid:<n>` |
 | `TARGET_CHANGED` | Implicitly bound instance exited or binding changed before send | Review proposed `window_title`, confirm with `revit_switch_target(version="pid:<n>")`, then retry |

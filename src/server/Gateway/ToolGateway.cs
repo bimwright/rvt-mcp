@@ -201,7 +201,7 @@ namespace RvtMcp.Server
             {
                 throw;
             }
-            catch (Exception ex) { return $"Error: {ex.Message}"; }
+            catch (Exception ex) { return $"Error: {GatewayFile.Describe(ex)}"; }
         }
 
         /// <summary>
@@ -227,7 +227,7 @@ namespace RvtMcp.Server
             {
                 throw;
             }
-            catch (Exception ex) { return $"Error: {ex.Message}"; }
+            catch (Exception ex) { return $"Error: {GatewayFile.Describe(ex)}"; }
         }
 
         private static bool ShouldPropagatePreDispatchCancel()

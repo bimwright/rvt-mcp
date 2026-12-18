@@ -219,6 +219,10 @@ jobs:
           python tests/installer/verify-package.py "build/client-setup/RvtMcp.Setup-v$version-win-x64.zip" --output artifacts/setup-verification.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Replace the packaged server while it runs
+        shell: pwsh
+        run: ./tests/installer/StaleGateway.Tests.ps1 -ServerExe build/client-setup/stage/server/rvt-mcp.exe
+
       - name: Build and verify the Windows Setup from the same stage
         shell: pwsh
         run: |

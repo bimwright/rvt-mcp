@@ -159,6 +159,13 @@ namespace RvtMcp.Server
             }
         }
 
+        /// <summary>The update this process still reports as available is already on disk: only a restart is missing.</summary>
+        private static void AttachGatewayRestart(JObject json)
+        {
+            json["update_available"] = JValue.CreateNull();
+            json["gateway_restart_required"] = GatewayFile.Message;
+        }
+
         [McpServerTool(Name = "revit_list_available_targets", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description(
             "List discovered live Revit instances with pid, window_title, target identity and connection state. " +
             "Identify the intended PID; multiple instances may share a year. Use revit_switch_target in writable sessions; in --read-only, set --target pid:<n> at gateway startup and restart it to change the target.")]
@@ -200,10 +207,12 @@ namespace RvtMcp.Server
                         : "Pin an instance with revit_switch_target — 'version' accepts a 4-digit year, 'pid:<n>' or 'id:<target_id>'. When several instances share a year, always pin with pid:<n>.",
                     update_available = UpdateStatus.ForStatusResult()
                 };
-                if (!sandbox.Detected) return JsonConvert.SerializeObject(listing, Formatting.Indented);
+                var restart = GatewayFile.Replaced;
+                if (!sandbox.Detected && !restart) return JsonConvert.SerializeObject(listing, Formatting.Indented);
                 // FC-TGT-07: same success shape, plus why nothing can be discovered here.
                 var json = JObject.Parse(JsonConvert.SerializeObject(listing));
-                json["sandbox"] = ClientSandboxGuidance.SandboxJson(sandbox);
+                if (sandbox.Detected) json["sandbox"] = ClientSandboxGuidance.SandboxJson(sandbox);
+                if (restart) AttachGatewayRestart(json);
                 return json.ToString(Formatting.Indented);
             }
             catch (Exception ex) { return $"Error: {ex.Message}"; }
@@ -228,6 +237,7 @@ namespace RvtMcp.Server
                 block["update_available"] = UpdateStatus.ForStatusResult() is { } upd
                     ? JToken.FromObject(upd)
                     : JValue.CreateNull();
+                if (GatewayFile.Replaced) AttachGatewayRestart(block);
                 return JsonConvert.SerializeObject(block, Formatting.Indented);
             }
             catch (Exception ex) { return $"Error: {ex.Message}"; }

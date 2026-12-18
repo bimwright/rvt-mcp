@@ -696,6 +696,7 @@ namespace Bimwright.Targeting
         TargetUnconfirmed,
         TargetRebindRequired,
         InvalidTargetSelector,
+        GatewayRestartRequired,
     }
 
     internal sealed record TargetRef(string TargetId, int Pid, int HostYear, string? WindowTitle);
@@ -735,6 +736,7 @@ namespace Bimwright.Targeting
             TargetCode.TargetUnconfirmed => "TARGET_UNCONFIRMED",
             TargetCode.TargetRebindRequired => "TARGET_REBIND_REQUIRED",
             TargetCode.InvalidTargetSelector => "INVALID_TARGET_SELECTOR",
+            TargetCode.GatewayRestartRequired => "GATEWAY_RESTART_REQUIRED",
             _ => c.ToString(),
         };
 
@@ -883,7 +885,8 @@ namespace Bimwright.Targeting
     internal enum BindingKind { Implicit, Explicit }
     // AccessDenied: the endpoint exists but belongs to another Windows user or elevation level,
     // so the gateway refused it before sending anything. Reported as TARGET_UNAVAILABLE with its own next step.
-    internal enum ConnectFailure { Busy, Unavailable, AccessDenied }
+    // GatewayReplaced: this gateway could not load its own transport because its program file was replaced.
+    internal enum ConnectFailure { Busy, Unavailable, AccessDenied, GatewayReplaced }
 
     internal sealed record BindingRecord(
         long Generation,
@@ -1145,6 +1148,12 @@ namespace Bimwright.Targeting
             var payload = ReportConnectFailureCore(effectiveGeneration, kind, liveOrdered);
             if (kind == ConnectFailure.AccessDenied && payload.Code == TargetCode.TargetUnavailable)
                 payload.WithNextStep(AccessDeniedNextStep(_product));
+            if (kind == ConnectFailure.GatewayReplaced && payload.Code == TargetCode.TargetUnavailable)
+            {
+                payload.Code = TargetCode.GatewayRestartRequired;
+                payload.RecommendedNextTool = null;
+                payload.WithNextStep(RvtMcp.Server.GatewayFile.NextStep);
+            }
             return payload;
         }
 

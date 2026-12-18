@@ -411,12 +411,12 @@ namespace RvtMcp.Server
                 var identity = descriptor.TargetId + "|" + descriptor.ProcessStartUtc?.Ticks + "|" + effectiveGeneration;
                 lock (_connectLock)
                     if (_busyIdentity == identity && System.Diagnostics.Stopwatch.GetTimestamp() < _busyUntil)
-                        throw new TargetException(binding.ReportConnectFailure(effectiveGeneration, ConnectFailure.Busy, live));
+                        throw new TargetException(ConnectFailed(binding, effectiveGeneration, ConnectFailure.Busy, live));
                 var conn = OpenTransport(descriptor, out var failure);
                 if (conn == null)
                 {
                     if (failure == ConnectFailure.Busy) RememberBusy(identity);
-                    throw new TargetException(binding.ReportConnectFailure(effectiveGeneration, failure, live));
+                    throw new TargetException(ConnectFailed(binding, effectiveGeneration, failure, live));
                 }
 
                 if (!ShouldSendToolCatalog(ServerState.ToolCatalog, descriptor.Capabilities))
@@ -432,28 +432,34 @@ namespace RvtMcp.Server
                     case HandshakeResult.TimedOut:
                         RememberBusy(identity);
                         CloseConn(conn);
-                        throw new TargetException(binding.ReportConnectFailure(
+                        throw new TargetException(ConnectFailed(binding,
                             effectiveGeneration, ConnectFailure.Busy, live));
                     case HandshakeResult.Closed:
                         CloseConn(conn);
-                        throw new TargetException(binding.ReportConnectFailure(
+                        throw new TargetException(ConnectFailed(binding,
                             effectiveGeneration, ConnectFailure.Unavailable, live));
                     default: // TokenRejected
                         CloseConn(conn);
                         if (tokenRetried)
-                            throw new TargetException(binding.ReportConnectFailure(
+                            throw new TargetException(ConnectFailed(binding,
                                 effectiveGeneration, ConnectFailure.Unavailable, live));
                         tokenRetried = true;
                         // Re-read that instance's descriptor once — the token may have rotated.
                         var fresh = AuthToken.ReadDescriptorFor(descriptor.Pid, descriptor.HostYear);
                         if (fresh == null)
-                            throw new TargetException(binding.ReportConnectFailure(
+                            throw new TargetException(ConnectFailed(binding,
                                 effectiveGeneration, ConnectFailure.Unavailable, live));
                         descriptor = fresh;
                         break;
                 }
             }
         }
+
+        // A replaced gateway fails at whichever library it needs next, so no connect failure of its own can be blamed on Revit.
+        private static TargetPayload ConnectFailed(TargetBinding binding, long generation, ConnectFailure failure,
+            IReadOnlyList<Bimwright.Targeting.TargetCandidate> live) =>
+            binding.ReportConnectFailure(generation,
+                failure == ConnectFailure.Unavailable && GatewayFile.Replaced ? ConnectFailure.GatewayReplaced : failure, live);
 
         private static void RememberBusy(string identity)
         {
@@ -549,7 +555,8 @@ namespace RvtMcp.Server
             catch (Exception ex)
             {
                 try { openedPipe?.Dispose(); openedTcp?.Dispose(); } catch { }
-                DiagnosticLog.Write("Gateway", $"Connect to {desc.TargetId} failed ({ex.HResult:X8}): {ex.Message}", desc.HostYear.ToString());
+                DiagnosticLog.Write("Gateway", $"Connect to {desc.TargetId} failed ({ex.GetType().Name} {ex.HResult:X8}): {ex.Message}" +
+                    (GatewayFile.Replaced ? " The program file of this gateway was replaced while it was running; restart the MCP client." : ""), desc.HostYear.ToString());
                 return null;
             }
         }
