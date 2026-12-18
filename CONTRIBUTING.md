@@ -61,8 +61,12 @@ Produces `build/plugin-zip/RvtMcp.Plugin.R{22..27}.zip` from existing Release bu
 ```powershell
 pwsh scripts/package-client-setup.ps1 -Config Release
 python tests/installer/verify-package.py build/client-setup/RvtMcp.Setup-v<x.y.z>-win-x64.zip --output <report.json>
+pwsh scripts/package-windows-setup.ps1
+pwsh tests/installer/verify-windows-setup.ps1 -Setup build/client-setup/RvtMcp.Setup-v<x.y.z>-win-x64.exe
 pwsh scripts/publish-nupkg.ps1
 ```
+
+`package-windows-setup.ps1` needs [Inno Setup 6](https://jrsoftware.org/isinfo.php). It builds the Windows Setup from the stage folder that `package-client-setup.ps1` left behind, so run it right after that script; the `.exe` and the ZIP of a release must come from the same run. `verify-windows-setup.ps1` installs into a disposable profile but registers the Installed apps name of that `.exe` for a moment; on a machine you use, build a second `.exe` with `-OutputDir <temp> -AppId <test name>` and pass the same `-AppId` and `-Stage` to the verifier. The wizard (`scripts/windows-setup/`) holds no install logic: change `install.ps1` or `uninstall-all.ps1` instead.
 
 Replace the version/report placeholders with actual paths. Setup packaging builds all six add-ins with auto-deploy disabled and writes a ZIP checksum sidecar. The verifier checks the archive and runs its server in a disposable profile; it does not contact Revit unless `--live-2027` is explicitly passed. Use a fresh output directory for each verification run. NuGet packaging writes the `.nupkg` and its `.sha256`; it does not publish unless `-Push` is explicitly passed. Neither command performs a GitHub release. A dirty checkout requires `-AllowDirty` for a throwaway Setup, never a release artifact.
 

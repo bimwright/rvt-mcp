@@ -75,7 +75,11 @@
 Check the current version of Revit in this PC and install the BIMwright rvt-mcp latest release for me
 ```
 
-### 方法 2: 手動インストール（PowerShell Setup ZIP）
+### 方法 2: 手動インストール（Windows Setup または PowerShell ZIP）
+
+**Windows Setup（.exe、v2.6.1 以降）：** [GitHub Releases](https://github.com/bimwright/rvt-mcp/releases/latest) から `RvtMcp.Setup-<tag>-win-x64.exe` をダウンロードし、Revit を終了してから実行し、Revit のバージョンと接続する AI アプリを選択します。管理者権限は不要です。まだコード署名がないため、実行前に Windows が確認を求めた場合は `.sha256` ファイルと照合してください。削除するには **Windows の設定 -> アプリ -> インストールされているアプリ -> rvt-mcp** を開きます。
+
+**PowerShell Setup ZIP：**
 
 1. **最新リリースを取得：** [GitHub Releases](https://github.com/bimwright/rvt-mcp/releases/latest) から `RvtMcp.Setup-<tag>-win-x64.zip` をダウンロードして展開します。
 2. **インストーラーを実行：** Revit を終了し、展開先フォルダで PowerShell を開き、`-WhatIf` で確認してからインストールします：
