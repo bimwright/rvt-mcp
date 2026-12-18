@@ -326,6 +326,15 @@ try {
             Assert ($facts.Code -eq 40 -and $kept.Count -eq 1 -and $kept[0] -match [regex]::Escape($case[1])) "$($case[0]): exit $($facts.Code), listed: $($kept -join ' | ')"
         }
     }
+    Test 'IC-UNI-03 IC-OUT-05 uninstall-all.ps1 -Purge lists the data it could not delete' {
+        New-Case
+        Assert ((Invoke-Script 'install.ps1' @('-Years', "$year")).Code -eq 0) 'install.ps1 failed'
+        $json = Join-Path $script:case 'result.json'
+        $blocker = Start-Blocker 'data'
+        try { $run = Invoke-Script 'uninstall-all.ps1' @('-Yes', '-Purge', '-ResultPath', $json) } finally { Stop-Blocker $blocker }
+        $data = ([IO.File]::ReadAllText($json) | ConvertFrom-Json).data
+        Assert ($run.Code -eq 40 -and $data.action -eq 'partially_purged' -and @($data.remaining) -contains (Join-Path $script:root 'bake.db')) "Exit $($run.Code), $($data.action), listed: $(@($data.remaining) -join ' | ')"
+    }
     # An update with the ZIP replaces uninstall-all.ps1 but not setup-bridge.ps1 or the uninstaller, so
     # this call and these fields must keep working for every bridge that is already installed.
     Test 'IC-GUI-05 IC-OUT-05 uninstall-all.ps1 keeps the switches and result fields an installed bridge uses' {
