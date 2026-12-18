@@ -54,12 +54,14 @@ namespace RvtMcp.Server
                     legacy ? "The responding add-in does not support health; its loaded identity is unverified."
                         : "Health probe failed. Verify the intended Revit connection; no model operation was started.");
                 if (legacy) health["health_supported"] = false;
+                else if (GatewayFile.Replaced) health = Failure(GatewayFile.Code, GatewayFile.NextStep);
             }
             ct.ThrowIfCancellationRequested();
             HealthRuntimeInfo.Enrich(health, gateway, connected);
             // FC-TGT-07: report the client sandbox whenever it is detected, connected or not.
             if (ClientSandbox.Current is { Detected: true } sandbox)
                 health["sandbox"] = ClientSandboxGuidance.SandboxJson(sandbox);
+            if (GatewayFile.Replaced) health["gateway_restart_required"] = GatewayFile.Message;
             if (ServerState.Config is { IsConfigCorrupt: true } corruptConfig)
                 health["config"] = new JObject
                 {

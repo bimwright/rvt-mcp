@@ -142,9 +142,9 @@ public sealed class ClientSandboxProtocolTests
             : new ProcessProbeResult(ProcessState.NotFound, null, null);
     }
 
-    private delegate Task<(bool IsError, JObject Body)> Call(string tool, object arguments = null);
+    internal delegate Task<(bool IsError, JObject Body)> Call(string tool, object arguments = null);
 
-    private static async Task WithServer(ClientSandboxResult sandbox, bool liveTarget, Func<Call, string, Task> body)
+    internal static async Task WithServer(ClientSandboxResult sandbox, bool liveTarget, Func<Call, string, Task> body)
     {
         var root = Path.Combine(Path.GetTempPath(), "rvt-client-sandbox-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);

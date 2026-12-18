@@ -213,22 +213,21 @@ begin
     Years[I] := Fact('years', 'year' + IntToStr(I));
     Action := Fact('years', 'action' + IntToStr(I));
     Text := 'Revit ' + Years[I];
-    if (Action = 'updated') or (Action = 'refreshed') then
-      Text := Text + '  (installed, will be updated)'
+    if (Action = 'updated') or (Action = 'refreshed') or (Action = 'unchanged') then
+      Text := Text + '  (has rvt-mcp; tick to update)'
     else if Action = 'dropped' then
-      Text := Text + '  (not in this release, will be removed)'
+      Text := Text + '  (not in this release, stays as it is)'
     else if Action = 'blocked' then
       Text := Text + '  (not in this release)';
     YearsPage.Add(Text);
     { A blocked year was asked for with /YEARS=; left ticked, install.ps1 refuses it by name. }
-    YearsPage.Values[I] := Action <> 'dropped';
-    { install.ps1 keeps every installed year on one release, so those are not a choice. }
-    YearsPage.CheckListBox.ItemEnabled[I] := (Action = 'installed') or (Action = 'blocked');
+    YearsPage.Values[I] := (Action <> 'dropped') and (Action <> 'unchanged');
+    YearsPage.CheckListBox.ItemEnabled[I] := Action <> 'dropped';
   end;
   if GetArrayLength(Years) = 0 then
     SetIntro(YearsPage, 'Setup found no Revit 2022-2027 on this PC. Install Revit, then click Back and Next to check again.')
   else
-    SetIntro(YearsPage, 'Choose where to add rvt-mcp, then click Next.');
+    SetIntro(YearsPage, 'Choose where to add or update rvt-mcp, then click Next. A version you leave unticked stays as it is.');
 end;
 
 procedure FillClients;
@@ -358,11 +357,16 @@ begin
   else
     Result := Result + 'Install rvt-mcp {#Version}' + NewLine;
   Result := Result + NewLine + 'Revit add-in:' + NewLine;
-  for I := 0 to GetArrayLength(Years) - 1 do
-    if YearsPage.Values[I] then
-      Result := Result + Space + 'Revit ' + Years[I] + NewLine
-    else if not YearsPage.CheckListBox.ItemEnabled[I] then
-      Result := Result + Space + 'Revit ' + Years[I] + ' (will be removed)' + NewLine;
+  { From the preview, so the page shows what install.ps1 will do with each version. }
+  for I := 0 to FactCount('years') - 1 do begin
+    Text := Fact('years', 'action' + IntToStr(I));
+    Result := Result + Space + 'Revit ' + Fact('years', 'year' + IntToStr(I));
+    if Text = 'unchanged' then
+      Result := Result + ' (stays as it is)'
+    else if Text = 'dropped' then
+      Result := Result + ' (will be removed)';
+    Result := Result + NewLine;
+  end;
   Result := Result + NewLine + 'Server:' + NewLine + Space + Fact('result', 'server') + NewLine;
   Result := Result + NewLine + 'AI apps to connect:' + NewLine;
   Text := '';

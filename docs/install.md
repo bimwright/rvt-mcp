@@ -20,7 +20,7 @@ From v2.6.1, `RvtMcp.Setup-v<version>-win-x64.exe` is the same package with a wi
 
 1. Compare the file with its `.sha256` asset: `Get-FileHash .\RvtMcp.Setup-v<version>-win-x64.exe`. The file is not code-signed yet, so Windows SmartScreen may show a warning.
 2. Close Revit and run the file as your normal Windows user. It needs no administrator rights.
-3. Choose the Revit versions. A version that already has rvt-mcp is always updated with the rest, because every installed Revit version must match the server.
+3. Choose the Revit versions to add or update. A version you leave unticked stays as it is. If it already has rvt-mcp, its older add-in then runs with the newer server, and some tools may not work there until you update it too.
 4. Tick the AI apps to connect. None is ticked for you, and an app that already starts this server needs no tick. Claude Desktop uses the [`.mcpb` extension](#claude-desktop-mcpb) instead.
 5. Check the plan and click **Install**. Nothing changes before that. The last page says what is left to do; "installed" does not mean that Revit and your AI app are connected yet, so follow [Verify and hand off](#verify-and-hand-off).
 
@@ -33,7 +33,7 @@ Switches for an unattended run, for example by an IT administrator for the signe
 | Command | Effect |
 |---|---|
 | `RvtMcp.Setup-v<version>-win-x64.exe /VERYSILENT /SUPPRESSMSGBOXES` | Install for every detected Revit version; connect no AI app |
-| `... /YEARS=2025,2026` | Only these Revit versions (plus those that already have rvt-mcp) |
+| `... /YEARS=2025,2026` | Only these Revit versions; another one that already has rvt-mcp stays as it is |
 | `... /CLIENTS=codex,vscode` | Also connect these AI apps, with the names `install.ps1 -Client` takes |
 | `... /LOG="C:\path\setup.log"` | Write the log there instead of `%TEMP%` |
 | `"%LOCALAPPDATA%\Bimwright\rvt-mcp\setup\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES` | Remove rvt-mcp and keep user data; add `/PURGE` to delete user data too |
