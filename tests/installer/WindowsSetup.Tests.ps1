@@ -199,6 +199,19 @@ try {
         Assert ($code -ne 0) 'Setup left out a requested Revit version and reported success'
         Assert (-not (Test-Path -LiteralPath $script:root) -and -not (Test-Path -LiteralPath $installedApps)) 'Setup changed something'
     }
+    Test 'IC-GUI-04 IC-YRS-02 /YEARS leaves another Revit version as it is, and the plan says so' {
+        New-Case
+        Add-ProductManagedYear $Product.ExtraManagedYear
+        $kept = Join-Path (Get-ProductPluginPath $Product.ExtraManagedYear) 'RvtMcp.Plugin.dll'
+        $before = (Get-FileHash -LiteralPath $kept).Hash
+        $plan = Invoke-Bridge 'Preview' @('-Years', "$year")
+        Assert ((@(Get-Listed $plan.years 'action') -join ',') -eq 'installed,unchanged') "Plan: $(@(Get-Listed $plan.years 'action') -join ',')"
+        $notes = @(Get-Listed $plan.warnings)
+        Assert ($notes.Count -eq 1 -and $notes[0] -match "$($Product.ExtraManagedYear)") "Warnings: $($notes -join ' | ')"
+        Install-Exe
+        Assert (Test-Path -LiteralPath (Join-Path (Get-ProductPluginPath $year) 'RvtMcp.Plugin.dll')) 'Chosen version not installed'
+        Assert ((Get-FileHash -LiteralPath $kept).Hash -eq $before) 'The other version changed'
+    }
     Test 'IC-GUI-04 IC-LAY-03 The plan names an old data folder that would stop the install' {
         New-Case
         Write-Text (Join-Path $env:LOCALAPPDATA 'RvtMcp\a.txt') 'x'

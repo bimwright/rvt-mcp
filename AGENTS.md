@@ -130,7 +130,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install.ps1" -Years 20
 The installer:
 
 - verifies every file in the Setup folder against `manifest.json` (missing, extra or changed files exit 20);
-- detects installed Revit years (a year counts when its `Revit.exe` exists); updates refresh every managed Revit year and drop any managed year the package lacks (`MANAGED_YEAR_DROPPED`);
+- detects installed Revit years (a year counts when its `Revit.exe` exists); with `-Years` only those years change, and another year that already has rvt-mcp keeps its add-in (`unchanged`, warning `MANAGED_YEAR_KEPT` when it does not match the new server: tell the user that some tools may not work there); without `-Years` every year that has rvt-mcp is updated and one the package lacks is removed (`MANAGED_YEAR_DROPPED`);
 - removes older add-in copies that carry RvtMcp's AddInId (Bimwright-era leftovers);
 - installs the matching add-ins and the server at `%LOCALAPPDATA%\Bimwright\rvt-mcp\server\current\rvt-mcp.exe` (swapping files in place if an open client is running the old server from that folder), writes `server\current\manifest.json` as an install receipt, and checks that the server starts;
 - seeds `%LOCALAPPDATA%\Bimwright\rvt-mcp\rvtmcp.config.json` with `"toolsets": ["all"]` so a fresh install exposes the full tool surface — a `toolsets` key the user already set is kept, and the file stays user data (uninstall keeps it, `-Yes -Purge` removes it);

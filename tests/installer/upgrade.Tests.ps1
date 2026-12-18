@@ -1143,14 +1143,44 @@ try {
             Remove-Item -LiteralPath $cursor, "$cursor.bak", $devin, "$devin.bak" -Force -ErrorAction SilentlyContinue
         }
     }
-    Test 'IC-YRS-02 Update refreshes an already-managed year not passed in -Years' {
+    Test 'IC-YRS-02 -Years changes only those years, warns about the others, and -Inspect and -WhatIf say the same' {
         $fixture = New-SetupFixture
-        # Request only 2026; 2027 is already managed and packed, so it must be refreshed.
-        Invoke-FixtureSetup $fixture -Years @(2026) | Out-Null
+        foreach ($mode in @{ Inspect = $true }, @{ WhatIf = $true }, @{}) {
+            Invoke-FixtureSetup $fixture -Years @(2026) @mode 3>&1 6>&1 | Out-Null
+            $actions = @($script:bwResult.plugins | ForEach-Object { '{0} {1}' -f $_.year, $_.action }) -join ', '
+            Assert ($actions -eq '2026 updated, 2027 unchanged') "$($mode.Keys): $actions"
+            $warning = @($script:bwResult.warnings | Where-Object { $_.code -eq 'MANAGED_YEAR_KEPT' })
+            Assert ($warning.Count -eq 1 -and $warning[0].message -match '2027' -and $warning[0].message -match '0\.6\.3') "$($mode.Keys): $($warning | ConvertTo-Json -Compress)"
+        }
         Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2026/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'new-plugin-2026') 'Selected 2026 not updated'
-        Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2027/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'new-plugin-2027') 'Managed 2027 not refreshed'
-        Assert (@($script:bwResult.plugins | Where-Object { $_.year -eq 2026 -and $_.action -eq 'updated' }).Count -eq 1) '2026 not reported updated'
-        Assert (@($script:bwResult.plugins | Where-Object { $_.year -eq 2027 -and $_.action -eq 'refreshed' }).Count -eq 1) '2027 not reported refreshed'
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2027/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'old-plugin-2027') 'Unselected 2027 changed'
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2027/RvtMcp.R27.addin" -Raw).Contains('old-addin-2027')) 'Unselected 2027 manifest changed'
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/current/rvt-mcp.exe" -Raw).Trim() -eq 'new-server') 'Server not updated'
+    }
+    Test 'IC-YRS-02 A kept year that already matches the package gets no warning' {
+        $fixture = New-SetupFixture
+        function Get-RvtAddinVersion([int]$Year) { '0.6.3+abc' }
+        $fixture.Manifest | Add-Member -NotePropertyName commit -NotePropertyValue 'abc'
+        Invoke-FixtureSetup $fixture -Years @(2026) -Inspect | Out-Null
+        Assert (@($script:bwResult.plugins | Where-Object { $_.year -eq 2027 -and $_.action -eq 'unchanged' }).Count -eq 1) '2027 not kept'
+        Assert (@($script:bwResult.warnings | Where-Object { $_.code -eq 'MANAGED_YEAR_KEPT' }).Count -eq 0) 'Warned about a matching add-in'
+    }
+    Test 'IC-YRS-02 IC-LAY-03 A year whose add-in uses the old data folder is updated with the move' {
+        Clear-ProductRoots
+        $fixture = New-SetupFixture
+        $null = New-LegacyRootFixture
+        try {
+            Invoke-FixtureSetup $fixture -Years @(2026) 3>&1 6>&1 | Out-Null
+            Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2027/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'new-plugin-2027') '2027 was left on the old data folder'
+        } finally { Clear-ProductRoots }
+    }
+    Test 'IC-YRS-02 Without -Years every managed year follows the package' {
+        $fixture = New-SetupFixture
+        # Whether Revit 2026 and 2027 are on this PC only decides the action name.
+        Invoke-FixtureSetup $fixture -Years @() 3>&1 6>&1 | Out-Null
+        Assert (@($script:bwResult.plugins | Where-Object { $_.action -in 'updated', 'refreshed' }).Count -eq 2) "Plugins: $($script:bwResult.plugins | ConvertTo-Json -Compress)"
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2026/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'new-plugin-2026') 'Managed 2026 not updated'
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/addins/2027/RvtMcp/RvtMcp.Plugin.dll" -Raw).Trim() -eq 'new-plugin-2027') 'Managed 2027 not updated'
     }
     Test 'IC-CLI-07 install.ps1 -Uninstall -Client removes Codex TOML entry without CLI and cuts Claude JSON on failing CLI' {
         $fixture = New-SetupFixture

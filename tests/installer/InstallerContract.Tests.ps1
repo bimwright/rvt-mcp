@@ -272,7 +272,7 @@ try {
         $userData = Join-Path $script:dataRoot 'user-data.txt'
         Write-Text $userData 'keep me'
         Add-ProductManagedYear $Product.ExtraManagedYear
-        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        $run = Invoke-Setup 'install.ps1'
         Assert-Outcome $run 0 'ok'
         Assert ([IO.File]::ReadAllText($userData) -eq 'keep me') 'User data changed'
         Assert ($run.Result.installed_before.version -eq '99.0.0' -and $run.Result.installed_before.source -eq 'receipt') 'Receipt not read'
@@ -280,6 +280,16 @@ try {
         Assert (@($run.Result.plugins | Where-Object { $_.year -eq $Product.ExtraManagedYear -and $_.action -eq 'dropped' }).Count -eq 1) 'Dropped year not reported'
         Assert (@($run.Result.warnings | Where-Object { $_.code -eq 'MANAGED_YEAR_DROPPED' }).Count -eq 1) 'No MANAGED_YEAR_DROPPED warning'
         Assert (-not (Test-Path -LiteralPath (Get-ProductPluginPath $Product.ExtraManagedYear))) 'Dropped year still installed'
+    }
+    Test 'IC-YRS-02 IC-YRS-03 A year not named in -Years is kept with a warning, even when the package lacks it' {
+        New-Case; $null = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Add-ProductManagedYear $Product.ExtraManagedYear
+        $before = @(Get-ChildItem -LiteralPath (Get-ProductPluginPath $Product.ExtraManagedYear) -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join ','
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $run 0 'ok'
+        Assert (@($run.Result.plugins | Where-Object { $_.year -eq $Product.ExtraManagedYear -and $_.action -eq 'unchanged' }).Count -eq 1) 'Kept year not reported'
+        Assert (Has-Warning $run 'MANAGED_YEAR_KEPT') 'No MANAGED_YEAR_KEPT warning'
+        Assert ($before -and (@(Get-ChildItem -LiteralPath (Get-ProductPluginPath $Product.ExtraManagedYear) -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join ',') -eq $before) 'Kept year changed'
     }
     Test 'IC-CLI-05 IC-LAY-04 A client that starts an old server copy gets REPOINT_CLIENT' {
         New-Case

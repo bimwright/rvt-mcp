@@ -32,9 +32,10 @@
 
   Every replacement is recorded and rolled back on error. Other add-in
   manifests carrying RvtMcp's AddInId (Bimwright-era copies) are removed; a
-  machine-wide copy blocks the install. Every installed Revit year stays
-  aligned with the package: managed years not in -Years are refreshed from the
-  package, or dropped with a warning when the package lacks them. The installed
+  machine-wide copy blocks the install. With -Years only those Revit years
+  change: another year that already has rvt-mcp keeps its add-in, with a warning
+  when it does not match the new server. Without -Years every year that has
+  rvt-mcp is updated, or dropped with a warning when the package lacks it. The installed
   add-ins are verified against the package and the server is started once with
   --help.
 
@@ -45,6 +46,11 @@
   Setup root or plugin ZIP source directory. Defaults to the current setup root
   when server/ or plugins/ exists beside this script; otherwise defaults to
   build/plugin-zip/ relative to the repo root.
+
+.PARAMETER Years
+  Revit years to install or update, as a comma list (2022-2027). Other years are
+  left as they are. Omitted: every detected Revit and every year that already
+  has rvt-mcp.
 
 .PARAMETER Uninstall
   Remove the RvtMcp add-ins for every Revit year 2022-2027 (or -Years),
@@ -2120,6 +2126,32 @@ function Get-RvtLegacyRootState([string]$LocalAppData = $env:LOCALAPPDATA) {
     return [ordered]@{ path = $old; status = $status }
 }
 
+# The one plan -Inspect, -WhatIf and install follow (IC-YRS-01..03). -Years is
+# exactly what changes: another managed year is kept as it is. Without -Years
+# every managed year follows the package, and one it lacks is dropped.
+function Get-RvtYearPlan([int[]]$Requested, [int[]]$Packed, [int[]]$Detected, [int[]]$Managed) {
+    $selected = @(if ($Requested.Count) { $Requested | Sort-Object -Unique } else { $Packed | Where-Object { $Detected -contains $_ } })
+    $others = @($Managed | Where-Object { $selected -notcontains $_ })
+    # Add-ins from before the data folder moved keep using the old folder, which
+    # this install moves away: the new server could not find them, so none is kept.
+    $keep = @(if ($Requested.Count -and (Get-RvtLegacyRootState).status -ne 'pending') { $others })
+    $rest = @($others | Where-Object { $keep -notcontains $_ })
+    return [pscustomobject]@{
+        Selected  = $selected
+        Keep      = $keep
+        Refresh   = @($rest | Where-Object { $Packed -contains $_ })
+        Drop      = @($rest | Where-Object { $Packed -notcontains $_ })
+        NotPacked = @($selected | Where-Object { $Packed -notcontains $_ })
+    }
+}
+
+# Version of an installed add-in, for example 2.5.3+bf47ce05...; empty when unreadable.
+function Get-RvtAddinVersion([int]$Year) {
+    $dll = Join-Path (Get-AddinsRoot $Year) 'RvtMcp\RvtMcp.Plugin.dll'
+    if (-not [IO.File]::Exists($dll)) { return '' }
+    return ([string][Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion).Trim()
+}
+
 # State shared by -Inspect, install and uninstall: package, host, installed_before.
 function Set-RvtResultState([int[]]$Packed, [int[]]$Selected, [int[]]$Managed) {
     if (-not $script:bwResult) { return }
@@ -2135,7 +2167,7 @@ function Set-RvtResultState([int[]]$Packed, [int[]]$Selected, [int[]]$Managed) {
     if ($script:bwResult.host.running) { Add-BwNextStep 'CLOSE_HOST' 'Close every Revit window, then run the installer again.' }
 }
 
-function Add-RvtPluginResults([int[]]$Selected, [int[]]$Refresh, [int[]]$Drop, [int[]]$Managed, [int[]]$Packed) {
+function Add-RvtPluginResults([int[]]$Selected, [int[]]$Refresh, [int[]]$Drop, [int[]]$Managed, [int[]]$Packed, [int[]]$Keep = @()) {
     foreach ($year in $Selected) {
         $missing = $Packed.Count -and $Packed -notcontains $year
         Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path (Get-AddinsRoot $year) 'RvtMcp')
@@ -2148,6 +2180,13 @@ function Add-RvtPluginResults([int[]]$Selected, [int[]]$Refresh, [int[]]$Drop, [
     foreach ($year in $Drop) {
         Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path (Get-AddinsRoot $year) 'RvtMcp'); action = 'dropped'; reason = 'not in this package' })
         Add-BwWarning 'MANAGED_YEAR_DROPPED' "Revit ${year}: this package has no add-in for it, so the installed one is removed. Keep an older release for that year or use another Revit year."
+    }
+    foreach ($year in $Keep) {
+        Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path (Get-AddinsRoot $year) 'RvtMcp'); action = 'unchanged'; reason = 'not selected' })
+        $version = Get-RvtAddinVersion $year
+        $release = $setupVersion.TrimStart('v')
+        if ($version -eq ('{0}+{1}' -f $release, $(if ($manifest) { $manifest.commit }))) { continue }
+        Add-BwWarning 'MANAGED_YEAR_KEPT' ("Revit {0} was not selected, so it keeps its rvt-mcp add-in ({1}) while the server becomes {2}. Some tools may not work in that Revit until you run the installer again and select it." -f $year, $(if ($version) { $version.Split('+')[0] } else { 'unknown version' }), $release)
     }
 }
 
@@ -2209,12 +2248,12 @@ $script:managedBefore = @(Get-ManagedYears)
 $detectedYears = @(Get-InstalledRevitYears)
 
 if ($Inspect) {
-    $selected = @(if ($resolvedYears.Count) { $resolvedYears | Sort-Object -Unique }
-                  elseif ($hasPackage) { $packedYears | Where-Object { $detectedYears -contains $_ } }
-                  else { $detectedYears })
-    $refresh = @(if ($hasPackage) { $script:managedBefore | Where-Object { $selected -notcontains $_ -and $packedYears -contains $_ } })
-    $drop = @(if ($hasPackage) { $script:managedBefore | Where-Object { $selected -notcontains $_ -and $packedYears -notcontains $_ } })
-    $notPacked = @(if ($hasPackage) { $selected | Where-Object { $packedYears -notcontains $_ } })
+    $selected = @(if ($resolvedYears.Count) { $resolvedYears | Sort-Object -Unique } else { $detectedYears })
+    $refresh = @(); $drop = @(); $notPacked = @(); $keep = @()
+    if ($hasPackage) {
+        $plan = Get-RvtYearPlan $resolvedYears $packedYears $detectedYears $script:managedBefore
+        $selected = $plan.Selected; $refresh = $plan.Refresh; $drop = $plan.Drop; $notPacked = $plan.NotPacked; $keep = $plan.Keep
+    }
     if ($notPacked.Count) {
         Add-BwWarning 'YEAR_NOT_IN_PACKAGE' ("This package does not ship Revit {0}; an install with these -Years would stop with exit code 30." -f ($notPacked -join ', '))
     }
@@ -2226,7 +2265,7 @@ if ($Inspect) {
     } elseif ($legacy.status -eq 'conflict') {
         Add-BwWarning 'LEGACY_ROOT_CONFLICT' ("Both {0} and {1} exist without a completed migration marker; an install would stop with exit code 11." -f $legacy.path, (Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp'))
     }
-    Add-RvtPluginResults $selected $refresh $drop $script:managedBefore $(if ($hasPackage) { $packedYears } else { @() })
+    Add-RvtPluginResults $selected $refresh $drop $script:managedBefore $(if ($hasPackage) { $packedYears } else { @() }) $keep
     $exe = Join-Path $ServerInstallRoot 'rvt-mcp.exe'
     $states = @(Get-RvtClientStates $exe)
     Set-BwResultField 'server' ([ordered]@{
@@ -2254,6 +2293,7 @@ $script:serverExistedBefore = Test-ServerCopy $ServerInstallRoot
 $selectedYears = @()
 $refreshYears = @()
 $dropYears = @()
+$keepYears = @()
 $notPackedYears = @()
 $targetYears = @()
 
@@ -2262,17 +2302,11 @@ if ($Uninstall) {
     $targetYears = if ($resolvedYears.Count) { @($resolvedYears | Sort-Object -Unique) } else { 2022..2027 }
     $selectedYears = $targetYears
 } else {
-    if ($resolvedYears.Count) {
-        $selectedYears = @($resolvedYears | Sort-Object -Unique)
-    } else {
-        $selectedYears = @($packedYears | Where-Object { $detectedYears -contains $_ })
-        if ($selectedYears.Count) {
-            Write-Host ("Detected Revit years: {0}" -f ($selectedYears -join ', '))
-        }
+    $plan = Get-RvtYearPlan $resolvedYears $packedYears $detectedYears $script:managedBefore
+    $selectedYears = $plan.Selected; $refreshYears = $plan.Refresh; $dropYears = $plan.Drop; $keepYears = $plan.Keep; $notPackedYears = $plan.NotPacked
+    if (-not $resolvedYears.Count -and $selectedYears.Count) {
+        Write-Host ("Detected Revit years: {0}" -f ($selectedYears -join ', '))
     }
-    $refreshYears = @($script:managedBefore | Where-Object { $selectedYears -notcontains $_ -and $packedYears -contains $_ })
-    $dropYears = @($script:managedBefore | Where-Object { $selectedYears -notcontains $_ -and $packedYears -notcontains $_ })
-    $notPackedYears = @($selectedYears | Where-Object { $packedYears -notcontains $_ })
     $targetYears = @(@($selectedYears) + $refreshYears | Sort-Object -Unique)
 }
 Set-RvtResultState $packedYears $selectedYears $script:managedBefore
@@ -2532,6 +2566,7 @@ if ($skipped.Count) { Write-Host ("Skipped : {0}" -f ($skipped -join ', ')) }
 if ($removedDuplicates.Count) { Write-Host ("Removed : {0}{1}" -f ($removedDuplicates -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
 if ($refreshYears.Count) { Write-Host ("Replaced: {0} - already installed, now from this package{1}" -f ($refreshYears -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
 if ($dropYears.Count) { Write-Host ("Dropped : {0} - not in this package, removed{1}" -f ($dropYears -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
+if ($keepYears.Count) { Write-Host ("Kept    : {0} - not selected, add-in unchanged" -f ($keepYears -join ', ')) }
 if ($verified.Count) { Write-Host ("Verified: {0} match the package" -f ($verified -join ', ')) }
 if (-not $Uninstall) {
     if ($serverCommand) { Write-Host ("Server  : {0} (check: {1})" -f $serverCommand, $serverCheck) }
@@ -2578,7 +2613,7 @@ if ($script:bwResult) {
         Set-BwResultField 'mcp_entry' ([ordered]@{ command = $exe; args = @() })
         if (-not $WhatIfPreference -and $script:managedBefore.Count) { Add-BwNextStep 'RESTART_HOST' 'Restart Revit so it stops loading rvt-mcp.' }
     } else {
-        Add-RvtPluginResults $selectedYears $refreshYears $dropYears $script:managedBefore @()
+        Add-RvtPluginResults $selectedYears $refreshYears $dropYears $script:managedBefore @() $keepYears
         Set-BwResultField 'server' ([ordered]@{ path = $exe
             action = $(if (-not $serverCommand) { 'skipped' } elseif ($script:serverExistedBefore) { 'updated' } else { 'installed' })
             smoke_test = $(if ($serverCheck -eq 'OK') { 'pass' } else { 'not_run' })
