@@ -2077,7 +2077,7 @@ function Get-RvtClientStates([string]$Exe) {
         if (-not $detected -and -not $entry.HasEntry) { continue }
         $points = if ($entry.HasEntry -and $entry.Command) { Test-SamePath $entry.Command $Exe } elseif ($entry.HasEntry) { $false } else { $null }
         # Why -Client would refuse this client, so a caller can say so before asking for it.
-        $unusable = if ($entry.UnreadableReason) { $entry.UnreadableReason } elseif (-not $entry.HasEntry) { Get-ClientUnusableReason $spec }
+        $unusable = if ($entry.UnreadableReason) { $entry.UnreadableReason } elseif (-not $points) { Get-ClientUnusableReason $spec }
         [ordered]@{ id = $spec.Name; detected = $detected; has_entry = $entry.HasEntry; points_to_current = $points
             command = $entry.Command; action = 'skipped'; scope = 'user'; path = $entry.Path
             reason = $(if ($unusable) { $unusable } else { 'not requested' }) }

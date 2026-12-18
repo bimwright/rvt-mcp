@@ -38,7 +38,7 @@ Switches for an unattended run, for example by an IT administrator for the signe
 | `... /LOG="C:\path\setup.log"` | Write the log there instead of `%TEMP%` |
 | `"%LOCALAPPDATA%\Bimwright\rvt-mcp\setup\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES` | Remove rvt-mcp and keep user data; add `/PURGE` to delete user data too |
 
-A silent run that cannot finish (Revit is open, an AI app cannot be configured) ends with a non-zero exit code and changes nothing. AI agents should keep using the ZIP and [AGENTS.md](../AGENTS.md), which report a JSON result.
+A silent install that cannot finish (Revit is open, an AI app cannot be configured) ends with a non-zero exit code and changes nothing. A silent removal also changes nothing while Revit is open; if another program still uses a file, it removes the rest, ends with a non-zero exit code and stays in Installed apps, so run it again after closing that program. AI agents should keep using the ZIP and [AGENTS.md](../AGENTS.md), which report a JSON result.
 
 ## Claude Desktop: choose one registration route
 
