@@ -21,14 +21,16 @@
        %LOCALAPPDATA%\Bimwright\rvt-mcp\ (and a leftover legacy
        %LOCALAPPDATA%\RvtMcp\, if one still exists). A server copy that an MCP
        client is still running is kept whole and reported; close that client
-       and run again. The setup\ folder and the Installed apps entry of the
-       Windows Setup (.exe) go too. Everything else - settings, locales\, ToolBaker
+       and run again. Everything else - settings, locales\, ToolBaker
        data (bake.db + sidecars, baked\), firm-profiles\, shared-parameters.txt,
        the .migrated-from-bimwright and .migrated-from-rvtmcp-v2 markers, logs,
        journals, captures and anything unrecognized - is kept. -Purge deletes
        the whole folder; -Purge -KeepLogs keeps logs. The shared
        %LOCALAPPDATA%\Bimwright\ parent and other bimwright product folders are
        never removed.
+    5. The setup\ folder and the Installed apps entry of the Windows Setup
+       (.exe), only when every step above is complete, so that an incomplete
+       removal can be repeated from Installed apps.
 
   Each step is independently skippable if the target does not exist. Failure
   mid-step does not abort the chain. Exit codes (BW-INSTALL-001): 0 done, 2 not
@@ -117,7 +119,7 @@ function Remove-WindowsSetupEntries([string]$SetupDir) {
     foreach ($entry in @(Get-WindowsSetupEntries $SetupDir)) {
         if ($PSCmdlet.ShouldProcess($entry, 'Remove Installed apps entry')) {
             Remove-Item -LiteralPath $entry -Recurse -Force
-            Write-Host '[step4] removed the Installed apps entry of the Windows Setup'
+            Write-Host '[windows-setup] removed the Installed apps entry of the Windows Setup'
         }
     }
 }
@@ -236,8 +238,10 @@ function Invoke-Step4-Discovery {
         $script:serverInUse += $inUse
     }
 
-    $windowsSetup = Join-Path $Root 'setup'
-    if ($Purge -and -not $KeepLogs -and $inUse.Count -eq 0 -and -not ($KeepWindowsSetup -and (Test-Path -LiteralPath $windowsSetup))) {
+    # The Windows Setup's folder is not user data and is left to Remove-WindowsSetup.
+    $windowsSetup = Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp\setup'
+    $holdsWindowsSetup = $Root -eq (Split-Path -Parent $windowsSetup) -and (Test-Path -LiteralPath $windowsSetup)
+    if ($Purge -and -not $KeepLogs -and $inUse.Count -eq 0 -and -not $holdsWindowsSetup) {
         if ($PSCmdlet.ShouldProcess($Root, 'Remove-Item -Recurse')) {
             try {
                 Remove-Item -LiteralPath $Root -Recurse -Force
@@ -250,7 +254,6 @@ function Invoke-Step4-Discovery {
                 return
             }
         }
-        Remove-WindowsSetupEntries $windowsSetup
         $verb = if ($WhatIfPreference) { 'preview remove' } else { 'removed' }
         Write-Host ("[step4] {0} {1}" -f $verb, $Root)
         $script:handled += 'step4-discovery'
@@ -270,11 +273,7 @@ function Invoke-Step4-Discovery {
             $preserved += $e.Name
             continue
         }
-        if ($e.Name -eq 'setup' -and $e.PSIsContainer) {
-            # Not user data. Kept while the sweep is incomplete, so removal can be repeated from Installed apps.
-            if ($KeepWindowsSetup) { continue }
-            if ($inUse.Count) { $preserved += $e.Name; continue }
-        }
+        if ($holdsWindowsSetup -and $e.Name -eq 'setup') { continue }
         $remove = $false
         if ($Purge) {
             if (-not $KeepLogs) {
@@ -286,7 +285,7 @@ function Invoke-Step4-Discovery {
             }
         } else {
             # Sweep both generations even when only an older version was installed.
-            $remove = ($e.Name -in @('rvt', 'server', 'spill', 'setup')) -or
+            $remove = ($e.Name -in @('rvt', 'server', 'spill')) -or
                 (-not $e.PSIsContainer -and $e.Name -match '^revit-\d{4}(?:-\d+)?\.json$')
         }
         if (-not $remove) {
@@ -305,7 +304,6 @@ function Invoke-Step4-Discovery {
             }
         }
     }
-    if (-not $KeepWindowsSetup -and ($WhatIfPreference -or -not (Test-Path -LiteralPath $windowsSetup))) { Remove-WindowsSetupEntries $windowsSetup }
     if (-not $WhatIfPreference -and (Test-Path -LiteralPath $Root) -and @(Get-ChildItem -LiteralPath $Root -Force).Count -eq 0) {
         try {
             Remove-Item -LiteralPath $Root -Force
@@ -326,6 +324,34 @@ function Invoke-Step4-Discovery {
     if ($Purge -and $hadToolBakerData) { $script:handled += 'step5-toolbaker (contained)' }
 }
 
+# Last on purpose: while anything else is left, the uninstaller and its Installed
+# apps entry stay, so the removal can be repeated from there.
+function Remove-WindowsSetup {
+    param([string]$Root)
+    $setupDir = Join-Path $Root 'setup'
+    if (Test-Path -LiteralPath $setupDir) {
+        if ($script:failed.Count) {
+            Write-Host "[windows-setup] kept $setupDir and its Installed apps entry until the rest is removed"
+            $script:dataKept += $setupDir
+            return
+        }
+        if ($PSCmdlet.ShouldProcess($setupDir, 'Remove-Item -Recurse')) {
+            try {
+                Remove-Item -LiteralPath $setupDir -Recurse -Force
+                if (@(Get-ChildItem -LiteralPath $Root -Force).Count -eq 0) { Remove-Item -LiteralPath $Root -Force }
+            } catch {
+                Write-Warning ("[windows-setup] failed to remove {0}: {1}" -f $setupDir, $_.Exception.Message)
+                $script:failed += 'windows-setup'
+                $script:dataKept += $setupDir
+            }
+        }
+    }
+    # An entry is of no use once its uninstaller is gone.
+    if ($WhatIfPreference -or -not @(Get-ChildItem -LiteralPath $setupDir -Filter 'unins*.exe' -ErrorAction SilentlyContinue).Count) {
+        Remove-WindowsSetupEntries $setupDir
+    }
+}
+
 # --- Main ---
 $step4Plan = 'Step4: %LOCALAPPDATA%\Bimwright\rvt-mcp\ server copies (kept while an MCP client still runs them), discovery files (revit-YYYY.json and revit-YYYY-PID.json) and spill cache (settings, translations, ToolBaker data, logs and captures are kept); a leftover %LOCALAPPDATA%\RvtMcp\ gets the same sweep'
 if ($Purge) {
@@ -337,6 +363,7 @@ $planned = @(
     'Step2: global tool RvtMcp.Server, if present'
     'Step3: the rvt-mcp entry in every MCP client that has one (via install.ps1 -Uninstall -Client all); other entries are kept'
     $step4Plan
+    if (-not $KeepWindowsSetup) { 'Last: the setup\ folder and Installed apps entry of the Windows Setup (.exe), if present, once everything above is removed' }
 )
 
 $script:serverInUse = @()
@@ -365,6 +392,7 @@ try {
     Invoke-Step4-Discovery -Root (Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp')
     # A leftover pre-rename %LOCALAPPDATA%\RvtMcp\ gets the same Keep/Purge sweep.
     Invoke-Step4-Discovery -Root (Join-Path $env:LOCALAPPDATA 'RvtMcp')
+    if (-not $KeepWindowsSetup) { Remove-WindowsSetup -Root $dataRoot }
 } catch {
     if ((Get-BwErrorOutcome $_.Exception) -eq 'host_running') { throw }
     Write-Warning ("[main] unexpected error - summary follows. Error: {0}" -f $_.Exception.Message)
