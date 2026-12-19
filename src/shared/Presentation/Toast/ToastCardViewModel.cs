@@ -13,6 +13,9 @@ namespace RvtMcp.Plugin.Presentation.Toast
         private Action<string> _openReport;
         private bool _disposed;
         private string _title, _body;
+        private string _successLabel, _failedLabel, _openImageLabel, _captureLabel, _reportLabel, _filterHint;
+        private string _counterAutomationText, _toolTip;
+        private int _lastAutoSucceeded = -1, _lastAutoFailed = -1, _lastAutoImages = -1, _lastAutoReports = -1;
         private static readonly IReadOnlyList<ToastActivityEntry> Empty = Array.AsReadOnly(new ToastActivityEntry[0]);
 
         internal ToastCardViewModel(ActivitySnapshot snapshot, string identityTitle, Action<long> dismiss, Action<string> openReport)
@@ -22,6 +25,7 @@ namespace RvtMcp.Plugin.Presentation.Toast
             IdentityTitle = identityTitle;
             _dismiss = dismiss; _openReport = openReport;
             DismissCommand = new RelayCommand(() => _dismiss?.Invoke(CardId), () => !_disposed);
+            CacheLocalizedLabels();
             Apply(snapshot);
         }
         public long CardId { get; }
@@ -41,18 +45,14 @@ namespace RvtMcp.Plugin.Presentation.Toast
         public int Reports => _snapshot?.Reports ?? 0;
         public string ThumbnailPath => IsStatus ? null : _snapshot?.ImagePath;
         public IReadOnlyList<ToastActivityEntry> RecentEntries => _snapshot?.RecentEntries ?? Empty;
-        public string SuccessLabel => LocalizedOrFallback("toast.activity.success", "Success");
-        public string FailedLabel => LocalizedOrFallback("toast.activity.failed", "Failed");
-        public string OpenImageLabel => LocalizedOrFallback("toast.activity.open_image", "Open image");
-        public string CaptureLabel => LocalizedOrFallback("toast.activity.capture", "Capture");
-        public string ReportLabel => LocalizedOrFallback("toast.activity.report", "Report");
-        public string FilterHint => LocalizedOrFallback("toast.activity.filter", "Show only these calls. Click again to show all.");
-        public string CounterAutomationText =>
-            $"{Succeeded} {SuccessLabel}, {Failed} {FailedLabel}, {Images} {CaptureLabel}, {Reports} {ReportLabel}";
-        public string ToolTip => IsStatus ? Title + "\n" + Body : RecentEntries.Count > 0
-            ? RecentEntries[RecentEntries.Count - 1].TooltipText
-            : ToastActivityEntry.Compact(_snapshot?.Title, ToastActivityEntry.TitleLimit) + "\n"
-                + ToastActivityEntry.Compact(_snapshot?.Body, ToastActivityEntry.BodyLimit);
+        public string SuccessLabel => _successLabel;
+        public string FailedLabel => _failedLabel;
+        public string OpenImageLabel => _openImageLabel;
+        public string CaptureLabel => _captureLabel;
+        public string ReportLabel => _reportLabel;
+        public string FilterHint => _filterHint;
+        public string CounterAutomationText => _counterAutomationText;
+        public string ToolTip => _toolTip;
 
         /// <summary>Opens one report of this card (its row in the expanded list was clicked); nothing once closed.</summary>
         public void OpenReport(string reportId)
@@ -65,18 +65,45 @@ namespace RvtMcp.Plugin.Presentation.Toast
         {
             if (_disposed || snapshot == null || snapshot.CardId != CardId) return;
             _snapshot = snapshot;
-            Payload = new McpToastViewModel { Title = snapshot.Title, Summary = snapshot.Body,
-                Success = snapshot.LatestSuccess && !snapshot.HasFailure, Kind = ToolActivityKind.Read };
-            RefreshLocalization();
+            var payload = Payload ?? (Payload = new McpToastViewModel { Kind = ToolActivityKind.Read });
+            payload.Title = snapshot.Title;
+            payload.Summary = snapshot.Body;
+            payload.Success = snapshot.LatestSuccess && !snapshot.HasFailure;
+            UpdateSnapshotProjection(forceAutomation: false);
+            OnPropertyChanged(string.Empty);
         }
         public void RefreshLocalization()
         {
             if (_disposed || _snapshot == null) return;
+            CacheLocalizedLabels();
+            UpdateSnapshotProjection(forceAutomation: true);
+            // Publish only after the whole projection is ready, so bindings see a coherent card.
+            OnPropertyChanged(string.Empty);
+        }
+        private void CacheLocalizedLabels()
+        {
+            _successLabel = LocalizedOrFallback("toast.activity.success", "Success");
+            _failedLabel = LocalizedOrFallback("toast.activity.failed", "Failed");
+            _openImageLabel = LocalizedOrFallback("toast.activity.open_image", "Open image");
+            _captureLabel = LocalizedOrFallback("toast.activity.capture", "Capture");
+            _reportLabel = LocalizedOrFallback("toast.activity.report", "Report");
+            _filterHint = LocalizedOrFallback("toast.activity.filter", "Show only these calls. Click again to show all.");
+        }
+        private void UpdateSnapshotProjection(bool forceAutomation)
+        {
             var text = IsStatus ? ResolveStatusText(_snapshot) : new ActivityStatusText(_snapshot.Title, _snapshot.Body);
             _title = text.Title ?? string.Empty;
             _body = text.Body ?? string.Empty;
-            // Publish only after the whole projection is ready, so bindings see a coherent card.
-            OnPropertyChanged(string.Empty);
+            var s = Succeeded; var f = Failed; var i = Images; var r = Reports;
+            if (forceAutomation || s != _lastAutoSucceeded || f != _lastAutoFailed || i != _lastAutoImages || r != _lastAutoReports)
+            {
+                _lastAutoSucceeded = s; _lastAutoFailed = f; _lastAutoImages = i; _lastAutoReports = r;
+                _counterAutomationText = $"{s} {_successLabel}, {f} {_failedLabel}, {i} {_captureLabel}, {r} {_reportLabel}";
+            }
+            _toolTip = IsStatus ? _title + "\n" + _body : RecentEntries.Count > 0
+                ? RecentEntries[RecentEntries.Count - 1].TooltipText
+                : ToastActivityEntry.Compact(_snapshot?.Title, ToastActivityEntry.TitleLimit) + "\n"
+                    + ToastActivityEntry.Compact(_snapshot?.Body, ToastActivityEntry.BodyLimit);
         }
         private static ActivityStatusText ResolveStatusText(ActivitySnapshot snapshot)
         {

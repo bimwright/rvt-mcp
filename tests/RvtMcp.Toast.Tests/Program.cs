@@ -170,13 +170,10 @@ internal static class Program
                 var root = (Border)typeof(McpToastWindow).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
                     throw new Exception("Resting Dynamic Island pill must keep stadium outer corners.");
-                var rootLayers = (Grid)root.Child;
-                var glassBody = (Border)rootLayers.Children[0];
+                var glassBody = (Border)root.Child;
                 if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
                     throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
-                var glassLayers = (Grid)glassBody.Child;
-                // Content is the top glass layer (event wash and caustic sit below it).
-                var grid = (Grid)glassLayers.Children[glassLayers.Children.Count - 1];
+                var grid = (Grid)glassBody.Child;
                 if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
                     throw new Exception("Expected the five-row Dynamic Island activity card layout.");
                 var titleBlock = (TextBlock)typeof(McpToastWindow).GetField("_titleText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
@@ -213,9 +210,16 @@ internal static class Program
                     throw new Exception("Brand must align right and stay collapsed in the resting Dynamic Island.");
                 root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 root.Arrange(new Rect(root.DesiredSize));
+                var compactTotalHeight = root.DesiredSize.Height;
+                var visibleCapsuleHeight = compactTotalHeight - root.Margin.Top - root.Margin.Bottom;
+                if (visibleCapsuleHeight > 52)
+                    throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
 
-                // The unified recessed counter dock has four equal columns (success, failed, capture, report)
-                // across the full island body.
+                // Expand the dock row to verify the unified 4-column counter dock layout (success, failed, capture, report).
+                dockExpandRow.Visibility = Visibility.Visible;
+                dockExpandRow.Height = 41;
+                dockExpandRow.Measure(new Size(300, 41));
+                dockExpandRow.Arrange(new Rect(0, 0, 300, 41));
                 var dock = (Border)counterRow.Child;
                 var dockGrid = (Grid)dock.Child;
                 if (dockGrid.ColumnDefinitions.Count != 4)
@@ -224,12 +228,9 @@ internal static class Program
                 var col1 = dockGrid.ColumnDefinitions[1].ActualWidth;
                 var col2 = dockGrid.ColumnDefinitions[2].ActualWidth;
                 var col3 = dockGrid.ColumnDefinitions[3].ActualWidth;
-                if (Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5 || Math.Abs(col2 - col3) > 0.5)
+                if (col0 <= 0 || Math.Abs(col0 - col1) > 0.5 || Math.Abs(col1 - col2) > 0.5 || Math.Abs(col2 - col3) > 0.5)
                     throw new Exception($"Counter dock columns must be equal ({col0} / {col1} / {col2} / {col3}).");
-                var visibleCapsuleHeight = root.DesiredSize.Height - root.Margin.Top - root.Margin.Bottom;
-                if (visibleCapsuleHeight > 52)
-                    throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
-                return root.DesiredSize.Height;
+                return compactTotalHeight;
             }
             finally { window.CloseImmediate(); }
         }
@@ -243,6 +244,42 @@ internal static class Program
 
     private static void CheckNaNSafePlacement()
     {
+        void VerifyFixedGeometry(string label, ToastBounds owner, ToastBounds work, double expectedTop, double expectedLeft)
+        {
+            var agg = new ActivityAggregator();
+            var mgr = new McpToastManager(Dispatcher.CurrentDispatcher, agg, motionEnabled: () => false,
+                geometry: () => Tuple.Create(owner, work));
+            try
+            {
+                if (!agg.RecordResult("revit_list_rooms", "Done", true, null, true))
+                    throw new Exception($"{label}: first activity result did not request a render.");
+                mgr.Render();
+                Pump();
+                var card = Current(mgr);
+                if (card == null)
+                    throw new Exception($"{label}: first activity card was not created.");
+                AssertPosition(card, expectedTop, expectedLeft);
+            }
+            finally { mgr.DismissAllImmediate(); mgr.Dispose(); }
+        }
+
+        // T03a.1: zero-origin work area lands at (72, 16).
+        VerifyFixedGeometry("zero-origin",
+            new ToastBounds(0, 0, 1920, 1080), new ToastBounds(0, 0, 1920, 1040),
+            ToastPlacement.Margin + ToastPlacement.RibbonClearance, ToastPlacement.Margin);
+
+        // T03a.2: left-docked bar (WorkArea.Left = 440), top-docked bar (WorkArea.Top = 96), negative-origin monitor.
+        VerifyFixedGeometry("left-docked-440",
+            new ToastBounds(0, 0, 1920, 1080), new ToastBounds(440, 0, 1480, 1032),
+            ToastPlacement.Margin + ToastPlacement.RibbonClearance, 440);
+        VerifyFixedGeometry("top-docked-96",
+            new ToastBounds(0, 0, 1920, 1080), new ToastBounds(0, 96, 1920, 984),
+            96, ToastPlacement.Margin);
+        VerifyFixedGeometry("negative-monitor",
+            new ToastBounds(-1920, 0, 1920, 1080), new ToastBounds(-1920, 0, 1920, 1040),
+            ToastPlacement.Margin + ToastPlacement.RibbonClearance, -1920 + ToastPlacement.Margin);
+
+        // T03a.3: default manager (no injected geometry) clamps zero-origin fallback to live SystemParameters.WorkArea.
         var aggregator = new ActivityAggregator();
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator);
         try
@@ -254,10 +291,12 @@ internal static class Program
             var first = Current(manager);
             if (first == null)
                 throw new Exception("The first activity card was not created.");
-            AssertPosition(first, ToastPlacement.Margin + ToastPlacement.RibbonClearance, ToastPlacement.Margin);
+            var work = SystemParameters.WorkArea;
+            AssertPosition(first, Math.Max(work.Top, ToastPlacement.Margin + ToastPlacement.RibbonClearance),
+                Math.Max(work.Left, ToastPlacement.Margin));
         }
-        finally { manager.DismissAllImmediate(); }
-        Console.WriteLine("PASS: first placement from unset WPF coordinates via manager");
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        Console.WriteLine("PASS: first placement from unset WPF coordinates via manager (zero-origin, docked work areas, negative monitor, live WorkArea)");
     }
 
     private static void CheckBrandingFollowsPreference()
@@ -337,6 +376,7 @@ internal static class Program
             var image = (Image)typeof(McpToastWindow)
                 .GetField("_thumbnailImage", BindingFlags.Instance | BindingFlags.NonPublic)
                 .GetValue(window);
+            WaitUntil(() => host.Visibility == Visibility.Visible && image.Source != null, 1500);
             if (host.Visibility != Visibility.Visible || image.Source == null)
                 throw new Exception("A capture result must render its thumbnail in the card.");
 
@@ -345,10 +385,11 @@ internal static class Program
             if (host.Visibility != Visibility.Collapsed || image.Source != null)
                 throw new Exception("The thumbnail must clear when the latest result has no image.");
 
-            // An unsafe path never renders.
+            // An unsafe path never renders (validated asynchronously off UI thread).
             window.Update(new ActivitySnapshot(1, false, 3, 0, 1, "Capture View", "Saved", true, false,
                 imagePath: @"C:\Windows\System32\cmd.exe.png"));
-            if (host.Visibility != Visibility.Collapsed)
+            Pump();
+            if (host.Visibility != Visibility.Collapsed || image.Source != null)
                 throw new Exception("An out-of-allowlist path must not render a thumbnail.");
         }
         finally { window.CloseImmediate(); }
@@ -651,6 +692,19 @@ internal static class Program
         return (McpToastWindow)typeof(McpToastManager)
             .GetField("_window", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .GetValue(manager);
+    }
+
+    private static void WaitUntil(Func<bool> condition, int maxMilliseconds)
+    {
+        var start = Environment.TickCount;
+        while (!condition() && unchecked(Environment.TickCount - start) < maxMilliseconds)
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+        }
     }
 
     private static void Pump()
