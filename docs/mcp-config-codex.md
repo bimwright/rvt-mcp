@@ -228,7 +228,7 @@ For RvtMcp v0.5+ (longest tool name = `revit_measure_distance_between_elements` 
 |---|---|---|---|---|
 | Config format | JSON | JSON | **TOML** | **TOML** |
 | Top-level key | `mcpServers` | `mcpServers` | `mcp_servers` | `mcp_servers` |
-| User-scope path (Windows) | `%USERPROFILE%\.claude.json` | `%APPDATA%\Claude\claude_desktop_config.json` | `%USERPROFILE%\.codex\config.toml` | `%USERPROFILE%\.codex\config.toml` |
+| User-scope path (Windows) | `%USERPROFILE%\.claude.json` | `claude_desktop_config.json` ([location](mcp-config-claude-clients.md#41-config-file-location)) | `%USERPROFILE%\.codex\config.toml` | `%USERPROFILE%\.codex\config.toml` |
 | Project-scope file | `.mcp.json` at repo root | ❌ Not supported | `.codex/config.toml` + `trust_level="trusted"` | ❌ Bug #13025 - silently ignored |
 | Add via CLI | `claude mcp add` | n/a (edit JSON) | `codex mcp add` | n/a (edit TOML) |
 | Per-server timeout | Global `MCP_TIMEOUT` env | Same | `startup_timeout_sec`, `tool_timeout_sec` | Same |

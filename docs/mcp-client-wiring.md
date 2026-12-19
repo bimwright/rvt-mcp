@@ -132,7 +132,8 @@ storage to automate the UI.
 version. Install the extension from the selected newer release; do not treat
 that old message as a reason to downgrade a verified newer gateway.
 
-- MSIX (Store/MSIX install): `%LOCALAPPDATA%\Packages\<package-family>\LocalCache\Roaming\Claude\claude_desktop_config.json` - **check this first**. The family name is not always `Claude_*` (enterprise repackaging, channel variants) - probe `Packages\*\LocalCache\Roaming\Claude\` for any package that contains the `Claude` cache dir.
+- MSIX, Claude Desktop 19 and later: `%LOCALAPPDATA%\Claude-Data\<package-family>\claude_desktop_config.json` - **check this first**. If this folder exists, it is the one the app reads. The app can leave its old config behind in the folder below, where changes have no effect.
+- MSIX, earlier versions: `%LOCALAPPDATA%\Packages\<package-family>\LocalCache\Roaming\Claude\claude_desktop_config.json`. The family name is not always `Claude_*` (enterprise repackaging, channel variants) - probe `Packages\*\LocalCache\Roaming\Claude\` for any package that contains the `Claude` cache dir.
 - Classic/native installer (incl. the `AnthropicClaude` installer - app under `%LOCALAPPDATA%\AnthropicClaude`): `%APPDATA%\Claude\claude_desktop_config.json`.
 - An MSIX install **never reads `%APPDATA%\Claude`** - a stray Roaming dir there must not win over the package cache.
 - Key `mcpServers`, standard entry shape. `mcpServers` lives only in this file - the sibling `config.json` is app state (oauth, allowlists), do not write there.
