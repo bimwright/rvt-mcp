@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using System.Windows.Markup;
 
@@ -10,7 +11,14 @@ namespace RvtMcp.Plugin.Views.Toast
     /// </summary>
     internal static class ToastScrollBarStyles
     {
-        internal static ResourceDictionary Create() => (ResourceDictionary)XamlReader.Parse(@"
+        [ThreadStatic]
+        private static ResourceDictionary _cached;
+
+        internal static ResourceDictionary Create()
+        {
+            if (_cached != null)
+                return _cached;
+            _cached = (ResourceDictionary)XamlReader.Parse(@"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
                     xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
   <Style x:Key='ToastTrackButton' TargetType='{x:Type RepeatButton}'>
@@ -89,5 +97,7 @@ namespace RvtMcp.Plugin.Views.Toast
     </Setter.Value></Setter>
   </Style>
 </ResourceDictionary>");
+            return _cached;
+        }
     }
 }

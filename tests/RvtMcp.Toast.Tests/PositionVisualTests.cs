@@ -175,8 +175,10 @@ internal static class PositionVisualTests
                     { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
                 if (window.IsDragging) throw new Exception("Interactive regions must not start dragging: " + field);
             }
+            var fgBeforeCapture = GetForegroundWindow();
             window.BeginHeaderDrag(new Point(100, 100));
-            if (!window.IsDragging || !window.IsMouseCaptured) throw new Exception("Non-activating mouse capture failed.");
+            if (!window.IsDragging || !window.IsMouseCaptured)
+                throw new Exception($"Non-activating mouse capture failed (IsDragging={window.IsDragging}, IsMouseCaptured={window.IsMouseCaptured}, Mouse.Captured={Mouse.Captured?.GetType().Name ?? "null"}, fgBefore=0x{fgBeforeCapture.ToInt64():X}, fgAfter=0x{GetForegroundWindow().ToInt64():X}).");
             window.ContinueHeaderDrag(new Point(101, 101));
             window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
@@ -391,9 +393,9 @@ internal static class PositionVisualTests
                 throw new Exception("Live tool update interrupted an active drag.");
             if (Math.Abs(window.ActualHeight - heightDuringDrag) > 0.5)
                 throw new Exception($"Thumbnail mutated card height mid-drag ({heightDuringDrag:0.#} -> {window.ActualHeight:0.#}).");
-            var rings = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings");
-            if (rings[0].HasAnimatedProperties)
-                throw new Exception("Event wave animation started during an active drag.");
+            var orbPulse = Field<Border>(window, "_orbPulseRing");
+            if (orbPulse.HasAnimatedProperties)
+                throw new Exception("Event feedback animation started during an active drag.");
 
             // Transient modal (frameUsable=false) mid-drag parks the aggregator, NOT the live dragged HWND.
             manager.Tick(frameUsable: false);

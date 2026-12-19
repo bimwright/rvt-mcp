@@ -279,7 +279,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private void Record(string title, string body, bool success, string imagePath, long durationMs, string reportId = null)
         {
             if (_activity.RecordResult(title, body, success, imagePath, IsOwnerFrameUsable(), durationMs, reportId))
-                _host.Post(manager => manager.Render());
+                _host.Post(manager => manager.ScheduleRender());
         }
 
         private void ShowStatus(string title, string body, int seconds, bool allowWhenDisabled = false,

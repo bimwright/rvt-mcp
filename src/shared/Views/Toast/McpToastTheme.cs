@@ -49,9 +49,8 @@ namespace RvtMcp.Plugin.Views.Toast
         public Brush OrbSurfaceBrush { get; }
         public Brush DockLensBrush { get; }
         public Color ShadowColor { get; }
-        public double ShadowBlur { get; }
-        public double ShadowDepth { get; }
-        public double ShadowOpacity { get; }
+        public SolidColorBrush ShadowOuterBrush { get; }
+        public SolidColorBrush ShadowInnerBrush { get; }
 
         public static readonly ToastPalette Light = CreateLight();
         public static readonly ToastPalette Dark = CreateDark();
@@ -98,9 +97,8 @@ namespace RvtMcp.Plugin.Views.Toast
             Brush orbSurfaceBrush,
             Brush dockLensBrush,
             Color shadowColor,
-            double shadowBlur,
-            double shadowDepth,
-            double shadowOpacity)
+            SolidColorBrush shadowOuterBrush,
+            SolidColorBrush shadowInnerBrush)
         {
             IsDark = isDark;
             Background = background;
@@ -141,9 +139,8 @@ namespace RvtMcp.Plugin.Views.Toast
             OrbSurfaceBrush = orbSurfaceBrush;
             DockLensBrush = dockLensBrush;
             ShadowColor = shadowColor;
-            ShadowBlur = shadowBlur;
-            ShadowDepth = shadowDepth;
-            ShadowOpacity = shadowOpacity;
+            ShadowOuterBrush = shadowOuterBrush;
+            ShadowInnerBrush = shadowInnerBrush;
         }
 
         private static ToastPalette CreateLight()
@@ -209,10 +206,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 orbSurfaceBrush: orb,
                 dockLensBrush: lens,
                 shadowColor: Color.FromRgb(0x0F, 0x17, 0x2A),
-                // Blur + depth must fit the window's transparent shadow margin, or the window edge cuts the shadow.
-                shadowBlur: 8,
-                shadowDepth: 2,
-                shadowOpacity: 0.26);
+                shadowOuterBrush: Frozen(Color.FromArgb(0x10, 0x0F, 0x17, 0x2A)),
+                shadowInnerBrush: Frozen(Color.FromArgb(0x1E, 0x0F, 0x17, 0x2A)));
         }
 
         private static ToastPalette CreateDark()
@@ -278,9 +273,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 orbSurfaceBrush: orb,
                 dockLensBrush: lens,
                 shadowColor: Color.FromRgb(0x02, 0x06, 0x17),
-                shadowBlur: 8,
-                shadowDepth: 2,
-                shadowOpacity: 0.46);
+                shadowOuterBrush: Frozen(Color.FromArgb(0x22, 0x02, 0x06, 0x17)),
+                shadowInnerBrush: Frozen(Color.FromArgb(0x3C, 0x02, 0x06, 0x17)));
         }
 
         private static Brush Linear(Point start, Point end, params GradientStop[] stops)
@@ -375,6 +369,9 @@ namespace RvtMcp.Plugin.Views.Toast
         public static SolidColorBrush BrandBimShine => ToastPalette.Light.BrandBimShine;
         public static SolidColorBrush BrandWrightShine => ToastPalette.Light.BrandWrightShine;
 
+        private static readonly Brush[,] GlassSurfaceCache = new Brush[2,
+            (PreferenceValues.MaxToastOpacityPercent - PreferenceValues.MinToastOpacityPercent) / PreferenceValues.ToastOpacityStepPercent + 1];
+
         public static Brush OpticalRimBrush => ToastPalette.Light.OpticalRimBrush;
         public static readonly Brush GlassSurfaceBrush = BuildGlassSurfaceBrush(PreferenceValues.DefaultToastOpacityPercent, isDark: false);
         public static Brush GlassMeniscusBrush => ToastPalette.Light.GlassMeniscusBrush;
@@ -398,46 +395,8 @@ namespace RvtMcp.Plugin.Views.Toast
             return vm != null && !vm.Success ? "\uE783" : "\uE73E";
         }
 
-        /// <summary>Non-frozen radial spotlight updated on MouseMove to illuminate the 1.5 DIP outer glass rim.</summary>
-        public static RadialGradientBrush CreateCursorRimBrush(bool isDark = false)
-        {
-            return new RadialGradientBrush
-            {
-                MappingMode = BrushMappingMode.RelativeToBoundingBox,
-                RadiusX = 0.52,
-                RadiusY = 0.85,
-                Center = new Point(0.5, 0.0),
-                GradientOrigin = new Point(0.5, 0.0),
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb(isDark ? (byte)0xD8 : (byte)0xFF, 0xFF, 0xFF, 0xFF), 0.00),
-                    new GradientStop(Color.FromArgb(isDark ? (byte)0x5C : (byte)0x96, 0xFF, 0xFF, 0xFF), 0.34),
-                    new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00)
-                }
-            };
-        }
-
-        /// <summary>Non-frozen subtle caustic sheen that tracks the cursor across the inner glass body.</summary>
-        public static RadialGradientBrush CreateCursorCausticBrush(bool isDark = false)
-        {
-            return new RadialGradientBrush
-            {
-                MappingMode = BrushMappingMode.RelativeToBoundingBox,
-                RadiusX = 0.55,
-                RadiusY = 0.85,
-                Center = new Point(0.5, 0.0),
-                GradientOrigin = new Point(0.5, 0.0),
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb(isDark ? (byte)0x26 : (byte)0x7A, 0xFF, 0xFF, 0xFF), 0.00),
-                    new GradientStop(Color.FromArgb(isDark ? (byte)0x0C : (byte)0x20, 0xFF, 0xFF, 0xFF), 0.45),
-                    new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.00)
-                }
-            };
-        }
-
         /// <summary>
-        /// Status colour for a counted result, taken from the palette's status dots so waves match the counters:
+        /// Status colour for a counted result, taken from the palette's status dots so feedback matches the counters:
         /// success green, failure red, capture blue, report violet (Light and Dark variants come from the palette).
         /// </summary>
         internal static Color EventStatusColor(ToastPalette palette, ToastEventKind kind)
@@ -449,14 +408,14 @@ namespace RvtMcp.Plugin.Views.Toast
             return brush.Color;
         }
 
-        /// <summary>Softer pastel tint of the status colour used for smooth outward halo waves and orb ripples.</summary>
+        /// <summary>Softer pastel tint of the status colour used for orb ripples.</summary>
         internal static Color EventWaveColor(ToastPalette palette, ToastEventKind kind, double pastelBlend = 0.28)
         {
             var baseColor = EventStatusColor(palette, kind);
             return ToastPalette.Lighten(baseColor, pastelBlend);
         }
 
-        /// <summary>Frozen translucent pastel brush for an outward wave ring stroke or soft fill.</summary>
+        /// <summary>Frozen translucent pastel brush for a status tint.</summary>
         internal static SolidColorBrush EventWaveBrush(ToastPalette palette, ToastEventKind kind, byte alpha, double pastelBlend = 0.28)
         {
             var tinted = EventWaveColor(palette, kind, pastelBlend);
@@ -465,54 +424,39 @@ namespace RvtMcp.Plugin.Views.Toast
             return brush;
         }
 
-        /// <summary>4-colour soft pastel ripple brush for the status orb pulse ring.</summary>
-        internal static SolidColorBrush OrbRippleBrush(ToastPalette palette, ToastEventKind kind)
-        {
-            var alpha = palette.IsDark ? (byte)0x88 : (byte)0x6C;
-            return EventWaveBrush(palette, kind, alpha, pastelBlend: palette.IsDark ? 0.24 : 0.18);
-        }
+        private static readonly SolidColorBrush[,] OrbRippleCache = BuildOrbRippleCache();
 
-        /// <summary>Non-frozen soft radial wash that expands smoothly across the inner frosted glass surface.</summary>
-        internal static RadialGradientBrush CreateEventGlassWashBrush(ToastPalette palette, ToastEventKind kind)
+        private static SolidColorBrush[,] BuildOrbRippleCache()
         {
-            var brush = new RadialGradientBrush
+            var cache = new SolidColorBrush[2, 4];
+            for (var theme = 0; theme < 2; theme++)
             {
-                MappingMode = BrushMappingMode.RelativeToBoundingBox,
-                Center = new Point(0.5, 0.5),
-                GradientOrigin = new Point(0.5, 0.5),
-                RadiusX = 0.45,
-                RadiusY = 0.90,
-                GradientStops =
-                {
-                    new GradientStop(Colors.Transparent, 0.00),
-                    new GradientStop(Colors.Transparent, 0.62),
-                    new GradientStop(Colors.Transparent, 1.00)
-                }
-            };
-            ApplyEventGlassWashColors(brush, palette, kind);
-            return brush;
+                var palette = ToastPalette.For(theme == 1);
+                var alpha = palette.IsDark ? (byte)0x88 : (byte)0x6C;
+                var blend = palette.IsDark ? 0.24 : 0.18;
+                for (var k = 0; k < 4; k++)
+                    cache[theme, k] = EventWaveBrush(palette, (ToastEventKind)k, alpha, blend);
+            }
+            return cache;
         }
 
-        /// <summary>Updates the three GradientStop.Color DPs in place so WPF's MIL compositor refreshes immediately and preserves running radius clocks.</summary>
-        internal static void ApplyEventGlassWashColors(RadialGradientBrush brush, ToastPalette palette, ToastEventKind kind)
-        {
-            var inner = EventWaveColor(palette, kind, palette.IsDark ? 0.30 : 0.26);
-            var mid = EventWaveColor(palette, kind, palette.IsDark ? 0.44 : 0.40);
-            byte peakAlpha = palette.IsDark ? (byte)0x20 : (byte)0x1A;
-            byte midAlpha = palette.IsDark ? (byte)0x10 : (byte)0x0C;
-            brush.GradientStops[0].Color = Color.FromArgb(peakAlpha, inner.R, inner.G, inner.B);
-            brush.GradientStops[1].Color = Color.FromArgb(midAlpha, mid.R, mid.G, mid.B);
-            brush.GradientStops[2].Color = Color.FromArgb(0x00, mid.R, mid.G, mid.B);
-        }
+        /// <summary>4-colour cached frozen soft pastel ripple brush for the status orb pulse ring.</summary>
+        internal static SolidColorBrush OrbRippleBrush(ToastPalette palette, ToastEventKind kind)
+            => OrbRippleCache[palette.IsDark ? 1 : 0, (int)kind];
 
         /// <summary>
-        /// Builds the frosted glass inner surface at <paramref name="opacityPercent"/> (50-100%, step 2).
+        /// Builds (and caches) the frosted glass inner surface at <paramref name="opacityPercent"/> (50-100%, step 2).
         /// Uses pure vertical lighting (uniform across X) so the capsule never develops an optical waist pinch,
         /// and scales alpha linearly with the actual percentage (80% means ~80% alpha, 100% means 255).
         /// </summary>
         public static Brush BuildGlassSurfaceBrush(int opacityPercent, bool isDark = false)
         {
             var pct = PreferenceValues.ToastOpacityPercent(opacityPercent);
+            var themeIndex = isDark ? 1 : 0;
+            var slot = (pct - PreferenceValues.MinToastOpacityPercent) / PreferenceValues.ToastOpacityStepPercent;
+            var cached = GlassSurfaceCache[themeIndex, slot];
+            if (cached != null)
+                return cached;
             var gradient = new LinearGradientBrush
             {
                 StartPoint = new Point(0.5, 0),
@@ -533,6 +477,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 gradient.GradientStops.Add(new GradientStop(Color.FromArgb(ScaleGlassAlpha(pct, +4), 0xEC, 0xF1, 0xF8), 1.00));
             }
             gradient.Freeze();
+            GlassSurfaceCache[themeIndex, slot] = gradient;
             return gradient;
         }
 

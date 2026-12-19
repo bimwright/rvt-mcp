@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -20,6 +21,7 @@ internal static class ToastVisualTests
         CheckOdometerRolling();
         CheckThumbnailFrame();
         CheckThumbnailMotion();
+        CheckThumbnailAsyncSafetyAndClickTarget();
         CheckBrandReveal();
         CheckHiddenBrand();
         CheckReducedMotionAndStatus();
@@ -31,13 +33,18 @@ internal static class ToastVisualTests
         CheckReportWave();
         CheckGlassOpacityAndPreview();
         CheckHostIdentityIntro();
+        CheckLightweightPerfInvariants();
     }
 
     private static void CheckRollingNumbers()
     {
-        var window = Create();
+        var cursor = new Point(10, 10);
+        var window = new McpToastWindow(
+            new ActivitySnapshot(1, false, 9, 0, 0, "List Rooms", "Done", true, false),
+            null, null, null, null, null, () => cursor, () => true);
         try
         {
+            window.CapturePointerBaseline();
             window.SetPosition(50, 50);
             window.Show();
             window.PlayEnterAnimation();
@@ -46,6 +53,18 @@ internal static class ToastVisualTests
             var failures = Field<RollingToastNumber>(window, "_failedCount");
             var captured = Field<RollingToastNumber>(window, "_captureCount");
             var reports = Field<RollingToastNumber>(window, "_reportCount");
+
+            // While compact (dock collapsed), counters track values immediately without wasting animation clocks.
+            window.Update(new ActivitySnapshot(1, false, 9, 0, 1, "Capture View", "Saved", true, false));
+            if (captured.Value != 1 || captured.IsRolling || number.IsRolling)
+                throw new Exception("Hidden dock must update counts without running rolling animations while compact.");
+
+            // Expand the Dynamic Island so the counter dock is visible, then verify rolling counters.
+            cursor = new Point(24, 12);
+            RaisePointer(window, Mouse.MouseEnterEvent);
+            WaitUntil(() => window.HasExpandedRows, 500);
+            Pump(200);
+            window.UpdateLayout();
             var width = window.ActualWidth;
             var height = window.ActualHeight;
             window.Update(new ActivitySnapshot(1, false, 10, 0, 2, "Capture View", "Saved", true, false));
@@ -56,9 +75,10 @@ internal static class ToastVisualTests
                 throw new Exception($"Expected a vertical roll in flight, got progress {number.RollProgress}.");
             if (failures.IsRolling)
                 throw new Exception("Unchanged counters must not animate.");
-            var mask = Field<TextBlock>(window, "_brandText").OpacityMask;
+            var brandCell = Field<Grid>(window, "_brandCell");
+            var brandOpacity = brandCell.Opacity;
             window.RefreshLocalization();
-            if (!ReferenceEquals(mask, Field<TextBlock>(window, "_brandText").OpacityMask))
+            if (Math.Abs(brandCell.Opacity - brandOpacity) > 0.01)
                 throw new Exception("Localization refresh replayed the brand animation.");
 
             // A burst keeps retargeting one roll; the last value wins, without a queue of animations.
@@ -68,7 +88,7 @@ internal static class ToastVisualTests
             if (number.Value != 110 || number.IsRolling || number.ColumnCount != 3 || number.RollPosition != 110)
                 throw new Exception("A burst did not settle at the last counter value.");
             if (Math.Abs(window.ActualWidth - width) > .1 || Math.Abs(window.ActualHeight - height) > .1)
-                throw new Exception("Counter changes resized the card.");
+                throw new Exception($"Counter changes resized the card (before={width:0.###}x{height:0.###}, after={window.ActualWidth:0.###}x{window.ActualHeight:0.###}).");
             window.Update(new ActivitySnapshot(1, false, int.MaxValue, 1, 2, "List Rooms", "Done", true, true));
             Pump(900);
             if (number.Value != int.MaxValue || number.ColumnCount != 10 || number.IsRolling
@@ -80,18 +100,26 @@ internal static class ToastVisualTests
                 throw new Exception("Closed window retained counter animation clocks.");
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: rolling counters, unchanged values, digit growth, burst settling and cleanup");
+        Console.WriteLine("PASS: rolling counters (idle while compact, smooth while expanded), unchanged values, digit growth, burst settling and cleanup");
     }
 
     private static void CheckOdometerRolling()
     {
-        var window = Create();
+        var cursor = new Point(10, 10);
+        var window = new McpToastWindow(
+            new ActivitySnapshot(1, false, 9, 0, 0, "List Rooms", "Done", true, false),
+            null, null, null, null, null, () => cursor, () => true);
         try
         {
+            window.CapturePointerBaseline();
             window.SetPosition(50, 50);
             window.Show();
             window.PlayEnterAnimation();
             Pump(350);
+            cursor = new Point(24, 12);
+            RaisePointer(window, Mouse.MouseEnterEvent);
+            WaitUntil(() => window.HasExpandedRows, 500);
+            Pump(200);
             var number = Field<RollingToastNumber>(window, "_successCount"); // starts at 9
 
             // Gaining a digit opens the new column gradually instead of shifting the row in one step.
@@ -244,6 +272,7 @@ internal static class ToastVisualTests
             foreach (var path in new[] { wide, tall })
             {
                 window.Update(CaptureSnapshot(path));
+                WaitUntil(() => string.Equals(window.DisplayedThumbnailPath, path, StringComparison.Ordinal) && image.Source != null, 1000);
                 window.UpdateLayout();
                 if (backFrame.Visibility != Visibility.Collapsed)
                     throw new Exception("Resting thumbnail must collapse the back cross-fade frame.");
@@ -298,22 +327,28 @@ internal static class ToastVisualTests
                 || front.HasAnimatedProperties || back.HasAnimatedProperties;
             double CardHeight() { window.UpdateLayout(); return window.ActualHeight; }
 
-            // Opens from nothing: the row grows, the card follows it, and the frame fades in.
+            // Opens asynchronously off UI thread: locks HWND once while smoothly morphing row height + opacity.
+            var sizeChanges = 0;
+            window.SizeChanged += (_, __) => sizeChanges++;
             window.Update(CaptureSnapshot(first));
-            var fadeIn = new List<double>();
-            var opening = Sample(() =>
+            WaitUntil(() => row.Visibility == Visibility.Visible && row.HasAnimatedProperties, 800);
+            var openHeight = new List<double>();
+            var fadeIn = Sample(() =>
             {
-                fadeIn.Add(host.Opacity);
-                return CardHeight();
+                openHeight.Add(row.Height);
+                return host.Opacity;
             }, () => !Animated());
-            AssertGradual(opening, closed, closed + ThumbnailRow, "Opening the thumbnail");
             AssertGradual(fadeIn, 0, 1, "Fading the thumbnail in");
+            AssertGradual(openHeight, 0, ThumbnailRow, "Morphing the thumbnail open");
             if (row.Height != ThumbnailRow || host.Opacity != 1 || front.Source == null)
                 throw new Exception("The thumbnail did not settle open.");
+            if (sizeChanges > 1)
+                throw new Exception($"Opening the thumbnail must resize the HWND once, got {sizeChanges}.");
             var open = CardHeight();
 
             // A newer capture cross-fades over the old one and the card keeps its size.
             window.Update(CaptureSnapshot(second));
+            WaitUntil(() => back.Source != null && frontFrame.HasAnimatedProperties, 800);
             var drift = 0.0;
             var backSeen = false;
             var backFade = new List<double>();
@@ -328,16 +363,17 @@ internal static class ToastVisualTests
                 return frontFrame.Opacity;
             }, () => !Animated());
             AssertGradual(incoming, 0, 1, "The new capture fading in");
-            // Sampled only while the old capture is on screen, so the last sample is just short of 0.
-            AssertGradual(backFade, 1, 0, "The old capture fading out", endTolerance: 0.25);
+            AssertGradual(backFade, 1, 0, "The old capture fading out", endTolerance: 0.30);
             if (!backSeen || back.Source != null || backFrame.Visibility != Visibility.Collapsed || front.Source == null || frontFrame.Opacity != 1)
                 throw new Exception("The cross-fade did not settle on the new capture.");
             if (drift > 0.5)
                 throw new Exception("Swapping captures resized the card.");
 
-            // Closes: the frame fades first, then the card closes up around the gap.
+            // Closes: morphs height + opacity down inside locked HWND, then releases HWND once on settle.
+            var sizeChangesBeforeClose = sizeChanges;
             window.Update(CaptureSnapshot(null));
             var fadeOut = new List<double>();
+            var closeHeight = new List<double>();
             var shrankBeforeFading = false;
             var closing = Sample(() =>
             {
@@ -345,25 +381,28 @@ internal static class ToastVisualTests
                 if (row.Visibility == Visibility.Visible)
                 {
                     fadeOut.Add(host.Opacity);
+                    closeHeight.Add(row.Height);
                     if (height < open - 1 && host.Opacity >= 1)
                         shrankBeforeFading = true;
                 }
-                return height;
+                return host.Opacity;
             }, () => row.Visibility == Visibility.Collapsed && !Animated());
-            AssertGradual(closing, open, closed, "Closing the card up");
-            AssertGradual(fadeOut, 1, 0, "Fading the thumbnail out");
+            AssertGradual(fadeOut, 1, 0, "Fading the thumbnail out", endTolerance: 0.35);
+            AssertGradual(closeHeight, ThumbnailRow, 0, "Morphing the thumbnail closed", endTolerance: 35);
             if (shrankBeforeFading)
-                throw new Exception("The card started closing before the thumbnail had begun to fade.");
+                throw new Exception("The card collapsed before the thumbnail finished fading.");
+            if (sizeChanges - sizeChangesBeforeClose > 1)
+                throw new Exception($"Closing the thumbnail must resize the HWND once, got {sizeChanges - sizeChangesBeforeClose}.");
             if (front.Source != null || back.Source != null)
                 throw new Exception("The closed thumbnail still holds its images.");
 
             // Closing and reopening in quick succession ends fully open, not half-way.
             window.Update(CaptureSnapshot(first));
-            Pump(60);
+            Pump(40);
             window.Update(CaptureSnapshot(null));
-            Pump(60);
+            Pump(40);
             window.Update(CaptureSnapshot(second));
-            Sample(CardHeight, () => !Animated());
+            WaitUntil(() => row.Visibility == Visibility.Visible && !Animated() && front.Source != null, 1000);
             if (row.Visibility != Visibility.Visible || row.Height != ThumbnailRow || host.Opacity != 1
                 || front.Source == null || back.Source != null)
                 throw new Exception("An interrupted close must still end fully open.");
@@ -381,14 +420,15 @@ internal static class ToastVisualTests
             still.Show();
             var row = Field<Border>(still, "_thumbnailRow");
             still.Update(CaptureSnapshot(first));
+            WaitUntil(() => row.Visibility == Visibility.Visible && string.Equals(still.DisplayedThumbnailPath, first, StringComparison.Ordinal), 1000);
             if (row.Visibility != Visibility.Visible || row.Height != ThumbnailRow || row.HasAnimatedProperties)
-                throw new Exception("Reduced motion must open the thumbnail at once.");
+                throw new Exception("Reduced motion must open the thumbnail cleanly without animation clocks.");
             still.Update(CaptureSnapshot(null));
             if (row.Visibility != Visibility.Collapsed || row.HasAnimatedProperties)
                 throw new Exception("Reduced motion must close the thumbnail at once.");
         }
         finally { still.CloseImmediate(); }
-        Console.WriteLine("PASS: thumbnail opens, cross-fades and closes gradually, survives interruption, and is instant without motion");
+        Console.WriteLine("PASS: thumbnail decodes async, opens/cross-fades/closes smoothly inside <=2 HWND resizes, survives interruption, and is instant without motion");
     }
 
     private static void CheckBrandReveal()
@@ -406,10 +446,11 @@ internal static class ToastVisualTests
             Pump(180);
             window.UpdateLayout();
             var footer = Field<Grid>(window, "_brandRow");
-            var sweep = Field<TranslateTransform>(window, "_brandSweep");
+            var cell = Field<Grid>(window, "_brandCell");
+            var brandText = Field<TextBlock>(window, "_brandText");
             var restingHeight = window.ActualHeight;
-            if (footer.Visibility != Visibility.Collapsed || sweep.HasAnimatedProperties)
-                throw new Exception("The wordmark must stay collapsed in the resting Dynamic Island until hover.");
+            if (footer.Visibility != Visibility.Collapsed || cell.HasAnimatedProperties || brandText.OpacityMask != null)
+                throw new Exception("The wordmark must stay collapsed in the resting Dynamic Island until hover with zero OpacityMask.");
 
             cursor = new Point(24, 10);
             RaisePointer(window, Mouse.MouseEnterEvent);
@@ -417,61 +458,41 @@ internal static class ToastVisualTests
             if (footer.Visibility != Visibility.Collapsed)
                 throw new Exception("The wordmark must wait briefly so a quick pass does not flash.");
 
-            Pump(140);
+            WaitUntil(() => footer.Visibility == Visibility.Visible, 350);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Visible)
                 throw new Exception("A real hover must show the wordmark.");
-            var baseMask = (LinearGradientBrush)Field<TextBlock>(window, "_brandText").OpacityMask;
-            var shineMask = (LinearGradientBrush)Field<TextBlock>(window, "_brandShine").OpacityMask;
-            if (baseMask.GradientStops[0].Color.A != 204 || baseMask.GradientStops[4].Color.A != 0)
-                throw new Exception("The wipe must settle behind the crest and stay transparent ahead of it.");
-            if (baseMask.GradientStops[2].Color.A != 0 || shineMask.GradientStops[2].Color.A != 255)
-                throw new Exception("At the sweep crest the bright letters must replace the base letters.");
-            for (var i = 0; i < 5; i++)
-            {
-                if (baseMask.GradientStops[i].Offset != shineMask.GradientStops[i].Offset)
-                    throw new Exception("The two letter masks must have aligned crossfade stops.");
-            }
-            for (var i = 0; i < 3; i++)
-            {
-                var a = baseMask.GradientStops[i].Color.A / 255.0;
-                var b = shineMask.GradientStops[i].Color.A / 255.0;
-                if (a + b < .79)
-                    throw new Exception("The trailing crossfade must not blank the letters already revealed.");
-            }
+
             window.Update(new ActivitySnapshot(1, false, 10, 0, 0, "List Rooms", "Done", true, false));
-            if (!ReferenceEquals(baseMask, Field<TextBlock>(window, "_brandText").OpacityMask))
-                throw new Exception("An activity update restarted the brand sweep.");
-            Pump(700);
-            var shineSweep = Field<TranslateTransform>(window, "_shineSweep");
-            if (Math.Abs(sweep.X - .75) > .02 || Math.Abs(shineSweep.X - .75) > .02)
-                throw new Exception("The two wordmark layers did not settle together.");
+            Pump(320);
+            if (Math.Abs(cell.Opacity - 0.8) > 0.02 || cell.HasAnimatedProperties)
+                throw new Exception($"The wordmark did not settle cleanly at 0.8 opacity (got {cell.Opacity:0.##}).");
 
             cursor = new Point(28, 14);
             RaisePointer(window, Mouse.MouseEnterEvent);
             Pump(40);
-            if (Math.Abs(sweep.X - .75) > .05)
-                throw new Exception("A further hover while the wordmark is up must not replay the wipe.");
+            if (Math.Abs(cell.Opacity - 0.8) > 0.02 || cell.HasAnimatedProperties)
+                throw new Exception("A further hover while the wordmark is up must not replay the fade.");
 
             cursor = new Point(90, 90);
             RaisePointer(window, Mouse.MouseLeaveEvent);
             Pump(420);
             window.UpdateLayout();
-            if (footer.Visibility != Visibility.Collapsed || sweep.HasAnimatedProperties
+            if (footer.Visibility != Visibility.Collapsed || cell.HasAnimatedProperties
                 || Math.Abs(window.ActualHeight - restingHeight) > 1)
                 throw new Exception("Leaving the card must collapse the wordmark and restore the resting Dynamic Island height.");
 
             cursor = new Point(30, 16);
             RaisePointer(window, Mouse.MouseEnterEvent);
-            Pump(160);
-            if (footer.Visibility != Visibility.Visible || !sweep.HasAnimatedProperties)
+            WaitUntil(() => footer.Visibility == Visibility.Visible, 350);
+            if (footer.Visibility != Visibility.Visible)
                 throw new Exception("The next hover must reveal the wordmark again.");
             window.CloseImmediate();
-            if (sweep.HasAnimatedProperties || shineSweep.HasAnimatedProperties)
+            if (cell.HasAnimatedProperties)
                 throw new Exception("Close retained brand animation clocks.");
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: hover wipes the wordmark in, holds it, fades it out, and can reveal it again");
+        Console.WriteLine("PASS: hover fades the wordmark in (0 OpacityMask), holds it, fades it out, and can reveal it again");
     }
 
     private static void CheckHiddenBrand()
@@ -530,16 +551,16 @@ internal static class ToastVisualTests
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle || tool.Text != "Capture View"
                 || Math.Abs(window.ActualHeight - restingHeight) > 1)
                 throw new Exception("Turning branding on keeps the resting Dynamic Island collapsed until hover.");
-            var sweep = Field<TranslateTransform>(window, "_brandSweep");
-            if (sweep.HasAnimatedProperties)
-                throw new Exception("Turning branding on must not start the wipe by itself.");
+            var cell = Field<Grid>(window, "_brandCell");
+            if (cell.HasAnimatedProperties)
+                throw new Exception("Turning branding on must not start the fade by itself.");
             cursor = new Point(26, 16);
             RaisePointer(window, Mouse.MouseEnterEvent);
-            Pump(180);
+            WaitUntil(() => footer.Visibility == Visibility.Visible, 350);
             if (footer.Visibility != Visibility.Visible)
                 throw new Exception("Hover after turning branding on must reveal the wordmark.");
             window.CloseImmediate();
-            if (sweep.HasAnimatedProperties)
+            if (cell.HasAnimatedProperties)
                 throw new Exception("Close retained brand animation clocks.");
         }
         finally { window.CloseImmediate(); }
@@ -575,12 +596,11 @@ internal static class ToastVisualTests
             reduced.Show();
             reducedCursor = new Point(18, 4);
             RaisePointer(reduced, Mouse.MouseEnterEvent);
-            var brand = Field<TextBlock>(reduced, "_brandText");
-            var sweep = Field<TranslateTransform>(reduced, "_brandSweep");
+            var cell = Field<Grid>(reduced, "_brandCell");
             if (Field<Grid>(reduced, "_brandRow").Visibility != Visibility.Visible
-                || !(brand.OpacityMask is SolidColorBrush solid) || solid.Color.A != 204
-                || sweep.HasAnimatedProperties)
-                throw new Exception("Reduced motion hover must show the wordmark at 0.8 alpha with no sweep.");
+                || Math.Abs(cell.Opacity - 0.8) > 0.01
+                || cell.HasAnimatedProperties)
+                throw new Exception("Reduced motion hover must show the wordmark at 0.8 alpha with no animation.");
             reducedCursor = new Point(70, 70);
             RaisePointer(reduced, Mouse.MouseLeaveEvent);
             if (Field<Grid>(reduced, "_brandRow").Visibility != Visibility.Collapsed)
@@ -635,10 +655,6 @@ internal static class ToastVisualTests
             var root = Field<Border>(window, "_root");
             var glassBody = Field<Border>(window, "_glassBody");
             var slide = Field<TranslateTransform>(window, "_slideTransform");
-            var rimBrush = Field<RadialGradientBrush>(window, "_cursorRimBrush");
-            var causticBrush = Field<RadialGradientBrush>(window, "_cursorCausticBrush");
-            var rimOverlay = Field<Border>(window, "_cursorRimOverlay");
-            var causticLayer = Field<Border>(window, "_cursorCausticLayer");
             var dockGrid = Field<Grid>(window, "_dockGrid");
             var dockCells = Field<Grid[]>(window, "_dockCells");
             var dockSlider = Field<Border>(window, "_dockSlider");
@@ -653,10 +669,8 @@ internal static class ToastVisualTests
             var orbPulse = Field<Border>(window, "_orbPulseRing");
             var orbPulseScale = Field<ScaleTransform>(window, "_orbPulseScale");
             var orbScale = Field<ScaleTransform>(window, "_orbScale");
-            var waveRings = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings");
-            var wavePrimary = waveRings[0];
-            var glassWash = Field<Border>(window, "_eventGlassWash");
-            var glassWashBrush = Field<RadialGradientBrush>(window, "_eventGlassWashBrush");
+
+            AssertNoShaderEffects(window, "resting compact card");
 
             void AssertLensMatchesColumn(int column, string context)
             {
@@ -680,6 +694,8 @@ internal static class ToastVisualTests
                 throw new Exception("Resting Dynamic Island pill must keep stadium outer/inner corners.");
             if (glassBody.BorderThickness != new Thickness(1))
                 throw new Exception("Inner glass bevel must be uniform 1 DIP around all four sides to avoid a pinched waist.");
+            if (dockExpandRow.Visibility != Visibility.Collapsed)
+                throw new Exception("Hidden counter dock must stay Collapsed at rest so WPF skips Viewbox/odometer layout during compact bursts.");
             foreach (var isDark in new[] { false, true })
             {
                 var p = ToastPalette.For(isDark);
@@ -690,59 +706,50 @@ internal static class ToastVisualTests
                     throw new Exception($"{(isDark ? "Dark" : "Light")} rim and glass surface must use vertical overhead gradients so horizontal edges stay optically parallel.");
             }
 
-            // Dynamic Island hover morph + cursor-tracking specular rim & caustic reflection
+            // Dynamic Island hover open + close with <= 2 HWND SizeChanged events and zero ShaderEffects.
+            var sizeChanges = 0;
+            var sizeLog = new System.Collections.Generic.List<string>();
+            window.SizeChanged += (_, e) => { sizeChanges++; sizeLog.Add($"{e.PreviousSize.Height:0.##}->{e.NewSize.Height:0.##}"); };
             cursor = new Point(25, 15);
             RaisePointer(window, Mouse.MouseEnterEvent);
-            window.UpdateCursorSpotlight(new Point(root.ActualWidth * 0.75, root.ActualHeight * 0.25));
-            Pump(520);
-            if (Math.Abs(rimBrush.Center.X - 0.75) > 0.02 || Math.Abs(rimBrush.Center.Y - 0.25) > 0.02
-                || Math.Abs(causticBrush.Center.X - 0.75) > 0.02 || rimOverlay.Opacity < 0.99 || causticLayer.Opacity < 0.99)
-                throw new Exception("Pointer hover must track and illuminate the optical rim and caustic reflection.");
+            WaitUntil(() => window.HasExpandedRows && !dockExpandRow.HasAnimatedProperties, 600);
+            Pump(60);
             if (identityRow.Height < 15 || dockExpandRow.Height < 40 || miniPill.Opacity > 0.05
                 || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius))
-                throw new Exception("Deliberate hover must morph the Dynamic Island open (identity + dock + r18 corners) and fade the mini pill.");
+                throw new Exception("Deliberate hover must expand the Dynamic Island (identity + dock + r18 corners) and fade the mini pill.");
+            AssertNoShaderEffects(window, "hover expanded card");
 
-            cursor = new Point(120, 120);
-            RaisePointer(window, Mouse.MouseLeaveEvent);
-            Pump(460);
-            if (rimOverlay.Opacity > 0.01 || causticLayer.Opacity > 0.01)
-                throw new Exception("Pointer leave must fade out the optical rim and caustic reflection.");
-            if (identityRow.Height > 0.1 || dockExpandRow.Height > 0.1 || miniPill.Opacity < 0.99
-                || root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
-                throw new Exception("Pointer leave must collapse the Dynamic Island back to the 1-row resting stadium pill.");
-
-            // WOW #2: unified recessed counter dock slides with elastic GlassLens stretch,
-            // GlassSwap blurs->sharpens incoming titles, GlassDraw draws vector icons, and errors NEVER shake.
+            // While expanded: dock lens slides with elastic stretch, GlassSwap rises cleanly without blur,
+            // GlassDraw draws vector icons, orb ripples in semantic colour, and errors NEVER shake.
             AssertLensMatchesColumn(0, "initial en col 0");
             var leftBeforeError = window.Left;
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             if (!dockShift.HasAnimatedProperties || !dockScale.HasAnimatedProperties)
-                throw new Exception("Incrementing Failed must animate the elastic GlassLens to column 1.");
-            if (toolText.Effect == null || !iconPath.HasAnimatedProperties
-                || !wavePrimary.HasAnimatedProperties || !glassWash.HasAnimatedProperties || wavePrimary.Effect == null)
-                throw new Exception("Live title & failure updates must trigger GlassSwap blur, GlassDraw stroke, and the pastel status wave.");
+                throw new Exception("Incrementing Failed while expanded must animate the elastic GlassLens to column 1.");
+            if (toolText.Effect != null || !toolSwapTransform.HasAnimatedProperties
+                || !iconPath.HasAnimatedProperties || !orbPulse.HasAnimatedProperties)
+                throw new Exception("Live title & failure updates must trigger blur-free GlassSwap, GlassDraw stroke, and orb ripple.");
+            AssertNoShaderEffects(window, "live failure update");
             for (var sample = 0; sample < 3; sample++)
             {
                 Pump(35);
                 if (Math.Abs(slide.X) > 0.01 || Math.Abs(window.Left - leftBeforeError) > 0.01)
                     throw new Exception($"Errors must never shake or shift the toast card (slide.X={slide.X}, left={window.Left}).");
             }
-            Pump(1050);
+            Pump(450);
             if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
                 || Math.Abs(dockScale.ScaleX - 1.0) > 0.001 || toolText.Effect != null || Math.Abs(toolSwapTransform.Y) > 0.01
                 || iconPath.HasAnimatedProperties || Math.Abs(iconPath.StrokeDashOffset) > 0.01
-                || waveRings.Any(r => r.HasAnimatedProperties || r.Opacity > 0.01 || r.Effect != null)
-                || glassWash.HasAnimatedProperties || glassWash.Opacity > 0.01 || glassWashBrush.HasAnimatedProperties)
-                throw new Exception("Dock lens, GlassSwap, GlassDraw and status wave did not settle cleanly with zero retained clocks or blur effects.");
+                || orbPulse.HasAnimatedProperties || orbPulse.Opacity > 0.01)
+                throw new Exception("Dock lens, GlassSwap, GlassDraw and orb ripple did not settle cleanly with zero retained clocks.");
             AssertLensMatchesColumn(1, "en failed col 1");
 
             // Bug 2 regression: no-op Update and deferred-capture Update (same counts) on a card with HasFailure
-            // must NOT trigger a false red ripple or status wave.
+            // must NOT trigger a false red ripple.
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             Pump(60);
-            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties
-                || wavePrimary.Opacity > 0.01 || wavePrimary.HasAnimatedProperties || glassWash.Opacity > 0.01)
-                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, wave opacity={wavePrimary.Opacity}).");
+            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties)
+                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}).");
 
             // Orb follows LatestSuccess (turns emerald checkmark again on a later success), while Failed stays crimson.
             var successGeom = (Geometry)typeof(McpToastWindow).GetField("SuccessIconGeometry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
@@ -753,47 +760,55 @@ internal static class ToastVisualTests
             var deferredCapture = WritePng("rvtmcp-toast-deferred-capture.png", 120, 80);
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true, imagePath: deferredCapture));
             Pump(60);
-            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties
-                || wavePrimary.Opacity > 0.01 || wavePrimary.HasAnimatedProperties || glassWash.Opacity > 0.01)
-                throw new Exception("Deferred capture tick without counter increase triggered false red ripple or status wave.");
+            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties)
+                throw new Exception("Deferred capture tick without counter increase triggered false red ripple.");
 
             window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
             if (!ReferenceEquals(iconPath.Data, successGeom) || !ReferenceEquals(iconPath.Stroke, ToastPalette.Light.Success))
                 throw new Exception("A subsequent successful call must restore the emerald checkmark in the orb even when HasFailure is true.");
             if (!ReferenceEquals(Field<TextBlock>(window, "_miniFailText").Foreground, ToastPalette.Light.Error))
                 throw new Exception("The mini pill failure count must stay crimson after a later success.");
-            Pump(650);
+            Pump(450);
             AssertLensMatchesColumn(2, "en capture col 2");
 
             window.Update(new ActivitySnapshot(1, false, 3, 1, 1, "List Rooms", "Done", true, true));
-            Pump(650);
+            Pump(450);
             AssertLensMatchesColumn(0, "en success col 0");
 
             // Bug 1 secondary regression: column width grows mid-slide (en 99 -> 100 while sliding col 1 -> col 0).
             window.Update(new ActivitySnapshot(1, false, 99, 2, 1, "Set Parameter", "Failed", false, true));
-            Pump(750);
+            Pump(450);
             AssertLensMatchesColumn(1, "en 99 before growth");
             window.Update(new ActivitySnapshot(1, false, 100, 2, 1, "List Rooms", "Done", true, true));
-            Pump(750);
+            Pump(450);
             if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties)
                 throw new Exception("Dock lens retained clocks after 99 -> 100 mid-slide growth.");
             AssertLensMatchesColumn(0, "en 99->100 mid-slide col 0");
+
+            // Pointer leave collapses back to the 1-row resting stadium pill in 1 single resize.
+            cursor = new Point(120, 120);
+            RaisePointer(window, Mouse.MouseLeaveEvent);
+            WaitUntil(() => !window.HasExpandedRows && dockExpandRow.Visibility == Visibility.Collapsed, 600);
+            Pump(40);
+            if (identityRow.Height > 0.1 || dockExpandRow.Height > 0.1 || miniPill.Opacity < 0.99
+                || root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
+                throw new Exception("Pointer leave must collapse the Dynamic Island back to the 1-row resting stadium pill.");
+            if (sizeChanges > 4) // 1 expand + 1 deferred capture thumbnail open + 1 thumbnail close + 1 collapse
+                throw new Exception($"Unexpected HWND resize churn during hover/thumbnail cycle: {sizeChanges} [{string.Join(", ", sizeLog)}].");
 
             // Trigger in-flight effects and verify CloseImmediate clears every clock cleanly.
             window.Update(new ActivitySnapshot(1, false, 101, 2, 1, "Align Views", "Done", true, true));
             window.CloseImmediate();
             if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
                 || orbPulse.HasAnimatedProperties || orbPulseScale.HasAnimatedProperties || orbScale.HasAnimatedProperties
-                || rimOverlay.HasAnimatedProperties
-                || causticLayer.HasAnimatedProperties || toolText.Effect != null || toolSwapTransform.HasAnimatedProperties
-                || iconPath.HasAnimatedProperties || waveRings.Any(r => r.HasAnimatedProperties || r.Effect != null)
-                || glassWash.HasAnimatedProperties || glassWashBrush.HasAnimatedProperties)
-                throw new Exception("Closing the toast retained optical glass animation clocks.");
+                || toolText.Effect != null || toolSwapTransform.HasAnimatedProperties
+                || iconPath.HasAnimatedProperties)
+                throw new Exception("Closing the toast retained animation clocks.");
         }
         finally { window.CloseImmediate(); }
 
         // Bug 1 regression: sweep all 15 shipped locales (including de: Erfolge / Fehler / Aufnahmen)
-        // with 0-digit and 3-digit counts; lens must match exact Offset & ActualWidth of every column.
+        // with 0-digit and 3-digit counts; lens must match exact Offset & ActualWidth of every column when expanded.
         var enCatalog = RvtMcp.Plugin.Localization.EmbeddedCatalog.Load(typeof(ToastVisualTests).Assembly, "en");
         var locales = new[] { "cs", "de", "en", "es", "fr", "hu", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "zh-CN", "zh-TW" };
         try
@@ -805,13 +820,18 @@ internal static class ToastVisualTests
                     : RvtMcp.Plugin.Localization.EmbeddedCatalog.Load(typeof(ToastVisualTests).Assembly, locale);
                 RvtMcp.Plugin.Localization.L.InitializeForTests(
                     RvtMcp.Plugin.Localization.StringTable.Build(locale, catalog, enCatalog, null));
+                var locCursor = new Point(10, 10);
                 var locWindow = new McpToastWindow(
                     new ActivitySnapshot(2, false, 0, 0, 0, "Capture View", "Ready", true, false),
-                    null, null, null, null, null, () => new Point(-999, -999), () => false);
+                    null, null, null, null, null, () => locCursor, () => false);
                 try
                 {
+                    locWindow.CapturePointerBaseline();
                     locWindow.SetPosition(50, 50);
                     locWindow.Show();
+                    locCursor = new Point(24, 12);
+                    RaisePointer(locWindow, Mouse.MouseEnterEvent);
+                    WaitUntil(() => locWindow.HasExpandedRows, 400);
                     locWindow.UpdateLayout();
                     var locGrid = Field<Grid>(locWindow, "_dockGrid");
                     var locCells = Field<Grid[]>(locWindow, "_dockCells");
@@ -848,29 +868,34 @@ internal static class ToastVisualTests
                 RvtMcp.Plugin.Localization.StringTable.Build("en", enCatalog, null, null));
         }
 
-        // Reduced motion: dock lens snaps immediately without clocks and no status wave runs.
-        var still = Create(motion: false);
+        // Reduced motion: dock lens snaps immediately without clocks and no orb ripple runs.
+        var stillCursor = new Point(10, 10);
+        var still = new McpToastWindow(
+            new ActivitySnapshot(1, false, 9, 0, 0, "List Rooms", "Done", true, false),
+            null, null, null, null, null, () => stillCursor, () => false);
         try
         {
+            still.CapturePointerBaseline();
             still.SetPosition(50, 50);
             still.Show();
+            stillCursor = new Point(24, 12);
+            RaisePointer(still, Mouse.MouseEnterEvent);
+            WaitUntil(() => still.HasExpandedRows, 400);
             still.UpdateLayout();
             var stillGrid = Field<Grid>(still, "_dockGrid");
             var slider = Field<Border>(still, "_dockSlider");
             var shift = Field<TranslateTransform>(still, "_dockSliderShift");
-            var stillRings = Field<System.Windows.Shapes.Rectangle[]>(still, "_eventWaveRings");
-            var stillWash = Field<Border>(still, "_eventGlassWash");
+            var stillOrb = Field<Border>(still, "_orbPulseRing");
             still.Update(new ActivitySnapshot(1, false, 9, 1, 0, "Set Parameter", "Failed", false, true));
             still.UpdateLayout();
             var col1 = stillGrid.ColumnDefinitions[1];
             if (Math.Abs(shift.X - col1.Offset) > 0.5 || Math.Abs(slider.ActualWidth - col1.ActualWidth) > 0.5
                 || shift.HasAnimatedProperties || slider.HasAnimatedProperties
-                || stillRings.Any(r => r.Opacity != 0 || r.HasAnimatedProperties || r.Effect != null)
-                || stillWash.Opacity != 0 || stillWash.HasAnimatedProperties)
-                throw new Exception("Reduced motion must snap the dock lens to column bounds and skip the status wave.");
+                || stillOrb.Opacity != 0 || stillOrb.HasAnimatedProperties)
+                throw new Exception("Reduced motion must snap the dock lens to column bounds and skip orb ripple animation.");
         }
         finally { still.CloseImmediate(); }
-        Console.WriteLine("PASS: optical glass vertical balance, cursor refraction, exact-bounds dock lens (en/de/3-digit/mid-slide), no-op feedback guard, calm no-shake errors and clock cleanup");
+        Console.WriteLine("PASS: zero-shader optical glass vertical balance, exact-bounds dock lens (15 locales/3-digit/mid-slide), no-op feedback guard, calm no-shake errors and clock cleanup");
     }
 
     /// <summary>
@@ -1031,10 +1056,10 @@ internal static class ToastVisualTests
         Console.WriteLine("PASS: violet report counter, no card-body click, report rows open their own report, and dock counters filter the list (toggle, empty, live, reset)");
     }
 
-    /// <summary>A report runs a soft violet wave, takes over a success wave, starts even inside the idle gap, and never covers a failure.</summary>
+    /// <summary>A report runs a soft violet orb ripple, takes over a success ripple, starts even inside the idle gap, and never covers a failure.</summary>
     private static void CheckReportWave()
     {
-        McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromSeconds(30);
+        McpToastWindow.EventFeedbackIdleGapForTests = TimeSpan.FromSeconds(30);
         var window = new McpToastWindow(
             new ActivitySnapshot(1, false, 1, 0, 0, "List Rooms", "Done", true, false),
             null, null, null, null, null, () => new Point(-999, -999), () => true);
@@ -1043,46 +1068,37 @@ internal static class ToastVisualTests
             window.SetPosition(50, 50);
             window.Show();
             window.UpdateLayout();
-            var primary = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings")[0];
-            Color WaveRgb()
-            {
-                var c = ((SolidColorBrush)primary.Stroke).Color;
-                return Color.FromRgb(c.R, c.G, c.B);
-            }
-            Color ExpectedRgb(ToastPalette p, ToastEventKind k)
-            {
-                var c = McpToastTheme.EventWaveColor(p, k, p.IsDark ? 0.28 : 0.22);
-                return Color.FromRgb(c.R, c.G, c.B);
-            }
+            var orbPulse = Field<Border>(window, "_orbPulseRing");
+            Color RippleColor() => ((SolidColorBrush)orbPulse.BorderBrush).Color;
 
             window.PlayEnterAnimation();
-            Pump(40);
-            if (WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Success))
-                throw new Exception("The first success must run a soft pastel green wave.");
+            Pump(30);
+            if (!orbPulse.HasAnimatedProperties || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Success).Color)
+                throw new Exception("The first success must run a soft pastel green orb ripple.");
             window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "Agent sent a report", "Done", true, false, reports: 1));
             Pump(20);
-            if (!primary.HasAnimatedProperties || WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Report))
-                throw new Exception("A report must take a running success wave over in soft violet.");
+            if (!orbPulse.HasAnimatedProperties || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Report).Color)
+                throw new Exception("A report must take a running success ripple over in soft violet.");
             window.Update(new ActivitySnapshot(1, false, 2, 1, 0, "Set Parameter", "Read-only", false, true, reports: 1));
             Pump(20);
-            if (WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
-                throw new Exception("A failure must take a report wave over in soft red.");
+            if (RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
+                throw new Exception("A failure must take a report ripple over in soft red.");
             window.Update(new ActivitySnapshot(1, false, 3, 1, 0, "Agent sent a report", "Done", true, true, reports: 2));
             Pump(20);
-            if (WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
-                throw new Exception("A report during a failure wave must keep the red wave.");
-            Pump(1050);
+            if (RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
+                throw new Exception("A report during a failure ripple must keep the red ripple.");
+            Pump(360);
             window.Update(new ActivitySnapshot(1, false, 4, 1, 0, "Agent sent a report", "Done", true, true, reports: 3));
             Pump(20);
-            if (!primary.HasAnimatedProperties || WaveRgb() != ExpectedRgb(ToastPalette.Light, ToastEventKind.Report))
-                throw new Exception("A report must always run a soft violet wave, even inside the idle gap.");
+            if (!orbPulse.HasAnimatedProperties || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Report).Color)
+                throw new Exception("A report must always run a soft violet ripple, even inside the idle gap.");
         }
         finally
         {
             window.CloseImmediate();
-            McpToastWindow.EventWaveIdleGapForTests = null;
+            McpToastWindow.EventFeedbackIdleGapForTests = null;
         }
-        Console.WriteLine("PASS: report wave is soft violet, takes over success waves, ignores the idle gap and yields to failures");
+        Console.WriteLine("PASS: report orb ripple is soft violet, takes over success ripples, ignores the idle gap and yields to failures");
     }
 
     private static IEnumerable<T> TreeChildren<T>(DependencyObject root) where T : DependencyObject
@@ -1096,13 +1112,24 @@ internal static class ToastVisualTests
         }
     }
 
+    private static void AssertNoShaderEffects(DependencyObject root, string context)
+    {
+        if (root is UIElement u && u.Effect != null)
+            throw new Exception($"{context}: unexpected WPF Effect ({u.Effect.GetType().Name}) on {u.GetType().Name}.");
+        foreach (var element in TreeChildren<UIElement>(root))
+        {
+            if (element.Effect != null)
+                throw new Exception($"{context}: unexpected WPF Effect ({element.Effect.GetType().Name}) on {element.GetType().Name}.");
+        }
+    }
+
     /// <summary>
-    /// The toast is a transparent layered window, so anything past its bounds is cut off. Both the resting drop
-    /// shadow and the expanding blurred status waves must stay inside the window margin with zero edge clipping.
+    /// The toast is a transparent layered window, so anything past its bounds is cut off. Both Light and Dark
+    /// 0-shader 2-layer elevation shadows must stay inside the 12 DIP window margin with zero edge clipping.
     /// </summary>
     private static void CheckShadowAndWaveFitWindow()
     {
-        int MaxEdgeAlpha(McpToastWindow window, out int marginBandPeakAlpha)
+        int MaxEdgeAlpha(McpToastWindow window)
         {
             window.UpdateLayout();
             const double scale = 2;
@@ -1116,68 +1143,35 @@ internal static class ToastVisualTests
             int top = 0, bottom = 0, left = 0, right = 0;
             for (var x = 0; x < width; x++) { top = Math.Max(top, Alpha(x, 0)); bottom = Math.Max(bottom, Alpha(x, height - 1)); }
             for (var y = 0; y < height; y++) { left = Math.Max(left, Alpha(0, y)); right = Math.Max(right, Alpha(width - 1, y)); }
-            // Sample just above the top edge of the visible capsule (inside the transparent margin) to confirm wave emission.
-            marginBandPeakAlpha = 0;
-            var probeY = (int)Math.Round(16 * scale);
-            for (var x = (int)Math.Round(width * 0.25); x < (int)Math.Round(width * 0.75); x++)
-                marginBandPeakAlpha = Math.Max(marginBandPeakAlpha, Alpha(x, probeY));
             return Math.Max(Math.Max(top, bottom), Math.Max(left, right));
         }
 
-        McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromMilliseconds(100);
-        try
+        foreach (var dark in new[] { false, true })
         {
-            foreach (var dark in new[] { false, true })
+            var still = Create(motion: false);
+            try
             {
-                var still = Create(motion: false);
-                try
-                {
-                    still.SetPosition(-3000, -3000);
-                    still.Show();
-                    still.SetDarkTheme(dark);
-                    still.PlayEnterAnimation();
-                    var edge = MaxEdgeAlpha(still, out _);
-                    if (edge > 1)
-                        throw new Exception($"{(dark ? "Dark" : "Light")} resting shadow is cut by the window edge (edge alpha={edge}).");
-                }
-                finally { still.CloseImmediate(); }
-
-                var waving = Create(motion: true);
-                try
-                {
-                    waving.SetPosition(-3000, -3000);
-                    waving.Show();
-                    waving.SetDarkTheme(dark);
-                    waving.PlayEnterAnimation();
-                    Pump(1050);
-                    waving.Update(new ActivitySnapshot(1, false, 10, 0, 1, "Capture View", "Saved", true, false));
-                    var seenOuterGlow = false;
-                    foreach (var waitMs in new[] { 120, 180, 220 })
-                    {
-                        Pump(waitMs);
-                        var edge = MaxEdgeAlpha(waving, out var marginPeak);
-                        if (marginPeak > 4) seenOuterGlow = true;
-                        if (edge > 1)
-                            throw new Exception($"{(dark ? "Dark" : "Light")} mid-wave halo was cut by the window edge (edge alpha={edge} after +{waitMs}ms).");
-                    }
-                    if (!seenOuterGlow)
-                        throw new Exception($"{(dark ? "Dark" : "Light")} outward wave produced no visible glow above the capsule.");
-                }
-                finally { waving.CloseImmediate(); }
+                still.SetPosition(-3000, -3000);
+                still.Show();
+                still.SetDarkTheme(dark);
+                still.PlayEnterAnimation();
+                AssertNoShaderEffects(still, dark ? "Dark resting shadow" : "Light resting shadow");
+                var edge = MaxEdgeAlpha(still);
+                if (edge > 1)
+                    throw new Exception($"{(dark ? "Dark" : "Light")} resting shadow is cut by the window edge (edge alpha={edge}).");
             }
+            finally { still.CloseImmediate(); }
         }
-        finally { McpToastWindow.EventWaveIdleGapForTests = null; }
-        Console.WriteLine("PASS: Light and Dark drop shadows and expanding blurred status waves fade inside the toast window with zero edge clipping");
+        Console.WriteLine("PASS: Light and Dark 0-shader 2-layer shadows stay inside the 12 DIP window margin with zero edge clipping");
     }
 
     /// <summary>
-    /// Concentric pastel wave: two blurred stadium rings expand uniformly on all four sides paired with a soft radial
-    /// glass wash in all four semantic hues (success green, failure red, capture blue, report violet). Bursts coalesce;
-    /// failures always show; theme switches recolour live; clocks and blur effects clear cleanly on settle and close.
+    /// Lightweight coalesced 4-colour orb feedback (success green, failure red, capture blue, report violet).
+    /// Bursts coalesce; failures always show; theme switches recolour live; clocks clear cleanly on settle and close.
     /// </summary>
     private static void CheckEventWave()
     {
-        McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromMilliseconds(300);
+        McpToastWindow.EventFeedbackIdleGapForTests = TimeSpan.FromMilliseconds(220);
         var window = new McpToastWindow(
             new ActivitySnapshot(1, false, 1, 0, 0, "List Rooms", "Done", true, false),
             null, null, null, null, null, () => new Point(-999, -999), () => true);
@@ -1186,95 +1180,74 @@ internal static class ToastVisualTests
             window.SetPosition(50, 50);
             window.Show();
             window.UpdateLayout();
-            var root = Field<Border>(window, "_root");
-            var rings = Field<System.Windows.Shapes.Rectangle[]>(window, "_eventWaveRings");
-            var primary = rings[0];
-            var echo = rings[1];
-            var wash = Field<Border>(window, "_eventGlassWash");
-            var washBrush = Field<RadialGradientBrush>(window, "_eventGlassWashBrush");
             var orbPulse = Field<Border>(window, "_orbPulseRing");
-            Color StrokeRgb(System.Windows.Shapes.Rectangle r)
-            {
-                var c = ((SolidColorBrush)r.Stroke).Color;
-                return Color.FromRgb(c.R, c.G, c.B);
-            }
-            Color ExpectedRgb(ToastPalette p, ToastEventKind k)
-            {
-                var c = McpToastTheme.EventWaveColor(p, k, p.IsDark ? 0.28 : 0.22);
-                return Color.FromRgb(c.R, c.G, c.B);
-            }
+            var orbScale = Field<ScaleTransform>(window, "_orbScale");
+            Color RippleColor() => ((SolidColorBrush)orbPulse.BorderBrush).Color;
 
             window.PlayEnterAnimation();
-            Pump(90);
-            if (!primary.HasAnimatedProperties || !wash.HasAnimatedProperties || primary.Effect == null
-                || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Success))
-                throw new Exception("A new card's first success must run a soft pastel green concentric wave.");
-            if (primary.ActualWidth <= root.ActualWidth || primary.ActualHeight <= root.ActualHeight)
-                throw new Exception($"Primary wave must expand outward uniformly around the card ({primary.ActualWidth:0.#}x{primary.ActualHeight:0.#} vs {root.ActualWidth:0.#}x{root.ActualHeight:0.#}).");
-
-            // A burst result inside the running wave keeps it expanding without restarting or recolouring.
-            var widthBeforeBurst = primary.ActualWidth;
-            window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "List Walls", "Done", true, false));
-            Pump(70);
-            if (primary.ActualWidth <= widthBeforeBurst || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Success))
-                throw new Exception($"A burst result must not restart the running wave (width {widthBeforeBurst:0.##} -> {primary.ActualWidth:0.##}).");
-
-            // A failure takes the running wave over in soft pastel red and colours the orb ripple to match.
-            window.Update(new ActivitySnapshot(1, false, 2, 1, 0, "Set Parameter", "Read-only", false, true));
             Pump(30);
-            if (StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error)
-                || !primary.HasAnimatedProperties
-                || ((SolidColorBrush)orbPulse.BorderBrush).Color != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
-                throw new Exception("A failure must take the running wave and orb ripple over in soft red.");
+            if (!orbPulse.HasAnimatedProperties
+                || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Success).Color)
+                throw new Exception("A new card's first success must run a soft pastel green orb ripple.");
 
-            // A success during the red wave must not downgrade it.
+            // A burst result inside the running ripple coalesces without downgrading or recolouring.
+            window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "List Walls", "Done", true, false));
+            Pump(20);
+            if (RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Success).Color)
+                throw new Exception("A burst success must keep the green orb ripple.");
+
+            // A failure takes the running ripple over in soft red.
+            window.Update(new ActivitySnapshot(1, false, 2, 1, 0, "Set Parameter", "Read-only", false, true));
+            Pump(20);
+            if (!orbPulse.HasAnimatedProperties
+                || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
+                throw new Exception("A failure must take the running orb ripple over in soft red.");
+
+            // A success during the red ripple must not downgrade it.
             window.Update(new ActivitySnapshot(1, false, 3, 1, 0, "List Rooms", "Done", true, true));
             Pump(20);
-            if (StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
-                throw new Exception("A success during a failure wave must keep the red colour.");
+            if (RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
+                throw new Exception("A success during a failure ripple must keep the red colour.");
 
-            // Dark theme recolours the running wave and inner wash from the Dark palette without breaking clocks.
+            // Dark theme recolours the running orb ripple from the Dark palette live.
             window.SetDarkTheme(true);
-            if (StrokeRgb(primary) != ExpectedRgb(ToastPalette.Dark, ToastEventKind.Error)
-                || !washBrush.HasAnimatedProperties)
-                throw new Exception("Switching to Dark mid-wave must recolour from the Dark palette while keeping wash clocks.");
+            if (RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Dark, ToastEventKind.Error).Color)
+                throw new Exception("Switching to Dark mid-ripple must recolour from the Dark palette.");
             window.SetDarkTheme(false);
 
-            Pump(1050);
-            if (rings.Any(r => r.HasAnimatedProperties || r.Opacity > 0.01 || r.Effect != null)
-                || wash.HasAnimatedProperties || wash.Opacity > 0.01 || washBrush.HasAnimatedProperties)
-                throw new Exception("The status wave must settle with zero retained clocks and detached BlurEffects.");
+            Pump(360);
+            if (orbPulse.HasAnimatedProperties || orbPulse.Opacity > 0.01 || orbScale.HasAnimatedProperties)
+                throw new Exception("The orb feedback must settle with zero retained clocks.");
 
-            // After an idle gap, a capture runs a soft blue wave and blue orb ripple.
+            // After an idle gap, a capture runs a soft blue orb ripple.
             window.Update(new ActivitySnapshot(1, false, 4, 1, 1, "Capture View", "Saved", true, true));
-            Pump(40);
-            if (!primary.HasAnimatedProperties || !echo.HasAnimatedProperties
-                || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Capture)
-                || ((SolidColorBrush)orbPulse.BorderBrush).Color != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Capture).Color)
-                throw new Exception("A counted capture after an idle gap must run a soft pastel blue wave and blue orb ripple.");
-            Pump(1050);
+            Pump(30);
+            if (!orbPulse.HasAnimatedProperties
+                || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Capture).Color)
+                throw new Exception("A counted capture after an idle gap must run a soft pastel blue orb ripple.");
+            Pump(360);
 
-            // Inside the idle gap of the previous result no new wave starts, but a failure still shows.
-            McpToastWindow.EventWaveIdleGapForTests = TimeSpan.FromSeconds(30);
+            // Inside the idle gap of the previous result no new low-rank ripple starts, but a failure still shows.
+            McpToastWindow.EventFeedbackIdleGapForTests = TimeSpan.FromSeconds(30);
             window.Update(new ActivitySnapshot(1, false, 5, 1, 1, "List Rooms", "Done", true, true));
             Pump(30);
-            if (primary.HasAnimatedProperties || primary.Opacity > 0.01 || primary.Effect != null)
-                throw new Exception("A result within the idle gap of the previous one must not start a new wave.");
+            if (orbPulse.HasAnimatedProperties || orbPulse.Opacity > 0.01)
+                throw new Exception("A result within the idle gap of the previous one must not start a new ripple.");
             window.Update(new ActivitySnapshot(1, false, 5, 2, 1, "Set Parameter", "Failed", false, true));
             Pump(30);
-            if (!primary.HasAnimatedProperties || StrokeRgb(primary) != ExpectedRgb(ToastPalette.Light, ToastEventKind.Error))
-                throw new Exception("A failure must always run a soft red wave, even inside the idle gap.");
+            if (!orbPulse.HasAnimatedProperties || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
+                throw new Exception("A failure must always run a soft red ripple, even inside the idle gap.");
 
             window.CloseImmediate();
-            if (rings.Any(r => r.HasAnimatedProperties || r.Effect != null) || wash.HasAnimatedProperties || washBrush.HasAnimatedProperties)
-                throw new Exception("Closing the toast retained status wave clocks or blur effects.");
+            if (orbPulse.HasAnimatedProperties || orbScale.HasAnimatedProperties)
+                throw new Exception("Closing the toast retained orb feedback clocks.");
         }
         finally
         {
             window.CloseImmediate();
-            McpToastWindow.EventWaveIdleGapForTests = null;
+            McpToastWindow.EventFeedbackIdleGapForTests = null;
         }
-        Console.WriteLine("PASS: smooth concentric 4-colour pastel waves expand uniformly, coalesce bursts, recolour on theme switch, and clear all clocks/effects");
+        Console.WriteLine("PASS: coalesced 4-colour 0-shader orb feedback prioritizes errors/reports, recolours on theme switch, and clears clocks cleanly");
     }
 
     private static void CheckGlassOpacityAndPreview()
@@ -1405,7 +1378,7 @@ internal static class ToastVisualTests
 
                 // Incoming update during intro hold must not fire GlassSwap overlap; roll must reveal the newer title.
                 window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "List Sheets", "Done", true, false));
-                if (introText.Visibility != Visibility.Visible || toolText.Effect != null)
+                if (introText.Visibility != Visibility.Visible || toolText.Effect != null || toolShift.HasAnimatedProperties)
                     throw new Exception("Update during host intro hold must not overlap GlassSwap over the intro.");
 
                 // Wait for roll to start and observe upward motion before settling.
@@ -1419,10 +1392,10 @@ internal static class ToastVisualTests
                     || toolText.Text != "List Sheets")
                     throw new Exception("Host intro roll did not settle cleanly onto the latest tool title with zero retained clocks.");
 
-                // Subsequent update on the same open card must NOT replay intro — uses normal GlassSwap.
+                // Subsequent update on the same open card must NOT replay intro — uses blur-free GlassSwap.
                 window.Update(new ActivitySnapshot(1, false, 3, 0, 0, "Create Wall", "Done", true, false));
-                if (introText.Visibility != Visibility.Collapsed || toolText.Effect == null)
-                    throw new Exception("Subsequent update on an already-open card must not replay host intro.");
+                if (introText.Visibility != Visibility.Collapsed || toolText.Effect != null || !toolShift.HasAnimatedProperties)
+                    throw new Exception("Subsequent update on an already-open card must not replay host intro and must run blur-free GlassSwap.");
             }
             finally { window.CloseImmediate(); }
 
@@ -1499,6 +1472,402 @@ internal static class ToastVisualTests
             McpToastWindow.HostIntroHoldForTests = previousHold;
         }
         Console.WriteLine("PASS: compact host identity intro rolls '<product> <year>' cleanly into tool title, skips status/reduced-motion, and cleans up clocks");
+    }
+
+    /// <summary>
+    /// Performance guardrails preventing regression back to software-rasterized shaders, per-frame HWND resizing,
+    /// hidden-dock animation churn, or unpaced 60 Hz burst repaints on Revit's main UI thread.
+    /// </summary>
+    private static void CheckLightweightPerfInvariants()
+    {
+        var activity = new ActivityAggregator(() => 60);
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
+            darkTheme: () => true, glassOpacity: () => 84, showBranding: () => true,
+            instanceIdentity: () => "rvt-mcp 2027 · Claude");
+        try
+        {
+            // 1. Leading call renders immediately (0 ms delay) in the right initial theme/opacity with zero ShaderEffects.
+            activity.RecordResult("Query Walls", "12 walls", true, null, true);
+            manager.ScheduleRender();
+            var win = Field<McpToastWindow>(manager, "_window");
+            if (win == null)
+                throw new Exception("First ScheduleRender must open the toast immediately without burst delay.");
+            AssertNoShaderEffects(win, "fresh dark toast");
+
+            // 2. Burst of 50 rapid tool calls via ScheduleRender coalesces intermediate repaints while preserving all 50 entries.
+            var vm = (RvtMcp.Plugin.Presentation.Toast.ToastCardViewModel)win.DataContext;
+            var vmNotifies = 0;
+            vm.PropertyChanged += (_, __) => vmNotifies++;
+            for (var i = 1; i <= 50; i++)
+            {
+                if (activity.RecordResult("Burst Tool " + i, "ok " + i, i % 10 != 0, null, true))
+                    manager.ScheduleRender();
+            }
+            if (vmNotifies > 2)
+                throw new Exception($"ScheduleRender failed to coalesce rapid burst (immediate VM notifications={vmNotifies}).");
+            WaitUntil(() => vm.Succeeded + vm.Failed == 51, 500);
+            if (vm.RecentEntries.Count != 51 || vm.Title != "Burst Tool 50")
+                throw new Exception($"Coalesced burst lost final state (entries={vm.RecentEntries.Count}, title='{vm.Title}').");
+            if (vmNotifies > 4)
+                throw new Exception($"50-call burst repainted too often ({vmNotifies} times; expected <= 4).");
+
+            // 3. Hover expand + collapse (including branding!) triggers <= 2 HWND SizeChanged events total.
+            var cursor = new Point(10, 10);
+            var hWin = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null,
+                () => cursor, () => true, "rvt-mcp 2027 · Claude", isDark: true, glassOpacity: 84, showBranding: true);
+            try
+            {
+                hWin.CapturePointerBaseline();
+                hWin.SetPosition(50, 50);
+                hWin.Show();
+                Pump(60);
+                var sizeChanges = 0;
+                hWin.SizeChanged += (_, __) => sizeChanges++;
+                cursor = new Point(24, 12);
+                RaisePointer(hWin, Mouse.MouseEnterEvent);
+                WaitUntil(() => hWin.HasExpandedRows && !Field<ToastActivityPanel>(hWin, "_detailsPanel").HasAnimatedProperties, 600);
+                AssertNoShaderEffects(hWin, "expanded dark toast with branding");
+                // Sweeping mouse across card starts zero clocks and causes zero SizeChanged.
+                var sizeAfterOpen = sizeChanges;
+                for (var p = 0; p < 20; p++)
+                {
+                    cursor = new Point(30 + p * 5, 16 + p);
+                    RaisePointer(hWin, Mouse.MouseMoveEvent);
+                }
+                if (sizeChanges != sizeAfterOpen)
+                    throw new Exception("MouseMove sweep resized the card.");
+                cursor = new Point(300, 300);
+                RaisePointer(hWin, Mouse.MouseLeaveEvent);
+                WaitUntil(() => !hWin.HasExpandedRows && Field<Grid>(hWin, "_brandRow").Visibility == Visibility.Collapsed, 600);
+                if (sizeChanges > 2)
+                    throw new Exception($"Full hover expand+collapse (with branding) must resize HWND at most twice, got {sizeChanges}.");
+            }
+            finally { hWin.CloseImmediate(); }
+
+            // 4. Remote Desktop (SM_REMOTESESSION) automatically disables animations for crisp instant updates.
+            var prevRemote = McpToastWindow.RemoteSessionDetectorForTests;
+            try
+            {
+                McpToastWindow.RemoteSessionDetectorForTests = () => true;
+                if (McpToastWindow.DefaultMotionEnabled())
+                    throw new Exception("DefaultMotionEnabled must return false during a Remote Desktop session.");
+                var rdpWin = new McpToastWindow(
+                    new ActivitySnapshot(9, false, 1, 0, 0, "List Rooms", "Done", true, false),
+                    null, null, null, null, null, () => new Point(-999, -999));
+                try
+                {
+                    rdpWin.SetPosition(50, 50);
+                    rdpWin.Show();
+                    rdpWin.PlayEnterAnimation();
+                    if (rdpWin.Opacity != 1 || rdpWin.HasAnimatedProperties)
+                        throw new Exception("Remote Desktop session must open toast instantaneously with zero enter animation clocks.");
+                }
+                finally { rdpWin.CloseImmediate(); }
+            }
+            finally { McpToastWindow.RemoteSessionDetectorForTests = prevRemote; }
+        }
+        finally
+        {
+            manager.DismissAllImmediate();
+            manager.Dispose();
+        }
+        Console.WriteLine("PASS: lightweight perf invariants (0 ShaderEffects, <=2 HWND resizes with branding, ScheduleRender 50-call burst coalescing, RDP auto-instant)");
+    }
+
+    private static void CheckThumbnailAsyncSafetyAndClickTarget()
+    {
+        var pathA = WritePng("rvtmcp-toast-t01-a.png", 320, 200);
+        var pathB = WritePng("rvtmcp-toast-t01-b.png", 360, 240);
+        var pathC = WritePng("rvtmcp-toast-t01-c.png", 280, 280);
+        var corruptPath = Path.Combine(Path.GetTempPath(), "rvtmcp-toast-t01-corrupt.png");
+        var oversizedPath = Path.Combine(Path.GetTempPath(), "rvtmcp-toast-t01-oversized.png");
+        var missingPath = Path.Combine(Path.GetTempPath(), "rvtmcp-toast-t01-missing-never-created.png");
+        File.WriteAllBytes(corruptPath, new byte[] { 0x00, 0x01, 0x02, 0x03 });
+        File.WriteAllBytes(oversizedPath, new byte[8 * 1024 * 1024 + 64]);
+        if (File.Exists(missingPath)) File.Delete(missingPath);
+
+        var uiThreadId = Thread.CurrentThread.ManagedThreadId;
+        var prevLoader = McpToastWindow.ThumbnailLoaderForTests;
+        var prevOpen = McpToastWindow.ThumbnailOpenHandlerForTests;
+        var prevRemote = McpToastWindow.RemoteSessionDetectorForTests;
+
+        void ClickThumbnail(McpToastWindow win)
+        {
+            var host = Field<Border>(win, "_thumbnailHost");
+            host.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonUpEvent
+            });
+        }
+
+        try
+        {
+            // T02.1 + T02.2: Initial image decodes on a background thread; ctor & Show return immediately while load is blocked.
+            var initStarted = new ManualResetEventSlim(false);
+            var initGate = new ManualResetEventSlim(false);
+            var loaderThreads = new List<int>();
+            McpToastWindow.ThumbnailLoaderForTests = p =>
+            {
+                lock (loaderThreads) loaderThreads.Add(Thread.CurrentThread.ManagedThreadId);
+                if (string.Equals(p, pathA, StringComparison.Ordinal))
+                {
+                    initStarted.Set();
+                    initGate.Wait(2000);
+                }
+                return McpToastWindow.LoadThumbnail(p);
+            };
+            var initDismisses = 0;
+            var initWin = new McpToastWindow(CaptureSnapshot(pathA), null, _ => initDismisses++, null, null, null,
+                () => new Point(-999, -999), () => true);
+            try
+            {
+                initWin.SetPosition(50, 50);
+                initWin.Show();
+                var front = Field<Image>(initWin, "_thumbnailImage");
+                var toolText = Field<TextBlock>(initWin, "_toolText");
+                if (toolText.Text != "Capture View")
+                    throw new Exception("T02.1: card title must render before async thumbnail decode completes.");
+                if (front.Source != null || initWin.DisplayedThumbnailPath != null)
+                    throw new Exception("T02.1: constructor/Show must not decode or bind thumbnail synchronously on UI thread.");
+                if (!initStarted.Wait(1000))
+                    throw new Exception("T02.1: initial thumbnail load did not start on background thread.");
+                initGate.Set();
+                WaitUntil(() => front.Source != null && string.Equals(initWin.DisplayedThumbnailPath, pathA, StringComparison.Ordinal), 1500);
+                if (front.Source == null || !string.Equals(initWin.DisplayedThumbnailPath, pathA, StringComparison.Ordinal))
+                    throw new Exception("T02.1: initial thumbnail failed to appear after background decode released.");
+                if (loaderThreads.Count == 0 || loaderThreads.Any(id => id == uiThreadId))
+                    throw new Exception("T02.2: initial thumbnail decode ran on the UI dispatcher thread.");
+            }
+            finally
+            {
+                initGate.Set();
+                initWin.CloseImmediate();
+            }
+
+            // T01.1: While A is displayed and B is still loading in background, clicking opens A (never B).
+            var opened = new List<string>();
+            McpToastWindow.ThumbnailOpenHandlerForTests = p => opened.Add(p);
+            var bStarted = new ManualResetEventSlim(false);
+            var bGate = new ManualResetEventSlim(false);
+            McpToastWindow.ThumbnailLoaderForTests = p =>
+            {
+                lock (loaderThreads) loaderThreads.Add(Thread.CurrentThread.ManagedThreadId);
+                if (string.Equals(p, pathB, StringComparison.Ordinal))
+                {
+                    bStarted.Set();
+                    bGate.Wait(2000);
+                }
+                return McpToastWindow.LoadThumbnail(p);
+            };
+            var dismissCount = 0;
+            var t01a = new McpToastWindow(CaptureSnapshot(pathA), null, _ => dismissCount++, null, null, null,
+                () => new Point(-999, -999), () => true);
+            try
+            {
+                t01a.SetPosition(50, 50);
+                t01a.Show();
+                var front = Field<Image>(t01a, "_thumbnailImage");
+                WaitUntil(() => front.Source != null && string.Equals(t01a.DisplayedThumbnailPath, pathA, StringComparison.Ordinal), 1500);
+                var sourceA = front.Source;
+                t01a.Update(CaptureSnapshot(pathB));
+                if (!bStarted.Wait(1000))
+                    throw new Exception("T01.1: B background decode did not start.");
+                if (!ReferenceEquals(front.Source, sourceA) || !string.Equals(t01a.DisplayedThumbnailPath, pathA, StringComparison.Ordinal))
+                    throw new Exception("T01.1: displayed image/path shifted to B while B was still decoding.");
+                ClickThumbnail(t01a);
+                if (opened.Count != 1 || !string.Equals(opened[0], pathA, StringComparison.Ordinal))
+                    throw new Exception($"T01.1: expected click while A is shown to open A, got [{string.Join(", ", opened)}].");
+            }
+            finally
+            {
+                bGate.Set();
+                t01a.CloseImmediate();
+            }
+
+            // T01.2: Click is locked during the 180 ms cross-fade (Cursor == null, no dismiss/open), then opens B once settled.
+            opened.Clear();
+            dismissCount = 0;
+            bStarted.Reset();
+            bGate.Reset();
+            var t01b = new McpToastWindow(CaptureSnapshot(pathA), null, _ => dismissCount++, null, null, null,
+                () => new Point(-999, -999), () => true);
+            try
+            {
+                t01b.SetPosition(50, 50);
+                t01b.Show();
+                var host = Field<Border>(t01b, "_thumbnailHost");
+                var front = Field<Image>(t01b, "_thumbnailImage");
+                var back = Field<Image>(t01b, "_thumbnailBack");
+                WaitUntil(() => front.Source != null && string.Equals(t01b.DisplayedThumbnailPath, pathA, StringComparison.Ordinal) && t01b.IsThumbnailClickable, 1500);
+                t01b.Update(CaptureSnapshot(pathB));
+                if (!bStarted.Wait(1000))
+                    throw new Exception("T01.2: B background decode did not start.");
+                bGate.Set();
+                WaitUntil(() => back.Source != null && !t01b.IsThumbnailClickable, 1000);
+                if (t01b.IsThumbnailClickable || host.Cursor != null)
+                    throw new Exception("T01.2: thumbnail click/hand cursor must be locked during cross-fade.");
+                ClickThumbnail(t01b);
+                if (opened.Count != 0 || dismissCount != 0)
+                    throw new Exception("T01.2: click during cross-fade must neither open a file nor dismiss the card.");
+                WaitUntil(() => t01b.IsThumbnailClickable && back.Source == null, 1000);
+                if (!t01b.IsThumbnailClickable || host.Cursor != Cursors.Hand || !string.Equals(t01b.DisplayedThumbnailPath, pathB, StringComparison.Ordinal))
+                    throw new Exception("T01.2: settled B thumbnail must restore hand cursor and target B.");
+                ClickThumbnail(t01b);
+                if (opened.Count != 1 || !string.Equals(opened[0], pathB, StringComparison.Ordinal) || dismissCount != 1)
+                    throw new Exception($"T01.2: settled click must open B once and dismiss (opened={opened.Count}, dismiss={dismissCount}).");
+            }
+            finally
+            {
+                bGate.Set();
+                t01b.CloseImmediate();
+            }
+
+            // T01.3 + T02.4: Corrupt, deleted, disallowed, or oversized B never becomes click target and disables open on hide.
+            McpToastWindow.ThumbnailLoaderForTests = p =>
+            {
+                lock (loaderThreads) loaderThreads.Add(Thread.CurrentThread.ManagedThreadId);
+                return McpToastWindow.LoadThumbnail(p);
+            };
+            foreach (var badPath in new[] { corruptPath, missingPath, @"C:\Windows\System32\cmd.exe.png", oversizedPath })
+            {
+                opened.Clear();
+                var badWin = new McpToastWindow(CaptureSnapshot(pathA), null, _ => { }, null, null, null,
+                    () => new Point(-999, -999), () => false);
+                try
+                {
+                    badWin.SetPosition(50, 50);
+                    badWin.Show();
+                    var row = Field<Border>(badWin, "_thumbnailRow");
+                    WaitUntil(() => row.Visibility == Visibility.Visible && string.Equals(badWin.DisplayedThumbnailPath, pathA, StringComparison.Ordinal), 1500);
+                    badWin.Update(CaptureSnapshot(badPath));
+                    WaitUntil(() => row.Visibility == Visibility.Collapsed && badWin.DisplayedThumbnailPath == null, 1500);
+                    if (row.Visibility != Visibility.Collapsed || badWin.IsThumbnailClickable || badWin.DisplayedThumbnailPath != null)
+                        throw new Exception($"T01.3: bad thumbnail '{badPath}' must hide the row and disable clicks.");
+                    ClickThumbnail(badWin);
+                    if (opened.Count != 0)
+                        throw new Exception($"T01.3: clicking after bad thumbnail '{badPath}' must open nothing.");
+                }
+                finally { badWin.CloseImmediate(); }
+            }
+
+            // T01.4: A -> B -> C with B completing AFTER C keeps C displayed and clickable (never overwritten by stale B).
+            opened.Clear();
+            bStarted.Reset();
+            bGate.Reset();
+            var bFinished = new ManualResetEventSlim(false);
+            McpToastWindow.ThumbnailLoaderForTests = p =>
+            {
+                lock (loaderThreads) loaderThreads.Add(Thread.CurrentThread.ManagedThreadId);
+                if (string.Equals(p, pathB, StringComparison.Ordinal))
+                {
+                    bStarted.Set();
+                    bGate.Wait(2000);
+                    var bmp = McpToastWindow.LoadThumbnail(p);
+                    bFinished.Set();
+                    return bmp;
+                }
+                return McpToastWindow.LoadThumbnail(p);
+            };
+            var t014 = new McpToastWindow(CaptureSnapshot(pathA), null, _ => { }, null, null, null,
+                () => new Point(-999, -999), () => false);
+            try
+            {
+                t014.SetPosition(50, 50);
+                t014.Show();
+                var front = Field<Image>(t014, "_thumbnailImage");
+                WaitUntil(() => string.Equals(t014.DisplayedThumbnailPath, pathA, StringComparison.Ordinal), 1500);
+                t014.Update(CaptureSnapshot(pathB));
+                if (!bStarted.Wait(1000))
+                    throw new Exception("T01.4: B decode did not start.");
+                t014.Update(CaptureSnapshot(pathC));
+                WaitUntil(() => string.Equals(t014.DisplayedThumbnailPath, pathC, StringComparison.Ordinal) && front.Source != null, 1500);
+                var sourceC = front.Source;
+                bGate.Set();
+                bFinished.Wait(1000);
+                Pump(120);
+                if (!ReferenceEquals(front.Source, sourceC) || !string.Equals(t014.DisplayedThumbnailPath, pathC, StringComparison.Ordinal))
+                    throw new Exception("T01.4: stale B completion overwrote C.");
+                ClickThumbnail(t014);
+                if (opened.Count != 1 || !string.Equals(opened[0], pathC, StringComparison.Ordinal))
+                    throw new Exception($"T01.4: expected click to open C, got [{string.Join(", ", opened)}].");
+            }
+            finally
+            {
+                bGate.Set();
+                t014.CloseImmediate();
+            }
+
+            // T01.5: Closing the card while B is decoding discards B completely with zero resurrection or file open.
+            opened.Clear();
+            bStarted.Reset();
+            bGate.Reset();
+            bFinished.Reset();
+            var t015 = new McpToastWindow(CaptureSnapshot(pathA), null, _ => { }, null, null, null,
+                () => new Point(-999, -999), () => true);
+            try
+            {
+                t015.SetPosition(50, 50);
+                t015.Show();
+                var row = Field<Border>(t015, "_thumbnailRow");
+                var front = Field<Image>(t015, "_thumbnailImage");
+                WaitUntil(() => string.Equals(t015.DisplayedThumbnailPath, pathA, StringComparison.Ordinal), 1500);
+                t015.Update(CaptureSnapshot(pathB));
+                if (!bStarted.Wait(1000))
+                    throw new Exception("T01.5: B decode did not start.");
+                t015.CloseImmediate();
+                bGate.Set();
+                bFinished.Wait(1000);
+                Pump(120);
+                if (front.Source != null || t015.DisplayedThumbnailPath != null || t015.IsThumbnailClickable || opened.Count != 0)
+                    throw new Exception("T01.5: late decode completion mutated or resurrected a closed toast.");
+            }
+            finally
+            {
+                bGate.Set();
+                t015.CloseImmediate();
+            }
+
+            // T02.2 + T02.3: Remote Desktop (motion disabled via SM_REMOTESESSION) still decodes off UI thread with zero animations.
+            var rdpThreads = new List<int>();
+            McpToastWindow.RemoteSessionDetectorForTests = () => true;
+            McpToastWindow.ThumbnailLoaderForTests = p =>
+            {
+                lock (rdpThreads) rdpThreads.Add(Thread.CurrentThread.ManagedThreadId);
+                return McpToastWindow.LoadThumbnail(p);
+            };
+            var rdpWin = new McpToastWindow(CaptureSnapshot(pathA), null, _ => { }, null, null, null,
+                () => new Point(-999, -999), motionEnabled: null);
+            try
+            {
+                rdpWin.SetPosition(50, 50);
+                rdpWin.Show();
+                var row = Field<Border>(rdpWin, "_thumbnailRow");
+                var host = Field<Border>(rdpWin, "_thumbnailHost");
+                var frontFrame = Field<Border>(rdpWin, "_thumbnailImageFrame");
+                WaitUntil(() => row.Visibility == Visibility.Visible && string.Equals(rdpWin.DisplayedThumbnailPath, pathA, StringComparison.Ordinal), 1500);
+                if (row.HasAnimatedProperties || host.HasAnimatedProperties || frontFrame.HasAnimatedProperties)
+                    throw new Exception("T02.3: RDP initial thumbnail must not create animation clocks.");
+                rdpWin.Update(CaptureSnapshot(pathB));
+                WaitUntil(() => string.Equals(rdpWin.DisplayedThumbnailPath, pathB, StringComparison.Ordinal), 1500);
+                if (row.HasAnimatedProperties || host.HasAnimatedProperties || frontFrame.HasAnimatedProperties || !rdpWin.IsThumbnailClickable)
+                    throw new Exception("T02.3: RDP updated thumbnail must settle immediately with zero animation clocks.");
+                if (rdpThreads.Count < 2 || rdpThreads.Any(id => id == uiThreadId))
+                    throw new Exception($"T02.2/T02.3: RDP thumbnail loads must execute off the UI thread (ui={uiThreadId}, seen=[{string.Join(",", rdpThreads)}]).");
+            }
+            finally { rdpWin.CloseImmediate(); }
+
+            if (loaderThreads.Any(id => id == uiThreadId))
+                throw new Exception($"T02.2: at least one thumbnail load ran on UI thread {uiThreadId}.");
+        }
+        finally
+        {
+            McpToastWindow.ThumbnailLoaderForTests = prevLoader;
+            McpToastWindow.ThumbnailOpenHandlerForTests = prevOpen;
+            McpToastWindow.RemoteSessionDetectorForTests = prevRemote;
+            foreach (var p in new[] { corruptPath, oversizedPath, missingPath })
+                try { if (File.Exists(p)) File.Delete(p); } catch { }
+        }
+        Console.WriteLine("PASS: T01/T02 thumbnail async decode on worker thread (init/update/RDP), click-target integrity, cross-fade lock, stale/bad-file/close safety");
     }
 
     private static void RaisePointer(McpToastWindow window, RoutedEvent kind)

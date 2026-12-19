@@ -129,11 +129,11 @@ internal static class LiveTailVisualTests
             while (!(ancestor is Border)) ancestor = VisualTreeHelper.GetParent(ancestor);
             var row = (Border)ancestor;
             cursor = new Point(20, 10); Enter(window);
-            WaitForFrame(() => row.Height > 0 && row.HasAnimatedProperties, "first row opening");
+            WaitForFrame(() => row.Height > 0 && panel.HasAnimatedProperties, "first row opening");
             var list = Children<ListBox>(window).Single(); var viewer = Children<ScrollViewer>(list).Single();
             for (var i = 0; i < 1000; i++) activity.RecordResult("Burst " + i, "Done", true, null, true);
             window.Update(activity.TakeRender().Card);
-            WaitForFrame(() => row.Height > 0 && !row.HasAnimatedProperties, "burst opening settled");
+            WaitForFrame(() => row.Height > 0 && !panel.HasAnimatedProperties && panel.Opacity >= 0.99, "burst opening settled");
             window.UpdateLayout();
             ExpectRows(list, viewer, "Burst 997", "Burst 998", "Burst 999");
             var fullHeight = window.ActualHeight;
@@ -143,17 +143,16 @@ internal static class LiveTailVisualTests
             viewer.ScrollToVerticalOffset(220.5); Pump(40);
             var olderOffset = viewer.VerticalOffset;
             var olderRows = VisibleRows(list, viewer);
-            var openRowHeight = row.Height;
             cursor = new Point(90, 90); Leave(window);
-            // Observe an actual in-flight close. A fixed sleep may overshoot it on a busy dispatcher.
-            WaitForFrame(() => row.HasAnimatedProperties && row.Height > 0 && row.Height < openRowHeight - 1,
+            // Observe an actual in-flight close fade. A fixed sleep may overshoot it on a busy dispatcher.
+            WaitForFrame(() => panel.HasAnimatedProperties && panel.Opacity > 0.05 && panel.Opacity < 0.95,
                 "interrupted collapse");
             var interruptedHeight = window.ActualHeight;
             var interruptedCount = list.Items.Count;
             activity.RecordResult("During close", "Done", false, null, true);
             window.Update(activity.TakeRender().Card);
             cursor = new Point(22, 10); Enter(window);
-            WaitForFrame(() => row.Height > 0 && !row.HasAnimatedProperties, "reversal settled");
+            WaitForFrame(() => row.Height > 0 && !panel.HasAnimatedProperties && panel.Opacity >= 0.99, "reversal settled");
             window.UpdateLayout();
             if (list.Items.Count != 1002 || Math.Abs(viewer.VerticalOffset - olderOffset) > .1
                 || !VisibleRows(list, viewer).SequenceEqual(olderRows) || Math.Abs(window.ActualHeight - fullHeight) > .1)
@@ -163,13 +162,13 @@ internal static class LiveTailVisualTests
                     + "], height=" + window.ActualHeight + " expected=" + fullHeight
                     + ", interrupted height=" + interruptedHeight + " compact=" + compactHeight + ", count=" + interruptedCount);
             cursor = new Point(90, 90); Leave(window);
-            WaitForFrame(() => row.Visibility == Visibility.Collapsed && !row.HasAnimatedProperties, "fully collapsed");
+            WaitForFrame(() => row.Visibility == Visibility.Collapsed && !panel.HasAnimatedProperties, "fully collapsed");
             activity.RecordResult("While collapsed", "Done", true, null, true);
             window.Update(activity.TakeRender().Card); Pump(100);
             if (list.Items.Count != 0 || Math.Abs(window.ActualHeight - compactHeight) > .1)
                 throw new Exception("A collapsed toast retained detail rows or auto-expanded on an incoming result.");
             cursor = new Point(24, 10); Enter(window);
-            WaitForFrame(() => row.Height > 0 && !row.HasAnimatedProperties, "next hover settled");
+            WaitForFrame(() => row.Height > 0 && !panel.HasAnimatedProperties && panel.Opacity >= 0.99, "next hover settled");
             window.UpdateLayout();
             ExpectRows(list, viewer, "Burst 999", "During close", "While collapsed");
         }
