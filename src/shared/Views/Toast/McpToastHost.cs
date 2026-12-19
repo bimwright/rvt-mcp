@@ -401,7 +401,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (dispatcher == null || manager == null || dispatcher.HasShutdownStarted)
                 return;
 
-            dispatcher.BeginInvoke(new Action(() =>
+            dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 try
                 {

@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
+using System.Collections.Specialized;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -19,10 +21,23 @@ namespace RvtMcp.Plugin.Views.Toast
     {
         internal const int VisibleEntryCount = 3;
         internal const double EntryHeight = 42;
+
+        private static readonly CubicEase EaseOutCubic = FreezeEase(new CubicEase { EasingMode = EasingMode.EaseOut });
+        private static readonly QuadraticEase EaseOutQuad = FreezeEase(new QuadraticEase { EasingMode = EasingMode.EaseOut });
+        private static readonly BackEase EaseOutBack = FreezeEase(new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.8 });
+        private static readonly CornerRadius SuccessDotRadius = new CornerRadius(4);
+        private static readonly CornerRadius FailureDotRadius = new CornerRadius(1.5);
+        private static readonly CornerRadius CardCornerRadius = new CornerRadius(McpToastTheme.ActivityCardCornerRadius);
+
+        [ThreadStatic] private static Style _cachedContainerStyle;
+        [ThreadStatic] private static DataTemplate _cachedRowTemplate;
+
         private readonly ListBox _list;
+        private readonly ActivityListAdapter _items = new ActivityListAdapter();
         private readonly TextBlock _heading;
         private readonly Func<bool> _motionEnabled;
-        private ToastPalette _palette = ToastPalette.Light;
+        private ToastPalette _palette;
+        private readonly string[] _outcomeLabels = new string[4];
         private ScrollViewer _scrollViewer;
         private ScrollBar _verticalBar;
         private DispatcherTimer _scrollFadeTimer;
@@ -33,6 +48,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private Border _arrivalDot;
         private Border _pressedReportCard;
         private ToastActivityEntry _pressedReport;
+        private int _lastHeadingCount = -1;
 
         /// <summary>
         /// A report row was clicked (pressed and released on the same row). Only report rows are clickable;
@@ -43,12 +59,16 @@ namespace RvtMcp.Plugin.Views.Toast
         /// <summary>True while a newly arrived row is still sliding/fading in.</summary>
         internal bool IsArrivalAnimating { get; private set; }
 
-        public ToastActivityPanel(Func<bool> motionEnabled = null)
+        internal ToastPalette CurrentPalette => _palette;
+
+        public ToastActivityPanel(Func<bool> motionEnabled = null, bool isDark = false)
         {
-            _motionEnabled = motionEnabled ?? (() => SystemParameters.ClientAreaAnimation);
+            _motionEnabled = motionEnabled ?? McpToastWindow.DefaultMotionEnabled;
+            _palette = ToastPalette.For(isDark);
+            CacheOutcomeLabels();
             Margin = new Thickness(0, 6, 0, 0);
             Padding = new Thickness(0, 6, 0, 0);
-            BorderBrush = McpToastTheme.HairlineBorder;
+            BorderBrush = _palette.HairlineBorder;
             BorderThickness = new Thickness(0, 1, 0, 0);
             Cursor = Cursors.Arrow;
             Focusable = false;
@@ -56,7 +76,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _heading = new TextBlock
             {
                 FontSize = 10, FontWeight = FontWeights.SemiBold,
-                Foreground = McpToastTheme.TextSecondary, Margin = new Thickness(0, 0, 0, 4)
+                Foreground = _palette.TextSecondary, Margin = new Thickness(0, 0, 0, 4)
             };
             content.Children.Add(_heading);
             var styles = ToastScrollBarStyles.Create();
@@ -64,9 +84,13 @@ namespace RvtMcp.Plugin.Views.Toast
             {
                 Style = (Style)styles["ToastActivityList"], Height = 0,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                ItemContainerStyle = ContainerStyle(), ItemTemplate = EntryTemplate()
+                ItemContainerStyle = GetContainerStyle(),
+                ItemTemplate = GetRowTemplate(),
+                ItemsSource = _items,
+                Tag = this
             };
             _list.Resources.MergedDictionaries.Add(styles);
+            _list.ItemContainerGenerator.StatusChanged += OnContainerStatusChanged;
             content.Children.Add(_list);
             Child = content;
             Loaded += OnLoaded;
@@ -76,6 +100,20 @@ namespace RvtMcp.Plugin.Views.Toast
             _list.PreviewMouseLeftButtonDown += OnReportRowPressed;
             _list.PreviewMouseLeftButtonUp += OnReportRowReleased;
             _list.MouseLeave += (_, __) => ReleaseReportRow();
+        }
+
+        private void CacheOutcomeLabels()
+        {
+            _outcomeLabels[0] = L.T("toast.activity.success");
+            _outcomeLabels[1] = L.T("toast.activity.failed");
+            _outcomeLabels[2] = L.T("toast.activity.capture");
+            _outcomeLabels[3] = L.T("toast.activity.report");
+        }
+
+        internal string GetOutcomeLabel(ToastActivityEntry entry)
+        {
+            var idx = !entry.Success ? 1 : entry.IsReport ? 3 : entry.IsCapture ? 2 : 0;
+            return _outcomeLabels[idx];
         }
 
         private static Border OutcomeCardAt(object source)
@@ -134,25 +172,38 @@ namespace RvtMcp.Plugin.Views.Toast
         internal static string HeadingText(int count)
             => L.T(count == 1 ? "toast.activity.recent.one" : "toast.activity.recent", ("count", count));
 
+        private void UpdateHeading(int count, bool force = false)
+        {
+            if (!force && count == _lastHeadingCount)
+                return;
+            _lastHeadingCount = count;
+            _heading.Text = HeadingText(count);
+        }
+
         internal void SetEntries(IReadOnlyList<ToastActivityEntry> entries)
         {
             CancelArrival();
-            Entries = entries;
-            _heading.Text = HeadingText(entries.Count);
-            _list.ItemsSource = entries;
-            _list.Height = Math.Min(VisibleEntryCount, entries.Count) * EntryHeight;
-            if (entries.Count == 0) StopScrollCue();
-            InvalidateMeasure();
+            var list = entries ?? ToastActivityLog.Freeze(null);
+            Entries = list;
+            UpdateHeading(list.Count);
+            _items.Replace(list);
+            var targetHeight = Math.Min(VisibleEntryCount, list.Count) * EntryHeight;
+            if (Math.Abs(_list.Height - targetHeight) > 0.1)
+            {
+                _list.Height = targetHeight;
+                InvalidateMeasure();
+            }
+            if (list.Count == 0)
+                StopScrollCue();
+            else
+                SyncVisibleRails();
         }
 
         internal void RefreshLocalization()
         {
-            _heading.Text = HeadingText(Entries.Count);
-            var offset = _scrollViewer?.VerticalOffset ?? 0;
-            // Recreate only the small realized viewport so status automation labels use the new locale.
-            _list.ItemTemplate = EntryTemplate();
-            _list.UpdateLayout();
-            _scrollViewer?.ScrollToVerticalOffset(offset);
+            CacheOutcomeLabels();
+            UpdateHeading(Entries.Count, force: true);
+            RefreshRealizedRows(themeChanged: false);
         }
 
         internal void SetDarkTheme(bool isDark)
@@ -163,32 +214,96 @@ namespace RvtMcp.Plugin.Views.Toast
             _palette = palette;
             BorderBrush = palette.HairlineBorder;
             _heading.Foreground = palette.TextSecondary;
-            var offset = _scrollViewer?.VerticalOffset ?? 0;
-            _list.ItemTemplate = EntryTemplate();
-            _list.UpdateLayout();
-            _scrollViewer?.ScrollToVerticalOffset(offset);
+            RefreshRealizedRows(themeChanged: true);
+        }
+
+        private void RefreshRealizedRows(bool themeChanged)
+        {
+            WalkRows(_list, row =>
+            {
+                if (themeChanged)
+                    row.ApplyTheme(_palette);
+                else
+                    row.RefreshLocalization(this);
+            });
+        }
+
+        private static void WalkRows(DependencyObject root, Action<ToastActivityRow> visit)
+        {
+            if (root == null) return;
+            var count = VisualTreeHelper.GetChildrenCount(root);
+            for (var i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if (child is ToastActivityRow row)
+                    visit(row);
+                else
+                    WalkRows(child, visit);
+            }
         }
 
         internal void UpdateEntries(IReadOnlyList<ToastActivityEntry> entries)
         {
-            if (Entries.Count == entries.Count && (entries.Count == 0
-                || ReferenceEquals(Entries[Entries.Count - 1], entries[entries.Count - 1])))
+            var list = entries ?? ToastActivityLog.Freeze(null);
+            if (_items.IsSameSnapshot(list))
                 return;
             EnsureScrollViewer();
-            _list.UpdateLayout(); // commit a user's pending wheel/thumb command before deciding to follow
+            // Commit any pending wheel/thumb command only when layout is actually dirty.
+            if (!_list.IsMeasureValid || !_list.IsArrangeValid)
+                _list.UpdateLayout();
             var offset = _scrollViewer?.VerticalOffset ?? 0;
             var followTail = _scrollViewer == null || _scrollViewer.ScrollableHeight - offset <= 0.5;
-            SetEntries(entries);
-            _list.UpdateLayout();
+            var oldHeight = _list.Height;
+            var newHeight = Math.Min(VisibleEntryCount, list.Count) * EntryHeight;
+            var heightChanged = Math.Abs(newHeight - oldHeight) > 0.1;
+
+            var arrivalRunning = IsArrivalAnimating;
+            if (!followTail || !arrivalRunning || list.Count == 0)
+                CancelArrival();
+            Entries = list;
+            UpdateHeading(list.Count);
+            var appended = _items.TryAppend(list);
+            if (!appended)
+                _items.Replace(list);
+            if (heightChanged)
+            {
+                _list.Height = newHeight;
+                InvalidateMeasure();
+            }
+
+            if (list.Count == 0)
+            {
+                StopScrollCue();
+                return;
+            }
+
             if (followTail)
             {
-                ScrollToLatest();
-                PlayArrival((_scrollViewer?.VerticalOffset ?? 0) - offset);
+                EnsureScrollViewer();
+                _scrollViewer?.ScrollToEnd();
+                // During rapid bursts while an arrival animation is already in flight (or when reduced motion is active
+                // with stable height), skip synchronous UpdateLayout() and clock restarts — WPF's next frame lays out
+                // the recycled visible rows once per frame instead of synchronously on every tool call.
+                if (IsVisible && _motionEnabled() && !arrivalRunning)
+                {
+                    _list.UpdateLayout();
+                    SyncVisibleRails();
+                    PlayArrival((_scrollViewer?.VerticalOffset ?? 0) - offset);
+                }
+                else if (heightChanged)
+                {
+                    _list.UpdateLayout();
+                    SyncVisibleRails();
+                }
             }
             else
             {
-                _scrollViewer.ScrollToVerticalOffset(offset);
-                _list.UpdateLayout();
+                if (!appended)
+                {
+                    _scrollViewer.ScrollToVerticalOffset(offset);
+                    _list.UpdateLayout();
+                }
+                SyncVisibleRails();
                 // The reader keeps their place; only hint, through the scroll bar, that the list grew.
                 RevealScrollCue();
             }
@@ -202,21 +317,20 @@ namespace RvtMcp.Plugin.Views.Toast
         /// </summary>
         private void PlayArrival(double scrolled)
         {
-            if (!_motionEnabled() || !IsVisible || Entries.Count == 0)
+            if (!_motionEnabled() || !IsVisible || _items.Count == 0)
                 return;
-            var last = _list.ItemContainerGenerator.ContainerFromIndex(Entries.Count - 1) as FrameworkElement;
+            var count = _items.Count;
+            var last = _list.ItemContainerGenerator.ContainerFromIndex(count - 1) as FrameworkElement;
             if (last == null)
                 return;
 
             var generation = ++_arrivalGeneration;
-            // Rows were at +scrolled before the jump; with nothing to scroll (list still growing) the new row
-            // only rises a few DIPs.
             var shift = Math.Min(Math.Max(scrolled, 0), EntryHeight * VisibleEntryCount);
-            var duration = TimeSpan.FromMilliseconds(260);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = TimeSpan.FromMilliseconds(200);
             IsArrivalAnimating = true;
 
-            for (var i = 0; i < Entries.Count; i++)
+            var start = Math.Max(0, count - VisibleEntryCount - 4);
+            for (var i = start; i < count; i++)
             {
                 var row = _list.ItemContainerGenerator.ContainerFromIndex(i) as FrameworkElement;
                 if (row == null)
@@ -228,7 +342,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 var move = new TranslateTransform(0, from);
                 row.RenderTransform = move;
                 _arrivalTargets.Add(row);
-                var slide = new DoubleAnimation(from, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+                var slide = new DoubleAnimation(from, 0, duration) { EasingFunction = EaseOutCubic, FillBehavior = FillBehavior.Stop };
                 if (isNew)
                 {
                     slide.Completed += (_, __) =>
@@ -238,22 +352,23 @@ namespace RvtMcp.Plugin.Views.Toast
                     };
                     row.Opacity = 0;
                     row.BeginAnimation(OpacityProperty,
-                        new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+                        new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = EaseOutCubic, FillBehavior = FillBehavior.Stop });
                 }
                 move.BeginAnimation(TranslateTransform.YProperty, slide);
             }
 
-            // Outcome dot: a short overshoot pop so the new result reads as "just landed".
-            var dot = FindTagged(last, "OutcomeNode") as Border;
+            // Outcome dot: direct field lookup (zero recursive visual tree walk).
+            var visualRow = RowOf(last);
+            var dot = visualRow?.Dot;
             if (dot != null)
             {
                 var scale = new ScaleTransform(0.3, 0.3);
                 dot.RenderTransformOrigin = new Point(0.5, 0.5);
                 dot.RenderTransform = scale;
                 _arrivalDot = dot;
-                var pop = new DoubleAnimation(0.3, 1, TimeSpan.FromMilliseconds(320))
+                var pop = new DoubleAnimation(0.3, 1, TimeSpan.FromMilliseconds(240))
                 {
-                    EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.8 },
+                    EasingFunction = EaseOutBack,
                     FillBehavior = FillBehavior.Stop
                 };
                 scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
@@ -287,32 +402,71 @@ namespace RvtMcp.Plugin.Views.Toast
             IsArrivalAnimating = false;
         }
 
-        private static FrameworkElement FindTagged(DependencyObject root, string tag)
+        private void OnContainerStatusChanged(object sender, EventArgs e)
         {
-            if (root == null)
-                return null;
-            var count = VisualTreeHelper.GetChildrenCount(root);
-            for (var i = 0; i < count; i++)
+            if (_list.ItemContainerGenerator.Status == GeneratorStatus.ContainersGenerated)
+                SyncVisibleRails();
+        }
+
+        /// <summary>
+        /// Updates TimelineTopRail and TimelineBottomRail visibility in O(visible) with direct field access.
+        /// Covers the realized viewport plus index 0 and the tail endpoints so recycled containers never show stale rails.
+        /// </summary>
+        private void SyncVisibleRails()
+        {
+            var count = _items.Count;
+            if (count == 0)
+                return;
+            int first, last;
+            if (_scrollViewer != null)
             {
-                var child = VisualTreeHelper.GetChild(root, i);
-                if (child is FrameworkElement element && Equals(element.Tag, tag))
-                    return element;
-                var found = FindTagged(child, tag);
-                if (found != null)
-                    return found;
+                first = Math.Max(0, (int)Math.Floor(_scrollViewer.VerticalOffset / EntryHeight) - 2);
+                var span = Math.Max(_list.Height, EntryHeight * VisibleEntryCount);
+                last = Math.Min(count - 1, (int)Math.Ceiling((_scrollViewer.VerticalOffset + span) / EntryHeight) + 2);
             }
-            return null;
+            else
+            {
+                first = 0;
+                last = Math.Min(count - 1, VisibleEntryCount + 2);
+            }
+            for (var i = first; i <= last; i++)
+                ApplyRailVisibility(i, count);
+            if (first > 0)
+                ApplyRailVisibility(0, count);
+            if (last < count - 1)
+                ApplyRailVisibility(count - 1, count);
+            if (count >= 2 && (count - 2 < first || count - 2 > last))
+                ApplyRailVisibility(count - 2, count);
+        }
+
+        private void ApplyRailVisibility(int index, int count)
+        {
+            if (!(_list.ItemContainerGenerator.ContainerFromIndex(index) is ListBoxItem container))
+                return;
+            var row = RowOf(container);
+            if (row == null)
+                return;
+            row.SetRails(isFirst: index == 0, isLast: index == count - 1);
+        }
+
+        private static ToastActivityRow RowOf(DependencyObject container)
+        {
+            if (container == null || VisualTreeHelper.GetChildrenCount(container) == 0)
+                return null;
+            var presenter = VisualTreeHelper.GetChild(container, 0);
+            if (presenter == null || VisualTreeHelper.GetChildrenCount(presenter) == 0)
+                return null;
+            return VisualTreeHelper.GetChild(presenter, 0) as ToastActivityRow;
         }
 
         /// <summary>Start a new hover at the tail, or continue following after new results.</summary>
         internal void ScrollToLatest()
         {
-            if (Entries.Count == 0) return;
-            _list.ApplyTemplate();
-            _list.UpdateLayout();
+            if (_items.Count == 0) return;
             EnsureScrollViewer();
             _scrollViewer?.ScrollToEnd();
             _list.UpdateLayout();
+            SyncVisibleRails();
         }
 
         internal void StopScrollCue()
@@ -328,7 +482,12 @@ namespace RvtMcp.Plugin.Views.Toast
             }
         }
 
-        private void OnLoaded(object sender, RoutedEventArgs e) => EnsureScrollViewer();
+        private void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            EnsureScrollViewer();
+            SyncVisibleRails();
+        }
+
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
             CancelArrival();
@@ -351,7 +510,12 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private void OnScrollChanged(object sender, ScrollChangedEventArgs e)
         {
-            if (e.VerticalChange != 0 && Entries.Count > VisibleEntryCount) RevealScrollCue();
+            if (e.VerticalChange != 0 || e.ExtentHeightChange != 0)
+            {
+                SyncVisibleRails();
+                if (e.VerticalChange != 0 && _items.Count > VisibleEntryCount)
+                    RevealScrollCue();
+            }
         }
         private void OnMouseWheel(object sender, MouseWheelEventArgs e) => RevealScrollCue();
         private void OnPointerMove(object sender, MouseEventArgs e)
@@ -363,7 +527,7 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private void RevealScrollCue()
         {
-            if (Entries.Count <= VisibleEntryCount || _verticalBar == null) return;
+            if (_items.Count <= VisibleEntryCount || _verticalBar == null) return;
             FadeScrollBar(true);
             if (_scrollFadeTimer == null)
             {
@@ -396,7 +560,7 @@ namespace RvtMcp.Plugin.Views.Toast
             }
             var fade = new DoubleAnimation(bar.Opacity, target, TimeSpan.FromMilliseconds(160))
             {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                EasingFunction = EaseOutQuad
             };
             fade.Completed += (_, __) =>
             {
@@ -407,8 +571,10 @@ namespace RvtMcp.Plugin.Views.Toast
             bar.BeginAnimation(OpacityProperty, fade);
         }
 
-        private static Style ContainerStyle()
+        private static Style GetContainerStyle()
         {
+            if (_cachedContainerStyle != null)
+                return _cachedContainerStyle;
             var style = new Style(typeof(ListBoxItem));
             style.Setters.Add(new Setter(FocusableProperty, false));
             style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
@@ -418,130 +584,350 @@ namespace RvtMcp.Plugin.Views.Toast
                 new Binding("ContentTemplate") { RelativeSource = RelativeSource.TemplatedParent });
             style.Setters.Add(new Setter(Control.TemplateProperty,
                 new ControlTemplate(typeof(ListBoxItem)) { VisualTree = presenter }));
+            style.Seal();
+            _cachedContainerStyle = style;
             return style;
         }
 
-        private static string OutcomeKey(ToastActivityEntry entry) =>
-            !entry.Success ? "toast.activity.failed" : entry.IsReport ? "toast.activity.report"
-            : entry.IsCapture ? "toast.activity.capture" : "toast.activity.success";
-
-        private DataTemplate EntryTemplate()
+        private static DataTemplate GetRowTemplate()
         {
-            var palette = _palette;
-            bool First(ToastActivityEntry e) => Entries.Count > 0 && ReferenceEquals(e, Entries[0]);
-            bool Last(ToastActivityEntry e) => Entries.Count > 0 && ReferenceEquals(e, Entries[Entries.Count - 1]);
-            var row = new FrameworkElementFactory(typeof(Grid));
-            row.SetValue(FrameworkElement.HeightProperty, 42.0);
-            foreach (var top in new[] { true, false })
+            if (_cachedRowTemplate != null)
+                return _cachedRowTemplate;
+            var template = new DataTemplate(typeof(ToastActivityEntry))
             {
-                var rail = new FrameworkElementFactory(typeof(Border));
-                rail.SetValue(FrameworkElement.TagProperty, top ? "TimelineTopRail" : "TimelineBottomRail");
-                rail.SetValue(FrameworkElement.WidthProperty, 1.0);
-                rail.SetValue(FrameworkElement.HeightProperty, 21.0);
-                rail.SetValue(FrameworkElement.MarginProperty, new Thickness(7, 0, 0, 0));
-                rail.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
-                rail.SetValue(FrameworkElement.VerticalAlignmentProperty, top ? VerticalAlignment.Top : VerticalAlignment.Bottom);
-                rail.SetValue(Border.BackgroundProperty, palette.ActivityBorder);
-                rail.SetBinding(UIElement.VisibilityProperty, Project(e => (top ? First(e) : Last(e)) ? Visibility.Collapsed : Visibility.Visible));
-                row.AppendChild(rail);
+                VisualTree = new FrameworkElementFactory(typeof(ToastActivityRow))
+            };
+            template.Seal();
+            _cachedRowTemplate = template;
+            return template;
+        }
+
+        private static T FreezeEase<T>(T ease) where T : Freezable
+        {
+            ease.Freeze();
+            return ease;
+        }
+
+        /// <summary>
+        /// Zero-binding, zero-reflection activity row element. Updates all fields directly in C# when
+        /// VirtualizingStackPanel recycles the container, eliminating 13 WPF Bindings + 2 DataTriggers per row.
+        /// </summary>
+        internal sealed class ToastActivityRow : Grid
+        {
+            private readonly Border _topRail;
+            private readonly Border _bottomRail;
+            internal readonly Border Dot;
+            private readonly Border _card;
+            private readonly TextBlock _time;
+            private readonly TextBlock _title;
+            private readonly TextBlock _body;
+            private ToastActivityPanel _owner;
+            private ToastPalette _palette = ToastPalette.Light;
+            private ToastActivityEntry _entry;
+
+            public ToastActivityRow()
+            {
+                Height = EntryHeight;
+                _topRail = CreateRail("TimelineTopRail", VerticalAlignment.Top, _palette.ActivityBorder);
+                _bottomRail = CreateRail("TimelineBottomRail", VerticalAlignment.Bottom, _palette.ActivityBorder);
+                Children.Add(_topRail);
+                Children.Add(_bottomRail);
+
+                Dot = new Border
+                {
+                    Tag = "OutcomeNode",
+                    Width = 7.0,
+                    Height = 7.0,
+                    Margin = new Thickness(4, 16, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    CornerRadius = SuccessDotRadius,
+                    Background = _palette.DotSuccess
+                };
+                Children.Add(Dot);
+
+                _time = new TextBlock
+                {
+                    FontSize = 10,
+                    Foreground = _palette.TextSecondary,
+                    Margin = new Thickness(6, 1, 0, 0)
+                };
+                DockPanel.SetDock(_time, Dock.Right);
+                Typography.SetNumeralAlignment(_time, FontNumeralAlignment.Tabular);
+
+                _title = new TextBlock
+                {
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = _palette.Text,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+
+                var line = new DockPanel();
+                line.Children.Add(_time);
+                line.Children.Add(_title);
+
+                _body = new TextBlock
+                {
+                    FontSize = 11,
+                    Foreground = _palette.TextSecondary,
+                    TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxHeight = 16.0,
+                    Margin = new Thickness(0, 1, 0, 0)
+                };
+
+                var content = new StackPanel();
+                content.Children.Add(line);
+                content.Children.Add(_body);
+
+                _card = new Border
+                {
+                    Tag = "OutcomeCard",
+                    Height = 38.0,
+                    Margin = new Thickness(16, 0, 0, 4),
+                    Padding = new Thickness(7, 2, 7, 2),
+                    CornerRadius = CardCornerRadius,
+                    BorderThickness = new Thickness(1),
+                    BorderBrush = _palette.ActivityBorder,
+                    Background = _palette.ActivityCardBackground,
+                    Child = content
+                };
+                _card.MouseEnter += OnCardMouseEnter;
+                _card.MouseLeave += OnCardMouseLeave;
+                Children.Add(_card);
+
+                DataContextChanged += OnDataContextChanged;
+                Loaded += OnRowLoaded;
             }
-            var dot = new FrameworkElementFactory(typeof(Border));
-            dot.SetValue(FrameworkElement.TagProperty, "OutcomeNode");
-            dot.SetValue(FrameworkElement.WidthProperty, 7.0);
-            dot.SetValue(FrameworkElement.HeightProperty, 7.0);
-            dot.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 16, 0, 0));
-            dot.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
-            dot.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Top);
-            dot.SetBinding(Border.CornerRadiusProperty, Project(e => new CornerRadius(e.Success ? 4 : 1.5)));
-            // Node colour matches the dock counter the result belongs to most specifically.
-            dot.SetBinding(Border.BackgroundProperty, Project(e => !e.Success ? palette.DotError
-                : e.IsReport ? palette.DotReport : e.IsCapture ? palette.DotCapture : palette.DotSuccess));
-            dot.SetBinding(FrameworkElement.ToolTipProperty, Project(e => L.T(OutcomeKey(e))));
-            dot.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, Project(e => L.T(OutcomeKey(e))));
-            row.AppendChild(dot);
 
-            var card = new FrameworkElementFactory(typeof(Border));
-            card.SetValue(FrameworkElement.TagProperty, "OutcomeCard");
-            card.SetValue(FrameworkElement.HeightProperty, 38.0);
-            card.SetValue(FrameworkElement.MarginProperty, new Thickness(16, 0, 0, 4));
-            card.SetValue(Border.PaddingProperty, new Thickness(7, 2, 7, 2));
-            card.SetValue(Border.CornerRadiusProperty, new CornerRadius(McpToastTheme.ActivityCardCornerRadius));
-            card.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            card.SetValue(Border.BackgroundProperty, palette.ActivityCardBackground);
-            card.SetValue(FrameworkElement.StyleProperty, OutcomeCardStyle(palette));
-            card.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, new Binding("Title"));
-            card.SetBinding(System.Windows.Automation.AutomationProperties.HelpTextProperty, new Binding("Body"));
-            card.SetBinding(FrameworkElement.ToolTipProperty, new Binding("TooltipText"));
-            row.AppendChild(card);
-            var content = new FrameworkElementFactory(typeof(StackPanel));
-            card.AppendChild(content);
-            var line = new FrameworkElementFactory(typeof(DockPanel));
-            content.AppendChild(line);
-            var time = Text(10, palette.TextSecondary);
-            time.SetValue(DockPanel.DockProperty, Dock.Right);
-            time.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 1, 0, 0));
-            time.SetValue(Typography.NumeralAlignmentProperty, FontNumeralAlignment.Tabular);
-            time.SetBinding(TextBlock.TextProperty, new Binding("LocalTimeText"));
-            line.AppendChild(time);
-            var title = Text(12, palette.Text);
-            title.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
-            title.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-            title.SetBinding(TextBlock.TextProperty, new Binding("Title"));
-            title.SetBinding(FrameworkElement.ToolTipProperty, new Binding("TooltipText"));
-            line.AppendChild(title);
-            var body = Text(11, palette.TextSecondary);
-            body.SetValue(TextBlock.TextWrappingProperty, TextWrapping.NoWrap);
-            body.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-            body.SetValue(FrameworkElement.MaxHeightProperty, 16.0);
-            body.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 1, 0, 0));
-            body.SetBinding(TextBlock.TextProperty, new Binding("Body"));
-            body.SetBinding(FrameworkElement.ToolTipProperty, new Binding("TooltipText"));
-            content.AppendChild(body);
-            return new DataTemplate(typeof(ToastActivityEntry)) { VisualTree = row };
+            private static Border CreateRail(string tag, VerticalAlignment align, Brush brush) => new Border
+            {
+                Tag = tag,
+                Width = 1.0,
+                Height = 21.0,
+                Margin = new Thickness(7, 0, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = align,
+                Background = brush
+            };
+
+            private void OnRowLoaded(object sender, RoutedEventArgs e)
+            {
+                ResolveOwner();
+                if (_owner != null && !ReferenceEquals(_palette, _owner.CurrentPalette))
+                    ApplyTheme(_owner.CurrentPalette);
+            }
+
+            private void ResolveOwner()
+            {
+                if (_owner != null) return;
+                for (DependencyObject node = this; node != null; node = VisualTreeHelper.GetParent(node))
+                {
+                    if (node is ListBox lb && lb.Tag is ToastActivityPanel panel)
+                    {
+                        _owner = panel;
+                        return;
+                    }
+                }
+            }
+
+            private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+            {
+                if (!(e.NewValue is ToastActivityEntry entry))
+                {
+                    _entry = null;
+                    return;
+                }
+                if (ReferenceEquals(entry, _entry))
+                    return;
+                _entry = entry;
+                ResolveOwner();
+                if (_owner != null && !ReferenceEquals(_palette, _owner.CurrentPalette))
+                    ApplyThemePaletteOnly(_owner.CurrentPalette);
+                BindEntry(entry);
+            }
+
+            private void BindEntry(ToastActivityEntry entry)
+            {
+                var p = _palette;
+                _title.Text = entry.Title;
+                _body.Text = entry.Body;
+                _time.Text = entry.LocalTimeText;
+
+                var tip = entry.TooltipText;
+                _card.ToolTip = tip;
+                _title.ToolTip = tip;
+                _body.ToolTip = tip;
+                AutomationProperties.SetName(_card, entry.Title);
+                AutomationProperties.SetHelpText(_card, entry.Body);
+
+                var radius = entry.Success ? SuccessDotRadius : FailureDotRadius;
+                if (Dot.CornerRadius != radius) Dot.CornerRadius = radius;
+                var dotBrush = !entry.Success ? p.DotError
+                    : entry.IsReport ? p.DotReport
+                    : entry.IsCapture ? p.DotCapture
+                    : p.DotSuccess;
+                if (!ReferenceEquals(Dot.Background, dotBrush)) Dot.Background = dotBrush;
+
+                var label = _owner != null ? _owner.GetOutcomeLabel(entry) : FallbackLabel(entry);
+                Dot.ToolTip = label;
+                AutomationProperties.SetName(Dot, label);
+
+                var cursor = entry.IsReport ? Cursors.Hand : null;
+                if (_card.Cursor != cursor) _card.Cursor = cursor;
+                var border = entry.IsReport && _card.IsMouseOver ? p.DotReport : p.ActivityBorder;
+                if (!ReferenceEquals(_card.BorderBrush, border)) _card.BorderBrush = border;
+            }
+
+            internal void SetRails(bool isFirst, bool isLast)
+            {
+                var topVis = isFirst ? Visibility.Collapsed : Visibility.Visible;
+                var botVis = isLast ? Visibility.Collapsed : Visibility.Visible;
+                if (_topRail.Visibility != topVis) _topRail.Visibility = topVis;
+                if (_bottomRail.Visibility != botVis) _bottomRail.Visibility = botVis;
+            }
+
+            internal void ApplyTheme(ToastPalette palette)
+            {
+                ApplyThemePaletteOnly(palette);
+                if (_entry != null)
+                    BindEntry(_entry);
+            }
+
+            private void ApplyThemePaletteOnly(ToastPalette p)
+            {
+                _palette = p;
+                _topRail.Background = p.ActivityBorder;
+                _bottomRail.Background = p.ActivityBorder;
+                _card.Background = p.ActivityCardBackground;
+                _card.BorderBrush = (_entry != null && _entry.IsReport && _card.IsMouseOver) ? p.DotReport : p.ActivityBorder;
+                _time.Foreground = p.TextSecondary;
+                _title.Foreground = p.Text;
+                _body.Foreground = p.TextSecondary;
+            }
+
+            internal void RefreshLocalization(ToastActivityPanel owner)
+            {
+                _owner = owner;
+                if (_entry == null) return;
+                var label = owner.GetOutcomeLabel(_entry);
+                Dot.ToolTip = label;
+                AutomationProperties.SetName(Dot, label);
+            }
+
+            private void OnCardMouseEnter(object sender, MouseEventArgs e)
+            {
+                if (_entry != null && _entry.IsReport)
+                    _card.BorderBrush = _palette.DotReport;
+            }
+
+            private void OnCardMouseLeave(object sender, MouseEventArgs e)
+            {
+                _card.BorderBrush = _palette.ActivityBorder;
+            }
+
+            private static string FallbackLabel(ToastActivityEntry entry) =>
+                !entry.Success ? L.T("toast.activity.failed")
+                : entry.IsReport ? L.T("toast.activity.report")
+                : entry.IsCapture ? L.T("toast.activity.capture")
+                : L.T("toast.activity.success");
         }
 
-        /// <summary>Report rows are the only clickable rows: hand cursor, and a violet border under the pointer.</summary>
-        private static Style OutcomeCardStyle(ToastPalette palette)
+        /// <summary>
+        /// Zero-copy IList + INotifyCollectionChanged view over an immutable/append-only list so live
+        /// single-call updates emit Add without tearing down virtualized ListBox containers.
+        /// </summary>
+        private sealed class ActivityListAdapter : IList, IReadOnlyList<ToastActivityEntry>, INotifyCollectionChanged
         {
-            var style = new Style(typeof(Border));
-            style.Setters.Add(new Setter(Border.BorderBrushProperty, palette.ActivityBorder));
-            var report = new DataTrigger { Binding = new Binding(nameof(ToastActivityEntry.IsReport)), Value = true };
-            report.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
-            style.Triggers.Add(report);
-            var hover = new MultiDataTrigger();
-            hover.Conditions.Add(new Condition(new Binding(nameof(ToastActivityEntry.IsReport)), true));
-            hover.Conditions.Add(new Condition(new Binding(nameof(IsMouseOver)) { RelativeSource = RelativeSource.Self }, true));
-            hover.Setters.Add(new Setter(Border.BorderBrushProperty, palette.DotReport));
-            style.Triggers.Add(hover);
-            return style;
-        }
+            private IReadOnlyList<ToastActivityEntry> _backing = ToastActivityLog.Freeze(null);
+            private int _count;
+            private ToastActivityEntry _first;
+            private ToastActivityEntry _last;
 
-        private static FrameworkElementFactory Text(double size, Brush color)
-        {
-            var text = new FrameworkElementFactory(typeof(TextBlock));
-            text.SetValue(TextBlock.FontSizeProperty, size);
-            text.SetValue(TextBlock.ForegroundProperty, color);
-            return text;
-        }
+            public event NotifyCollectionChangedEventHandler CollectionChanged;
 
-        // Re-evaluate rails when Entries changes, including an unchanged previous-last item
-        // whose container WPF reuses after a live append. No cached endpoint flags on entries.
-        private MultiBinding Project(Func<ToastActivityEntry, object> projection)
-        {
-            var binding = new MultiBinding { Converter = new Projection(projection), Mode = BindingMode.OneWay };
-            binding.Bindings.Add(new Binding());
-            binding.Bindings.Add(new Binding(nameof(Entries)) { Source = this });
-            return binding;
-        }
+            public int Count => _count;
+            public bool IsReadOnly => true;
+            public bool IsFixedSize => false;
+            public bool IsSynchronized => false;
+            public object SyncRoot => this;
 
-        private sealed class Projection : IMultiValueConverter
-        {
-            private readonly Func<ToastActivityEntry, object> _project;
-            internal Projection(Func<ToastActivityEntry, object> project) { _project = project; }
-            public object Convert(object[] values, Type type, object parameter, CultureInfo culture) =>
-                values.Length > 0 && values[0] is ToastActivityEntry entry ? _project(entry) : DependencyProperty.UnsetValue;
-            public object[] ConvertBack(object value, Type[] types, object parameter, CultureInfo culture) =>
-                throw new NotSupportedException();
+            public ToastActivityEntry this[int index] => _backing[index];
+
+            object IList.this[int index]
+            {
+                get => _backing[index];
+                set => throw new NotSupportedException();
+            }
+
+            internal bool IsSameSnapshot(IReadOnlyList<ToastActivityEntry> entries)
+            {
+                if (entries.Count != _count) return false;
+                if (_count == 0) return true;
+                return ReferenceEquals(entries[_count - 1], _last) && ReferenceEquals(entries[0], _first);
+            }
+
+            internal bool TryAppend(IReadOnlyList<ToastActivityEntry> entries)
+            {
+                var newCount = entries.Count;
+                if (_count == 0 || newCount <= _count)
+                    return false;
+                var delta = newCount - _count;
+                if (delta > 4)
+                    return false;
+                if (!ReferenceEquals(entries[0], _first) || !ReferenceEquals(entries[_count - 1], _last))
+                    return false;
+
+                _backing = entries;
+                for (var k = 0; k < delta; k++)
+                {
+                    var index = _count;
+                    var added = entries[index];
+                    _count++;
+                    _last = added;
+                    CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index));
+                }
+                return true;
+            }
+
+            internal void Replace(IReadOnlyList<ToastActivityEntry> entries)
+            {
+                _backing = entries ?? ToastActivityLog.Freeze(null);
+                _count = _backing.Count;
+                _first = _count > 0 ? _backing[0] : null;
+                _last = _count > 0 ? _backing[_count - 1] : null;
+                CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+            }
+
+            public int IndexOf(object value)
+            {
+                if (!(value is ToastActivityEntry entry)) return -1;
+                for (var i = _count - 1; i >= 0; i--)
+                    if (ReferenceEquals(_backing[i], entry)) return i;
+                return -1;
+            }
+
+            public bool Contains(object value) => IndexOf(value) >= 0;
+
+            public void CopyTo(Array array, int index)
+            {
+                for (var i = 0; i < _count; i++)
+                    array.SetValue(_backing[i], index + i);
+            }
+
+            public IEnumerator<ToastActivityEntry> GetEnumerator()
+            {
+                for (var i = 0; i < _count; i++)
+                    yield return _backing[i];
+            }
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+            public int Add(object value) => throw new NotSupportedException();
+            public void Clear() => throw new NotSupportedException();
+            public void Insert(int index, object value) => throw new NotSupportedException();
+            public void Remove(object value) => throw new NotSupportedException();
+            public void RemoveAt(int index) => throw new NotSupportedException();
         }
 
         private static T Find<T>(DependencyObject root) where T : DependencyObject

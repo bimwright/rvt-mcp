@@ -206,6 +206,8 @@ internal static class RecentActivityVisualTests
             var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
             var width = window.ActualWidth;
             var compactHeight = window.ActualHeight;
+            var sizeChanges = 0;
+            window.SizeChanged += (_, __) => sizeChanges++;
             Raise(window, Mouse.MouseEnterEvent); // card under a stationary cursor
             Pump(250);
             if (row.Visibility != Visibility.Collapsed)
@@ -222,9 +224,15 @@ internal static class RecentActivityVisualTests
             Pump(80);
             if (row.Height != 0)
                 throw new Exception("Recent activity did not wait for the intent delay.");
-            var open = Sample(() => row.Height, () => row.Height > 0 && !row.HasAnimatedProperties);
+            var openHeight = new List<double>();
+            var openOpacity = Sample(() =>
+            {
+                openHeight.Add(row.Height);
+                return panel.Opacity;
+            }, () => row.Height > 0 && !row.HasAnimatedProperties && panel.Opacity >= 0.99 && !panel.HasAnimatedProperties);
             var expanded = row.Height;
-            AssertGradual(open, 0, expanded, "Details opening");
+            AssertGradual(openOpacity, 0, 1, "Details fade-in");
+            AssertGradual(openHeight, 0, expanded, "Details height morph-in");
             window.UpdateLayout();
             if (panel.Entries.Count != 5 || panel.Opacity != 1 || expanded <= 30
                 || window.ActualHeight <= compactHeight + 30 || Math.Abs(window.ActualWidth - width) > .1)
@@ -239,14 +247,22 @@ internal static class RecentActivityVisualTests
             Pump(40);
             if (Math.Abs(row.Height - expanded) > .1)
                 throw new Exception("Leaving must allow a short boundary-crossing grace period.");
-            var close = Sample(() => row.Height, () => row.Visibility == Visibility.Collapsed);
-            AssertGradual(close, expanded, 0, "Details closing");
+            var closeHeight = new List<double>();
+            var closeOpacity = Sample(() =>
+            {
+                closeHeight.Add(row.Height);
+                return panel.Opacity;
+            }, () => row.Visibility == Visibility.Collapsed && !row.HasAnimatedProperties);
+            AssertGradual(closeOpacity, 1, 0, "Details fade-out");
+            AssertGradual(closeHeight, expanded, 0, "Details height morph-out");
             window.UpdateLayout();
-            if (Math.Abs(window.ActualHeight - compactHeight) > 1 || panel.HasAnimatedProperties)
+            if (Math.Abs(window.ActualHeight - compactHeight) > 1 || panel.HasAnimatedProperties || row.HasAnimatedProperties)
                 throw new Exception("Collapsed details retained height or animation clocks.");
+            if (sizeChanges > 2)
+                throw new Exception($"Expand+collapse must resize the layered HWND at most twice (1 open + 1 close), got {sizeChanges}.");
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: deliberate hover, no quick-pass flash, gradual open/close, fixed width and non-dismissable details");
+        Console.WriteLine("PASS: deliberate hover, no quick-pass flash, smooth height morph inside <=2 HWND resizes, fixed width and non-dismissable details");
     }
 
     private static void CheckLiveUpdatesAndInterruptedLeave()
@@ -273,15 +289,14 @@ internal static class RecentActivityVisualTests
             if (row.HasAnimatedProperties || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Boundary re-entry restarted or replaced the preview.");
 
-            // Re-enter during the close: reverse from the current height, never snap to zero.
+            // Re-enter during the close fade: reverse smoothly without collapsing or jumping height.
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-            Sample(() => row.Height, () => row.Height > 0 && row.Height < height - 1);
-            var midway = row.Height;
+            Sample(() => panel.Opacity, () => panel.HasAnimatedProperties && panel.Opacity > 0.05 && panel.Opacity < 0.95);
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
-            if (Math.Abs(row.Height - midway) > 1)
+            if (Math.Abs(row.Height - height) > 1)
                 throw new Exception("Reversing a close jumped the panel height.");
             Pump(350);
-            if (Math.Abs(row.Height - height) > 1 || !ReferenceEquals(entries, panel.Entries))
+            if (Math.Abs(row.Height - height) > 1 || panel.Opacity < 0.99 || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Interrupted close did not restore the current preview.");
 
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(450);
@@ -335,12 +350,12 @@ internal static class RecentActivityVisualTests
                 var row = Field<Border>(window, "_detailsRow");
                 var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
                 var shift = Field<TranslateTransform>(window, "_detailsShift");
-                Sample(() => row.Height, () => row.HasAnimatedProperties && row.Height > 0);
+                Sample(() => panel.Opacity, () => panel.HasAnimatedProperties && row.Height > 0);
                 if (closeWhileHiding)
                 {
-                    Pump(350);
+                    Pump(300);
                     cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-                    Sample(() => row.Height, () => row.HasAnimatedProperties);
+                    Sample(() => panel.Opacity, () => panel.HasAnimatedProperties);
                 }
                 window.CloseImmediate(); Pump(300);
                 if (row.HasAnimatedProperties || panel.HasAnimatedProperties || shift.HasAnimatedProperties
@@ -447,11 +462,11 @@ internal static class RecentActivityVisualTests
             window.CapturePointerBaseline(); window.SetPosition(50, 50); window.Show();
             cursor = new Point(20, 10); Raise(window, Mouse.MouseEnterEvent);
             var stressRow = Field<Border>(window, "_detailsRow");
-            var stressMotion = Sample(() => stressRow.Height, () => stressRow.Height > 0 && !stressRow.HasAnimatedProperties);
-            AssertGradual(stressMotion, 0, stressRow.Height, "Details opening with 5,000 calls");
-            Pump(100);
             var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
-            var row = Field<Border>(window, "_detailsRow");
+            var stressMotion = Sample(() => panel.Opacity, () => stressRow.Height > 0 && panel.Opacity >= 0.99 && !panel.HasAnimatedProperties);
+            AssertGradual(stressMotion, 0, 1, "Details fade-in with 5,000 calls");
+            Pump(100);
+            var row = stressRow;
             var list = Field<ListBox>(panel, "_list");
             var viewer = Field<ScrollViewer>(panel, "_scrollViewer");
             var bar = Field<System.Windows.Controls.Primitives.ScrollBar>(panel, "_verticalBar");
@@ -487,7 +502,7 @@ internal static class RecentActivityVisualTests
                 throw new Exception("Incoming results were not appended while preserving the older-call scroll position.");
             var entries = panel.Entries;
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-            Sample(() => row.Height, () => row.Height > 0 && row.Height < height - 1);
+            Sample(() => panel.Opacity, () => panel.HasAnimatedProperties && panel.Opacity > 0.05 && panel.Opacity < 0.95);
             cursor = new Point(22, 10); Raise(window, Mouse.MouseEnterEvent); Pump(350);
             if (viewer.VerticalOffset != 0 || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Close reversal reset the reader to the bottom.");

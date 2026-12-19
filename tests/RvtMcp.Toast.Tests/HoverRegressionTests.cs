@@ -98,7 +98,7 @@ internal static class HoverRegressionTests
                 .GetValue(window);
             var marginHit = VisualTreeHelper.HitTest(window, new Point(4, 4));
             if (marginHit != null)
-                throw new Exception("Transparent 24 DIP shadow margin outside _root must not be hit-testable.");
+                throw new Exception("Transparent shadow margin outside _root must not be hit-testable.");
             var bottomMarginHit = VisualTreeHelper.HitTest(window, new Point(window.ActualWidth / 2, window.ActualHeight - 4));
             if (bottomMarginHit != null)
                 throw new Exception("Bottom shadow margin below _root must not extend the hover hit zone.");
@@ -108,7 +108,7 @@ internal static class HoverRegressionTests
                 throw new Exception("Visible glass card body (_root) must remain hit-testable.");
         }
         finally { window.CloseImmediate(); }
-        Console.WriteLine("PASS: 24 DIP shadow margin is non-hit-testable while visible glass card remains hit-testable");
+        Console.WriteLine("PASS: transparent shadow margin is non-hit-testable while visible glass card remains hit-testable");
     }
 
     private static void CheckMissedMouseLeaveReconcilesWhenCursorOutsideCard()
