@@ -835,7 +835,9 @@ function Get-McpClientSpecs {
         # LocalCache - the package family name varies by install channel, so
         # glob any name. Classic/native installers use %APPDATA%\Claude; the
         # AnthropicClaude installer still reads that same Roaming path.
-        [pscustomobject]@{ Name='claude-desktop'; Kind='file'; EntryKind='standard'; RootKey='mcpServers'; ProcName='claude'; ProcPathLike='*WindowsApps*'; Paths=@((Join-Path $la 'Packages\*\LocalCache\Roaming\Claude\claude_desktop_config.json'), (Join-Path $ra 'Claude\claude_desktop_config.json')); DetectPaths=@((Join-Path $la 'Packages\*\LocalCache\Roaming\Claude'), (Join-Path $ra 'Claude'), (Join-Path $la 'AnthropicClaude')) }
+        # Version 19 moved the MSIX data to Claude-Data\<package family> and no
+        # longer reads the config it left behind (MovedPath).
+        [pscustomobject]@{ Name='claude-desktop'; Kind='file'; EntryKind='standard'; RootKey='mcpServers'; ProcName='claude'; ProcPathLike='*WindowsApps*'; MovedPath=(Join-Path $la 'Claude-Data\*\claude_desktop_config.json'); Paths=@((Join-Path $la 'Packages\*\LocalCache\Roaming\Claude\claude_desktop_config.json'), (Join-Path $ra 'Claude\claude_desktop_config.json')); DetectPaths=@((Join-Path $la 'Claude-Data\*'), (Join-Path $la 'Packages\*\LocalCache\Roaming\Claude'), (Join-Path $ra 'Claude'), (Join-Path $la 'AnthropicClaude')) }
         [pscustomobject]@{ Name='cursor';    Kind='file'; EntryKind='standard'; RootKey='mcpServers'; Paths=@((Join-Path $up '.cursor\mcp.json'));            DetectPaths=@((Join-Path $up '.cursor')) }
         # Cline and Roo-style VS Code extensions keep their MCP settings under
         # globalStorage\<publisher>.<ext>\settings - first existing wins.
@@ -1186,6 +1188,12 @@ function Set-McpConfigEntry {
 # app never reads the real %APPDATA%; else a literal path under a detected
 # install dir; else the first literal path (create-if-absent).
 function Resolve-McpConfigPath($spec) {
+    if ($spec.MovedPath) {
+        # The folder decides, not the file: without a config in it the app has none.
+        $moved = @(Get-Item -Path (Split-Path -Parent $spec.MovedPath) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } |
+            ForEach-Object { Join-Path $_.FullName (Split-Path -Leaf $spec.MovedPath) } | Sort-Object { -not [IO.File]::Exists($_) })
+        if ($moved.Count) { return $moved[0] }
+    }
     foreach ($p in $spec.Paths) {
         $hit = @(Resolve-Path $p -ErrorAction SilentlyContinue)
         if ($hit.Count) { return $hit[0].Path }

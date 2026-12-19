@@ -16,7 +16,7 @@ All three clients speak the same Model Context Protocol over stdio, but store th
 |---|---|---|
 | **Claude Code CLI** | `%USERPROFILE%\.claude.json` (user scope) **or** `.mcp.json` in repo root (project scope) **or** `~/.claude.json` per-project block (local scope) | `claude mcp add` / `claude mcp list` / `/mcp` panel |
 | **Claude Code VS Code extension** (v2.1.69+) | Same as Claude Code CLI - extension is a wrapper around the CLI | `/mcp` dialog in chat panel (no JSON editing needed) |
-| **Claude Desktop** | MSIX: `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json` (check first); classic: `%APPDATA%\Claude\claude_desktop_config.json` | Settings → Developer → "Edit Config" |
+| **Claude Desktop** | MSIX, version 19 and later: `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json` (check first); earlier MSIX: `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json`; classic: `%APPDATA%\Claude\claude_desktop_config.json` | Settings → Developer → "Edit Config" |
 
 On macOS Claude Desktop lives at `~/Library/Application Support/Claude/claude_desktop_config.json`. Other clients are CLI-driven and identical across platforms.
 
@@ -127,7 +127,8 @@ Source: `support.claude.com/en/articles/10949351` and `modelcontextprotocol.io/d
 
 | OS | Path |
 |---|---|
-| Windows (MSIX - check first) | `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json` |
+| Windows (MSIX, version 19 and later - check first) | `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json` |
+| Windows (earlier MSIX) | `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json` |
 | Windows (classic) | `%APPDATA%\Claude\claude_desktop_config.json` |
 | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 
@@ -278,7 +279,7 @@ claude mcp list                    # verify ✓ Connected
 ```
 
 **Install once (Claude Desktop):**
-1. Open `%APPDATA%\Claude\claude_desktop_config.json` via Settings → Developer → Edit Config.
+1. Open `claude_desktop_config.json` (§4.1) via Settings → Developer → Edit Config.
 2. Add the `rvt-mcp` block under `mcpServers` (see §4.3 for example).
 3. Fully quit + relaunch Claude Desktop.
 

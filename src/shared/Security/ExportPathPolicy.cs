@@ -196,6 +196,7 @@ namespace RvtMcp.Plugin
             if (!string.IsNullOrEmpty(localAppData))
             {
                 AddRoot(roots, Path.Combine(localAppData, "Bimwright"));
+                AddRoot(roots, Path.Combine(localAppData, "Claude-Data"));
                 AddRoot(roots, Path.Combine(localAppData, "RvtMcp"));
             }
 

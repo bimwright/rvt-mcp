@@ -291,6 +291,30 @@ try {
         Assert (Has-Warning $run 'MANAGED_YEAR_KEPT') 'No MANAGED_YEAR_KEPT warning'
         Assert ($before -and (@(Get-ChildItem -LiteralPath (Get-ProductPluginPath $Product.ExtraManagedYear) -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join ',') -eq $before) 'Kept year changed'
     }
+    Test 'IC-CLI-05 IC-CLI-07 Claude Desktop 19: the moved config is read and cleaned, the one left behind is ignored' {
+        New-Case
+        $old = (Join-Path $script:dataRoot ("server\0.5.0\{0}" -f $Product.ServerExe)).Replace('\', '\\')
+        $entry = '"mcpServers": { "other": { "command": "keep" }, "' + $Product.Id + '": { "command": "' + $old + '" } }'
+        $left = Join-Path $env:LOCALAPPDATA 'Packages\Claude_test\LocalCache\Roaming\Claude\claude_desktop_config.json'
+        $moved = Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_test\claude_desktop_config.json'
+        Write-Text $left ('{ ' + $entry + ' }')
+        Write-Text (Join-Path $env:LOCALAPPDATA 'Claude-Data\README.txt') 'Do not delete'
+        # The app moved its folder but has no config there yet.
+        New-Item -ItemType Directory -Path (Split-Path -Parent $moved) -Force | Out-Null
+        foreach ($text in $null, '{ "preferences": { "a": 1 }, "mcpServers": {} }') {
+            if ($text) { Write-Text $moved $text }
+            $desktop = Get-ClientResult (Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")) 'claude-desktop'
+            Assert ($desktop.detected -and $desktop.path -eq $moved -and $desktop.has_entry -eq $false) "Read the config left behind: $($desktop | ConvertTo-Json -Compress)"
+        }
+        Write-Text $moved ('{ "preferences": { "a": 1 }, ' + $entry + ' }')
+        $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
+        Assert-Outcome $run 0 'ok'
+        Assert (@($run.Result.next_steps | Where-Object { $_.code -eq 'REPOINT_CLIENT' -and $_.detail -match 'claude-desktop' }).Count -eq 1) 'The old entry in the moved config is not reported'
+        Assert-Outcome (Invoke-Setup 'uninstall-all.ps1' @('-Yes')) 0 'ok'
+        $config = [IO.File]::ReadAllText($moved) | ConvertFrom-Json
+        Assert (-not $config.mcpServers.PSObject.Properties[$Product.Id]) 'Entry kept in the moved config'
+        Assert ($config.mcpServers.other.command -eq 'keep' -and $config.preferences.a -eq 1) 'Other settings lost'
+    }
     Test 'IC-CLI-05 IC-LAY-04 A client that starts an old server copy gets REPOINT_CLIENT' {
         New-Case
         $old = Join-Path $script:dataRoot ("server\0.5.0\{0}" -f $Product.ServerExe)

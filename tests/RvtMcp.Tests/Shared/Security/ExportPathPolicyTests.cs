@@ -442,6 +442,7 @@ namespace RvtMcp.Tests.Shared.Security
             var targets = new[]
             {
                 Path.Combine(appData, "Claude", "claude_desktop_config.json"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Claude-Data", "claude_test", "claude_desktop_config.json"),
                 Path.Combine(userProfile, ".claude", "settings.json"),
                 Path.Combine(userProfile, ".cursor", "mcp.json"),
                 Path.Combine(userProfile, ".codex", "config.json"),

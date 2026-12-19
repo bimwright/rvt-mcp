@@ -41,6 +41,7 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 - Add `revit_create_reference_plane` and extend `revit_create_point_based_element` with `WorkPlaneBased` reference-plane hosting (`reference_plane_id`, unambiguous `reference_plane_name`, `reference_direction_x/y/z`) and optional `rotation_degrees` applied and verified in the same transaction across Revit 2022–2027 (adapted from `@xiuchuan666`, `#83`).
 - Add `revit_set_schedule_appearance` (body `rowHeightMm` on Revit 2024+, style-matched body/header/title text sizes in mm, per-field `columnWidths` with readback) and add `segmentIndex` + idempotent existing-placement readback to `revit_place_schedule_on_sheet` with Revit 2022.0 fallback (adapted from `@xiuchuan666`, `#83`).
 - Preserve `net_zero` committed transactions (where add/delete events cancel to zero net diff) in local change history snapshots (`DocumentChangeAccumulator.HasObservedActivity`, adapted from `@xiuchuan666`, `#83`).
+- Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. The installer still read the file that the app left behind, so it could report an old `rvt-mcp` entry that no longer counts, and miss or not remove the real one. Export tools also refuse to write into that folder, as they already did for `%APPDATA%\Claude`.
 
 ## v2.6.0 - 2026-12-17
 
