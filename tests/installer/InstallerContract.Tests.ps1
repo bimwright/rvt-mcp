@@ -212,19 +212,27 @@ try {
         Assert (-not (Test-Path -LiteralPath ($script:cursor + '.bak'))) 'Client backup written without -Client'
         Assert ((Has-NextStep $run 'CONFIGURE_CLIENT') -and (Has-NextStep $run 'RUN_HEALTH_CHECK')) 'Missing next steps (IC-OUT-06)'
     }
-    Test 'IC-PKG-07 A package marked as downloaded from the internet installs a plug-in and server without that mark' {
+    Test 'IC-PKG-07 A package marked as downloaded from the internet installs and repairs a plug-in and server without that mark' {
         # Explorer puts the mark of a downloaded ZIP on every file it extracts;
         # .NET Framework hosts then refuse to load the plug-in (0x80131515).
         New-Case
-        foreach ($file in @(Get-ChildItem -LiteralPath $script:setup -Recurse -File)) {
-            Set-Content -LiteralPath $file.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+        $mark = "[ZoneTransfer]`r`nZoneId=3"
+        Get-ChildItem -LiteralPath $script:setup -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value $mark }
+        # PowerShell 7 cannot read or set the mark on a path of 260 characters or
+        # more, so do that in a short folder; a move keeps the mark.
+        $short = Join-Path $testRoot 'mark'; $null = New-Item -ItemType Directory -Path $short -Force
+        $installed = @(@($env:APPDATA, (Join-Path $short 'p')), @((Split-Path -Parent $script:serverExe), (Join-Path $short 's')))
+        foreach ($step in 'Install', 'Repair') {
+            Assert-Outcome (Invoke-Setup 'install.ps1' @('-Years', "$year")) 0 'ok'
+            Assert (@(Get-ChildItem -LiteralPath (Get-ProductPluginPath $year) -Recurse -File).Count -gt 0 -and (Test-Path -LiteralPath $script:serverExe)) "${step}: nothing installed"
+            foreach ($pair in $installed) { [IO.Directory]::Move($pair[0], $pair[1]) }
+            $files = @(Get-ChildItem -LiteralPath $short -Recurse -File)
+            $marked = @($files | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+            Assert ($marked.Count -eq 0) "${step}: still marked: $($marked -join ', ')"
+            # What an older installer left behind, for the repair step.
+            $files | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value $mark }
+            foreach ($pair in $installed) { [IO.Directory]::Move($pair[1], $pair[0]) }
         }
-        Assert-Outcome (Invoke-Setup 'install.ps1' @('-Years', "$year")) 0 'ok'
-        $plugin = @(Get-ChildItem -LiteralPath (Get-ProductPluginPath $year) -Recurse -File)
-        Assert ($plugin.Count -gt 0 -and (Test-Path -LiteralPath $script:serverExe)) 'Nothing was installed'
-        $marked = @($plugin + @(Get-ChildItem -LiteralPath $env:APPDATA, (Split-Path -Parent $script:serverExe) -Recurse -File) |
-            Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue } | ForEach-Object { $_.Name } | Sort-Object -Unique)
-        Assert ($marked.Count -eq 0) "Still marked: $($marked -join ', ')"
     }
     Test 'IC-PAR-01 IC-CLI-03 A -Client list passed through -File configures exactly those clients' {
         New-Case; Write-Text $script:cursor '{ "mcpServers": { "other": { "command": "keep" } } }'
@@ -311,8 +319,11 @@ try {
         $entry = '"mcpServers": { "other": { "command": "keep" }, "' + $Product.Id + '": { "command": "' + $old + '" } }'
         $left = Join-Path $env:LOCALAPPDATA 'Packages\Claude_test\LocalCache\Roaming\Claude\claude_desktop_config.json'
         $moved = Join-Path $env:LOCALAPPDATA 'Claude-Data\claude_test\claude_desktop_config.json'
-        Write-Text $left ('{ ' + $entry + ' }')
+        # The note the app leaves in Claude-Data is not an installed app.
         Write-Text (Join-Path $env:LOCALAPPDATA 'Claude-Data\README.txt') 'Do not delete'
+        $desktop = Get-ClientResult (Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")) 'claude-desktop'
+        Assert ($null -eq $desktop) "Detected from README.txt alone: $($desktop | ConvertTo-Json -Compress)"
+        Write-Text $left ('{ ' + $entry + ' }')
         # The app moved its folder but has no config there yet.
         New-Item -ItemType Directory -Path (Split-Path -Parent $moved) -Force | Out-Null
         foreach ($text in $null, '{ "preferences": { "a": 1 }, "mcpServers": {} }') {
@@ -320,6 +331,12 @@ try {
             $desktop = Get-ClientResult (Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")) 'claude-desktop'
             Assert ($desktop.detected -and $desktop.path -eq $moved -and $desktop.has_entry -eq $false) "Read the config left behind: $($desktop | ConvertTo-Json -Compress)"
         }
+        # Of two app folders, the one written last is in use.
+        $other = Join-Path $env:LOCALAPPDATA 'Claude-Data\another_test\claude_desktop_config.json'
+        Write-Text $other ('{ ' + $entry + ' }')
+        [IO.File]::SetLastWriteTimeUtc($other, [datetime]'2020-01-01')
+        $desktop = Get-ClientResult (Invoke-Setup 'install.ps1' @('-Inspect', '-Years', "$year")) 'claude-desktop'
+        Assert ($desktop.path -eq $moved -and $desktop.has_entry -eq $false) "Read the older app folder: $($desktop | ConvertTo-Json -Compress)"
         Write-Text $moved ('{ "preferences": { "a": 1 }, ' + $entry + ' }')
         $run = Invoke-Setup 'install.ps1' @('-Years', "$year")
         Assert-Outcome $run 0 'ok'
