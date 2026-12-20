@@ -14,7 +14,7 @@ This times what a user does in the Reports window before and after two changes: 
 
 Median in milliseconds, before → after.
 
-| Action | Revit 2022–2024 (.NET Framework 4.8) | Revit 2025–2026 (.NET 8) | Revit 2027 (.NET 10) |
+| Action | Revit 2022-2024 (.NET Framework 4.8) | Revit 2025-2026 (.NET 8) | Revit 2027 (.NET 10) |
 |---|---:|---:|---:|
 | Open a report that lists 0 changes | 7.2 → 6.1 | 10 → 9.4 | 8.8 → 9.2 |
 | Open a report that lists 50 changes | 19 → 16 | 24 → 25 | 23 → 22 |
@@ -36,7 +36,7 @@ Median in milliseconds, before → after.
 
 The part of it that keeps the Revit UI thread busy, median in milliseconds, before → after.
 
-| Action | Revit 2022–2024 (.NET Framework 4.8) | Revit 2025–2026 (.NET 8) | Revit 2027 (.NET 10) |
+| Action | Revit 2022-2024 (.NET Framework 4.8) | Revit 2025-2026 (.NET 8) | Revit 2027 (.NET 10) |
 |---|---:|---:|---:|
 | Open a report that lists 0 changes | 7.1 → 6.1 | 10 → 9.2 | 8.5 → 9.2 |
 | Open a report that lists 50 changes | 19 → 16 | 24 → 25 | 22 → 22 |
@@ -59,7 +59,7 @@ The part of it that keeps the Revit UI thread busy, median in milliseconds, befo
 - A report with up to 50 changes opens as before: all its rows are in or near the visible part.
 - Scrolling a change list now builds rows on the way, 2 to 3 ms per wheel notch.
 - Dragging the window edge is 12 steps, each waiting for a frame. The UI thread time shows the difference better there.
-- The warm-up takes 221 / 288 / 385 ms (Revit 2022–2024 / 2025–2026 / 2027) on a background thread, once per Revit session, when the first model opens. A window opened before that takes as long as it did: 305 / 408 / 512 ms.
+- The warm-up takes 221 / 288 / 385 ms (Revit 2022-2024 / 2025-2026 / 2027) on a background thread, once per Revit session, when the first model opens. A window opened before that takes as long as it did: 305 / 408 / 512 ms.
 - Reading the report files from disk runs in the background and is not part of this benchmark.
 
 ## Reproduce
