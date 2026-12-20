@@ -56,6 +56,21 @@ Exit code 0 requires all checks to pass:
 29. Independent Wide/Compact reading bookmarks.
 30. Lazy background History, exact reason/record ID/before-after, pagination and mode preservation.
 
+## Benchmark
+
+`--bench use` times the common actions in an open window; `--bench open` times the first window of a process, so run
+it several times and take the median. Both print Markdown rows and never fail. Compare two revisions on the same
+machine, with nothing else running. Recorded results are in `docs/benchmarks/`.
+
+```powershell
+dotnet run --project tests/RvtMcp.Reports.Tests -c Release -- --bench use
+dotnet run --project tests/RvtMcp.Reports.Tests -c Release -- --bench open
+```
+
+That measures the .NET 10 runtime of Revit 2027. For Revit 2025–2026 restore and run with
+`-p:TargetFramework=net8.0-windows -p:LangVersion=latest`, for Revit 2022–2024 with
+`-p:TargetFramework=net48 -p:LangVersion=latest`, as shown above.
+
 ## Preview and snapshots
 
 Check 7 also verifies that both modes state the process scope while the changes list

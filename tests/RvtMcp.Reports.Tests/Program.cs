@@ -16,9 +16,10 @@ internal static class Program
             if (args.Length == 1 && args[0] == "--demo") return Snapshots.Demo();
             if (args.Length == 2 && args[0] == "--snapshot") return Snapshots.Save(args[1]);
             if (args.Length == 2 && args[0] == "--check") return RunChecks(args[1]);
+            if (args.Length == 2 && args[0] == "--bench") return Benchmark.Run(args[1]);
             if (args.Length != 0)
             {
-                Console.Error.WriteLine("usage: [--demo | --snapshot <folder> | --check <number>]");
+                Console.Error.WriteLine("usage: [--demo | --snapshot <folder> | --check <number> | --bench <open|use>]");
                 return 2;
             }
             return RunChecks();
