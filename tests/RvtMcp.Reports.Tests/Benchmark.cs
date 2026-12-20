@@ -30,8 +30,9 @@ internal static class Benchmark
         switch (part)
         {
             case "open": FirstOpen("First open of the window"); return 0;
+            case "open-warm": WarmUp(); FirstOpen("First open of the window after the warm-up"); return 0;
             case "use": Use(); return 0;
-            default: throw new ArgumentException("Unknown benchmark: " + part + " (open | use)");
+            default: throw new ArgumentException("Unknown benchmark: " + part + " (open | open-warm | use)");
         }
     }
 
@@ -47,6 +48,14 @@ internal static class Benchmark
             H.Pump();
             Row(name, new List<double> { Cpu() - cpu }, new List<double> { clock.Elapsed.TotalMilliseconds });
         }
+    }
+
+    private static void WarmUp()
+    {
+        var clock = Stopwatch.StartNew();
+        var cpu = Cpu();
+        ReportsWarmUp.Start(RvtMcp.Plugin.ReportsWindowMode.Wide, false, Console.WriteLine).Join();
+        Row("The warm-up, on its own thread", new List<double> { Cpu() - cpu }, new List<double> { clock.Elapsed.TotalMilliseconds });
     }
 
     private static void Use()

@@ -19,7 +19,7 @@ internal static class Program
             if (args.Length == 2 && args[0] == "--bench") return Benchmark.Run(args[1]);
             if (args.Length != 0)
             {
-                Console.Error.WriteLine("usage: [--demo | --snapshot <folder> | --check <number> | --bench <open|use>]");
+                Console.Error.WriteLine("usage: [--demo | --snapshot <folder> | --check <number> | --bench <open|open-warm|use>]");
                 return 2;
             }
             return RunChecks();
@@ -79,6 +79,7 @@ internal static class Program
             Check("34 Delete confirm 5s auto-cancel", ReportThemeChecks.DeleteConfirmAutoCancel),
             Check("35 Share, import and agent hand-off", ReportShareChecks.Share),
             Check("36 Change list builds only visible rows", ReportChangeListChecks.VisibleRows),
+            Check("37 Warm-up on its own thread", ReportWarmUpChecks.WarmUp),
         };
         if (number != null)
         {

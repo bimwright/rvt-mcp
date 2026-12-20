@@ -24,6 +24,8 @@ namespace RvtMcp.Plugin.Reports.Revit
         private static ReportsViewModel _viewModel;
         private static ReportsWindow _window;
         private static string _themePreference = PreferenceValues.DefaultToastTheme;
+        private static ReportsWindowMode _savedMode;
+        private static bool _warmedUp;
 
         /// <summary>Add-in startup: a valid API context for the ExternalEvent. Old reports are removed in the background.</summary>
         internal static void Initialize(UIControlledApplication application, RvtMcpConfig config)
@@ -32,9 +34,10 @@ namespace RvtMcp.Plugin.Reports.Revit
             {
                 _application = application;
                 _themePreference = config?.ToastThemeOrDefault ?? PreferenceValues.DefaultToastTheme;
+                if (config != null) _savedMode = config.ReportsWindowOrDefault.Mode;
                 _runtime = new RevitReportsRuntime(Dispatcher.CurrentDispatcher);
                 _navigation = new NavigationEventHandler();
-                _tracker = new ActiveDocumentTracker(application, _runtime.SetActiveDocument);
+                _tracker = new ActiveDocumentTracker(application, OnActiveDocumentChanged);
                 if (application != null) application.ViewActivated += OnViewActivated;
                 var retention = TimeSpan.FromDays(config?.ReportRetentionDaysOrDefault ?? RvtMcpConfig.DefaultReportRetentionDays);
                 Task.Run(() => ReportRetention.Cleanup(ReportStore.DefaultDirectory, retention, DateTime.UtcNow, App.DebugLog));
@@ -65,6 +68,7 @@ namespace RvtMcp.Plugin.Reports.Revit
         {
             if (_runtime == null) return;
             _runtime.RefreshHostStatus();
+            _warmedUp = true;
             if (app != null)
             {
                 _tracker?.Refresh(app);
@@ -115,6 +119,15 @@ namespace RvtMcp.Plugin.Reports.Revit
             _navigation = null;
             _runtime = null;
             _application = null;
+        }
+
+        private static void OnActiveDocumentChanged(ActiveDocumentIdentity active)
+        {
+            _runtime?.SetActiveDocument(active);
+            // With the first open model rather than at start-up, when Revit is still creating its own windows.
+            if (active == null || _warmedUp) return;
+            _warmedUp = true;
+            ReportsWarmUp.Start(_savedMode, ResolveIsDark(), App.DebugLog);
         }
 
         private static void OnViewActivated(object sender, ViewActivatedEventArgs e)
