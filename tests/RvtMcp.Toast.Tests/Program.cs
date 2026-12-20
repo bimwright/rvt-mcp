@@ -67,6 +67,7 @@ internal static class Program
                 CheckStatusAndClickLifecycle();
                 CheckPauseKeepsTheCard();
                 CheckSettingsKeepsTheCard();
+                ManagerEventTests.Run();
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--activity")
@@ -100,6 +101,7 @@ internal static class Program
             CheckStatusAndClickLifecycle();
             CheckPauseKeepsTheCard();
             CheckSettingsKeepsTheCard();
+            ManagerEventTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
             return 0;
         }

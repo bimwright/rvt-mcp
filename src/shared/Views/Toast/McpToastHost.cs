@@ -209,7 +209,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,
                         glassOpacity: () => _glassOpacity,
                         darkTheme: ResolveDarkTheme,
-                        onOpenSettings: () => _openSettings?.Invoke());
+                        onOpenSettings: () => _openSettings?.Invoke(),
+                        log: message => App.DebugLog(message));
                     if (_ownerHandle != IntPtr.Zero)
                         _manager.SetOwnerHandle(_ownerHandle);
                     _usesDedicatedThread = false;
@@ -239,7 +240,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         setPaused: paused => _setPaused?.Invoke(paused) ?? false,
                         glassOpacity: () => _glassOpacity,
                         darkTheme: ResolveDarkTheme,
-                        onOpenSettings: () => _openSettings?.Invoke());
+                        onOpenSettings: () => _openSettings?.Invoke(),
+                        log: message => App.DebugLog(message));
                         if (_ownerHandle != IntPtr.Zero)
                             _manager.SetOwnerHandle(_ownerHandle);
                     }

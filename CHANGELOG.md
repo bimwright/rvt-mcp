@@ -34,6 +34,8 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
+- Fix an error while drawing the last result of a burst reaching Revit's UI thread. It is now written to the log, and the next result draws normally. The toast also still works when Windows display events are unavailable.
+
 ## v2.6.1 - 2026-12-19
 
 Installer improvements (Windows Setup `.exe`, per-year selection, Claude Desktop 19 support, PowerShell 5.1 ZIP extraction), lightweight zero-shader activity toast performance overhaul, stale-gateway restart guidance ([#160](https://github.com/bimwright/rvt-mcp/issues/160)), and schedule/workplane/history additions and fixes.
