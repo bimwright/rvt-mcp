@@ -34,6 +34,7 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
+- Fix the activity toast keeping its old place after the taskbar was resized, hidden or docked: the card now follows the new work area within a moment. A taskbar change on another monitor is picked up at the next drag.
 - Fix an error while drawing the last result of a burst reaching Revit's UI thread. It is now written to the log, and the next result draws normally. The toast also still works when Windows display events are unavailable.
 
 ## v2.6.1 - 2026-12-19

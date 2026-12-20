@@ -134,7 +134,7 @@ namespace RvtMcp.Plugin.Views.Toast
             };
             _burstTimer.Tick += OnBurstTimerTick;
             L.Changed += OnLanguageChanged;
-            // Best-effort: without this event a drag still refreshes the cached bounds.
+            // Best-effort: without this event the owner's work area and a drag still refresh the cached bounds.
             try { SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged; }
             catch (Exception ex) { _log("McpToastManager display subscription failed: " + ex.Message); }
         }
@@ -316,7 +316,22 @@ namespace RvtMcp.Plugin.Views.Toast
             }
         }
 
+        /// <summary>
+        /// SystemEvents can raise this on another thread. The placement caches belong to the toast thread,
+        /// so they are cleared there; the next timer tick then places the open card again.
+        /// </summary>
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+                return;
+
+            if (_dispatcher.CheckAccess())
+                ClearPlacementCache();
+            else
+                _dispatcher.BeginInvoke(new Action(ClearPlacementCache));
+        }
+
+        private void ClearPlacementCache()
         {
             _cachedMonitorsPx = null;
             _lastPosWindow = null;
@@ -663,6 +678,10 @@ namespace RvtMcp.Plugin.Views.Toast
             var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
             var basisPx = basisDip * winPxPerDip;
 
+            // Resizing, hiding or docking a bar changes the work area without a display event. ownerWorkPx is read live.
+            if (_cachedMonitorsPx != null && !ContainsBounds(_cachedMonitorsPx, ownerWorkPx))
+                ClearPlacementCache();
+
             if (!animate && !window.IsPositionAnimating && window.IsVisible
                 && ReferenceEquals(_lastPosWindow, window)
                 && _lastPosOwnerPx.Left == ownerPx.Left && _lastPosOwnerPx.Top == ownerPx.Top
@@ -923,6 +942,17 @@ namespace RvtMcp.Plugin.Views.Toast
         private IReadOnlyList<ToastBounds> GetCachedMonitorWorkAreasPx()
         {
             return _cachedMonitorsPx ?? (_cachedMonitorsPx = GetAllMonitorWorkAreasPx());
+        }
+
+        private static bool ContainsBounds(IReadOnlyList<ToastBounds> areas, ToastBounds area)
+        {
+            for (var i = 0; i < areas.Count; i++)
+            {
+                if (areas[i].Left == area.Left && areas[i].Top == area.Top
+                    && areas[i].Width == area.Width && areas[i].Height == area.Height)
+                    return true;
+            }
+            return false;
         }
 
         private static IReadOnlyList<ToastBounds> GetAllMonitorWorkAreasPx()
