@@ -55,6 +55,7 @@ Exit code 0 requires all checks to pass:
 28. Opacity effects and reduced motion without height changes.
 29. Independent Wide/Compact reading bookmarks.
 30. Lazy background History, exact reason/record ID/before-after, pagination and mode preservation.
+36. The change list builds only the rows near the visible part: every row in view exists while scrolling, resizing, collapsing and hiding, each sits where a `WrapPanel` puts it (three DPI values), and the row with the keyboard focus stays.
 
 ## Benchmark
 

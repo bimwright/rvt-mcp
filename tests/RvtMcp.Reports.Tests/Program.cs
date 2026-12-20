@@ -78,6 +78,7 @@ internal static class Program
             Check("33 Optical Glass Light & Dark themes", ReportThemeChecks.OpticalGlassThemes),
             Check("34 Delete confirm 5s auto-cancel", ReportThemeChecks.DeleteConfirmAutoCancel),
             Check("35 Share, import and agent hand-off", ReportShareChecks.Share),
+            Check("36 Change list builds only visible rows", ReportChangeListChecks.VisibleRows),
         };
         if (number != null)
         {
