@@ -16,7 +16,7 @@ namespace RvtMcp.Plugin.Reports.Views
     {
         public const int GroupLimit = 200;
 
-        /// <summary>Items added per "Show N more" press; thousands at once keep the window busy for seconds.</summary>
+        /// <summary>Items added per "Show N more" press, so the scroll bar stays usable in a list of thousands.</summary>
         public const int MoreStep = 1000;
 
         private readonly ReportsPalette _palette;
@@ -76,20 +76,16 @@ namespace RvtMcp.Plugin.Reports.Views
             if (items == null || items.Count == 0) return;
             Children.Add(new TextBlock { Text = L.T(titleKey, ("count", items.Count)), FontSize = 11.5, FontWeight = FontWeights.SemiBold,
                 Foreground = _palette.TextSecondary, Margin = new Thickness(0, 6, 0, 3) });
-            var wrap = new WrapPanel();
-            Children.Add(wrap);
             var tooltip = L.T("reports.link.otherModel", ("model", document.Title));
-            AddItems(wrap, items, 0, System.Math.Min(GroupLimit, items.Count), tooltip, _palette);
+            var list = new ReportChangeItemsPanel(items, System.Math.Min(GroupLimit, items.Count), item => CreateRow(item, tooltip, _palette));
+            Children.Add(list);
             if (items.Count <= GroupLimit) return;
-            var shown = GroupLimit;
             var more = new Button { Style = (Style)ReportsStyles.DictionaryFor(_palette)[ReportsStyles.TextButtonKey],
-                Content = MoreLabel(items.Count - shown), Margin = new Thickness(0, 0, 0, 2) };
+                Content = MoreLabel(items.Count - GroupLimit), Margin = new Thickness(0, 0, 0, 2) };
             more.Click += (s, e) =>
             {
-                var next = System.Math.Min(shown + MoreStep, items.Count);
-                AddItems(wrap, items, shown, next, tooltip, _palette);
-                shown = next;
-                if (shown < items.Count) more.Content = MoreLabel(items.Count - shown);
+                list.Shown = System.Math.Min(list.Shown + MoreStep, items.Count);
+                if (list.Shown < items.Count) more.Content = MoreLabel(items.Count - list.Shown);
                 else Children.Remove(more);
             };
             Children.Add(more);
@@ -98,32 +94,27 @@ namespace RvtMcp.Plugin.Reports.Views
         private static string MoreLabel(int remaining) =>
             L.T("reports.changes.showMore", ("count", System.Math.Min(MoreStep, remaining)));
 
-        private static void AddItems(WrapPanel wrap, IReadOnlyList<ChangeItemViewModel> items, int from, int to, string tooltip, ReportsPalette p)
+        internal static TextBlock CreateRow(ChangeItemViewModel item, string tooltip, ReportsPalette p)
         {
-            for (var i = from; i < to; i++)
+            var text = new TextBlock { Margin = new Thickness(0, 0, 14, 4), DataContext = item };
+            var id = new Run(item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                { FontFamily = ReportsStyles.Mono, FontSize = 11.5 };
+            if (item.IsDeleted)
             {
-                var item = items[i];
-                if (item == null) continue;
-                var text = new TextBlock { Margin = new Thickness(0, 0, 14, 4), DataContext = item };
-                var id = new Run(item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                    { FontFamily = ReportsStyles.Mono, FontSize = 11.5 };
-                if (item.IsDeleted)
-                {
-                    id.Foreground = p.Muted;
-                    id.TextDecorations = TextDecorations.Strikethrough;
-                    text.Inlines.Add(id);
-                }
-                else
-                {
-                    var link = ReportFlowDocumentBuilder.CreateLink(item, item.OpenCommand, tooltip, p);
-                    link.Inlines.Add(new Run(string.IsNullOrEmpty(item.Category) ? L.T("reports.changes.element") : item.Category));
-                    id.Foreground = p.TextSecondary;
-                    text.Inlines.Add(link);
-                    text.Inlines.Add(new Run(" "));
-                    text.Inlines.Add(id);
-                }
-                wrap.Children.Add(text);
+                id.Foreground = p.Muted;
+                id.TextDecorations = TextDecorations.Strikethrough;
+                text.Inlines.Add(id);
             }
+            else
+            {
+                var link = ReportFlowDocumentBuilder.CreateLink(item, item.OpenCommand, tooltip, p);
+                link.Inlines.Add(new Run(string.IsNullOrEmpty(item.Category) ? L.T("reports.changes.element") : item.Category));
+                id.Foreground = p.TextSecondary;
+                text.Inlines.Add(link);
+                text.Inlines.Add(new Run(" "));
+                text.Inlines.Add(id);
+            }
+            return text;
         }
 
         private static TextBlock Note(string text, System.Windows.Media.Brush foreground) => new TextBlock

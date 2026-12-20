@@ -17,7 +17,8 @@ namespace RvtMcp.Plugin.Views
         public const string PlaceholderTextKey = "BimPlaceholderText";
         public const string IconButtonKey = "BimIconButton";
 
-        private static ResourceDictionary _dictionary;
+        // One per thread, see ReportsStyles.
+        [System.ThreadStatic] private static ResourceDictionary _dictionary;
 
         public static ResourceDictionary Dictionary => _dictionary ??= Parse();
 

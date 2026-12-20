@@ -178,6 +178,9 @@ internal static class ContentChecks
             var changes = ChangesView(view);
             var groups = Texts(changes);
             Expect(groups.Contains("Added (4)") && groups.Contains("Modified (8)") && groups.Contains("Deleted (1)"), "group titles with counts");
+            // Rows out of view are not built.
+            view.DetailScroll.ScrollToEnd();
+            Pump();
             var deleted = Visuals<TextBlock>(changes).Single(t => t.Inlines.OfType<Run>().Any(r => r.Text == "3301"));
             var deletedRun = deleted.Inlines.OfType<Run>().Single();
             Expect(deletedRun.TextDecorations == TextDecorations.Strikethrough && !deleted.Inlines.OfType<Hyperlink>().Any(), "deleted item is struck through, not a link");
@@ -448,7 +451,7 @@ internal static class ContentChecks
         (button.Content as string) == L.T("reports.delete.confirm") && ReferenceEquals(button.Style, ReportsStyles.Dictionary[ReportsStyles.DangerButtonKey])
         && ColorOf(button.Foreground) == ColorOf(ReportsStyles.DangerText) && double.IsNaN(button.Width);
 
-    private static int Items(ReportChangesView changes) => changes.Children.OfType<WrapPanel>().Sum(w => w.Children.Count);
+    private static int Items(ReportChangesView changes) => changes.Children.OfType<ReportChangeItemsPanel>().Sum(p => p.Shown);
 
     private static int SpanDepth(TextElement element)
     {

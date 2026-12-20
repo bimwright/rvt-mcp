@@ -68,10 +68,11 @@ namespace RvtMcp.Plugin.Reports.Views
         public static ToneColors DeletedBadge => ReportsPalette.Light.DeletedBadge;
         public static ToneColors NeutralBadge => ReportsPalette.Light.NeutralBadge;
 
-        private static ResourceDictionary _lightDictionary, _darkDictionary;
-        private static Style _lightLinkStyle, _darkLinkStyle;
-        private static Style _lightCountBadgeStyle, _darkCountBadgeStyle;
-        private static Style _lightTagStyle, _darkTagStyle;
+        // One set per thread: a style belongs to the thread that made it, and ReportsWarmUp lays out a window on its own.
+        [System.ThreadStatic] private static ResourceDictionary _lightDictionary, _darkDictionary;
+        [System.ThreadStatic] private static Style _lightLinkStyle, _darkLinkStyle;
+        [System.ThreadStatic] private static Style _lightCountBadgeStyle, _darkCountBadgeStyle;
+        [System.ThreadStatic] private static Style _lightTagStyle, _darkTagStyle;
 
         public static ResourceDictionary Dictionary => DictionaryFor(ReportsPalette.Light);
 
