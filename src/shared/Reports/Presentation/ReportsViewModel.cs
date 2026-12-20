@@ -29,7 +29,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private readonly HashSet<TaskCompletionSource<bool>> _pendingPosts = new HashSet<TaskCompletionSource<bool>>();
         private bool _loading, _pending, _rebuildingVisible;
         private volatile bool _windowVisible = true;
-        private bool _activeDirty;
+        private bool _activeDirty, _firstLoadDone;
         private volatile bool _disposed;
         private long _generation;
         private Task _refreshTask;
@@ -180,6 +180,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
         }
         public string StatusText => _statusText;
         public ReportStatusTone StatusTone => _statusTone;
+        /// <summary>No list has been loaded yet, so an empty one says nothing about the reports.</summary>
+        public bool IsLoading => !_firstLoadDone;
         public string EmptyText => Filter == ReportFilter.ActiveModel && _runtime.ActiveDocument == null
             ? L.T("reports.empty.noActiveDocument")
             : _all.Count == 0 ? L.T("reports.empty.noReports")
@@ -219,6 +221,11 @@ namespace RvtMcp.Plugin.Reports.Presentation
                         lock (_gate)
                         {
                             if (_disposed || generation != _generation) return;
+                            if (!_firstLoadDone)
+                            {
+                                _firstLoadDone = true;
+                                OnPropertyChanged(nameof(IsLoading));
+                            }
                             if (error != null) { SetStatus(L.T("reports.status.loadFailed"), ReportStatusTone.Error); return; }
                             // An unchanged report keeps its view models, so a reload does not reset what the user is reading.
                             var previous = new Dictionary<string, ReportListItemViewModel>(StringComparer.Ordinal);

@@ -35,8 +35,12 @@ internal sealed class FakeReportsRuntime : IReportsRuntime
         set { lock (_gate) _reports = (value ?? new List<AgentReport>()).ToList(); }
     }
 
+    /// <summary>Runs on the loading thread first: wait in it for a slow disk, throw for a broken one.</summary>
+    public Action BeforeLoad { get; set; }
+
     public IReadOnlyList<AgentReport> LoadReports()
     {
+        BeforeLoad?.Invoke();
         lock (_gate)
         {
             LoadCount++;

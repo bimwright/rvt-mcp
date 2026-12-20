@@ -547,6 +547,7 @@
   "reports.filter.all": "Összes modell",
   "reports.list.label": "Jelentéslista",
   "reports.list.count": "Jelentések: {count}",
+  "reports.list.loading": "Jelentések betöltése…",
   "reports.list.otherModel": "másik modell",
   "reports.detail.unverified": "Az ügynök saját jelentése, nem ellenőrzött",
   "reports.detail.unverifiedShort": "Az ügynök saját jelentése",

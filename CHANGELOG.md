@@ -34,6 +34,7 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
+- Show "Loading reports…" while the Reports window reads its list for the first time. Until now the window said there were no reports during that time.
 - Open reports with many changes faster. **Actual changes** now builds only the rows near the visible part: a report that lists 400 changes opens 3 to 5 times faster, and **Show more** no longer stops Revit for a moment. Reports with up to 50 changes open as before. See the [benchmark](docs/benchmarks/2026-12-21-reports-window.md).
 - Open the Reports window for the first time in a session in less than half the time. What it needs is now loaded in the background when the first model opens.
 - Fix the activity toast keeping its old place after the taskbar was resized, hidden or docked: the card now follows the new work area within a moment. A taskbar change on another monitor is picked up at the next drag.

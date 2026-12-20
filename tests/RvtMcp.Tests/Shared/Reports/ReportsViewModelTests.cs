@@ -45,6 +45,27 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Equal(0, nav.SubscriberCount);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Is_loading_until_the_first_load_ends_even_when_it_fails(bool fails)
+        {
+            var runtime = new FakeReportsRuntime { LoadError = fails ? new IOException("synthetic") : null };
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide))
+            {
+                var changes = 0;
+                vm.PropertyChanged += (s, e) => { if (e.PropertyName == nameof(ReportsViewModel.IsLoading)) changes++; };
+                Assert.True(vm.IsLoading);
+                await vm.RefreshAsync();
+                Assert.False(vm.IsLoading);
+                runtime.LoadError = null;
+                runtime.Loader = _ => { Assert.False(vm.IsLoading); return new AgentReport[0]; };
+                await vm.RefreshAsync();
+                Assert.False(vm.IsLoading);
+                Assert.Equal(1, changes);
+            }
+        }
+
         [Fact]
         public async Task Filter_matches_any_document_updates_live_state_and_empty_messages()
         {

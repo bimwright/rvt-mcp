@@ -547,6 +547,7 @@
   "reports.filter.all": "전체 모델",
   "reports.list.label": "보고서 목록",
   "reports.list.count": "보고서: {count}",
+  "reports.list.loading": "보고서를 불러오는 중…",
   "reports.list.otherModel": "다른 모델",
   "reports.detail.unverified": "에이전트가 직접 보고함, 확인되지 않음",
   "reports.detail.unverifiedShort": "에이전트가 직접 보고함",

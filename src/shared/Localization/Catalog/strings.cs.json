@@ -547,6 +547,7 @@
   "reports.filter.all": "Všechny modely",
   "reports.list.label": "Seznam zpráv",
   "reports.list.count": "Zprávy: {count}",
+  "reports.list.loading": "Načítání zpráv…",
   "reports.list.otherModel": "jiný model",
   "reports.detail.unverified": "Nahlášeno samotným agentem, neověřeno",
   "reports.detail.unverifiedShort": "Nahlášeno samotným agentem",

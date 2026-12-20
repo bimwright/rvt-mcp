@@ -547,6 +547,7 @@
   "reports.filter.all": "全部模型",
   "reports.list.label": "報告清單",
   "reports.list.count": "報告：{count}",
+  "reports.list.loading": "正在載入報告…",
   "reports.list.otherModel": "其他模型",
   "reports.detail.unverified": "由 Agent 自行報告，未經驗證",
   "reports.detail.unverifiedShort": "由 Agent 自行報告",

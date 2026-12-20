@@ -548,6 +548,7 @@
   "reports.filter.all": "All models",
   "reports.list.label": "Report list",
   "reports.list.count": "Reports: {count}",
+  "reports.list.loading": "Loading reports…",
   "reports.list.otherModel": "other model",
   "reports.detail.unverified": "Self-reported by the agent, not verified",
   "reports.detail.unverifiedShort": "Self-reported by the agent",

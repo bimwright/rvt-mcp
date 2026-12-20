@@ -158,6 +158,8 @@ goes to the top without opening a different card. At the top, arrivals appear no
 The same reading position is restored after watcher updates while the window is hidden.
 If the anchored report disappears, the feed uses the nearest surviving report.
 
+The first time the window opens, it shows "Loading reports…" until the list is ready.
+
 Both modes:
 - filter reports to the open model (default) or show all models;
 - show the report body, then "Actual changes recorded by rvt-mcp";

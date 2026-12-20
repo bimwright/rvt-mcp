@@ -547,6 +547,7 @@
   "reports.filter.all": "すべてのモデル",
   "reports.list.label": "レポート一覧",
   "reports.list.count": "レポート: {count}",
+  "reports.list.loading": "レポートを読み込んでいます…",
   "reports.list.otherModel": "別のモデル",
   "reports.detail.unverified": "エージェントの自己申告 (未検証)",
   "reports.detail.unverifiedShort": "エージェントの自己申告",

@@ -57,6 +57,7 @@ Exit code 0 requires all checks to pass:
 30. Lazy background History, exact reason/record ID/before-after, pagination and mode preservation.
 36. The change list builds only the rows near the visible part: every row in view exists while scrolling, resizing, collapsing and hiding, each sits where a `WrapPanel` puts it (three DPI values), and the row with the keyboard focus stays.
 37. The warm-up lays out a window on its own thread in both modes and themes while the real window opens, reports no problem, ends by itself and leaves no language handler.
+38. The loading cover lies over the view in both modes until the first load ends or fails, follows theme, language and mode, turns only when motion is on, and does not come back for a reload.
 
 ## Benchmark
 

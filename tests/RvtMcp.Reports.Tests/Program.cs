@@ -80,6 +80,7 @@ internal static class Program
             Check("35 Share, import and agent hand-off", ReportShareChecks.Share),
             Check("36 Change list builds only visible rows", ReportChangeListChecks.VisibleRows),
             Check("37 Warm-up on its own thread", ReportWarmUpChecks.WarmUp),
+            Check("38 Loading cover", ReportLoadingChecks.Cover),
         };
         if (number != null)
         {
