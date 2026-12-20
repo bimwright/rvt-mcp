@@ -23,6 +23,8 @@ Exit code 0 requires all checks to pass:
 - A slide to a new position ends exactly on its target even when its last frames are dropped (WPF writes each frame's rounded window position back into `Top`/`Left`).
 - Filter a stationary pointer baseline, deliver 100 results into one card, update it without replaying the enter animation, replace a card during its fade, and close it synchronously.
 - Park the card while the owner frame is unusable, restore it when usable, and turn it off during a fade without leaving a topmost window behind.
+- Follow the owner window, and a work area that changes without a display event (a taskbar resized, hidden or docked). A display event from another thread clears the remembered positions on the toast thread only.
+- Log a redraw that fails at the end of a burst instead of passing it to the dispatcher, and keep drawing the next result.
 - Render a status card in the shared slot, exercise the × control, route a card click to the host callback, and dismiss the card after the callback.
 
 ## Interactive preview

@@ -33,6 +33,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly Func<bool> _motionEnabled;
         private readonly DispatcherTimer _timer;
         private readonly DispatcherTimer _burstTimer;
+        private readonly Action<string> _log;
         private long _lastRenderTimestamp;
         private bool _burstRenderPending;
         private McpToastWindow _window;
@@ -82,6 +83,7 @@ namespace RvtMcp.Plugin.Views.Toast
         /// <param name="motionEnabled">
         /// Passed to each card window; null follows the Windows animation setting.
         /// </param>
+        /// <param name="log">Receives failures the manager contains itself; null drops them.</param>
         public McpToastManager(
             Dispatcher dispatcher,
             ActivityAggregator aggregator,
@@ -99,7 +101,8 @@ namespace RvtMcp.Plugin.Views.Toast
             Func<int> glassOpacity = null,
             Func<bool> darkTheme = null,
             Action onOpenSettings = null,
-            Func<IReadOnlyList<ToastBounds>> workAreas = null)
+            Func<IReadOnlyList<ToastBounds>> workAreas = null,
+            Action<string> log = null)
         {
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
@@ -118,6 +121,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _cursorPosition = cursorPosition;
             _isPaused = isPaused;
             _setPaused = setPaused;
+            _log = log ?? (_ => { });
 
             _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
             {
@@ -130,7 +134,9 @@ namespace RvtMcp.Plugin.Views.Toast
             };
             _burstTimer.Tick += OnBurstTimerTick;
             L.Changed += OnLanguageChanged;
-            SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            // Best-effort: without this event the owner's work area and a drag still refresh the cached bounds.
+            try { SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged; }
+            catch (Exception ex) { _log("McpToastManager display subscription failed: " + ex.Message); }
         }
 
         public void SetOwnerHandle(IntPtr hwnd)
@@ -196,7 +202,12 @@ namespace RvtMcp.Plugin.Views.Toast
             if (!_burstRenderPending)
                 return;
             _burstRenderPending = false;
-            Render();
+            try { Render(); }
+            catch (Exception ex)
+            {
+                // The host catches and logs a posted draw. This one runs from a timer, so Revit's dispatcher would get it.
+                _log("McpToastManager burst render failed: " + ex);
+            }
         }
 
         /// <summary>
@@ -305,7 +316,22 @@ namespace RvtMcp.Plugin.Views.Toast
             }
         }
 
+        /// <summary>
+        /// SystemEvents can raise this on another thread. The placement caches belong to the toast thread,
+        /// so they are cleared there; the next timer tick then places the open card again.
+        /// </summary>
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+                return;
+
+            if (_dispatcher.CheckAccess())
+                ClearPlacementCache();
+            else
+                _dispatcher.BeginInvoke(new Action(ClearPlacementCache));
+        }
+
+        private void ClearPlacementCache()
         {
             _cachedMonitorsPx = null;
             _lastPosWindow = null;
@@ -652,6 +678,10 @@ namespace RvtMcp.Plugin.Views.Toast
             var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
             var basisPx = basisDip * winPxPerDip;
 
+            // Resizing, hiding or docking a bar changes the work area without a display event. ownerWorkPx is read live.
+            if (_cachedMonitorsPx != null && !ContainsBounds(_cachedMonitorsPx, ownerWorkPx))
+                ClearPlacementCache();
+
             if (!animate && !window.IsPositionAnimating && window.IsVisible
                 && ReferenceEquals(_lastPosWindow, window)
                 && _lastPosOwnerPx.Left == ownerPx.Left && _lastPosOwnerPx.Top == ownerPx.Top
@@ -912,6 +942,17 @@ namespace RvtMcp.Plugin.Views.Toast
         private IReadOnlyList<ToastBounds> GetCachedMonitorWorkAreasPx()
         {
             return _cachedMonitorsPx ?? (_cachedMonitorsPx = GetAllMonitorWorkAreasPx());
+        }
+
+        private static bool ContainsBounds(IReadOnlyList<ToastBounds> areas, ToastBounds area)
+        {
+            for (var i = 0; i < areas.Count; i++)
+            {
+                if (areas[i].Left == area.Left && areas[i].Top == area.Top
+                    && areas[i].Width == area.Width && areas[i].Height == area.Height)
+                    return true;
+            }
+            return false;
         }
 
         private static IReadOnlyList<ToastBounds> GetAllMonitorWorkAreasPx()
