@@ -547,6 +547,7 @@
   "reports.filter.all": "Alle modellen",
   "reports.list.label": "Rapportenlijst",
   "reports.list.count": "Rapporten: {count}",
+  "reports.list.loading": "Rapporten laden…",
   "reports.list.otherModel": "ander model",
   "reports.detail.unverified": "Door de agent zelf gemeld, niet gecontroleerd",
   "reports.detail.unverifiedShort": "Door de agent zelf gemeld",

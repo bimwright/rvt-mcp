@@ -73,6 +73,7 @@ namespace RvtMcp.Plugin.Reports.Views
         private ReportsWindowState _state;
         private DisplayMode _mode;
         private FrameworkElement _view;
+        private ReportsLoadingCover _loadingCover;
         private bool _placed, _wideChangesExpanded = true, _shutdown, _disposed, _captionHovered, _statusFaded;
         private bool? _titleHostShown, _titleSuffixShown;
 
@@ -299,6 +300,12 @@ namespace RvtMcp.Plugin.Reports.Views
             Grid.SetRow(_status, 2);
             root.Children.Add(_titleBar);
             root.Children.Add(_viewHost);
+            if (_vm.IsLoading)
+            {
+                _loadingCover = new ReportsLoadingCover();
+                Grid.SetRow(_loadingCover, 1);
+                root.Children.Add(_loadingCover);
+            }
             root.Children.Add(_status);
             _frame = new Border { BorderThickness = new Thickness(1), Child = root };
             Content = _frame;
@@ -331,6 +338,7 @@ namespace RvtMcp.Plugin.Reports.Views
         internal ReportsPalette Palette => _palette;
         internal bool IsDarkTheme => _palette.IsDark;
         internal FrameworkElement View => _view;
+        internal ReportsLoadingCover LoadingCover => _loadingCover;
         internal ToggleButton WideButton => _wideButton;
         internal ToggleButton CompactButton => _compactButton;
         internal Button MinimizeButton => _minimizeButton;
@@ -466,6 +474,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _titleBar.BorderBrush = _palette.BorderBrush;
             _titleTopHighlight.Background = _palette.GlassInnerTopHighlight;
             _status.BorderBrush = _palette.BorderBrush;
+            _loadingCover?.ApplyPalette(_palette);
 
             _modeTrack.Background = _palette.LensTrackBackground;
             _modeTrack.BorderBrush = _palette.LensTrackBorder;
@@ -547,6 +556,7 @@ namespace RvtMcp.Plugin.Reports.Views
             Describe(_closeButton, L.T("reports.window.close"));
             Describe(_settingsButton, L.T("reports.settings.tooltip"));
             _statusPromptButton.Content = L.T("reports.agent.copyPrompt");
+            if (_loadingCover != null) _loadingCover.Text = L.T("reports.list.loading");
             Describe(_smallerButton, L.T("reports.textSize.smaller"));
             Describe(_largerButton, L.T("reports.textSize.larger"));
             _textSizeTitle.Text = L.T("reports.textSize.title");
@@ -884,6 +894,11 @@ namespace RvtMcp.Plugin.Reports.Views
                 || e.PropertyName == nameof(ReportsViewModel.StatusSequence))
                 SyncStatus();
             else if (e.PropertyName == nameof(ReportsViewModel.HostStatus)) SyncHostTitle();
+            else if (e.PropertyName == nameof(ReportsViewModel.IsLoading) && _loadingCover != null)
+            {
+                ((Panel)_loadingCover.Parent).Children.Remove(_loadingCover);
+                _loadingCover = null;
+            }
             else if (e.PropertyName == nameof(ReportsViewModel.IsDeleteConfirmationPending))
             {
                 _deleteConfirmTimer.Stop();

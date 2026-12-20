@@ -547,6 +547,7 @@
   "reports.filter.all": "Все модели",
   "reports.list.label": "Список отчётов",
   "reports.list.count": "Отчёты: {count}",
+  "reports.list.loading": "Загрузка отчётов…",
   "reports.list.otherModel": "другая модель",
   "reports.detail.unverified": "Отчёт самого агента, не проверен",
   "reports.detail.unverifiedShort": "Отчёт самого агента",

@@ -547,6 +547,7 @@
   "reports.filter.all": "Tous les modèles",
   "reports.list.label": "Liste des rapports",
   "reports.list.count": "Rapports : {count}",
+  "reports.list.loading": "Chargement des rapports…",
   "reports.list.otherModel": "autre modèle",
   "reports.detail.unverified": "Rapporté par l'agent lui-même, non vérifié",
   "reports.detail.unverifiedShort": "Rapporté par l'agent lui-même",
