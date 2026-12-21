@@ -540,6 +540,92 @@ namespace RvtMcp.Tests.Shared.Reports
             }
         }
 
+        [Fact]
+        public async Task Activity_callback_records_user_interactions_and_link_context_without_leaking_imported_text()
+        {
+            var activities = new List<ReportActivityEvent>();
+            var nav = new FakeNavigation();
+            var runtime = new FakeReportsRuntime { ActiveDocument = new ActiveDocumentIdentity { Token = "a", MatchName = "Synthetic a" } };
+            var local = Report("0123456789abcdef0123456789abcdef", "a");
+            local.Summary = "Local summary";
+            local.Body = "[Group 1](revit:#0)";
+            local.Links.Add(new ReportLink
+            {
+                Doc = "d0", Label = "Group 1",
+                Elements = new List<ReportElement> { new ReportElement { Id = 1103609, UniqueId = "u-1", Kind = ReportElementKinds.Element } }
+            });
+            local.Changes = new ReportChanges
+            {
+                Complete = true,
+                Documents = new List<ReportDocumentChanges>
+                {
+                    new ReportDocumentChanges
+                    {
+                        Doc = "d0",
+                        Added = new List<ReportChangedElement> { new ReportChangedElement { Id = 1103609, UniqueId = "u-1", Category = "Model Groups" } }
+                    }
+                }
+            };
+            var imported = Report("fedcba9876543210fedcba9876543210", "a");
+            imported.Summary = "Untrusted imported summary";
+            imported.Share = new ReportShare { SharedBy = "External", SharedNote = "Note" };
+            imported.Body = "[Untrusted link](revit:#0)";
+            imported.Links.Add(new ReportLink
+            {
+                Doc = "d0", Label = "Untrusted link",
+                Elements = new List<ReportElement> { new ReportElement { Id = 42, UniqueId = "u-42", Kind = ReportElementKinds.Element } }
+            });
+            runtime.Reports = new[] { local, imported };
+            runtime.ImportedFiles[imported.ReportId] = @"C:\temp\shared.bwreport";
+
+            using (var vm = new ReportsViewModel(runtime, nav, DisplayMode.Wide, activities.Add))
+            {
+                await vm.RefreshAsync();
+                vm.SelectedReport = vm.Reports.Single(r => r.ReportId == imported.ReportId);
+                var importedSelect = Assert.Single(activities, a => a.Action == "report_selected");
+                Assert.True(importedSelect.IsImported);
+                Assert.Null(importedSelect.Summary);
+
+                // Clicking an imported link must omit its label
+                vm.SelectedDetail.Links[0].OpenCommand.Execute(null);
+                Assert.True(nav.LastRequest.IsImported);
+                Assert.Null(nav.LastRequest.Label);
+                Assert.Equal(imported.ReportId, nav.LastRequest.ReportId);
+                Assert.Equal("body_link", nav.LastRequest.Source);
+
+                // Copy prompt emits activity
+                vm.CopyAgentPromptCommand.Execute(null);
+                Assert.Contains(activities, a => a.Action == "rebind_prompt_copied" && a.Success == true);
+
+                // Select local report and test body link, actual change link, filter, mode, history, export, delete
+                vm.SelectedReport = vm.Reports.Single(r => r.ReportId == local.ReportId);
+                Assert.Contains(activities, a => a.Action == "report_selected" && a.ReportId == local.ReportId && a.Summary == "Local summary");
+
+                vm.SelectedDetail.Links[0].OpenCommand.Execute(null);
+                Assert.False(nav.LastRequest.IsImported);
+                Assert.Equal("Group 1", nav.LastRequest.Label);
+                Assert.Equal("body_link", nav.LastRequest.Source);
+
+                vm.SelectedDetail.Changes.Documents[0].Added[0].OpenCommand.Execute(null);
+                Assert.Equal("actual_change", nav.LastRequest.Source);
+                Assert.Equal(local.ReportId, nav.LastRequest.ReportId);
+
+                vm.Filter = ReportFilter.All;
+                vm.Mode = DisplayMode.Compact;
+                vm.LoadHistory(local.ReportId, 0, 0);
+                await vm.ExportAsync(@"C:\temp\out.bwreport", "Khoa", "Note", true);
+                vm.DeleteCommand.Execute(null);
+                vm.DeleteCommand.Execute(null);
+                await vm.PendingDelete;
+
+                Assert.Contains(activities, a => a.Action == "filter_changed" && a.Filter == "All");
+                Assert.Contains(activities, a => a.Action == "mode_changed" && a.Mode == "Compact");
+                Assert.Contains(activities, a => a.Action == "history_loaded" && a.ReportId == local.ReportId && a.Status == "no_provenance");
+                Assert.Contains(activities, a => a.Action == "report_exported" && a.ReportId == local.ReportId && a.Outcome == "None");
+                Assert.Contains(activities, a => a.Action == "report_deleted" && a.ReportId == local.ReportId && a.Success == true);
+            }
+        }
+
         private static AgentReport Report(string id, params string[] tokens)
         {
             return new AgentReport { ReportId = id, TaskId = "task-" + id, Summary = id, Outcome = "completed", CreatedUtc = "2026-10-28T09:00:00Z",

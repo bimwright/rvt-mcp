@@ -9,6 +9,23 @@ namespace RvtMcp.Server
     [McpServerToolType, Toolset("meta")]
     public class ReportTools
     {
+        [McpServerTool(Name = "revit_get_report_activity", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description(
+            "Read recent user interactions logged by the Revit Reports window (link clicks, navigation outcomes and element diagnostics, Quick Preview, report selection, filter/mode switches, history paging, share/import/delete). " +
+            "Use when the user says they clicked or encountered an issue in the Reports window, or to see what report item they just inspected. Read-only local data; no Revit connection required. " +
+            "limit is 1-100 (default 20, newest first); optional filters: report_id (32-char hex), action (link_navigate|quick_preview|report_selected|window_opened|window_closed|filter_changed|mode_changed|history_loaded|report_deleted|report_exported|report_imported|rebind_prompt_copied), " +
+            "only_errors (true to keep failures/warnings only), since_minutes (1-10080), revit_year (2022-2027). Untrusted text from imported reports is omitted. " +
+            "Example: limit=15, only_errors=true, since_minutes=30.")]
+        public static string GetReportActivity(int limit = 20, string report_id = null, string action = null, bool only_errors = false, int? since_minutes = null, string revit_year = null)
+        {
+            try
+            {
+                return new RvtMcp.Plugin.Reports.Activity.ReportActivityLookup()
+                    .Read(limit, report_id, action, only_errors, since_minutes, revit_year)
+                    .ToString(Newtonsoft.Json.Formatting.None);
+            }
+            catch (Exception ex) { return $"Error: {ErrorSanitizer.Sanitize(ex.Message)}"; }
+        }
+
         [McpServerTool(Name = "revit_get_report_history", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("Read exact SQLite History for a saved Agent Report: capture call IDs, record IDs, reasons and before/after. Disabled, pending, missing and legacy evidence are explicit. Read-only local data; no Revit connection required. Paginate calls and elements separately; element_offset applies to each call on the page. report_id is a 32-character hexadecimal report ID; offsets must be nonnegative, call_limit is 1-10 (default 5), element_limit is 1-25 (default 10). Example: report_id=\"0123456789abcdef0123456789abcdef\", call_offset=0, element_offset=0, call_limit=5, element_limit=10.")]
         public static string GetReportHistory(string report_id, int call_offset = 0, int element_offset = 0, int call_limit = 5, int element_limit = 10)
         {

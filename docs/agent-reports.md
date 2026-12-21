@@ -197,8 +197,7 @@ dimmed otherwise. The tooltip of a dimmed link names its model. A click on a liv
    - closed plans, and then `{3D}`, chosen by the add-in within about two seconds;
 4. selects the elements and zooms to the ones visible in that view.
 
-A click never opens a transaction or shows a Revit dialog. When nothing matches, the
-status line explains why and the active view and selection stay as they were.
+A click never opens a transaction or shows a Revit dialog. Model groups, detail groups, assemblies, and analytical model elements are navigable alongside regular model and annotation elements; **Quick Preview** recursively includes group and assembly member IDs when isolating a container. When nothing matches, the status line explains why and the active view and selection stay as they were.
 
 ## Opening a report
 
@@ -353,6 +352,14 @@ prompt names the bundled `revit-rebind-shared-report` skill (prompt
 skill reads the file as data, finds the elements with read tools only, shows the matches
 for confirmation and saves a new report with `revit_report_task_result`. It never
 changes the model.
+## Report interaction log
+
+Every user interaction in the Reports window (opening or closing the window, selecting a report, clicking a body link or **Actual changes** item, toggling **Quick Preview**, switching filter or layout mode, paging **History evidence**, deleting, exporting, importing, or copying a re-link prompt) is appended asynchronously to `%LOCALAPPDATA%\Bimwright\rvt-mcp\report-activity.jsonl` (rotated daily, 5 MiB per file, 100 MiB / 30-day cap, obeying `BIMWRIGHT_KEEP_ALL_LOGS=1`).
+
+Link clicks and Quick Preview records include the report ID, source (`body_link` or `actual_change`), active and chosen view, outcome, elapsed time, and per-element diagnostics (CLR type, category, category type, parent `group_id`, visibility) whenever an issue occurs or a group/assembly is involved. For imported `.bwreport` files, untrusted text fields (`label`, `summary`, sender, note) are omitted.
+
+`revit_get_report_activity(limit=20, report_id=null, action=null, only_errors=false, since_minutes=null, revit_year=null)` reads these local records newest-first without connecting to Revit, so an agent can see what the user just clicked and diagnose navigation errors directly. It is read-only and in `meta`.
+
 ## Storage and privacy
 
 - **Location:** `%LOCALAPPDATA%\Bimwright\rvt-mcp\reports\`, one JSON file per

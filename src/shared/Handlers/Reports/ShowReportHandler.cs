@@ -28,7 +28,7 @@ namespace RvtMcp.Plugin.Handlers
             try { exists = ReportServices.Store.Exists(reportId); }
             catch (Exception ex) { return CommandResult.Fail("REPORT_STORAGE_FAILED: the local reports folder could not be read: " + ex.Message); }
             if (!exists) return CommandResult.Fail("REPORT_NOT_FOUND: no saved report has this report_id. It may have been deleted by the user or by retention.");
-            if (!ReportsModule.ShowReport(reportId)) return CommandResult.Fail("UI_UNAVAILABLE: the Reports window is not available in this Revit session.");
+            if (!ReportsModule.ShowReport(reportId, "show_report")) return CommandResult.Fail("UI_UNAVAILABLE: the Reports window is not available in this Revit session.");
 
             return CommandResult.Ok(new
             {

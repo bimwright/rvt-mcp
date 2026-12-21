@@ -24,6 +24,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
     {
         private readonly IReportsRuntime _runtime;
         private readonly INavigationService _navigation;
+        private readonly Action<ReportActivityEvent> _onActivity;
         private readonly object _gate = new object();
         private readonly List<ReportListItemViewModel> _all = new List<ReportListItemViewModel>();
         private readonly HashSet<TaskCompletionSource<bool>> _pendingPosts = new HashSet<TaskCompletionSource<bool>>();
@@ -34,6 +35,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private long _generation;
         private Task _refreshTask;
         private string _pendingReportId;
+        private string _selectionTrigger;
         private ReportFilter _filter = ReportFilter.ActiveModel;
         private DisplayMode _mode;
         private ReportListItemViewModel _selectedReport;
@@ -48,10 +50,12 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private TimeZoneInfo _calendarZone;
         private int _calendarLanguageVersion;
 
-        public ReportsViewModel(IReportsRuntime runtime, INavigationService navigation, DisplayMode initialMode)
+        public ReportsViewModel(IReportsRuntime runtime, INavigationService navigation, DisplayMode initialMode,
+            Action<ReportActivityEvent> onActivity = null)
         {
             _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
             _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
+            _onActivity = onActivity;
             _mode = initialMode;
             Reports = new ObservableCollection<ReportListItemViewModel>();
             DeleteCommand = new RelayCommand(Delete, () => !_disposed && SelectedReport != null);
@@ -141,6 +145,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 if (!SetProperty(ref _filter, value)) return;
                 CancelDelete();
                 RebuildVisible();
+                EmitActivity(new ReportActivityEvent { Action = "filter_changed", Filter = value.ToString() });
             }
         }
         public DisplayMode Mode
@@ -152,6 +157,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 CancelDelete();
                 if (_mode == DisplayMode.Wide && SelectedReport == null && Reports.Count > 0)
                     SetSelection(Reports[0]);
+                EmitActivity(new ReportActivityEvent { Action = "mode_changed", Mode = value.ToString() });
             }
         }
         public ReportListItemViewModel SelectedReport
@@ -163,14 +169,27 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 if (value != null && !Reports.Contains(value)) return;
                 if (value == null && Mode == DisplayMode.Wide && Reports.Count > 0) value = Reports[0];
                 _revealKeepsStatus = false;
-                SetSelection(value);
+                _selectionTrigger = "user";
+                try { SetSelection(value); }
+                finally { _selectionTrigger = null; }
                 CompactReadingPosition = WideReadingPosition = null;
                 if (value != null) RevealRequested?.Invoke(this, EventArgs.Empty);
             }
         }
         public ReportDetailViewModel SelectedDetail => _selectedDetail;
         internal Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset)
-            => _runtime.LoadHistory(reportId, callOffset, elementOffset);
+        {
+            var page = _runtime.LoadHistory(reportId, callOffset, elementOffset);
+            EmitActivity(new ReportActivityEvent
+            {
+                Action = "history_loaded",
+                ReportId = reportId,
+                CallOffset = callOffset,
+                ElementOffset = elementOffset,
+                Status = page?.Value<string>("status")
+            });
+            return page;
+        }
         public bool IsDeleteConfirmationPending => _deleteConfirmation;
         public string DeleteLabel => L.T(_deleteConfirmation ? "reports.delete.confirm" : "reports.delete.button");
         public bool CompactChangesExpanded
@@ -409,7 +428,9 @@ namespace RvtMcp.Plugin.Reports.Presentation
             var selected = Reports.FirstOrDefault(r => string.Equals(r.ReportId, desiredId, StringComparison.Ordinal));
             if (selected == null && Mode == DisplayMode.Wide && Reports.Count > 0) selected = Reports[0];
             var retainedSelection = selected != null && ReferenceEquals(_selectedReport, selected);
-            SetSelection(selected);
+            if (reveal) _selectionTrigger = "show_report";
+            try { SetSelection(selected); }
+            finally { if (reveal) _selectionTrigger = null; }
             if (reveal || fromRefresh) _revealKeepsStatus = false;
             if (retainedSelection) OnPropertyChanged(nameof(SelectedReport));
             OnPropertyChanged(nameof(EmptyText));
@@ -445,6 +466,18 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 CompactChangesExpanded = false;
                 // An import keeps its summary while it opens the imported report.
                 if (!_revealKeepsStatus) SetStatus("", ReportStatusTone.Neutral);
+                if (selected != null && _selectionTrigger != null)
+                {
+                    var isImported = selected.Report.Share != null;
+                    EmitActivity(new ReportActivityEvent
+                    {
+                        Action = "report_selected",
+                        ReportId = selected.ReportId,
+                        IsImported = isImported,
+                        Summary = isImported ? null : selected.Report.Summary,
+                        Trigger = _selectionTrigger
+                    });
+                }
             }
             DeleteCommand.RaiseCanExecuteChanged();
             ShareCommand.RaiseCanExecuteChanged();
@@ -462,12 +495,13 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 return;
             }
             var reportId = SelectedReport.ReportId;
+            var isImported = SelectedReport.Report?.Share != null;
             CancelDelete();
-            PendingDelete = DeleteAsync(reportId);
+            PendingDelete = DeleteAsync(reportId, isImported);
         }
 
         /// <summary>Deletes the file off the UI thread, then updates the list on it (RC-PRF-03).</summary>
-        private async Task DeleteAsync(string reportId)
+        private async Task DeleteAsync(string reportId, bool isImported)
         {
             Exception error = null;
             try { await Task.Run(() => _runtime.DeleteReport(reportId)).ConfigureAwait(false); }
@@ -475,6 +509,14 @@ namespace RvtMcp.Plugin.Reports.Presentation
             await PostAsync(() =>
             {
                 if (_disposed) return;
+                EmitActivity(new ReportActivityEvent
+                {
+                    Action = "report_deleted",
+                    ReportId = reportId,
+                    IsImported = isImported,
+                    Success = error == null,
+                    Error = error?.Message
+                });
                 if (error != null)
                 {
                     SetStatus(L.T("reports.status.deleteFailed"), ReportStatusTone.Error);
@@ -512,6 +554,16 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 if (_disposed) return;
                 var done = outcomes.Where(o => o.Error == ReportShareError.None && !string.IsNullOrEmpty(o.ReportId)).ToList();
                 var skipped = outcomes.Count - done.Count + extra;
+                var failed = outcomes.Count - done.Count;
+                EmitActivity(new ReportActivityEvent
+                {
+                    Action = "report_imported",
+                    ImportedCount = done.Count,
+                    ReplacedCount = done.Count(o => o.Replaced),
+                    SkippedCount = skipped,
+                    FailedCount = failed,
+                    Outcome = failed > 0 ? outcomes.First(o => o.Error != ReportShareError.None || string.IsNullOrEmpty(o.ReportId)).Error.ToString() : "None"
+                });
                 if (outcomes.Count == 1 && extra == 0)
                 {
                     if (done.Count == 1) SetStatus(L.T(done[0].Replaced ? "reports.status.importUpdated" : "reports.status.imported"), ReportStatusTone.Success);
@@ -575,6 +627,14 @@ namespace RvtMcp.Plugin.Reports.Presentation
             await PostAsync(() =>
             {
                 if (_disposed) return;
+                EmitActivity(new ReportActivityEvent
+                {
+                    Action = "report_exported",
+                    ReportId = report.ReportId,
+                    IsImported = report.Share != null,
+                    IncludeChanges = includeChanges,
+                    Outcome = error.ToString()
+                });
                 if (error == ReportShareError.None) SetStatus(L.T("reports.status.exported", ("file", Path.GetFileName(path))), ReportStatusTone.Success);
                 else SetStatus(ExportErrorText(error, includeChanges), ReportStatusTone.Error);
             }).ConfigureAwait(false);
@@ -599,8 +659,14 @@ namespace RvtMcp.Plugin.Reports.Presentation
         {
             var report = SelectedReport?.Report;
             var path = report?.Share == null ? null : _runtime.ImportedReportPath(report.ReportId);
-            if (path == null) { SetStatus(L.T("reports.agent.copyFailed"), ReportStatusTone.Error); return; }
+            if (path == null)
+            {
+                EmitActivity(new ReportActivityEvent { Action = "rebind_prompt_copied", ReportId = report?.ReportId, IsImported = report?.Share != null, Success = false });
+                SetStatus(L.T("reports.agent.copyFailed"), ReportStatusTone.Error);
+                return;
+            }
             var copied = _runtime.CopyText(L.T("reports.agent.prompt", ("skill", RebindSkillName), ("path", path)));
+            EmitActivity(new ReportActivityEvent { Action = "rebind_prompt_copied", ReportId = report.ReportId, IsImported = true, Success = copied });
             SetStatus(L.T(copied ? "reports.agent.promptCopied" : "reports.agent.copyFailed"), copied ? ReportStatusTone.Success : ReportStatusTone.Error);
         }
 
@@ -622,6 +688,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 _navigation.ToggleQuickPreview(new ReportQuickPreviewRequest
                 {
                     ReportId = SelectedReport.ReportId,
+                    IsImported = SelectedDetail.IsImported,
                     RestoreOnly = true
                 });
                 return;
@@ -630,6 +697,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
             _navigation.ToggleQuickPreview(new ReportQuickPreviewRequest
             {
                 ReportId = SelectedReport.ReportId,
+                IsImported = SelectedDetail.IsImported,
                 Document = document,
                 Elements = elements,
                 ZoomFactor = ReportsZoomScale.Factor(_zoomPercent),
@@ -759,6 +827,13 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 }
             });
         }
+        private void EmitActivity(ReportActivityEvent activity)
+        {
+            if (activity == null || _onActivity == null) return;
+            try { _onActivity(activity); }
+            catch { }
+        }
+
         private void SetStatus(string text, ReportStatusTone tone, bool offersAgentPrompt = false)
         {
             _revealKeepsStatus = false;

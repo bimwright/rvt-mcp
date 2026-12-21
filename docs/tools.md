@@ -1,15 +1,15 @@
 # Tool Catalog
 
-Complete reference for all **265** built-in MCP tools registered by `rvt-mcp` across **24** toolsets, plus the experimental `revit_preview_changes`, which is off by default.
+Complete reference for all **266** built-in MCP tools registered by `rvt-mcp` across **24** toolsets, plus the experimental `revit_preview_changes`, which is off by default.
 
 ## Surface Modes
 
 | Mode | Tools | Read-only | Notes |
 |---|---:|---:|---|
-| Bare `rvt-mcp.exe` | **67** | 38 | Default toolsets: `query`, `create`, `view`, `meta` |
-| `--toolsets all` | **265** | 106 | Full standard catalog, including the 3 bake suggestion tools; seeded by `install.ps1` in `rvtmcp.config.json` |
-| `all` + adaptive bake | **265** | 106 | Same tools; `--enable-adaptive-bake` only turns on the local usage recording that produces suggestions |
-| `--toolsets all --read-only` | **106** | 106 | Strips all write, file-export, and code-execution tools |
+| Bare `rvt-mcp.exe` | **68** | 39 | Default toolsets: `query`, `create`, `view`, `meta` |
+| `--toolsets all` | **266** | 107 | Full standard catalog, including the 3 bake suggestion tools; seeded by `install.ps1` in `rvtmcp.config.json` |
+| `all` + adaptive bake | **266** | 107 | Same tools; `--enable-adaptive-bake` only turns on the local usage recording that produces suggestions |
+| `--toolsets all --read-only` | **107** | 107 | Strips all write, file-export, and code-execution tools |
 
 Personal baked tools created with ToolBaker are additional to these built-in counts. Lengths are millimetres at the tool boundary. Pass `--toolsets <csv>` or configure `toolsets` in `rvtmcp.config.json` to narrow or expand the exposed surface. See [configuration.md](configuration.md) and [safety.md](safety.md).
 
@@ -70,7 +70,7 @@ Create, crop, scale, style, orient, activate, and capture views and camera views
 | `revit_set_view_style` | No |  |
 | `revit_show_element_in_view` | Yes |  |
 
-## meta (Default) - 31 tools (18 read-only)
+## meta (Default) - 32 tools (19 read-only)
 
 Target routing, health, document state, atomic batch execution, change tracking, failure records, agent reports, C# scripting, and code modules.
 
@@ -86,6 +86,7 @@ Target routing, health, document state, atomic batch execution, change tracking,
 | `revit_get_document_state` | Yes |  |
 | `revit_get_failure_records` | Yes |  |
 | `revit_get_operation_status` | Yes |  |
+| `revit_get_report_activity` | Yes |  |
 | `revit_get_report_history` | Yes |  |
 | `revit_get_workflow` | Yes |  |
 | `revit_health` | Yes |  |

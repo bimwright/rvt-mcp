@@ -418,7 +418,7 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
                         Assert.Null(tool["annotations"]);
                         Assert.Null(meta);
                     }
-                    else if (name is "revit_get_report_history" or "revit_report_task_result")
+                    else if (name is "revit_get_report_activity" or "revit_get_report_history" or "revit_report_task_result")
                     {
                         foreach (var key in AlwaysLoadKeys)
                             Assert.Null(meta?[key]);
