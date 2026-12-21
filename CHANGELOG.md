@@ -34,7 +34,7 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
-- Fix clicking a link to a Revit **Group**, **Assembly**, or **Analytical Model** element in the Reports window failing with `"The elements have no graphics to display."` (`CategoryType.Internal` / `CategoryType.AnalyticalModel`), and expand nested group/assembly member IDs during **Quick Preview** temporary isolation.
+- Fix clicking a link to a Revit **Group**, **Assembly**, or **Analytical Model** element in the Reports window failing with `"The elements have no graphics to display."` (`CategoryType.Internal` / `CategoryType.AnalyticalModel`), expand **ElementType** links (except `ViewFamilyType`) to all placed graphic instances in the model, and expand both type instances and nested group/assembly member IDs during **Quick Preview** temporary isolation.
 - Log user interactions in the Reports window (link clicks with per-element navigation diagnostics, Quick Preview, report selection, filter/mode changes, history paging, delete/share/import) asynchronously to `report-activity.jsonl`, and add the read-only local `revit_get_report_activity` tool (`meta`) so an agent can inspect recent report interactions and errors directly (untrusted text from imported reports is omitted).
 - Catalog counts: `--toolsets all` **266**, adaptive bake **266**, bare defaults **68** (`--read-only` **107**).
 - Show "Loading reports…" while the Reports window reads its list for the first time. Until now the window said there were no reports during that time.

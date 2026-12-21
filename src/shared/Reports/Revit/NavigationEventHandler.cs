@@ -208,6 +208,9 @@ namespace RvtMcp.Plugin.Reports.Revit
             if (request?.ViewHint != null) obj["view_hint_id"] = request.ViewHint.Id;
             if (!string.IsNullOrEmpty(result.ActiveViewBefore)) obj["active_view_before"] = result.ActiveViewBefore;
             if (!string.IsNullOrEmpty(result.ViewName)) obj["chosen_view"] = result.ViewName;
+            if (result.ExpandedFromTypeIds != null && result.ExpandedFromTypeIds.Count > 0)
+                obj["expanded_from_type_ids"] = new JArray(result.ExpandedFromTypeIds.Take(ReportActivityLog.MaxTargetIds));
+            if (result.TypeExpansionTruncated) obj["type_expansion_truncated"] = true;
             if (!string.IsNullOrEmpty(result.Error)) obj["error"] = result.Error;
             if (result.ElementDiagnostics != null && result.ElementDiagnostics.Count > 0)
             {
@@ -222,6 +225,7 @@ namespace RvtMcp.Plugin.Reports.Revit
                     if (diag.ViewSpecific.HasValue) item["view_specific"] = diag.ViewSpecific.Value;
                     if (diag.Graphic.HasValue) item["graphic"] = diag.Graphic.Value;
                     if (diag.VisibleInActiveView.HasValue) item["visible_in_active_view"] = diag.VisibleInActiveView.Value;
+                    if (diag.PlacedInstances.HasValue) item["placed_instances"] = diag.PlacedInstances.Value;
                     arr.Add(item);
                 }
                 obj["elements"] = arr;

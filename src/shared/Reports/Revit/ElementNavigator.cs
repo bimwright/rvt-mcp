@@ -60,17 +60,18 @@ namespace RvtMcp.Plugin.Reports.Revit
                 return Result(ReportNavigationOutcome.ViewActivated, view: linkedView, activeBefore: activeBefore, docTitle: docTitle);
             }
 
-            var graphic = found.Where(IsGraphic).ToList();
+            var graphic = ExpandGraphicTargets(doc, found, out var expandedFromTypeIds, out var typeCounts, out var typeTruncated);
             if (graphic.Count == 0)
                 return Result(ReportNavigationOutcome.NoGraphics, missing: missing, activeBefore: activeBefore, docTitle: docTitle,
-                    diagnostics: BuildDiagnostics(doc, activeBefore, found, missingTargets));
+                    diagnostics: BuildDiagnostics(doc, activeBefore, found, missingTargets, typeCounts));
             var ids = graphic.Select(e => e.Id).ToList();
 
             var active = uidoc.ActiveView;
             var choice = Choose(doc, uidoc, active, request.ViewHint, graphic, ids);
             if (choice == null)
                 return Result(ReportNavigationOutcome.NoViewFound, missing: missing, activeBefore: activeBefore, docTitle: docTitle,
-                    diagnostics: BuildDiagnostics(doc, activeBefore, found, missingTargets));
+                    diagnostics: BuildDiagnostics(doc, activeBefore, found, missingTargets, typeCounts),
+                    expandedFromTypeIds: expandedFromTypeIds, typeTruncated: typeTruncated);
 
             if (active == null || choice.View.Id != active.Id) uidoc.ActiveView = choice.View;
             uidoc.Selection.SetElementIds(ids);
@@ -80,10 +81,11 @@ namespace RvtMcp.Plugin.Reports.Revit
                 uidoc.ShowElements(choice.Visible);
                 ApplyZoom(uidoc, choice.View, request.ZoomFactor);
             }
-            var includeDiagnostics = missing > 0 || graphic.Count < found.Count
+            var includeDiagnostics = missing > 0 || expandedFromTypeIds.Count > 0 || graphic.Count < found.Count
                 || graphic.Any(e => e is Group || e is AssemblyInstance || e.GroupId != ElementId.InvalidElementId);
             return Result(ReportNavigationOutcome.Selected, ids.Count, missing, choice.View, activeBefore, docTitle,
-                includeDiagnostics ? BuildDiagnostics(doc, choice.View, found, missingTargets) : null);
+                includeDiagnostics ? BuildDiagnostics(doc, choice.View, found, missingTargets, typeCounts) : null,
+                expandedFromTypeIds: expandedFromTypeIds, typeTruncated: typeTruncated);
         }
 
         /// <summary>
@@ -132,9 +134,10 @@ namespace RvtMcp.Plugin.Reports.Revit
             {
                 var element = string.IsNullOrEmpty(target?.UniqueId) ? null : doc.GetElement(target.UniqueId);
                 if (element == null) missing++;
-                else if (seen.Add(element.Id) && IsGraphic(element)) found.Add(element);
+                else if (seen.Add(element.Id)) found.Add(element);
             }
-            if (found.Count == 0)
+            var graphic = ExpandGraphicTargets(doc, found, out _, out _, out _);
+            if (graphic.Count == 0)
                 return PreviewResult(ReportQuickPreviewOutcome.NoVisibleElements, request.ReportId, missing: missing, view: activeView,
                     isActive: activeView.IsTemporaryHideIsolateActive(), targetCount: targets.Count, docTitle: docTitle);
 
@@ -144,7 +147,7 @@ namespace RvtMcp.Plugin.Reports.Revit
 
             // Revit's IsolateElementsTemporary requires every member of a group (including nested groups) or assembly;
             // passing only the container ID leaves the isolated view blank or incomplete.
-            var ids = ExpandContainerMembers(doc, found);
+            var ids = ExpandContainerMembers(doc, graphic);
             using (var tx = new Transaction(doc, "BIMwright: Preview report changes"))
             {
                 tx.Start();
@@ -396,6 +399,87 @@ namespace RvtMcp.Plugin.Reports.Revit
             }
         }
 
+        private static List<Element> ExpandGraphicTargets(Document doc, List<Element> found,
+            out List<long> expandedFromTypeIds, out Dictionary<ElementId, int> typeInstanceCounts, out bool truncated)
+        {
+            var graphic = new List<Element>();
+            var seenGraphic = new HashSet<ElementId>();
+            expandedFromTypeIds = new List<long>();
+            typeInstanceCounts = new Dictionary<ElementId, int>();
+            truncated = false;
+            foreach (var element in found)
+            {
+                if (element == null) continue;
+                if (IsGraphic(element))
+                {
+                    if (seenGraphic.Add(element.Id)) graphic.Add(element);
+                    continue;
+                }
+                if (element is ElementType elementType && ReportElementGraphics.CanExpandType(true, elementType is ViewFamilyType))
+                {
+                    var instances = FindPlacedInstancesOfType(doc, elementType, ReportElementGraphics.MaxExpandedInstancesPerType, out var hitCap);
+                    typeInstanceCounts[elementType.Id] = instances.Count;
+                    if (hitCap) truncated = true;
+                    if (instances.Count > 0)
+                    {
+                        expandedFromTypeIds.Add(RevitCompat.GetId(elementType.Id));
+                        foreach (var instance in instances)
+                            if (seenGraphic.Add(instance.Id)) graphic.Add(instance);
+                    }
+                }
+            }
+            return graphic;
+        }
+
+        private static List<Element> FindPlacedInstancesOfType(Document doc, ElementType elementType, int limit, out bool truncated)
+        {
+            var list = new List<Element>();
+            truncated = false;
+            try
+            {
+                if (elementType is GroupType groupType)
+                {
+                    foreach (Group group in groupType.Groups)
+                    {
+                        if (!IsGraphic(group)) continue;
+                        if (list.Count >= limit) { truncated = true; break; }
+                        list.Add(group);
+                    }
+                    return list;
+                }
+
+                Category cat = null;
+                try { cat = elementType.Category; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+
+                if (elementType is FamilySymbol symbol && cat != null && cat.CategoryType == CategoryType.Model)
+                {
+                    foreach (var elem in new FilteredElementCollector(doc).WherePasses(new FamilyInstanceFilter(doc, symbol.Id)))
+                    {
+                        if (!IsGraphic(elem)) continue;
+                        if (list.Count >= limit) { truncated = true; break; }
+                        list.Add(elem);
+                    }
+                    return list;
+                }
+
+                var collector = cat != null
+                    ? new FilteredElementCollector(doc).OfCategoryId(cat.Id).WhereElementIsNotElementType()
+                    : new FilteredElementCollector(doc).WhereElementIsNotElementType();
+                var targetTypeId = elementType.Id;
+                foreach (var elem in collector)
+                {
+                    ElementId elemTypeId;
+                    try { elemTypeId = elem.GetTypeId(); }
+                    catch (Autodesk.Revit.Exceptions.ApplicationException) { continue; }
+                    if (elemTypeId != targetTypeId || !IsGraphic(elem)) continue;
+                    if (list.Count >= limit) { truncated = true; break; }
+                    list.Add(elem);
+                }
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+            return list;
+        }
+
         private static List<ElementId> ExpandContainerMembers(Document doc, IEnumerable<Element> elements)
         {
             var result = new List<ElementId>();
@@ -429,7 +513,8 @@ namespace RvtMcp.Plugin.Reports.Revit
             return result;
         }
 
-        private static IReadOnlyList<ReportElementDiagnostic> BuildDiagnostics(Document doc, View view, List<Element> found, List<ReportElement> missingTargets)
+        private static IReadOnlyList<ReportElementDiagnostic> BuildDiagnostics(Document doc, View view, List<Element> found,
+            List<ReportElement> missingTargets, Dictionary<ElementId, int> typeInstanceCounts = null)
         {
             var list = new List<ReportElementDiagnostic>();
             var visibleInView = new HashSet<ElementId>();
@@ -448,6 +533,9 @@ namespace RvtMcp.Plugin.Reports.Revit
                 catch (Autodesk.Revit.Exceptions.ApplicationException) { }
                 bool? viewSpecific = null;
                 try { viewSpecific = element.ViewSpecific; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+                int? placedInstances = null;
+                if (typeInstanceCounts != null && typeInstanceCounts.TryGetValue(element.Id, out var count))
+                    placedInstances = count;
                 list.Add(new ReportElementDiagnostic
                 {
                     Id = RevitCompat.GetId(element.Id),
@@ -458,7 +546,8 @@ namespace RvtMcp.Plugin.Reports.Revit
                     GroupId = groupId,
                     ViewSpecific = viewSpecific,
                     Graphic = IsGraphic(element),
-                    VisibleInActiveView = view == null ? (bool?)null : visibleInView.Contains(element.Id)
+                    VisibleInActiveView = view == null ? (bool?)null : visibleInView.Contains(element.Id),
+                    PlacedInstances = placedInstances
                 });
             }
             foreach (var missing in missingTargets)
@@ -479,11 +568,14 @@ namespace RvtMcp.Plugin.Reports.Revit
             && view.ViewType != ViewType.ProjectBrowser && view.ViewType != ViewType.SystemBrowser;
 
         private static ReportNavigationResult Result(ReportNavigationOutcome outcome, int selected = 0, int missing = 0,
-            View view = null, View activeBefore = null, string docTitle = null, IReadOnlyList<ReportElementDiagnostic> diagnostics = null, string error = null) =>
+            View view = null, View activeBefore = null, string docTitle = null, IReadOnlyList<ReportElementDiagnostic> diagnostics = null, string error = null,
+            IReadOnlyList<long> expandedFromTypeIds = null, bool typeTruncated = false) =>
             new ReportNavigationResult
             {
                 Outcome = outcome, SelectedCount = selected, MissingCount = missing,
                 ViewName = FormatViewName(view), ActiveViewBefore = FormatViewName(activeBefore), DocumentTitle = docTitle,
+                ExpandedFromTypeIds = expandedFromTypeIds != null && expandedFromTypeIds.Count > 0 ? expandedFromTypeIds : null,
+                TypeExpansionTruncated = typeTruncated,
                 ElementDiagnostics = diagnostics, Error = error
             };
 

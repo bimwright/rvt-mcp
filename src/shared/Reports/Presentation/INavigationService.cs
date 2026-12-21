@@ -44,6 +44,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public bool? ViewSpecific { get; set; }
         public bool? Graphic { get; set; }
         public bool? VisibleInActiveView { get; set; }
+        public int? PlacedInstances { get; set; }
     }
 
     public sealed class ReportNavigationResult : EventArgs
@@ -54,6 +55,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public string ViewName { get; set; }
         public string ActiveViewBefore { get; set; }
         public string DocumentTitle { get; set; }
+        public IReadOnlyList<long> ExpandedFromTypeIds { get; set; }
+        public bool TypeExpansionTruncated { get; set; }
         public IReadOnlyList<ReportElementDiagnostic> ElementDiagnostics { get; set; }
         public string Error { get; set; }
     }

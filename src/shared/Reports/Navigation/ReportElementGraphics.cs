@@ -18,6 +18,8 @@ namespace RvtMcp.Plugin.Reports.Navigation
     /// </summary>
     public static class ReportElementGraphics
     {
+        public const int MaxExpandedInstancesPerType = 5000;
+
         public static bool CanDisplay(bool isElementType, bool isView, bool isGroup, bool isAssembly, ReportElementCategoryKind categoryKind)
         {
             if (isElementType || isView) return false;
@@ -26,5 +28,13 @@ namespace RvtMcp.Plugin.Reports.Navigation
                 || categoryKind == ReportElementCategoryKind.Annotation
                 || categoryKind == ReportElementCategoryKind.AnalyticalModel;
         }
+
+        /// <summary>
+        /// An ElementType has no graphics of its own, so clicking one expands to its placed graphic instances
+        /// (equivalent to "Select All Instances in Entire Project"). ViewFamilyType is excluded so a click never
+        /// picks an arbitrary view to activate.
+        /// </summary>
+        public static bool CanExpandType(bool isElementType, bool isViewFamilyType) =>
+            isElementType && !isViewFamilyType;
     }
 }

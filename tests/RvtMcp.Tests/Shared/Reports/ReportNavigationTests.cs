@@ -116,5 +116,14 @@ namespace RvtMcp.Tests.Reports
         {
             Assert.Equal(expected, ReportElementGraphics.CanDisplay(isType, isView, isGroup, isAssembly, categoryKind));
         }
+
+        [Theory]
+        [InlineData(true, false, true)]   // FamilySymbol, WallType, GroupType, etc.
+        [InlineData(true, true, false)]   // ViewFamilyType never expands to arbitrary views
+        [InlineData(false, false, false)] // Regular instance
+        public void CanExpandType_expands_element_types_except_view_family_types(bool isType, bool isViewFamilyType, bool expected)
+        {
+            Assert.Equal(expected, ReportElementGraphics.CanExpandType(isType, isViewFamilyType));
+        }
     }
 }
