@@ -23,7 +23,7 @@ namespace RvtMcp.Server
         internal const string AntigravityAlwaysLoadMetadataKey = "antigravity/alwaysLoad";
 
         // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001 / TOOL-ALWAYSLOAD-BUDGET): only the 3 startup routing/health tools
-        // stay preloaded when registered; revit_report_task_result, revit_send_code_to_revit and revit_get_report_history stay lazy.
+        // stay preloaded when registered; revit_report_task_result, revit_send_code_to_revit, revit_get_report_history and revit_get_report_activity stay lazy.
         internal static readonly string[] AlwaysLoadToolNames =
         {
             "revit_health",

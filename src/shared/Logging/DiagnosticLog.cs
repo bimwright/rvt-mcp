@@ -156,7 +156,7 @@ namespace RvtMcp.Plugin
             foreach (var root in new[] { current, Path.Combine(local, "RvtMcp"), Path.Combine(local, "Bimwright") })
                 foreach (var name in new[] { "revit-mcp.log", "debug.log", Path.Combine("baked", "compile-refs.log") })
                     state.Items.Add(new CleanupItem { Path = Path.Combine(root, name), Name = (root == current ? "current" : Path.GetFileName(root)) + "/" + name.Replace('\\', '/') });
-            foreach (var group in new[] { "mcp-calls", "send-code-journal", "usage", "bake-audit", "journal" })
+            foreach (var group in new[] { "mcp-calls", "send-code-journal", "usage", "bake-audit", "journal", "report-activity" })
                 state.Items.Add(new CleanupItem { Path = group == "journal" ? Path.Combine(current, "journal") : current, Name = "current/" + group, Group = group });
             return state;
         }

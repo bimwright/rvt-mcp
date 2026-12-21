@@ -86,7 +86,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _screen = screen ?? new ReportsScreen();
             _palette = ReportsPalette.For(isDarkTheme);
             _mode = _vm.Mode;
-            _vm.ZoomPercent = _state.ZoomPercent;
+            _vm.InitializeZoomPercent(_state.ZoomPercent);
 
             WindowStartupLocation = WindowStartupLocation.Manual;
             WindowStyle = WindowStyle.SingleBorderWindow;
@@ -612,7 +612,6 @@ namespace RvtMcp.Plugin.Reports.Views
         private void SyncZoomPercent()
         {
             var percent = _state.ZoomPercent;
-            _vm.ZoomPercent = percent;
             _zoomValue.Text = L.T("reports.zoom.value", ("percent", percent));
             _zoomWiderButton.IsEnabled = percent > ReportsZoomScale.Steps[0];
             _zoomTighterButton.IsEnabled = percent < ReportsZoomScale.Steps[ReportsZoomScale.Steps.Count - 1];

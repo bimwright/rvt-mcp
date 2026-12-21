@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 266,
+  "tool_count": 267,
   "tools": [
     {
       "name": "revit_accept_bake_suggestion",
@@ -4862,6 +4862,46 @@
       "description_hash": "sha256:f4202c231dbbedd78545b79d6fd4958abecfd6ad8eeb9a4a22b80ef645e4bb60",
       "inputSchema": {
         "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "revit_get_report_activity",
+      "description_hash": "sha256:73cfe187a194d9d96e47ca74fb745805e1b9c113c03fed8100ab144e121c5ca4",
+      "inputSchema": {
+        "properties": {
+          "action": {
+            "description": "",
+            "type": "String"
+          },
+          "limit": {
+            "description": "",
+            "type": "Int32"
+          },
+          "only_errors": {
+            "description": "",
+            "type": "Boolean"
+          },
+          "report_id": {
+            "description": "",
+            "type": "String"
+          },
+          "revit_year": {
+            "description": "",
+            "type": "String"
+          },
+          "since_minutes": {
+            "description": "",
+            "type": "Nullable`1"
+          }
+        },
         "required": [],
         "type": "object"
       },

@@ -12,7 +12,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private readonly ReportChanges _changes;
 
         public ChangeSectionViewModel(ReportChanges changes, IReadOnlyList<ReportDocument> documents,
-            INavigationService navigation, Func<ActiveDocumentIdentity> activeDocument, Func<double> zoomFactor = null)
+            INavigationService navigation, Func<ActiveDocumentIdentity> activeDocument, Func<double> zoomFactor = null,
+            string reportId = null, bool isImported = false)
         {
             _changes = changes;
             var groups = new List<ChangeDocumentViewModel>();
@@ -20,7 +21,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
             {
                 if (change == null) continue;
                 var doc = documents?.FirstOrDefault(d => d != null && d.Ref == change.Doc);
-                groups.Add(new ChangeDocumentViewModel(doc, change, navigation, activeDocument, zoomFactor));
+                groups.Add(new ChangeDocumentViewModel(doc, change, navigation, activeDocument, zoomFactor, reportId, isImported));
                 AddedCount += change.Added?.Count ?? 0;
                 ModifiedCount += change.Modified?.Count ?? 0;
                 DeletedCount += change.Deleted?.Count ?? 0;
@@ -51,14 +52,15 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private bool _isLive;
 
         public ChangeDocumentViewModel(ReportDocument document, ReportDocumentChanges changes,
-            INavigationService navigation, Func<ActiveDocumentIdentity> activeDocument, Func<double> zoomFactor = null)
+            INavigationService navigation, Func<ActiveDocumentIdentity> activeDocument, Func<double> zoomFactor = null,
+            string reportId = null, bool isImported = false)
         {
             _document = document;
             _activeDocument = activeDocument ?? throw new ArgumentNullException(nameof(activeDocument));
             _isLive = ReportDocumentMatch.Matches(document, activeDocument());
-            Added = CreateItems(changes.Added, false, navigation, zoomFactor);
-            Modified = CreateItems(changes.Modified, false, navigation, zoomFactor);
-            Deleted = CreateItems(changes.Deleted, true, navigation, zoomFactor);
+            Added = CreateItems(changes.Added, false, navigation, zoomFactor, reportId, isImported);
+            Modified = CreateItems(changes.Modified, false, navigation, zoomFactor, reportId, isImported);
+            Deleted = CreateItems(changes.Deleted, true, navigation, zoomFactor, reportId, isImported);
         }
 
         public ReportDocument Document => _document;
@@ -75,10 +77,10 @@ namespace RvtMcp.Plugin.Reports.Presentation
             foreach (var item in Deleted) item.UpdateActiveDocument();
         }
         private IReadOnlyList<ChangeItemViewModel> CreateItems(List<ReportChangedElement> elements, bool deleted,
-            INavigationService navigation, Func<double> zoomFactor)
+            INavigationService navigation, Func<double> zoomFactor, string reportId, bool isImported)
         {
             return (elements ?? new List<ReportChangedElement>()).Where(e => e != null)
-                .Select(e => new ChangeItemViewModel(_document, e, deleted, navigation, _activeDocument, zoomFactor)).ToList();
+                .Select(e => new ChangeItemViewModel(_document, e, deleted, navigation, _activeDocument, zoomFactor, reportId, isImported)).ToList();
         }
     }
 
@@ -86,7 +88,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
     {
         private readonly ReportLinkViewModel _link;
         public ChangeItemViewModel(ReportDocument document, ReportChangedElement element, bool deleted,
-            INavigationService navigation, Func<ActiveDocumentIdentity> activeDocument, Func<double> zoomFactor = null)
+            INavigationService navigation, Func<ActiveDocumentIdentity> activeDocument, Func<double> zoomFactor = null,
+            string reportId = null, bool isImported = false)
         {
             Id = element.Id;
             UniqueId = element.UniqueId;
@@ -95,7 +98,8 @@ namespace RvtMcp.Plugin.Reports.Presentation
             if (!deleted)
             {
                 _link = new ReportLinkViewModel(document, new ReportLink { Elements = new List<ReportElement> {
-                    new ReportElement { Id = element.Id, UniqueId = element.UniqueId, Category = element.Category, Kind = ReportElementKinds.Element } } }, navigation, activeDocument, zoomFactor);
+                    new ReportElement { Id = element.Id, UniqueId = element.UniqueId, Category = element.Category, Kind = ReportElementKinds.Element } } },
+                    navigation, activeDocument, zoomFactor, reportId, "actual_change", isImported);
                 _link.PropertyChanged += (s, e) => { if (e.PropertyName == nameof(ReportLinkViewModel.IsLive)) OnPropertyChanged(nameof(IsLive)); };
             }
             OpenCommand = deleted ? new RelayCommand(() => { }, () => false) : _link.OpenCommand;

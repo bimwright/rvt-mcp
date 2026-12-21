@@ -113,7 +113,7 @@ namespace RvtMcp.Tests
             // Every tool in code, including the experimental, off-by-default revit_preview_changes.
             var full = new RvtMcpConfig { Toolsets = new List<string> { "all" }, EnableAdaptiveBake = true, EnablePreviewChanges = true };
             var methods = Program.ResolveRegisteredToolMethods(ToolsetFilter.Resolve(full), full).ToArray();
-            Assert.Equal(266, methods.Length);
+            Assert.Equal(267, methods.Length);
             foreach (var method in methods)
             {
                 var attr = method.GetCustomAttribute<McpServerToolAttribute>();

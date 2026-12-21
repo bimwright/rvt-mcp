@@ -11,9 +11,9 @@
 
 Every tool except `revit_send_code_to_revit` declares explicit MCP permission hints. Transient selection, active-view, and zoom changes count as read-only; tools that can write files are excluded from read-only mode even when their default output is inline (agent reports are allowed because they only write per-user report data).
 
-- Full standard catalog (`--toolsets all`): **265 tools**, including the 3 bake suggestion tools; `--enable-adaptive-bake` adds no tools, it only turns on the opt-in usage recording behind suggestions.
-- Bare default (`query,create,view,meta`): **67 tools** (**38** read-only).
-- Full read-only mode (`--toolsets all --read-only`): **106 read-only tools** listed below.
+- Full standard catalog (`--toolsets all`): **266 tools**, including the 3 bake suggestion tools; `--enable-adaptive-bake` adds no tools, it only turns on the opt-in usage recording behind suggestions.
+- Bare default (`query,create,view,meta`): **68 tools** (**39** read-only).
+- Full read-only mode (`--toolsets all --read-only`): **107 read-only tools** listed below.
 
 `revit_send_code_to_revit`, `revit_run_baked_tool`, and `revit_report_task_result` must be called directly; `revit_batch_execute` rejects them. `revit_send_code_to_revit` carries no read-only annotations: keep it out of automatic approvals and confirm each arbitrary-code call.
 
@@ -71,6 +71,7 @@ Never approve the broad `mcp__rvt-mcp__*` wildcard because it permits model edit
       "mcp__rvt-mcp__revit_get_panel_schedule",
       "mcp__rvt-mcp__revit_get_print_settings",
       "mcp__rvt-mcp__revit_get_project_coordinate_system",
+      "mcp__rvt-mcp__revit_get_report_activity",
       "mcp__rvt-mcp__revit_get_report_history",
       "mcp__rvt-mcp__revit_get_room_boundaries",
       "mcp__rvt-mcp__revit_get_room_openings",
@@ -159,7 +160,7 @@ Once bound, `auto` or year selectors cannot move the binding to another instance
 
 ### Read-Only Session Procedure
 
-`revit_switch_target` changes session routing and is excluded in `--read-only` mode (106 tools with all toolsets). Call `revit_list_available_targets`, start the gateway with `--read-only --target pid:<n>`, and restart the gateway with a new `--target` whenever the target changes.
+`revit_switch_target` changes session routing and is excluded in `--read-only` mode (107 tools with all toolsets). Call `revit_list_available_targets`, start the gateway with `--read-only --target pid:<n>`, and restart the gateway with a new `--target` whenever the target changes.
 
 ### Target Error Codes
 
