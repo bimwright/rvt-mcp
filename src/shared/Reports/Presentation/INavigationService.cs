@@ -41,6 +41,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public string Category { get; set; }
         public string CategoryType { get; set; }
         public long? GroupId { get; set; }
+        public long? AssemblyId { get; set; }
         public bool? ViewSpecific { get; set; }
         public bool? Graphic { get; set; }
         public bool? VisibleInActiveView { get; set; }

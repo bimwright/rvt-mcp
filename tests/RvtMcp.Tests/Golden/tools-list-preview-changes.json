@@ -4874,7 +4874,7 @@
     },
     {
       "name": "revit_get_report_activity",
-      "description_hash": "sha256:98d87197b28c80b1c0351cb8e3a0f6166d48d00419ebccced970949635e3969c",
+      "description_hash": "sha256:73cfe187a194d9d96e47ca74fb745805e1b9c113c03fed8100ab144e121c5ca4",
       "inputSchema": {
         "properties": {
           "action": {

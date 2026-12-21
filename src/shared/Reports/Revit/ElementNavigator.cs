@@ -77,12 +77,9 @@ namespace RvtMcp.Plugin.Reports.Revit
             uidoc.Selection.SetElementIds(ids);
             // Zoom only when the chosen view really is active, so Revit never searches views on its own.
             if (uidoc.ActiveView?.Id == choice.View.Id)
-            {
-                uidoc.ShowElements(choice.Visible);
-                ApplyZoom(uidoc, choice.View, request.ZoomFactor);
-            }
+                FocusElements(doc, uidoc, choice.View, choice.Visible, request.ZoomFactor);
             var includeDiagnostics = missing > 0 || expandedFromTypeIds.Count > 0 || graphic.Count < found.Count
-                || graphic.Any(e => e is Group || e is AssemblyInstance || e.GroupId != ElementId.InvalidElementId);
+                || graphic.Any(e => e is Group || e is AssemblyInstance || SafeHasParentContainer(e));
             return Result(ReportNavigationOutcome.Selected, ids.Count, missing, choice.View, activeBefore, docTitle,
                 includeDiagnostics ? BuildDiagnostics(doc, choice.View, found, missingTargets, typeCounts) : null,
                 expandedFromTypeIds: expandedFromTypeIds, typeTruncated: typeTruncated);
@@ -170,27 +167,295 @@ namespace RvtMcp.Plugin.Reports.Revit
                         targetCount: targets.Count, expandedCount: ids.Count, docTitle: docTitle, error: "transaction_not_committed");
 
                 uidoc.Selection.SetElementIds(visible);
-                uidoc.ShowElements(visible);
-                ApplyZoom(uidoc, activeView, request.ZoomFactor);
+                FocusElements(doc, uidoc, activeView, visible, request.ZoomFactor);
                 return PreviewResult(ReportQuickPreviewOutcome.Isolated, request.ReportId, visible.Count, missing, activeView, isActive: true,
                     targetCount: targets.Count, expandedCount: ids.Count, docTitle: docTitle);
             }
         }
 
-        internal static void ApplyZoom(UIDocument uidoc, View view, double zoomFactor)
+        /// <summary>
+        /// Frames <paramref name="visible"/> in <paramref name="view"/> at an absolute zoom level derived from
+        /// the elements' union bounding box and <paramref name="zoomFactor"/>. Falls back to <c>ShowElements</c>
+        /// (without relative <c>UIView.Zoom</c>) for perspective 3D, sheets, schedules, or elements without bounds.
+        /// </summary>
+        internal static void FocusElements(Document doc, UIDocument uidoc, View view, ICollection<ElementId> visible, double zoomFactor)
         {
-            if (uidoc == null || view == null || double.IsNaN(zoomFactor) || double.IsInfinity(zoomFactor) || Math.Abs(zoomFactor - 1.0) < 0.01)
+            if (doc == null || uidoc == null || view == null || visible == null || visible.Count == 0)
                 return;
-            if (zoomFactor < 0.25) zoomFactor = 0.25;
-            if (zoomFactor > 4.0) zoomFactor = 4.0;
-            if (view is View3D view3D && view3D.IsPerspective) return;
-            if (view is ViewSchedule || view is ViewSheet) return;
+            if (TryZoomAbsolute(doc, uidoc, view, visible, zoomFactor))
+                return;
+            try { uidoc.ShowElements(visible); }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+        }
+
+        private static bool TryZoomAbsolute(Document doc, UIDocument uidoc, View view, ICollection<ElementId> visible, double zoomFactor)
+        {
+            if (view is View3D view3D && view3D.IsPerspective) return false;
+            if (view is ViewSchedule || view is ViewSheet) return false;
+
+            UIView uiView;
+            try { uiView = uidoc.GetOpenUIViews().FirstOrDefault(v => v.ViewId == view.Id); }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
+            if (uiView == null) return false;
+
+            XYZ right, up, dir;
             try
             {
-                var uiView = uidoc.GetOpenUIViews().FirstOrDefault(v => v.ViewId == view.Id);
-                uiView?.Zoom(zoomFactor);
+                right = view.RightDirection;
+                up = view.UpDirection;
+                dir = view.ViewDirection;
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
+            if (right == null || up == null || dir == null || right.GetLength() < 1e-6 || up.GetLength() < 1e-6 || dir.GetLength() < 1e-6)
+                return false;
+            right = right.Normalize();
+            up = up.Normalize();
+            dir = dir.Normalize();
+
+            double minR = double.PositiveInfinity, maxR = double.NegativeInfinity;
+            double minU = double.PositiveInfinity, maxU = double.NegativeInfinity;
+            double minD = double.PositiveInfinity, maxD = double.NegativeInfinity;
+            var any = false;
+
+            foreach (var id in visible)
+            {
+                var element = doc.GetElement(id);
+                if (element == null) continue;
+                if (TryAccumulateProjectedBounds(doc, view, element, right, up, dir,
+                    ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD))
+                    any = true;
+            }
+            if (!any) return false;
+
+            if (!ReportLinkZoom.TryComputeCorners(
+                minR, maxR, minU, maxU, minD, maxD,
+                right.X, right.Y, right.Z,
+                up.X, up.Y, up.Z,
+                dir.X, dir.Y, dir.Z,
+                zoomFactor,
+                out var c1X, out var c1Y, out var c1Z,
+                out var c2X, out var c2Y, out var c2Z))
+                return false;
+
+            try
+            {
+                uiView.ZoomAndCenterRectangle(new XYZ(c1X, c1Y, c1Z), new XYZ(c2X, c2Y, c2Z));
+                return true;
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
+        }
+
+        private static bool TryAccumulateProjectedBounds(Document doc, View view, Element element, XYZ right, XYZ up, XYZ dir,
+            ref double minR, ref double maxR, ref double minU, ref double maxU, ref double minD, ref double maxD)
+        {
+            if (TryGetBoundingBox(element, view, out var viewBox))
+            {
+                AccumulateBox(viewBox, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+                return true;
+            }
+            if (TryGetBoundingBox(element, null, out var modelBox))
+            {
+                AccumulateBox(modelBox, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+                return true;
+            }
+            if (element is Grid grid && TryGetGridExtents(grid, out var gMin, out var gMax))
+            {
+                AccumulateMinMax(gMin, gMax, null, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+                return true;
+            }
+            if (element is Group || element is AssemblyInstance)
+            {
+                var anyMember = false;
+                var memberIds = ExpandContainerMembers(doc, new[] { element });
+                var count = 0;
+                foreach (var memberId in memberIds)
+                {
+                    if (memberId == element.Id) continue;
+                    if (++count > 200) break;
+                    var member = doc.GetElement(memberId);
+                    if (member == null) continue;
+                    if (TryGetBoundingBox(member, view, out var mViewBox))
+                    {
+                        AccumulateBox(mViewBox, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+                        anyMember = true;
+                    }
+                    else if (TryGetBoundingBox(member, null, out var mModelBox))
+                    {
+                        AccumulateBox(mModelBox, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+                        anyMember = true;
+                    }
+                }
+                if (anyMember) return true;
+                if (element is AssemblyInstance assembly && TryGetAssemblyCenter(assembly, out var center))
+                {
+                    AccumulatePoint(center, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool TryGetBoundingBox(Element element, View view, out BoundingBoxXYZ box)
+        {
+            box = null;
+            try { box = element.get_BoundingBox(view); }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
+            return box != null && IsFinitePoint(box.Min) && IsFinitePoint(box.Max);
+        }
+
+        private static bool TryGetGridExtents(Grid grid, out XYZ min, out XYZ max)
+        {
+            min = max = null;
+            try
+            {
+                var outline = grid.GetExtents();
+                if (outline == null || outline.IsEmpty || !IsFinitePoint(outline.MinimumPoint) || !IsFinitePoint(outline.MaximumPoint))
+                    return false;
+                min = outline.MinimumPoint;
+                max = outline.MaximumPoint;
+                return true;
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
+        }
+
+        private static bool TryGetAssemblyCenter(AssemblyInstance assembly, out XYZ center)
+        {
+            center = null;
+            try
+            {
+                center = assembly.GetCenter();
+                return IsFinitePoint(center);
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
+        }
+
+        private static void AccumulateBox(BoundingBoxXYZ box, XYZ right, XYZ up, XYZ dir,
+            ref double minR, ref double maxR, ref double minU, ref double maxU, ref double minD, ref double maxD)
+        {
+            var transform = box.Transform != null && !box.Transform.IsIdentity ? box.Transform : null;
+            AccumulateMinMax(box.Min, box.Max, transform, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+        }
+
+        private static void AccumulateMinMax(XYZ min, XYZ max, Transform transform, XYZ right, XYZ up, XYZ dir,
+            ref double minR, ref double maxR, ref double minU, ref double maxU, ref double minD, ref double maxD)
+        {
+            var xs = new[] { min.X, max.X };
+            var ys = new[] { min.Y, max.Y };
+            var zs = new[] { min.Z, max.Z };
+            foreach (var x in xs)
+                foreach (var y in ys)
+                    foreach (var z in zs)
+                    {
+                        var pt = new XYZ(x, y, z);
+                        if (transform != null) pt = transform.OfPoint(pt);
+                        if (!IsFinitePoint(pt)) continue;
+                        AccumulatePoint(pt, right, up, dir, ref minR, ref maxR, ref minU, ref maxU, ref minD, ref maxD);
+                    }
+        }
+
+        private static void AccumulatePoint(XYZ pt, XYZ right, XYZ up, XYZ dir,
+            ref double minR, ref double maxR, ref double minU, ref double maxU, ref double minD, ref double maxD)
+        {
+            var r = pt.DotProduct(right);
+            var u = pt.DotProduct(up);
+            var d = pt.DotProduct(dir);
+            if (r < minR) minR = r;
+            if (r > maxR) maxR = r;
+            if (u < minU) minU = u;
+            if (u > maxU) maxU = u;
+            if (d < minD) minD = d;
+            if (d > maxD) maxD = d;
+        }
+
+        private static bool IsFinitePoint(XYZ pt) =>
+            pt != null
+            && !double.IsNaN(pt.X) && !double.IsInfinity(pt.X)
+            && !double.IsNaN(pt.Y) && !double.IsInfinity(pt.Y)
+            && !double.IsNaN(pt.Z) && !double.IsInfinity(pt.Z);
+
+        private static bool TryGetModelExtents(Document doc, Element element, out XYZ min, out XYZ max)
+        {
+            min = max = null;
+            if (TryGetBoundingBox(element, null, out var box))
+                return TryWorldMinMax(box, out min, out max);
+            if (element is Grid grid && TryGetGridExtents(grid, out min, out max))
+                return true;
+            if (element is Group || element is AssemblyInstance)
+            {
+                double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
+                double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
+                var any = false;
+                var memberIds = ExpandContainerMembers(doc, new[] { element });
+                var count = 0;
+                foreach (var memberId in memberIds)
+                {
+                    if (memberId == element.Id) continue;
+                    if (++count > 100) break;
+                    var member = doc.GetElement(memberId);
+                    if (member == null || !TryGetBoundingBox(member, null, out var mBox)) continue;
+                    if (!TryWorldMinMax(mBox, out var mMin, out var mMax)) continue;
+                    if (mMin.X < minX) minX = mMin.X; if (mMin.Y < minY) minY = mMin.Y; if (mMin.Z < minZ) minZ = mMin.Z;
+                    if (mMax.X > maxX) maxX = mMax.X; if (mMax.Y > maxY) maxY = mMax.Y; if (mMax.Z > maxZ) maxZ = mMax.Z;
+                    any = true;
+                }
+                if (any)
+                {
+                    min = new XYZ(minX, minY, minZ);
+                    max = new XYZ(maxX, maxY, maxZ);
+                    return true;
+                }
+                if (element is AssemblyInstance assembly && TryGetAssemblyCenter(assembly, out var center))
+                {
+                    min = center;
+                    max = center;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool TryWorldMinMax(BoundingBoxXYZ box, out XYZ min, out XYZ max)
+        {
+            min = max = null;
+            if (box == null || !IsFinitePoint(box.Min) || !IsFinitePoint(box.Max)) return false;
+            var transform = box.Transform != null && !box.Transform.IsIdentity ? box.Transform : null;
+            if (transform == null)
+            {
+                min = new XYZ(Math.Min(box.Min.X, box.Max.X), Math.Min(box.Min.Y, box.Max.Y), Math.Min(box.Min.Z, box.Max.Z));
+                max = new XYZ(Math.Max(box.Min.X, box.Max.X), Math.Max(box.Min.Y, box.Max.Y), Math.Max(box.Min.Z, box.Max.Z));
+                return true;
+            }
+            double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
+            foreach (var x in new[] { box.Min.X, box.Max.X })
+                foreach (var y in new[] { box.Min.Y, box.Max.Y })
+                    foreach (var z in new[] { box.Min.Z, box.Max.Z })
+                    {
+                        var pt = transform.OfPoint(new XYZ(x, y, z));
+                        if (!IsFinitePoint(pt)) return false;
+                        if (pt.X < minX) minX = pt.X; if (pt.Y < minY) minY = pt.Y; if (pt.Z < minZ) minZ = pt.Z;
+                        if (pt.X > maxX) maxX = pt.X; if (pt.Y > maxY) maxY = pt.Y; if (pt.Z > maxZ) maxZ = pt.Z;
+                    }
+            min = new XYZ(minX, minY, minZ);
+            max = new XYZ(maxX, maxY, maxZ);
+            return true;
+        }
+
+        private static bool SafeViewSpecific(Element element)
+        {
+            try { return element.ViewSpecific; }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
+        }
+
+        private static bool SafeHasParentContainer(Element element)
+        {
+            try
+            {
+                if (element.GroupId != null && element.GroupId != ElementId.InvalidElementId) return true;
+                if (element.AssemblyInstanceId != null && element.AssemblyInstanceId != ElementId.InvalidElementId) return true;
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+            return false;
         }
 
         private static bool CanTemporaryIsolate(View view) =>
@@ -235,9 +500,18 @@ namespace RvtMcp.Plugin.Reports.Revit
         /// <summary>Step 6.4: rank closed views with cheap checks, then spend the time budget on real visibility checks.</summary>
         private static Choice ChooseClosed(Document doc, HashSet<ElementId> open, List<Element> graphic, List<ElementId> ids)
         {
-            var probes = graphic.Take(RankedElements).Select(Probe.Of).Where(p => p != null).ToList();
-            if (probes.Count == 0) return null;
-            var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
+            var probes = graphic.Take(RankedElements).Select(e => Probe.Of(doc, e)).Where(p => p != null).ToList();
+            var unprobedFallback = false;
+            if (probes.Count == 0)
+            {
+                var hasNonViewSpecific = graphic.Any(e => !SafeViewSpecific(e));
+                if (!ReportElementGraphics.ShouldSearchClosedViewsWithoutProbes(probes.Count, hasNonViewSpecific))
+                    return null;
+                unprobedFallback = true;
+            }
+            var nonViewSpecific = unprobedFallback ? graphic.Where(e => !SafeViewSpecific(e)).Take(RankedElements).ToList() : null;
+            var levels = unprobedFallback ? null
+                : new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
             var views = new Dictionary<long, View>();
             var candidates = new List<ViewCandidate>();
             foreach (var view in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>())
@@ -248,8 +522,15 @@ namespace RvtMcp.Plugin.Reports.Revit
                 int inside;
                 try
                 {
-                    var range = kind == ViewCandidateKind.Plan ? PlanRange((ViewPlan)view, levels) : null;
-                    inside = probes.Count(p => Inside(view, kind.Value, p, range));
+                    if (unprobedFallback)
+                    {
+                        inside = nonViewSpecific.Count(e => !IsHiddenByCategoryOrElement(view, e));
+                    }
+                    else
+                    {
+                        var range = kind == ViewCandidateKind.Plan ? PlanRange((ViewPlan)view, levels) : null;
+                        inside = probes.Count(p => Inside(view, kind.Value, p, range));
+                    }
                 }
                 catch (Autodesk.Revit.Exceptions.ApplicationException) { continue; }
                 if (inside == 0) continue;
@@ -266,6 +547,15 @@ namespace RvtMcp.Plugin.Reports.Revit
                 return visible.Count > 0;
             }, () => clock.Elapsed, ViewSearch.Budget);
             return hit == null ? null : new Choice(views[hit.Id], visible);
+        }
+
+        private static bool IsHiddenByCategoryOrElement(View view, Element element)
+        {
+            Category cat = null;
+            try { cat = element.Category; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+            if (cat != null && CategoryHidden(view, cat.Id)) return true;
+            try { return element.IsHidden(view); }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
         }
 
         private static ViewCandidateKind? KindOf(View view)
@@ -531,6 +821,9 @@ namespace RvtMcp.Plugin.Reports.Revit
                 long? groupId = null;
                 try { if (element.GroupId != null && element.GroupId != ElementId.InvalidElementId) groupId = RevitCompat.GetId(element.GroupId); }
                 catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+                long? assemblyId = null;
+                try { if (element.AssemblyInstanceId != null && element.AssemblyInstanceId != ElementId.InvalidElementId) assemblyId = RevitCompat.GetId(element.AssemblyInstanceId); }
+                catch (Autodesk.Revit.Exceptions.ApplicationException) { }
                 bool? viewSpecific = null;
                 try { viewSpecific = element.ViewSpecific; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
                 int? placedInstances = null;
@@ -544,6 +837,7 @@ namespace RvtMcp.Plugin.Reports.Revit
                     Category = cat?.Name,
                     CategoryType = cat?.CategoryType.ToString(),
                     GroupId = groupId,
+                    AssemblyId = assemblyId,
                     ViewSpecific = viewSpecific,
                     Graphic = IsGraphic(element),
                     VisibleInActiveView = view == null ? (bool?)null : visibleInView.Contains(element.Id),
@@ -614,18 +908,15 @@ namespace RvtMcp.Plugin.Reports.Revit
             public double MaxZ { get; private set; }
 
             /// <summary>Null for an element without a model bounding box, such as a view-specific annotation.</summary>
-            public static Probe Of(Element element)
+            public static Probe Of(Document doc, Element element)
             {
-                BoundingBoxXYZ box;
-                try { box = element.get_BoundingBox(null); }
-                catch (Autodesk.Revit.Exceptions.ApplicationException) { return null; }
-                if (box == null) return null;
+                if (!TryGetModelExtents(doc, element, out var min, out var max)) return null;
                 Category cat = null;
                 try { cat = element.Category; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
                 return new Probe
                 {
                     Element = element, CategoryId = cat?.Id,
-                    Center = (box.Min + box.Max) / 2, MinZ = box.Min.Z, MaxZ = box.Max.Z
+                    Center = (min + max) / 2, MinZ = min.Z, MaxZ = max.Z
                 };
             }
         }

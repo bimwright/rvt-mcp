@@ -612,6 +612,10 @@ namespace RvtMcp.Tests.Shared.Reports
 
                 vm.Filter = ReportFilter.All;
                 vm.Mode = DisplayMode.Compact;
+                vm.InitializeZoomPercent(75);
+                Assert.DoesNotContain(activities, a => a.Action == "zoom_changed");
+                vm.ZoomPercent = 140;
+                vm.ZoomPercent = 140; // unchanged value does not emit duplicate event
                 vm.LoadHistory(local.ReportId, 0, 0);
                 await vm.ExportAsync(@"C:\temp\out.bwreport", "Khoa", "Note", true);
                 vm.DeleteCommand.Execute(null);
@@ -620,6 +624,8 @@ namespace RvtMcp.Tests.Shared.Reports
 
                 Assert.Contains(activities, a => a.Action == "filter_changed" && a.Filter == "All");
                 Assert.Contains(activities, a => a.Action == "mode_changed" && a.Mode == "Compact");
+                var zoomEv = Assert.Single(activities, a => a.Action == "zoom_changed");
+                Assert.Equal(140, zoomEv.ZoomPercent);
                 Assert.Contains(activities, a => a.Action == "history_loaded" && a.ReportId == local.ReportId && a.Status == "no_provenance");
                 Assert.Contains(activities, a => a.Action == "report_exported" && a.ReportId == local.ReportId && a.Outcome == "None");
                 Assert.Contains(activities, a => a.Action == "report_deleted" && a.ReportId == local.ReportId && a.Success == true);

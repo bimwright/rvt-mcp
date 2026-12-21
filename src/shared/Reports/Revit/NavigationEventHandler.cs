@@ -206,6 +206,8 @@ namespace RvtMcp.Plugin.Reports.Revit
                 obj["target_ids"] = new JArray(targets.Where(e => e != null).Take(ReportActivityLog.MaxTargetIds).Select(e => e.Id));
             }
             if (request?.ViewHint != null) obj["view_hint_id"] = request.ViewHint.Id;
+            if (request != null && !double.IsNaN(request.ZoomFactor) && !double.IsInfinity(request.ZoomFactor) && request.ZoomFactor > 0)
+                obj["zoom_percent"] = (int)Math.Round(request.ZoomFactor * 100.0);
             if (!string.IsNullOrEmpty(result.ActiveViewBefore)) obj["active_view_before"] = result.ActiveViewBefore;
             if (!string.IsNullOrEmpty(result.ViewName)) obj["chosen_view"] = result.ViewName;
             if (result.ExpandedFromTypeIds != null && result.ExpandedFromTypeIds.Count > 0)
@@ -222,6 +224,7 @@ namespace RvtMcp.Plugin.Reports.Revit
                     if (!string.IsNullOrEmpty(diag.Category)) item["category"] = diag.Category;
                     if (!string.IsNullOrEmpty(diag.CategoryType)) item["category_type"] = diag.CategoryType;
                     if (diag.GroupId.HasValue) item["group_id"] = diag.GroupId.Value;
+                    if (diag.AssemblyId.HasValue) item["assembly_id"] = diag.AssemblyId.Value;
                     if (diag.ViewSpecific.HasValue) item["view_specific"] = diag.ViewSpecific.Value;
                     if (diag.Graphic.HasValue) item["graphic"] = diag.Graphic.Value;
                     if (diag.VisibleInActiveView.HasValue) item["visible_in_active_view"] = diag.VisibleInActiveView.Value;
@@ -249,6 +252,8 @@ namespace RvtMcp.Plugin.Reports.Revit
             if (request?.IsImported == true) obj["is_imported"] = true;
             if (!string.IsNullOrEmpty(result.DocumentTitle)) obj["document"] = result.DocumentTitle;
             if (!string.IsNullOrEmpty(result.ViewName)) obj["active_view"] = result.ViewName;
+            if (request != null && !request.RestoreOnly && !double.IsNaN(request.ZoomFactor) && !double.IsInfinity(request.ZoomFactor) && request.ZoomFactor > 0)
+                obj["zoom_percent"] = (int)Math.Round(request.ZoomFactor * 100.0);
             if (result.TargetCount > 0) obj["target_count"] = result.TargetCount;
             if (result.ExpandedCount > 0) obj["expanded_count"] = result.ExpandedCount;
             if (!string.IsNullOrEmpty(result.Error)) obj["error"] = result.Error;

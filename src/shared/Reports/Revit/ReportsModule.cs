@@ -163,6 +163,7 @@ namespace RvtMcp.Plugin.Reports.Revit
             {
                 obj["mode"] = _viewModel.Mode.ToString();
                 obj["filter"] = _viewModel.Filter.ToString();
+                obj["zoom_percent"] = _viewModel.ZoomPercent;
             }
             var docTitle = _runtime?.ActiveDocument?.Title;
             if (!string.IsNullOrEmpty(docTitle)) obj["document"] = docTitle;
@@ -179,6 +180,7 @@ namespace RvtMcp.Plugin.Reports.Revit
             if (!string.IsNullOrEmpty(ev.Trigger)) obj["trigger"] = ev.Trigger;
             if (!string.IsNullOrEmpty(ev.Filter)) obj["filter"] = ev.Filter;
             if (!string.IsNullOrEmpty(ev.Mode)) obj["mode"] = ev.Mode;
+            if (ev.ZoomPercent.HasValue) obj["zoom_percent"] = ev.ZoomPercent.Value;
             if (!string.IsNullOrEmpty(ev.Outcome)) obj["outcome"] = ev.Outcome;
             if (!string.IsNullOrEmpty(ev.Status)) obj["status"] = ev.Status;
             if (ev.Success.HasValue) obj["success"] = ev.Success.Value;

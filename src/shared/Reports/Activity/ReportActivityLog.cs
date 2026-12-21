@@ -38,6 +38,7 @@ namespace RvtMcp.Plugin.Reports.Activity
             "quick_preview",
             "filter_changed",
             "mode_changed",
+            "zoom_changed",
             "history_loaded",
             "report_deleted",
             "report_exported",

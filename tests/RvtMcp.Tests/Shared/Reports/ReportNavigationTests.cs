@@ -125,5 +125,96 @@ namespace RvtMcp.Tests.Reports
         {
             Assert.Equal(expected, ReportElementGraphics.CanExpandType(isType, isViewFamilyType));
         }
+
+        [Theory]
+        [InlineData(0, true, true)]
+        [InlineData(0, false, false)]
+        [InlineData(1, true, false)]
+        [InlineData(2, false, false)]
+        public void ShouldSearchClosedViewsWithoutProbes_only_falls_back_for_non_view_specific_targets(
+            int probeCount, bool hasNonViewSpecificGraphic, bool expected)
+        {
+            Assert.Equal(expected, ReportElementGraphics.ShouldSearchClosedViewsWithoutProbes(probeCount, hasNonViewSpecificGraphic));
+        }
+
+        [Theory]
+        [InlineData(double.NaN, 1.0)]
+        [InlineData(double.PositiveInfinity, 1.0)]
+        [InlineData(0.0, 1.0)]
+        [InlineData(-1.5, 1.0)]
+        [InlineData(0.1, ReportLinkZoom.MinZoomFactor)]
+        [InlineData(10.0, ReportLinkZoom.MaxZoomFactor)]
+        [InlineData(0.75, 0.75)]
+        [InlineData(1.4, 1.4)]
+        public void ReportLinkZoom_normalizes_and_clamps_zoom_factor(double input, double expected)
+        {
+            Assert.Equal(expected, ReportLinkZoom.NormalizeFactor(input), 6);
+        }
+
+        [Fact]
+        public void ReportLinkZoom_plan_is_idempotent_monotonic_and_keeps_selection_inside_frame_at_200_percent()
+        {
+            // Repeated calls at 75% always return identical half-extents (never compound across clicks).
+            var first = ReportLinkZoom.PlanHalfExtents(5.0, 0.0, 0.75);
+            var second = ReportLinkZoom.PlanHalfExtents(5.0, 0.0, 0.75);
+            Assert.Equal(first, second);
+
+            // Monotonicity across all five UI steps: 50% wider > 75% > 100% > 140% > 200% tighter.
+            var steps = new[] { 0.50, 0.75, 1.00, 1.40, 2.00 };
+            var widths = steps.Select(f => ReportLinkZoom.PlanHalfExtents(10.0, 6.0, f).HalfRight * 2.0).ToList();
+            for (var i = 0; i < widths.Count - 1; i++)
+                Assert.True(widths[i] > widths[i + 1], $"Expected width[{i}] ({widths[i]}) > width[{i + 1}] ({widths[i + 1]})");
+
+            // Horizontal 5 ft line has non-zero vertical span (MinBaseSpanFeet) and stays unclipped even at 200%.
+            var tight = ReportLinkZoom.PlanHalfExtents(5.0, 0.0, 2.0);
+            Assert.True(tight.HalfRight * 2.0 >= 5.0);
+            Assert.True(tight.HalfUp >= ReportLinkZoom.MinHalfSpanFeet);
+        }
+
+        [Fact]
+        public void ReportLinkZoom_computes_exact_corners_for_plan_section_and_rotated_views()
+        {
+            // Rotated plan (37 degrees around Z): orthonormal Right, Up, ViewDir.
+            var rad = 37.0 * Math.PI / 180.0;
+            var rx = Math.Cos(rad); var ry = Math.Sin(rad);
+            var ux = -Math.Sin(rad); var uy = Math.Cos(rad);
+            var ok = ReportLinkZoom.TryComputeCorners(
+                10, 20, -4, 6, 3, 3,
+                rx, ry, 0,
+                ux, uy, 0,
+                0, 0, 1,
+                0.75,
+                out var c1X, out var c1Y, out var c1Z,
+                out var c2X, out var c2Y, out var c2Z);
+            Assert.True(ok);
+
+            var midX = (c1X + c2X) * 0.5;
+            var midY = (c1Y + c2Y) * 0.5;
+            var midZ = (c1Z + c2Z) * 0.5;
+            Assert.Equal(15.0, midX * rx + midY * ry, 6);
+            Assert.Equal(1.0, midX * ux + midY * uy, 6);
+            Assert.Equal(3.0, midZ, 6);
+
+            var (expectedHalfR, expectedHalfU) = ReportLinkZoom.PlanHalfExtents(10.0, 10.0, 0.75);
+            var actualWidth = (c2X - c1X) * rx + (c2Y - c1Y) * ry;
+            var actualHeight = (c2X - c1X) * ux + (c2Y - c1Y) * uy;
+            Assert.Equal(expectedHalfR * 2.0, actualWidth, 6);
+            Assert.Equal(expectedHalfU * 2.0, actualHeight, 6);
+        }
+
+        [Fact]
+        public void ReportLinkZoom_rejects_invalid_bounds_and_non_orthogonal_axes()
+        {
+            Assert.False(ReportLinkZoom.TryComputeCorners(
+                10, 5, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0,
+                out _, out _, out _, out _, out _, out _));
+            Assert.False(ReportLinkZoom.TryComputeCorners(
+                double.NaN, 1, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0,
+                out _, out _, out _, out _, out _, out _));
+            // Non-orthogonal Right and Up
+            Assert.False(ReportLinkZoom.TryComputeCorners(
+                0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1, 1.0,
+                out _, out _, out _, out _, out _, out _));
+        }
     }
 }

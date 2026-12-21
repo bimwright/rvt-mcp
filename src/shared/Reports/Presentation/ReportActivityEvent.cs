@@ -13,6 +13,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public string Trigger { get; set; }
         public string Filter { get; set; }
         public string Mode { get; set; }
+        public int? ZoomPercent { get; set; }
         public string Outcome { get; set; }
         public string Status { get; set; }
         public bool? Success { get; set; }

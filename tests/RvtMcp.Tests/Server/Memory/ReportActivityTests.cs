@@ -242,5 +242,41 @@ namespace RvtMcp.Tests.Server.Memory
             Assert.Equal("mode_changed", ((JObject)read["events"][0]).Value<string>("action"));
             Assert.Equal("filter_changed", ((JObject)read["events"][1]).Value<string>("action"));
         }
+
+        [Fact]
+        public void Zoom_changed_action_and_assembly_id_diagnostics_roundtrip_via_tool()
+        {
+            var t0 = new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
+            ReportActivityLog.WriteDirect(_dataDir, new JObject
+            {
+                ["action"] = "zoom_changed",
+                ["zoom_percent"] = 75
+            }, "2024", t0);
+
+            ReportActivityLog.WriteDirect(_dataDir, new JObject
+            {
+                ["action"] = "link_navigate",
+                ["outcome"] = "Selected",
+                ["selected_count"] = 1,
+                ["missing_count"] = 0,
+                ["zoom_percent"] = 75,
+                ["elements"] = new JArray(new JObject
+                {
+                    ["id"] = 735739,
+                    ["found"] = true,
+                    ["clr_type"] = "FamilyInstance",
+                    ["assembly_id"] = 1103631
+                })
+            }, "2024", t0.AddSeconds(5));
+
+            var zoomEvents = JObject.Parse(ReportTools.GetReportActivity(limit: 10, action: "zoom_changed"));
+            Assert.Equal(1, zoomEvents.Value<int>("count"));
+            Assert.Equal(75, ((JObject)zoomEvents["events"][0]).Value<int>("zoom_percent"));
+
+            var navEvents = JObject.Parse(ReportTools.GetReportActivity(limit: 10, action: "link_navigate"));
+            var navEv = (JObject)navEvents["events"][0];
+            Assert.Equal(75, navEv.Value<int>("zoom_percent"));
+            Assert.Equal(1103631, ((JObject)navEv["elements"][0]).Value<long>("assembly_id"));
+        }
     }
 }

@@ -36,5 +36,12 @@ namespace RvtMcp.Plugin.Reports.Navigation
         /// </summary>
         public static bool CanExpandType(bool isElementType, bool isViewFamilyType) =>
             isElementType && !isViewFamilyType;
+
+        /// <summary>
+        /// When no element yields a model bounding-box probe, closed-view fallback is only useful if at least
+        /// one graphic target is not view-specific (view-specific annotations/details only exist in their owner view).
+        /// </summary>
+        public static bool ShouldSearchClosedViewsWithoutProbes(int probeCount, bool hasNonViewSpecificGraphic) =>
+            probeCount == 0 && hasNonViewSpecificGraphic;
     }
 }

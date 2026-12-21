@@ -107,10 +107,20 @@ namespace RvtMcp.Plugin.Reports.Presentation
         internal Task PendingDelete { get; private set; } = Task.CompletedTask;
         /// <summary>The refresh running now, or a completed task (tests await it).</summary>
         internal Task PendingRefresh { get { lock (_gate) return _loading ? _refreshTask : Task.CompletedTask; } }
+        internal void InitializeZoomPercent(int percent)
+        {
+            SetProperty(ref _zoomPercent, ReportsZoomScale.Normalize(percent), nameof(ZoomPercent));
+        }
+
         public int ZoomPercent
         {
             get => _zoomPercent;
-            set => SetProperty(ref _zoomPercent, ReportsZoomScale.Normalize(value));
+            set
+            {
+                var normalized = ReportsZoomScale.Normalize(value);
+                if (!SetProperty(ref _zoomPercent, normalized)) return;
+                EmitActivity(new ReportActivityEvent { Action = "zoom_changed", ZoomPercent = normalized });
+            }
         }
         public bool IsQuickPreviewActive =>
             _activePreviewReportId != null && string.Equals(_activePreviewReportId, SelectedReport?.ReportId, StringComparison.Ordinal);

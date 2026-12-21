@@ -12,7 +12,7 @@ namespace RvtMcp.Server
         [McpServerTool(Name = "revit_get_report_activity", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description(
             "Read recent user interactions logged by the Revit Reports window (link clicks, navigation outcomes and element diagnostics, Quick Preview, report selection, filter/mode switches, history paging, share/import/delete). " +
             "Use when the user says they clicked or encountered an issue in the Reports window, or to see what report item they just inspected. Read-only local data; no Revit connection required. " +
-            "limit is 1-100 (default 20, newest first); optional filters: report_id (32-char hex), action (link_navigate|quick_preview|report_selected|window_opened|window_closed|filter_changed|mode_changed|history_loaded|report_deleted|report_exported|report_imported|rebind_prompt_copied), " +
+            "limit is 1-100 (default 20, newest first); optional filters: report_id (32-char hex), action (link_navigate|quick_preview|report_selected|window_opened|window_closed|filter_changed|mode_changed|zoom_changed|history_loaded|report_deleted|report_exported|report_imported|rebind_prompt_copied), " +
             "only_errors (true to keep failures/warnings only), since_minutes (1-10080), revit_year (2022-2027). Untrusted text from imported reports is omitted. " +
             "Example: limit=15, only_errors=true, since_minutes=30.")]
         public static string GetReportActivity(int limit = 20, string report_id = null, string action = null, bool only_errors = false, int? since_minutes = null, string revit_year = null)
