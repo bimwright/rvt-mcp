@@ -98,5 +98,23 @@ namespace RvtMcp.Tests.Reports
             Assert.Equal("second", slot.Take());
             Assert.Null(slot.Take());
         }
+
+        [Theory]
+        [InlineData(false, false, true, false, ReportElementCategoryKind.Internal, true)]  // Model Group
+        [InlineData(false, false, true, false, ReportElementCategoryKind.Other, true)]     // Group with null category
+        [InlineData(false, false, false, true, ReportElementCategoryKind.Internal, true)]  // AssemblyInstance
+        [InlineData(false, false, false, false, ReportElementCategoryKind.Model, true)]
+        [InlineData(false, false, false, false, ReportElementCategoryKind.Annotation, true)]
+        [InlineData(false, false, false, false, ReportElementCategoryKind.AnalyticalModel, true)]
+        [InlineData(true, false, false, false, ReportElementCategoryKind.Model, false)]    // ElementType
+        [InlineData(true, false, false, false, ReportElementCategoryKind.Internal, false)] // GroupType / AssemblyType
+        [InlineData(false, true, false, false, ReportElementCategoryKind.Internal, false)] // View
+        [InlineData(false, false, false, false, ReportElementCategoryKind.Internal, false)] // Material / Phase / ProjectInfo
+        [InlineData(false, false, false, false, ReportElementCategoryKind.Other, false)]
+        public void CanDisplay_accepts_groups_assemblies_and_analytical_models_while_rejecting_non_graphic_internals(
+            bool isType, bool isView, bool isGroup, bool isAssembly, ReportElementCategoryKind categoryKind, bool expected)
+        {
+            Assert.Equal(expected, ReportElementGraphics.CanDisplay(isType, isView, isGroup, isAssembly, categoryKind));
+        }
     }
 }

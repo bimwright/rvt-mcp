@@ -19,25 +19,36 @@ namespace RvtMcp.Plugin.Reports.Revit
     {
         // Cheap ranking looks at this many elements; the real visibility check uses all of them.
         private const int RankedElements = 50;
+        private const int MaxDiagnosticElements = 10;
 
         internal static ReportNavigationResult Navigate(UIApplication app, ReportNavigationRequest request)
         {
             var uidoc = app?.ActiveUIDocument;
             var doc = uidoc?.Document;
+            var activeBefore = uidoc?.ActiveView;
+            var docTitle = doc?.Title;
             if (doc == null || request == null || !ReportDocumentMatch.Matches(request.Document, DocumentMatcher.Identify(doc)))
-                return Result(ReportNavigationOutcome.NotMatched);
+                return Result(ReportNavigationOutcome.NotMatched, activeBefore: activeBefore, docTitle: docTitle);
 
+            var targets = request.Elements ?? (IReadOnlyList<ReportElement>)new ReportElement[0];
             var found = new List<Element>();
+            var missingTargets = new List<ReportElement>();
             var seen = new HashSet<ElementId>();
             var missing = 0;
-            foreach (var target in request.Elements ?? (IReadOnlyList<ReportElement>)new ReportElement[0])
+            foreach (var target in targets)
             {
                 // unique_id only: the same element id in another copy of the model can be a different element.
                 var element = string.IsNullOrEmpty(target?.UniqueId) ? null : doc.GetElement(target.UniqueId);
-                if (element == null) missing++;
+                if (element == null)
+                {
+                    missing++;
+                    if (missingTargets.Count < MaxDiagnosticElements && target != null) missingTargets.Add(target);
+                }
                 else if (seen.Add(element.Id)) found.Add(element);
             }
-            if (found.Count == 0) return Result(ReportNavigationOutcome.ElementsGone, missing: missing);
+            if (found.Count == 0)
+                return Result(ReportNavigationOutcome.ElementsGone, missing: missing, activeBefore: activeBefore, docTitle: docTitle,
+                    diagnostics: BuildDiagnostics(doc, activeBefore, found, missingTargets));
 
             var linkedView = found.OfType<View>().FirstOrDefault(CanActivate);
             if (linkedView != null)
@@ -46,16 +57,20 @@ namespace RvtMcp.Plugin.Reports.Revit
                 if (uidoc.ActiveView?.Id != linkedView.Id) uidoc.ActiveView = linkedView;
                 App.DebugLog("Reports navigation " + request.TraceId + ": active_view_ms="
                     + clock.Elapsed.TotalMilliseconds.ToString("F1", CultureInfo.InvariantCulture));
-                return Result(ReportNavigationOutcome.ViewActivated, view: linkedView);
+                return Result(ReportNavigationOutcome.ViewActivated, view: linkedView, activeBefore: activeBefore, docTitle: docTitle);
             }
 
             var graphic = found.Where(IsGraphic).ToList();
-            if (graphic.Count == 0) return Result(ReportNavigationOutcome.NoGraphics);
+            if (graphic.Count == 0)
+                return Result(ReportNavigationOutcome.NoGraphics, missing: missing, activeBefore: activeBefore, docTitle: docTitle,
+                    diagnostics: BuildDiagnostics(doc, activeBefore, found, missingTargets));
             var ids = graphic.Select(e => e.Id).ToList();
 
             var active = uidoc.ActiveView;
             var choice = Choose(doc, uidoc, active, request.ViewHint, graphic, ids);
-            if (choice == null) return Result(ReportNavigationOutcome.NoViewFound);
+            if (choice == null)
+                return Result(ReportNavigationOutcome.NoViewFound, missing: missing, activeBefore: activeBefore, docTitle: docTitle,
+                    diagnostics: BuildDiagnostics(doc, activeBefore, found, missingTargets));
 
             if (active == null || choice.View.Id != active.Id) uidoc.ActiveView = choice.View;
             uidoc.Selection.SetElementIds(ids);
@@ -65,7 +80,10 @@ namespace RvtMcp.Plugin.Reports.Revit
                 uidoc.ShowElements(choice.Visible);
                 ApplyZoom(uidoc, choice.View, request.ZoomFactor);
             }
-            return Result(ReportNavigationOutcome.Selected, ids.Count, missing, choice.View);
+            var includeDiagnostics = missing > 0 || graphic.Count < found.Count
+                || graphic.Any(e => e is Group || e is AssemblyInstance || e.GroupId != ElementId.InvalidElementId);
+            return Result(ReportNavigationOutcome.Selected, ids.Count, missing, choice.View, activeBefore, docTitle,
+                includeDiagnostics ? BuildDiagnostics(doc, choice.View, found, missingTargets) : null);
         }
 
         /// <summary>
@@ -77,48 +95,56 @@ namespace RvtMcp.Plugin.Reports.Revit
             var uidoc = app?.ActiveUIDocument;
             var doc = uidoc?.Document;
             var activeView = uidoc?.ActiveView;
+            var docTitle = doc?.Title;
             if (doc == null || activeView == null || request == null)
-                return PreviewResult(ReportQuickPreviewOutcome.NotMatched, request?.ReportId);
+                return PreviewResult(ReportQuickPreviewOutcome.NotMatched, request?.ReportId, docTitle: docTitle);
 
             if (request.RestoreOnly)
             {
                 if (!activeView.IsTemporaryHideIsolateActive())
-                    return PreviewResult(ReportQuickPreviewOutcome.Restored, null, view: activeView, isActive: false);
+                    return PreviewResult(ReportQuickPreviewOutcome.Restored, null, view: activeView, isActive: false, docTitle: docTitle);
                 if (doc.IsReadOnly || doc.IsModifiable)
-                    return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: true);
+                    return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: true, docTitle: docTitle,
+                        error: doc.IsReadOnly ? "document_read_only" : "document_modifiable");
                 using (var tx = new Transaction(doc, "BIMwright: Restore view"))
                 {
                     tx.Start();
                     activeView.DisableTemporaryViewMode(TemporaryViewMode.TemporaryHideIsolate);
                     if (tx.Commit() != TransactionStatus.Committed)
-                        return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive());
+                        return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive(),
+                            docTitle: docTitle, error: "transaction_not_committed");
                 }
                 try { uidoc.Selection.SetElementIds(new List<ElementId>()); } catch { }
-                return PreviewResult(ReportQuickPreviewOutcome.Restored, null, view: activeView, isActive: false);
+                return PreviewResult(ReportQuickPreviewOutcome.Restored, null, view: activeView, isActive: false, docTitle: docTitle);
             }
 
             if (!ReportDocumentMatch.Matches(request.Document, DocumentMatcher.Identify(doc)))
-                return PreviewResult(ReportQuickPreviewOutcome.NotMatched, request.ReportId);
+                return PreviewResult(ReportQuickPreviewOutcome.NotMatched, request.ReportId, docTitle: docTitle);
 
             if (!CanTemporaryIsolate(activeView))
-                return PreviewResult(ReportQuickPreviewOutcome.UnsupportedView, request.ReportId, view: activeView, isActive: false);
+                return PreviewResult(ReportQuickPreviewOutcome.UnsupportedView, request.ReportId, view: activeView, isActive: false, docTitle: docTitle);
 
+            var targets = request.Elements ?? (IReadOnlyList<ReportElement>)new ReportElement[0];
             var found = new List<Element>();
             var seen = new HashSet<ElementId>();
             var missing = 0;
-            foreach (var target in request.Elements ?? (IReadOnlyList<ReportElement>)new ReportElement[0])
+            foreach (var target in targets)
             {
                 var element = string.IsNullOrEmpty(target?.UniqueId) ? null : doc.GetElement(target.UniqueId);
                 if (element == null) missing++;
                 else if (seen.Add(element.Id) && IsGraphic(element)) found.Add(element);
             }
             if (found.Count == 0)
-                return PreviewResult(ReportQuickPreviewOutcome.NoVisibleElements, request.ReportId, missing: missing, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive());
+                return PreviewResult(ReportQuickPreviewOutcome.NoVisibleElements, request.ReportId, missing: missing, view: activeView,
+                    isActive: activeView.IsTemporaryHideIsolateActive(), targetCount: targets.Count, docTitle: docTitle);
 
             if (doc.IsReadOnly || doc.IsModifiable)
-                return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive());
+                return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: activeView.IsTemporaryHideIsolateActive(),
+                    targetCount: targets.Count, docTitle: docTitle, error: doc.IsReadOnly ? "document_read_only" : "document_modifiable");
 
-            var ids = found.Select(e => e.Id).ToList();
+            // Revit's IsolateElementsTemporary requires every member of a group (including nested groups) or assembly;
+            // passing only the container ID leaves the isolated view blank or incomplete.
+            var ids = ExpandContainerMembers(doc, found);
             using (var tx = new Transaction(doc, "BIMwright: Preview report changes"))
             {
                 tx.Start();
@@ -132,16 +158,19 @@ namespace RvtMcp.Plugin.Reports.Revit
                 if (visible.Count == 0)
                 {
                     tx.RollBack();
-                    return PreviewResult(ReportQuickPreviewOutcome.NoVisibleElements, request.ReportId, missing: missing, view: activeView, isActive: wasIsolated);
+                    return PreviewResult(ReportQuickPreviewOutcome.NoVisibleElements, request.ReportId, missing: missing, view: activeView,
+                        isActive: wasIsolated, targetCount: targets.Count, expandedCount: ids.Count, docTitle: docTitle);
                 }
                 activeView.IsolateElementsTemporary(visible);
                 if (tx.Commit() != TransactionStatus.Committed)
-                    return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: wasIsolated);
+                    return PreviewResult(ReportQuickPreviewOutcome.Failed, request.ReportId, view: activeView, isActive: wasIsolated,
+                        targetCount: targets.Count, expandedCount: ids.Count, docTitle: docTitle, error: "transaction_not_committed");
 
                 uidoc.Selection.SetElementIds(visible);
                 uidoc.ShowElements(visible);
                 ApplyZoom(uidoc, activeView, request.ZoomFactor);
-                return PreviewResult(ReportQuickPreviewOutcome.Isolated, request.ReportId, visible.Count, missing, activeView, isActive: true);
+                return PreviewResult(ReportQuickPreviewOutcome.Isolated, request.ReportId, visible.Count, missing, activeView, isActive: true,
+                    targetCount: targets.Count, expandedCount: ids.Count, docTitle: docTitle);
             }
         }
 
@@ -259,7 +288,7 @@ namespace RvtMcp.Plugin.Reports.Revit
         {
             if (!InCrop(view, kind, probe.Center)) return false;
             if (range != null && (probe.MaxZ < range.Low || probe.MinZ > range.High)) return false;
-            if (CategoryHidden(view, probe.CategoryId)) return false;
+            if (probe.CategoryId != null && CategoryHidden(view, probe.CategoryId)) return false;
             return !probe.Element.IsHidden(view);
         }
 
@@ -342,30 +371,130 @@ namespace RvtMcp.Plugin.Reports.Revit
 
         private static bool IsGraphic(Element element)
         {
-            if (element is ElementType || element is View) return false;
-            Category category;
+            if (element == null) return false;
+            Category category = null;
             try { category = element.Category; }
-            catch (Autodesk.Revit.Exceptions.ApplicationException) { return false; }
-            return category != null && (category.CategoryType == CategoryType.Model || category.CategoryType == CategoryType.Annotation);
+            catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+            return ReportElementGraphics.CanDisplay(
+                element is ElementType,
+                element is View,
+                element is Group,
+                element is AssemblyInstance,
+                MapCategoryKind(category));
+        }
+
+        private static ReportElementCategoryKind MapCategoryKind(Category category)
+        {
+            if (category == null) return ReportElementCategoryKind.Other;
+            switch (category.CategoryType)
+            {
+                case CategoryType.Model: return ReportElementCategoryKind.Model;
+                case CategoryType.Annotation: return ReportElementCategoryKind.Annotation;
+                case CategoryType.AnalyticalModel: return ReportElementCategoryKind.AnalyticalModel;
+                case CategoryType.Internal: return ReportElementCategoryKind.Internal;
+                default: return ReportElementCategoryKind.Other;
+            }
+        }
+
+        private static List<ElementId> ExpandContainerMembers(Document doc, IEnumerable<Element> elements)
+        {
+            var result = new List<ElementId>();
+            var visited = new HashSet<ElementId>();
+            var pending = new Queue<Element>();
+            foreach (var element in elements)
+            {
+                if (element == null || !visited.Add(element.Id)) continue;
+                result.Add(element.Id);
+                if (element is Group || element is AssemblyInstance) pending.Enqueue(element);
+            }
+            while (pending.Count > 0)
+            {
+                var current = pending.Dequeue();
+                ICollection<ElementId> members = null;
+                try
+                {
+                    if (current is Group group) members = group.GetMemberIds();
+                    else if (current is AssemblyInstance assembly) members = assembly.GetMemberIds();
+                }
+                catch (Autodesk.Revit.Exceptions.ApplicationException) { continue; }
+                if (members == null) continue;
+                foreach (var memberId in members)
+                {
+                    if (memberId == null || memberId == ElementId.InvalidElementId || !visited.Add(memberId)) continue;
+                    result.Add(memberId);
+                    var member = doc.GetElement(memberId);
+                    if (member is Group || member is AssemblyInstance) pending.Enqueue(member);
+                }
+            }
+            return result;
+        }
+
+        private static IReadOnlyList<ReportElementDiagnostic> BuildDiagnostics(Document doc, View view, List<Element> found, List<ReportElement> missingTargets)
+        {
+            var list = new List<ReportElementDiagnostic>();
+            var visibleInView = new HashSet<ElementId>();
+            if (view != null && found.Count > 0)
+            {
+                foreach (var id in Visible(doc, view, found.Take(MaxDiagnosticElements).Select(e => e.Id).ToList()))
+                    visibleInView.Add(id);
+            }
+            foreach (var element in found)
+            {
+                if (list.Count >= MaxDiagnosticElements) break;
+                Category cat = null;
+                try { cat = element.Category; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+                long? groupId = null;
+                try { if (element.GroupId != null && element.GroupId != ElementId.InvalidElementId) groupId = RevitCompat.GetId(element.GroupId); }
+                catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+                bool? viewSpecific = null;
+                try { viewSpecific = element.ViewSpecific; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
+                list.Add(new ReportElementDiagnostic
+                {
+                    Id = RevitCompat.GetId(element.Id),
+                    Found = true,
+                    ClrType = element.GetType().Name,
+                    Category = cat?.Name,
+                    CategoryType = cat?.CategoryType.ToString(),
+                    GroupId = groupId,
+                    ViewSpecific = viewSpecific,
+                    Graphic = IsGraphic(element),
+                    VisibleInActiveView = view == null ? (bool?)null : visibleInView.Contains(element.Id)
+                });
+            }
+            foreach (var missing in missingTargets)
+            {
+                if (list.Count >= MaxDiagnosticElements) break;
+                list.Add(new ReportElementDiagnostic
+                {
+                    Id = missing.Id,
+                    Found = false,
+                    Category = missing.Category
+                });
+            }
+            return list.Count == 0 ? null : list;
         }
 
         private static bool CanActivate(View view) =>
             view != null && !view.IsTemplate && view.ViewType != ViewType.Undefined && view.ViewType != ViewType.Internal
             && view.ViewType != ViewType.ProjectBrowser && view.ViewType != ViewType.SystemBrowser;
 
-        private static ReportNavigationResult Result(ReportNavigationOutcome outcome, int selected = 0, int missing = 0, View view = null) =>
+        private static ReportNavigationResult Result(ReportNavigationOutcome outcome, int selected = 0, int missing = 0,
+            View view = null, View activeBefore = null, string docTitle = null, IReadOnlyList<ReportElementDiagnostic> diagnostics = null, string error = null) =>
             new ReportNavigationResult
             {
                 Outcome = outcome, SelectedCount = selected, MissingCount = missing,
-                ViewName = FormatViewName(view)
+                ViewName = FormatViewName(view), ActiveViewBefore = FormatViewName(activeBefore), DocumentTitle = docTitle,
+                ElementDiagnostics = diagnostics, Error = error
             };
 
         private static ReportQuickPreviewResult PreviewResult(ReportQuickPreviewOutcome outcome, string reportId,
-            int isolated = 0, int missing = 0, View view = null, bool isActive = false) =>
+            int isolated = 0, int missing = 0, View view = null, bool isActive = false,
+            int targetCount = 0, int expandedCount = 0, string docTitle = null, string error = null) =>
             new ReportQuickPreviewResult
             {
                 Outcome = outcome, ReportId = isActive ? reportId : null, IsolatedCount = isolated, MissingCount = missing,
-                ViewName = FormatViewName(view), IsActive = isActive
+                TargetCount = targetCount, ExpandedCount = expandedCount, ViewName = FormatViewName(view), DocumentTitle = docTitle,
+                IsActive = isActive, Error = error
             };
 
         private static string FormatViewName(View view) =>
@@ -398,10 +527,12 @@ namespace RvtMcp.Plugin.Reports.Revit
                 BoundingBoxXYZ box;
                 try { box = element.get_BoundingBox(null); }
                 catch (Autodesk.Revit.Exceptions.ApplicationException) { return null; }
-                if (box == null || element.Category == null) return null;
+                if (box == null) return null;
+                Category cat = null;
+                try { cat = element.Category; } catch (Autodesk.Revit.Exceptions.ApplicationException) { }
                 return new Probe
                 {
-                    Element = element, CategoryId = element.Category.Id,
+                    Element = element, CategoryId = cat?.Id,
                     Center = (box.Min + box.Max) / 2, MinZ = box.Min.Z, MaxZ = box.Max.Z
                 };
             }

@@ -67,7 +67,7 @@ namespace RvtMcp.Plugin.Reports.Revit
             var kind = element is ViewSheet ? ReportElementKinds.Sheet
                 : element is View view && !view.IsTemplate ? ReportElementKinds.View
                 : element is ElementType ? ReportElementKinds.Type
-                : categoryObject != null ? ReportElementKinds.Element : ReportElementKinds.Other;
+                : element is Group || element is AssemblyInstance || categoryObject != null ? ReportElementKinds.Element : ReportElementKinds.Other;
             return new ReportElement
             {
                 Id = RevitCompat.GetId(element.Id),
