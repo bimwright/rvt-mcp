@@ -139,7 +139,7 @@ Autodesk Revit .NET API (2022-2027)
 | `query` | はい | 17 | 17 | `revit_get_current_view_info`, `revit_ai_element_filter`, `revit_survey_change_impact` |
 | `create` | はい | 0 | 8 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | はい | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
-| `meta` | はい | 18 | 31 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
+| `meta` | はい | 19 | 32 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
 | `documents` | 任意 | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | 任意 | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | 任意 | 0 | 1 | `revit_delete_element` |

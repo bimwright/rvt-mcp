@@ -139,7 +139,7 @@ Full Revit desktop only (Revit Viewer is not supported). Release Setup ZIPs pack
 | `query` | Yes | 17 | 17 | `revit_get_current_view_info`, `revit_ai_element_filter`, `revit_survey_change_impact` |
 | `create` | Yes | 0 | 8 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | Yes | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
-| `meta` | Yes | 18 | 31 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
+| `meta` | Yes | 19 | 32 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
 | `documents` | Optional | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | Optional | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | Optional | 0 | 1 | `revit_delete_element` |
