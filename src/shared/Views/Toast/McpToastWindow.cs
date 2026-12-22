@@ -1446,6 +1446,13 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
+        /// A timer for the pointer delays. The default Background priority waits until the UI thread is idle, so on a
+        /// busy machine the card opened up to seconds after the pointer arrived. Input priority still yields to rendering.
+        /// </summary>
+        private static DispatcherTimer HoverTimer(int milliseconds) =>
+            new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+
+        /// <summary>
         /// Single shared hover-intent scheduler so brand, PID, and expanded details all open together in one
         /// layout pass and one HWND resize (instead of three separate timers and multiple layered-window resizes).
         /// </summary>
@@ -1481,7 +1488,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (_detailsRevealTimer != null)
                 return;
 
-            _detailsRevealTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DetailsRevealDelayMs) };
+            _detailsRevealTimer = HoverTimer(DetailsRevealDelayMs);
             _detailsRevealTimer.Tick += (_, __) =>
             {
                 CancelDetailsRevealTimer();
@@ -1523,7 +1530,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (_brandRevealTimer != null)
                 return;
 
-            _brandRevealTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(BrandRevealDelayMs) };
+            _brandRevealTimer = HoverTimer(BrandRevealDelayMs);
             _brandRevealTimer.Tick += (_, __) =>
             {
                 CancelBrandRevealTimer();
@@ -1565,7 +1572,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 FadePid(show: true, immediate: true);
                 return;
             }
-            _pidRevealTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(BrandRevealDelayMs) };
+            _pidRevealTimer = HoverTimer(BrandRevealDelayMs);
             _pidRevealTimer.Tick += (_, __) =>
             {
                 CancelPidRevealTimer();
@@ -1776,10 +1783,7 @@ namespace RvtMcp.Plugin.Views.Toast
             }
             if (_detailsRevealTimer != null)
                 return;
-            _detailsRevealTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromMilliseconds(DetailsRevealDelayMs)
-            };
+            _detailsRevealTimer = HoverTimer(DetailsRevealDelayMs);
             _detailsRevealTimer.Tick += (_, __) =>
             {
                 CancelDetailsRevealTimer();
@@ -2016,10 +2020,7 @@ namespace RvtMcp.Plugin.Views.Toast
             CancelDetailsRevealTimer();
             if ((!_islandExpanded && !_detailsRevealed) || _detailsHideTimer != null)
                 return;
-            _detailsHideTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromMilliseconds(DetailsLeaveDelayMs)
-            };
+            _detailsHideTimer = HoverTimer(DetailsLeaveDelayMs);
             _detailsHideTimer.Tick += (_, __) =>
             {
                 CancelDetailsHideTimer();
