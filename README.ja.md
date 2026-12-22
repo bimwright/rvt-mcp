@@ -52,6 +52,10 @@
 
 ## デモ
 
+https://github.com/user-attachments/assets/5ac2f567-cb60-42e7-8483-bc20f4621f53
+
+*アニメーションによる解説：エージェントがドアにタグを付けてレポートを送信し、レポート内のリンクをクリックすると Revit でそのドアが選択されます。*
+
 <img src="docs/images/agent-reports-demo.gif" alt="rvt-mcp 経由で Revit のドアにタグ付けし Reports ウィンドウへクリック可能なレポートを送信するデモ" width="720" />
 
 *Revit 2026 と Autodesk サンプルモデル：`rvt-mcp` でドアへタグ付けして Reports ウィンドウへ報告し、リンクをクリックすると Revit 上で該当要素を直接選択します。*
@@ -74,6 +78,10 @@
 ```text
 Check the current version of Revit in this PC and install the BIMwright rvt-mcp latest release for me
 ```
+
+https://github.com/user-attachments/assets/6e7e817a-4a1d-4bc0-9fe8-05a7da0ca5c4
+
+*エージェントによるインストールのアニメーション解説：エージェントがリリースを確認して計画を示し、承認後にインストールして結果を検証します。*
 
 ### 方法 2: 手動インストール（Windows Setup または PowerShell ZIP）
 

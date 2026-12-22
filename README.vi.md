@@ -52,6 +52,10 @@
 
 ## Minh họa thực tế
 
+https://github.com/user-attachments/assets/5ac2f567-cb60-42e7-8483-bc20f4621f53
+
+*Video minh họa: agent gắn tag cửa, gửi báo cáo, và nhấn link trong báo cáo sẽ chọn cửa đó trong Revit.*
+
 <img src="docs/images/agent-reports-demo.gif" alt="AI agent gắn tag cửa trong Revit qua rvt-mcp và gửi báo cáo có link nhảy tới đối tượng trong cửa sổ Reports" width="720" />
 
 *Revit 2026 trên mô hình mẫu Autodesk: agent gắn tag cửa qua `rvt-mcp`, gửi báo cáo vào cửa sổ Reports trong Revit và nhấn link sẽ chọn thẳng đối tượng trong mô hình.*
@@ -74,6 +78,10 @@ Dán prompt sau vào AI agent có quyền chạy lệnh cục bộ (Claude, Anti
 ```text
 Check the current version of Revit in this PC and install the BIMwright rvt-mcp latest release for me
 ```
+
+https://github.com/user-attachments/assets/6e7e817a-4a1d-4bc0-9fe8-05a7da0ca5c4
+
+*Video minh họa cách cài bằng agent: agent kiểm tra bản phát hành, trình bày kế hoạch, cài sau khi bạn đồng ý, rồi kiểm tra kết quả.*
 
 ### Cách 2: Cài đặt thủ công (Windows Setup hoặc PowerShell ZIP)
 

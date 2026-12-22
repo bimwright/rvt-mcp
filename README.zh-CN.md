@@ -52,6 +52,10 @@
 
 ## 实景展示
 
+https://github.com/user-attachments/assets/5ac2f567-cb60-42e7-8483-bc20f4621f53
+
+*动画演示：agent 为门添加标记并发送报告，点击报告中的链接即可在 Revit 中选中该门。*
+
 <img src="docs/images/agent-reports-demo.gif" alt="AI agent 通过 rvt-mcp 在 Revit 中标注门并发送可点击报告到 Reports 窗口" width="720" />
 
 *Revit 2026 与 Autodesk 示例模型：agent 通过 `rvt-mcp` 批量标注门并向 Revit Reports 窗口发送报告，点击链接即可在 Revit 中直接定位构件。*
@@ -74,6 +78,10 @@
 ```text
 Check the current version of Revit in this PC and install the BIMwright rvt-mcp latest release for me
 ```
+
+https://github.com/user-attachments/assets/6e7e817a-4a1d-4bc0-9fe8-05a7da0ca5c4
+
+*动画演示 agent 辅助安装：agent 检查发行版本并给出安装计划，经你确认后安装，再验证结果。*
 
 ### 方式二：手动安装（Windows 安装程序或 PowerShell ZIP）
 
