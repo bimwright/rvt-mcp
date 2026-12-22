@@ -8,7 +8,7 @@ namespace RvtMcp.Server
     [McpServerToolType, Toolset("structural")]
     public class StructuralTools
     {
-        [McpServerTool(Name = "revit_create_structural_column", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a structural column at a point. Params: type_id OR type_name (structural column family), x_mm/y_mm/z_mm (default 0), level_id OR level_name (default lowest level), height_mm (optional top offset), rotation_deg (optional, default 0).")]
+        [McpServerTool(Name = "revit_create_structural_column", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Create a structural column at a point. Params: type_id OR type_name (structural column family), x_mm/y_mm/z_mm (default 0), level_id OR level_name (default lowest level), height_mm (optional; column height from its base, greater than 0), rotation_deg (optional, default 0).")]
         public static async Task<string> CreateStructuralColumn(
             long? type_id = null, string type_name = null,
             double x_mm = 0, double y_mm = 0, double z_mm = 0,

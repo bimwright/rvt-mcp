@@ -703,6 +703,7 @@ public sealed class McpTasksProtocolTests : IDisposable
         var committedWithResultId = Guid.NewGuid().ToString("N");
         var committedNoResultId = Guid.NewGuid().ToString("N");
         var readSucceededId = Guid.NewGuid().ToString("N");
+        var dryRunId = Guid.NewGuid().ToString("N");
         var readFailedId = Guid.NewGuid().ToString("N");
         var rolledBackId = Guid.NewGuid().ToString("N");
         var interruptedId = Guid.NewGuid().ToString("N");
@@ -756,6 +757,22 @@ public sealed class McpTasksProtocolTests : IDisposable
             OperationId = readSucceededId,
             HostInstanceId = model.HostInstanceId,
             Tool = "clash_detection",
+            RevitYear = 2024,
+            ModelScopeKeys = new List<string> { resolved.ModelScopeKey },
+            Execution = "completed",
+            Outcome = "not_started",
+            MutationApplied = false,
+            Complete = true,
+            RequiresReview = false,
+            FinalResult = new JObject { ["success"] = true },
+            StartedUtc = now.AddMinutes(-6),
+            UpdatedUtc = now.AddMinutes(-5)
+        });
+        _ledger.SaveOperation(new FailureOperation
+        {
+            OperationId = dryRunId,
+            HostInstanceId = model.HostInstanceId,
+            Tool = "purge_unused",
             RevitYear = 2024,
             ModelScopeKeys = new List<string> { resolved.ModelScopeKey },
             Execution = "completed",
@@ -834,6 +851,9 @@ public sealed class McpTasksProtocolTests : IDisposable
             var committedNoResultCall = DeserializeCallResult(committedNoResult);
             Assert.False(committedNoResultCall.IsError == true);
             Assert.Contains("revit_export_nwc", ((TextContentBlock)committedNoResultCall.Content[0]).Text);
+
+            var dryRun = Assert.IsType<CompletedTaskResult>(await client.GetTaskAsync(dryRunId, CancellationToken.None));
+            Assert.False(dryRun.Result.GetProperty("isError").GetBoolean());
 
             var readSucceeded = Assert.IsType<CompletedTaskResult>(await client.GetTaskAsync(readSucceededId, CancellationToken.None));
             var readSucceededCall = DeserializeCallResult(readSucceeded);

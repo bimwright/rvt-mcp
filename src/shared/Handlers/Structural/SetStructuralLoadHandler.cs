@@ -80,7 +80,10 @@ namespace RvtMcp.Plugin.Handlers
             var parameter = element.get_Parameter(builtInParameter);
             if (!ParameterWriter.TryWrite(parameter, value.Value, dryRun, out var error))
                 throw new InvalidOperationException(key + ": " + error);
-            fields[key] = ParameterWriter.Stored(parameter);
+            var field = ParameterWriter.Stored(parameter);
+            if (dryRun)
+                ParameterWriter.AddPlanned(field, parameter, value.Value);
+            fields[key] = field;
         }
     }
 }

@@ -593,15 +593,13 @@ namespace RvtMcp.Server
                 if (op.FinalResult != null)
                     payload["finalResult"] = op.FinalResult.DeepClone();
 
-                // Read-only commands persisted due to an incident record Outcome="not_started" on success (FailureCompletion.Apply).
-                var isReadOnly = ToolReadPolicy.IsReadOnly(StripRevitPrefix(op.Tool));
-                var readOnlySucceeded = isReadOnly
-                    && string.Equals(op.Outcome, "not_started", StringComparison.Ordinal)
+                // Dry runs, and read-only commands persisted due to an incident, record Outcome="not_started" on success (FailureCompletion.Apply).
+                var succeededWithoutChange = string.Equals(op.Outcome, "not_started", StringComparison.Ordinal)
                     && op.FinalResult?["success"]?.Value<bool?>() == true
                     && !op.RequiresReview;
                 var succeeded = !isInterrupted
                     && op.FinalResult?["success"]?.Value<bool?>() != false
-                    && (string.Equals(op.Outcome, "committed", StringComparison.Ordinal) || readOnlySucceeded);
+                    && (string.Equals(op.Outcome, "committed", StringComparison.Ordinal) || succeededWithoutChange);
 
                 var callResult = new CallToolResult
                 {

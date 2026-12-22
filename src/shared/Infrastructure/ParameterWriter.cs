@@ -136,8 +136,22 @@ namespace RvtMcp.Plugin
             if (!(value is double number))
                 return;
             result["plannedUnit"] = "internal";
-            try { result["plannedDisplayValue"] = UnitFormatUtils.Format(parameter.Element.Document.GetUnits(), parameter.Definition.GetDataType(), number, false); }
-            catch { }
+            if (Display(parameter, number) is string display)
+                result["plannedDisplayValue"] = display;
+        }
+
+        /// <summary>Adds the value a dry run would write to a Stored result, in the same unit.</summary>
+        internal static void AddPlanned(JObject stored, Parameter parameter, object value)
+        {
+            stored["planned_value"] = Describe(parameter, value)["value"];
+            if (value is double number && Display(parameter, number) is string display)
+                stored["planned_display"] = display;
+        }
+
+        private static string Display(Parameter parameter, double number)
+        {
+            try { return UnitFormatUtils.Format(parameter.Element.Document.GetUnits(), parameter.Definition.GetDataType(), number, false); }
+            catch { return null; }
         }
 
         /// <summary>A failed regeneration leaves the transaction unusable, so a loop over elements must not go on after it.</summary>

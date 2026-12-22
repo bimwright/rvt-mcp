@@ -774,7 +774,9 @@ namespace RvtMcp.Plugin.Failures
                 FailureCompletion.Apply(Operation, new FailureCompletionFacts
                 {
                     ExecutionStarted = ExecutionStarted, HandlerSucceeded = result?.Success == true,
-                    IsReadOnly = IsRead, IsDryRun = IsDryRunData(result?.Data), HasPersistedRecord = Persisted, HasIncidents = Incidents.Count > 0,
+                    IsReadOnly = IsRead, IsDryRun = IsDryRunData(result?.Data), HasPersistedRecord = Persisted,
+                    // Warnings the model already had are recorded with the first operation; they are not from this call.
+                    HasIncidents = Incidents.Any(i => i.Source != "baseline"),
                     PolicyStopped = Stopped, NativeCancelled = Cancelled, GroupRolledBack = BatchRolledBack,
                     AnyCommittedChanges = AnyCommitted, NativeCommitted = NativeCommitted,
                     StorageFailed = StorageFailed, NativeOutcomeUnknown = NativeOutcome == "unknown",
@@ -799,8 +801,7 @@ namespace RvtMcp.Plugin.Failures
                 if (data == null) return false;
                 try
                 {
-                    var obj = data as JObject ?? JObject.FromObject(data);
-                    return obj.Value<bool?>("dry_run") == true || obj.Value<bool?>("dryRun") == true;
+                    return DryRunRequest.IsResult(data as JObject ?? JObject.FromObject(data));
                 }
                 catch
                 {

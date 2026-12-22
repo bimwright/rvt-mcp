@@ -29,6 +29,9 @@ namespace RvtMcp.Plugin.Handlers
             var heightMm = req.Value<double?>("height_mm");
             var rotationDeg = req.Value<double?>("rotation_deg") ?? 0;
 
+            if (heightMm.HasValue && !(heightMm.Value > 0))
+                return CommandResult.Fail("height_mm must be greater than 0. It is the column height measured from its base.");
+
             // Resolve FamilySymbol (structural columns)
             var symbol = ResolveSymbol(doc, typeId, typeName);
             if (symbol == null)
@@ -51,10 +54,15 @@ namespace RvtMcp.Plugin.Handlers
 
                     var inst = doc.Create.NewFamilyInstance(pt, symbol, level, StructuralType.Column);
 
+                    // Revit constrains a new column to the level above its base, so Top Offset alone is not the height.
+                    doc.Regenerate();
                     if (heightMm.HasValue)
                     {
-                        var topParam = inst.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM);
-                        if (!ParameterWriter.TryWrite(topParam, heightMm.Value / 304.8, false, out var heightError))
+                        var height = Height(doc, inst);
+                        if (height == null)
+                            throw new InvalidOperationException("height_mm: this column has no base and top level to measure from. No column was created.");
+                        var topOffset = inst.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM);
+                        if (!ParameterWriter.TryWrite(topOffset, topOffset.AsDouble() + heightMm.Value / 304.8 - height.Value, false, out var heightError))
                             throw new InvalidOperationException("height_mm: " + heightError + " No column was created.");
                     }
 
@@ -66,12 +74,14 @@ namespace RvtMcp.Plugin.Handlers
 
                     if (tx.Commit() != TransactionStatus.Committed)
                         return CommandResult.Fail("Revit did not commit the transaction; model changes were not confirmed.");
+                    var storedHeight = Height(doc, inst);
                     return CommandResult.Ok(new
                     {
                         created_id = RevitCompat.GetId(inst.Id),
                         type_id = RevitCompat.GetId(symbol.Id),
                         level_id = RevitCompat.GetId(level.Id),
                         base_point_mm = new { x = xMm, y = yMm, z = zMm },
+                        height_mm = storedHeight.HasValue ? Math.Round(storedHeight.Value * 304.8, 3) : (double?)null,
                         structural_type = "Column"
                     });
                 }
@@ -81,6 +91,21 @@ namespace RvtMcp.Plugin.Handlers
                     return CommandResult.Fail($"Failed to create structural column: {ex.Message}");
                 }
             }
+        }
+
+        // From the base to the top constraint, in feet; null for a column without them.
+        private static double? Height(Document doc, FamilyInstance column)
+        {
+            var bottom = End(doc, column, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
+            var top = End(doc, column, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM);
+            return top - bottom;
+        }
+
+        private static double? End(Document doc, FamilyInstance column, BuiltInParameter levelParameter, BuiltInParameter offsetParameter)
+        {
+            var levelId = column.get_Parameter(levelParameter)?.AsElementId();
+            var level = levelId == null ? null : doc.GetElement(levelId) as Level;
+            return level?.ProjectElevation + column.get_Parameter(offsetParameter)?.AsDouble();
         }
 
         private static FamilySymbol ResolveSymbol(Document doc, long? typeId, string typeName)

@@ -56,6 +56,9 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 - Add `dryRun` / `dry_run` to the 12 tools that edit parameters of existing elements. It checks the elements and values without a transaction, so nothing changes and no element is borrowed from a central model. The three `revit_set_*_parameter_value*` tools also return the old and planned values. The default is still to write. With an older Revit add-in the gateway refuses the dry run, also inside `revit_batch_execute` and `revit_run_baked_tool`, because that add-in would write.
 - The `change` workflow now asks the agent to use the dry run first, to try an edit on one element before many, and to compare stored values with the intended ones.
 - A dry run no longer uses up the impact survey or the one-time dialog answers meant for the write that follows it.
+- Fix `revit_create_structural_column` treating `height_mm` as an offset above the next level: 3500 on a 3000 mm story made a 6500 mm column. It is now the height from the base of the column, must be greater than 0, and the stored `height_mm` is returned. A call that passed an offset on purpose now gets a shorter column.
+- Report a successful dry run as `outcome=not_started` with `mutationApplied=false`, also for a batch that holds only dry runs. It was reported as `committed`.
+- Return the planned value (`planned_value`, `planned_display`) beside the current one in a dry run of `revit_set_material_identity`, `revit_set_structural_load` and `revit_set_titleblock_parameters`.
 
 ## v2.6.1 - 2026-12-19
 
