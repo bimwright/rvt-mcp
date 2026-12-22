@@ -130,6 +130,66 @@ public class AiElementFilterHandlerTests
         Assert.Equal(new long[] { 105, 107 }, Ids(result));
     }
 
+    [Theory]
+    [MemberData(nameof(Cultures.All), MemberType = typeof(Cultures))]
+    public void Numeric_filter_reads_the_value_the_same_in_every_culture(string culture)
+    {
+        // Wall i has Thickness i * 0.5 mm, so wall 5 is 2.5 mm and wall 50 is 25 mm.
+        var greater = RunIn(culture, new { category = "Walls", parameterName = "Thickness", parameterValue = "2.5", @operator = "greaterthan" });
+        Assert.True(greater.Value<bool>("success"), greater.Value<string>("error"));
+        Assert.Equal(45, greater["data"]!.Value<int>("totalFound"));
+        Assert.Equal(new long[] { 5 }, Ids(RunIn(culture, new { category = "Walls", parameterName = "Thickness", parameterValue = "2.5" })));
+        Assert.Equal(new long[] { 1 }, Ids(RunIn(culture, new { category = "Walls", parameterName = "Thickness", parameterValue = "0.5" })));
+        Assert.Equal(new long[] { 5 }, Ids(RunIn(culture, new { category = "Walls", parameterName = "Thickness", parameterValue = 2.5 })));
+    }
+
+    [Theory]
+    [MemberData(nameof(Cultures.All), MemberType = typeof(Cultures))]
+    public void Number_text_returned_and_searched_keeps_the_dot_in_every_culture(string culture)
+    {
+        var result = RunIn(culture, new { category = "Walls", parameterName = "Thickness", parameterValue = "2.5", @operator = "startswith" });
+        Assert.Equal(new long[] { 5 }, Ids(result));
+        Assert.Equal("2.5", result["data"]!["elements"]![0]!.Value<string>("parameterValue"));
+    }
+
+    [Theory]
+    [InlineData("equals")]
+    [InlineData("greaterthan")]
+    [InlineData("lessthan")]
+    public void Value_that_is_not_a_number_is_an_error_for_a_numeric_parameter(string op)
+    {
+        foreach (var culture in new[] { "en-US", "vi-VN", "ru-RU" })
+        {
+            var result = RunIn(culture, new { category = "Walls", parameterName = "Thickness", parameterValue = "2,5", @operator = op });
+            Assert.False(result.Value<bool>("success"));
+            Assert.Contains("parameterValue '2,5' is not a number", result.Value<string>("error"));
+        }
+    }
+
+    [Fact]
+    public void Text_comparisons_still_accept_any_value()
+    {
+        Assert.Equal(new long[] { 30 }, Ids(RunIn("vi-VN", new { category = "Walls", parameterName = "Mark", parameterValue = "w-30" })));
+        var contains = RunIn("vi-VN", new { category = "Walls", parameterName = "Thickness", parameterValue = "2,5", @operator = "contains" });
+        Assert.True(contains.Value<bool>("success"), contains.Value<string>("error"));
+        Assert.Equal(0, contains["data"]!.Value<int>("totalFound"));
+    }
+
+    [Fact]
+    public void Parameter_that_is_text_on_some_elements_keeps_its_text_matches()
+    {
+        // "Mixed" is text "2,5" on wall 1 and a length on the others.
+        var result = RunIn("en-US", new { category = "Walls", parameterName = "Mixed", parameterValue = "2,5" });
+        Assert.True(result.Value<bool>("success"), result.Value<string>("error"));
+        Assert.Equal(new long[] { 1 }, Ids(result));
+    }
+
+    private static JObject RunIn(string culture, object request)
+    {
+        var run = Probe.Value;
+        return Cultures.Run(culture, () => run(JObject.FromObject(request).ToString()));
+    }
+
     // Doubles count the elements a collector yields, so the test sees how many were read.
     // Settings.Categories holds top-level categories only; Category.GetCategory also finds the
     // "Lines" line style, which sorts before the Lines category in the enum.
@@ -157,7 +217,9 @@ namespace Autodesk.Revit.DB {
   public static Category GetCategory(Document doc,BuiltInCategory bic)=>doc.AllCategories.FirstOrDefault(c=>c.Bic==bic); }
  public class Settings { public List<Category> Categories=new List<Category>(); }
  public class Element { public ElementId Id; public string Name=""; public Category Category; public double HeightFt; public Parameter Mark; public bool ViewSpecific; public ElementId OwnerViewId=ElementId.InvalidElementId;
-  public Parameter LookupParameter(string name)=>name=="Unconnected Height"?new Parameter{Value=HeightFt}:name=="Mark"?Mark:null;
+  public Parameter LookupParameter(string name)=>name=="Unconnected Height"?new Parameter{Value=HeightFt}:name=="Mark"?Mark
+   :name=="Thickness"||(name=="Mixed"&&Id.IntegerValue!=1)?new Parameter{Value=Id.IntegerValue*0.5/304.8}
+   :name=="Mixed"?new Parameter{StorageType=StorageType.String,Text="2,5"}:null;
   public ElementId GetTypeId()=>ElementId.InvalidElementId; }
  public class Document { public Settings Settings=new Settings(); public List<Category> AllCategories=new List<Category>(); public List<Element> Items=new List<Element>(); public int Reads;
   public Element GetElement(ElementId id)=>Items.FirstOrDefault(e=>e.Id.IntegerValue==id.IntegerValue); }

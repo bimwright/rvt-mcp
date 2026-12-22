@@ -224,6 +224,10 @@ namespace RvtMcp.Plugin.Handlers
                 return false;
             }
 
+            // Revit reads "2,5" by the project's digit grouping and may store 25, so it never gets a bare number we refused.
+            if (p.StorageType == StorageType.Double && !InvariantNumber.TryParse(value, out _) && InvariantNumber.LooksLikeNumber(value))
+                throw new ArgumentException($"{name} '{value}' is not a valid number. {InvariantNumber.FormatHint}");
+
             try
             {
                 if (p.StorageType == StorageType.String)
@@ -232,7 +236,7 @@ namespace RvtMcp.Plugin.Handlers
                 }
                 else if (p.StorageType == StorageType.Double)
                 {
-                    if (double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out double val))
+                    if (InvariantNumber.TryParse(value, out double val))
                         p.Set(val);
                     else
                         p.SetValueString(value);

@@ -201,7 +201,7 @@ namespace RvtMcp.Plugin.Handlers
                             }
                             catch (Exception ex)
                             {
-                                throw new InvalidOperationException($"Failed to place view on sheet at center ({center.X}, {center.Y}): {ex.Message}", ex);
+                                throw new InvalidOperationException(FormattableString.Invariant($"Failed to place view on sheet at center ({center.X}, {center.Y}): {ex.Message}"), ex);
                             }
 
                             viewportsList.Add(new

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Plumbing;
@@ -148,7 +149,7 @@ namespace RvtMcp.Plugin.Handlers
                     MepConnectionSystemType.Read(startConnector);
                     if (diameterMm.HasValue && Math.Abs(diameterMm.Value - startConnector.Radius * 2 * FeetToMm) > DiameterToleranceMm)
                         return CommandResult.Fail("Requested diameter differs from the start connector diameter (" +
-                            Math.Round(startConnector.Radius * 2 * FeetToMm, 3) + " mm). Omit diameter to inherit it or create an explicit transition.");
+                            Math.Round(startConnector.Radius * 2 * FeetToMm, 3).ToString(CultureInfo.InvariantCulture) + " mm). Omit diameter to inherit it or create an explicit transition.");
                 }
                 else
                 {

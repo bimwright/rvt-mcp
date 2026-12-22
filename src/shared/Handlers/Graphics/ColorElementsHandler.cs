@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -47,8 +48,8 @@ namespace RvtMcp.Plugin.Handlers
                     switch (p.StorageType)
                     {
                         case StorageType.String: return p.AsString() ?? "(empty)";
-                        case StorageType.Integer: return p.AsInteger().ToString();
-                        case StorageType.Double: return p.AsDouble().ToString("F2");
+                        case StorageType.Integer: return p.AsInteger().ToString(CultureInfo.InvariantCulture);
+                        case StorageType.Double: return p.AsDouble().ToString("F2", CultureInfo.InvariantCulture);
                         case StorageType.ElementId:
                             var refEl = doc.GetElement(p.AsElementId());
                             return refEl?.Name ?? RevitCompat.GetId(p.AsElementId()).ToString();

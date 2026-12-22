@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -229,7 +230,7 @@ namespace RvtMcp.Plugin.Handlers
 
             if (status == "not_applied")
                 return CommandResult.Fail("Revit did not keep any of the " + plannedCount + " planned move(s); the viewports are where they were"
-                    + " (largest position error " + Math.Round(maxErrorMm, 4) + " mm). Check the sheet for something that re-positions viewports,"
+                    + " (largest position error " + Math.Round(maxErrorMm, 4).ToString(CultureInfo.InvariantCulture) + " mm). Check the sheet for something that re-positions viewports,"
                     + " such as a saved position or an add-in.");
 
             if (status == "partially_applied")
@@ -240,7 +241,7 @@ namespace RvtMcp.Plugin.Handlers
 
             return CommandResult.Ok(BuildResult(sheet, modeText, reference, frame, moves, after,
                 applied: true, dryRun: false, status: status, heldCount: heldCount, failed: failed,
-                note: "Applied as one Revit Undo step. Read back max_position_error_mm = " + Math.Round(maxErrorMm, 4) + " (verified)."));
+                note: "Applied as one Revit Undo step. Read back max_position_error_mm = " + Math.Round(maxErrorMm, 4).ToString(CultureInfo.InvariantCulture) + " (verified)."));
         }
 
         private static Move NewMove(ViewportSnapshot before, double dx, double dy)

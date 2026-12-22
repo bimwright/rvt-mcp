@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Mechanical;
@@ -308,11 +309,11 @@ namespace RvtMcp.Plugin.Handlers
                 case StorageType.String:
                     return param.AsString();
                 case StorageType.Integer:
-                    return param.AsInteger().ToString();
+                    return param.AsInteger().ToString(CultureInfo.InvariantCulture);
                 case StorageType.Double:
                     var raw = param.AsDouble();
                     var display = ConvertToDisplayUnits(doc, param, raw);
-                    return Math.Round(display, 2).ToString();
+                    return Math.Round(display, 2).ToString(CultureInfo.InvariantCulture);
                 case StorageType.ElementId:
                     var refEl = doc.GetElement(param.AsElementId());
                     return refEl?.Name ?? RevitCompat.GetId(param.AsElementId()).ToString();

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -69,6 +70,10 @@ namespace RvtMcp.Plugin.Handlers
             {
                 var scanned = 0;
                 var parameterSeen = false;
+                // Whether the value must be a number depends on each element's parameter, so an unreadable one is reported after the scan.
+                var valueIsNumber = InvariantNumber.TryParse(paramValue, out var targetValue);
+                var numberNeeded = false;
+                var comparedAsText = false;
                 Func<Element, bool> matches = el =>
                 {
                     scanned++;
@@ -88,8 +93,11 @@ namespace RvtMcp.Plugin.Handlers
                          op.Equals("lessthan", StringComparison.OrdinalIgnoreCase) ||
                          op.Equals("equals", StringComparison.OrdinalIgnoreCase)))
                     {
-                        if (!double.TryParse(paramValue, out var targetValue))
+                        if (!valueIsNumber)
+                        {
+                            numberNeeded = true;
                             return false;
+                        }
 
                         var rawValue = param.AsDouble();
                         var displayValue = ConvertToDisplayUnits(doc, param, rawValue);
@@ -104,6 +112,7 @@ namespace RvtMcp.Plugin.Handlers
                     }
 
                     // For string-based comparisons
+                    comparedAsText = true;
                     var val = GetParamValueAsString(doc, param);
                     if (val == null) return false;
 
@@ -127,6 +136,9 @@ namespace RvtMcp.Plugin.Handlers
                 // A name no element carries is a typo or a type parameter, not "no matches".
                 if (hasParamFilter && scanned > 0 && !parameterSeen)
                     return CommandResult.Fail($"No element in category '{matchedCategory.Name}' has an instance parameter named '{paramName}'. Check the name with revit_get_element_parameters; type parameters are not searched.");
+                // Elements whose parameter of this name holds text were compared as text, so their result stands.
+                if (numberNeeded && !comparedAsText)
+                    return CommandResult.Fail($"parameterValue '{paramValue}' is not a number, and parameter '{paramName}' is numeric. {InvariantNumber.FormatHint}");
             }
 
             // Auto-select if requested
@@ -211,11 +223,11 @@ namespace RvtMcp.Plugin.Handlers
                 case StorageType.String:
                     return param.AsString();
                 case StorageType.Integer:
-                    return param.AsInteger().ToString();
+                    return param.AsInteger().ToString(CultureInfo.InvariantCulture);
                 case StorageType.Double:
                     var raw = param.AsDouble();
                     var display = ConvertToDisplayUnits(doc, param, raw);
-                    return Math.Round(display, 2).ToString();
+                    return Math.Round(display, 2).ToString(CultureInfo.InvariantCulture);
                 case StorageType.ElementId:
                     var refEl = doc.GetElement(param.AsElementId());
                     return refEl?.Name ?? RevitCompat.GetId(param.AsElementId()).ToString();

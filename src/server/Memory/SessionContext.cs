@@ -62,7 +62,7 @@ namespace RvtMcp.Server.Memory
                 session_id = _sessionId,
                 uptime_minutes = (int)elapsed.TotalMinutes,
                 total_calls = totalCalls,
-                success_rate = totalCalls > 0 ? $"{(double)successCount / totalCalls:P0}" : "N/A",
+                success_rate = totalCalls > 0 ? PatternDetector.PercentText((double)successCount / totalCalls) : "N/A",
                 top_tools = toolCounts,
                 recent_calls = recentCalls.Select(e => new
                 {

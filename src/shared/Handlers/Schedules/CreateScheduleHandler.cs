@@ -536,9 +536,13 @@ namespace RvtMcp.Plugin.Handlers
             switch (valueToken.Type)
             {
                 case JTokenType.String:
-                    if (IsDoubleSpec(fieldSpec) && double.TryParse(valueToken.Value<string>(), out var parsedDouble))
-                        return new ScheduleFilter(fieldId, filterType, ConvertToInternalUnits(parsedDouble, fieldSpec));
-                    return new ScheduleFilter(fieldId, filterType, valueToken.Value<string>());
+                    var text = valueToken.Value<string>();
+                    if (!IsDoubleSpec(fieldSpec))
+                        return new ScheduleFilter(fieldId, filterType, text);
+                    // A text filter cannot work on a numeric field, so an unreadable number is an error.
+                    if (!InvariantNumber.TryParse(text, out var parsedDouble))
+                        throw new ArgumentException($"value '{text}' is not a number, and the field is numeric. {InvariantNumber.FormatHint}");
+                    return new ScheduleFilter(fieldId, filterType, ConvertToInternalUnits(parsedDouble, fieldSpec));
                 case JTokenType.Integer:
                     if (IsDoubleSpec(fieldSpec))
                         return new ScheduleFilter(fieldId, filterType, ConvertToInternalUnits(valueToken.Value<double>(), fieldSpec));

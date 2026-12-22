@@ -65,14 +65,14 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             if (truncated)
-                sb.AppendLine($"Counted: {processed:N0} elements (cap reached — model has more) in {stats.Count} categories");
+                sb.AppendLine($"Counted: {processed} elements (cap reached — model has more) in {stats.Count} categories");
             else
-                sb.AppendLine($"Total: {processed:N0} elements in {stats.Count} categories");
+                sb.AppendLine($"Total: {processed} elements in {stats.Count} categories");
             sb.AppendLine();
 
             foreach (var kv in stats.OrderByDescending(x => x.Value).Take(30))
             {
-                sb.AppendLine($"- {kv.Key}: {kv.Value:N0}");
+                sb.AppendLine($"- {kv.Key}: {kv.Value}");
             }
 
             if (stats.Count > 30)

@@ -55,8 +55,8 @@ namespace RvtMcp.Plugin.Handlers
                 var baseLevel = doc.GetElement(wall.get_Parameter(BuiltInParameter.WALL_BASE_CONSTRAINT)?.AsElementId() ?? ElementId.InvalidElementId) as Level;
                 var baseOffset = wall.get_Parameter(BuiltInParameter.WALL_BASE_OFFSET)?.AsDouble() ?? 0;
                 if (baseLevel != null && topFt <= baseLevel.ProjectElevation + baseOffset + 1e-6)
-                    return CommandResult.Fail("Wall " + id + " starts at " + Mm(baseLevel.ProjectElevation + baseOffset) + " mm ('" + baseLevel.Name + "'); a top at "
-                        + Mm(topFt) + " mm would be at or below its base. Nothing was changed.");
+                    return CommandResult.Fail("Wall " + id + " starts at " + Mm(baseLevel.ProjectElevation + baseOffset).ToString(CultureInfo.InvariantCulture) + " mm ('" + baseLevel.Name + "'); a top at "
+                        + Mm(topFt).ToString(CultureInfo.InvariantCulture) + " mm would be at or below its base. Nothing was changed.");
                 walls.Add(wall);
             }
 

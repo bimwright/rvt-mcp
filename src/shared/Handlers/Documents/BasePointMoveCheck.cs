@@ -15,7 +15,7 @@ namespace RvtMcp.Plugin.Handlers
             var dy = afterNorthSouthMm - beforeNorthSouthMm;
             var km = Math.Sqrt(dx * dx + dy * dy) / 1000000.0;
             if (km * 1000000.0 <= LimitMm) return null;
-            return $"This moves the point {km:0.#} km. Revit asks the user to confirm a move over 16 km (\"Project Base Point Moved Too Far\"), " +
+            return FormattableString.Invariant($"This moves the point {km:0.#} km. Revit asks the user to confirm a move over 16 km (\"Project Base Point Moved Too Far\"), ") +
                 "possibly once per changed coordinate; the call then waits for that answer.";
         }
     }
