@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,6 +16,8 @@ internal static class HoverRegressionTests
         CheckSamePixelMouseLeaveCollapsesExpandedCard();
         CheckShadowMarginIsNotHitTestable();
         CheckMissedMouseLeaveReconcilesWhenCursorOutsideCard();
+        CheckHoverAnswersWhileTheUiThreadIsBusy(motion: true);
+        CheckHoverAnswersWhileTheUiThreadIsBusy(motion: false);
     }
 
     private static void CheckStationaryThenFirstMove()
@@ -154,6 +157,54 @@ internal static class HoverRegressionTests
         }
         finally { window.CloseImmediate(); }
         Console.WriteLine("PASS: missed WM_MOUSELEAVE self-heals via ReconcilePointerOutside when cursor leaves _root");
+    }
+
+    /// <summary>
+    /// A busy host never lets its dispatcher go idle. The hover delays must still elapse then: at the default
+    /// Background priority they waited for an idle moment, and the card opened seconds after the pointer arrived.
+    /// </summary>
+    private static void CheckHoverAnswersWhileTheUiThreadIsBusy(bool motion)
+    {
+        var activity = new ActivityAggregator(() => 60);
+        activity.RecordResult("List Rooms", "Done", true, null, true);
+        var cursor = new Point(100, 200);
+        var window = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null, () => cursor, () => motion);
+        try
+        {
+            window.CapturePointerBaseline();
+            window.SetPosition(120, 120);
+            window.Show();
+            Pump(300);
+            cursor = new Point(180, 160);
+            window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
+            if (!HappensWhileBusy(() => window.HasExpandedRows))
+                throw new Exception($"Hover did not open the card while the UI thread was busy (motion={motion}).");
+            cursor = new Point(600, 600);
+            window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
+            if (!HappensWhileBusy(() => !window.HasExpandedRows))
+                throw new Exception($"Leaving did not close the card while the UI thread was busy (motion={motion}).");
+        }
+        finally { window.CloseImmediate(); }
+        Console.WriteLine($"PASS: hover opens and leaving closes the card while the UI thread stays busy (motion={motion})");
+    }
+
+    /// <summary>Waits for a state while work above Background priority is always queued.</summary>
+    private static bool HappensWhileBusy(Func<bool> condition)
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var clock = Stopwatch.StartNew();
+        var frame = new DispatcherFrame();
+        var happened = false;
+        Action work = null;
+        work = () =>
+        {
+            happened = condition();
+            if (happened || clock.ElapsedMilliseconds > 3000) frame.Continue = false;
+            else dispatcher.BeginInvoke(DispatcherPriority.Input, work);
+        };
+        dispatcher.BeginInvoke(DispatcherPriority.Input, work);
+        Dispatcher.PushFrame(frame);
+        return happened;
     }
 
     private static void Pump(int milliseconds)
