@@ -17,6 +17,7 @@ public class ScheduleCombinedFieldHandlerTests
     {
         "src/shared/Handlers/Schedules/AddScheduleFieldHandler.cs",
         "src/shared/Handlers/Schedules/CreateScheduleHandler.cs",
+        "src/shared/Infrastructure/ParameterWriter.cs",
         "src/shared/Handlers/Schedules/UpdateScheduleFieldHandler.cs",
         "src/shared/Handlers/Schedules/GetScheduleDefinitionHandler.cs",
         "src/shared/Handlers/Schedules/GetScheduleFormulasHandler.cs",
@@ -286,7 +287,7 @@ namespace Autodesk.Revit.DB {
  public enum ScheduleFilterType { Equal, NotEqual, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual, Contains, NotContains, BeginsWith, NotBeginsWith, EndsWith, NotEndsWith, HasParameter, HasNoParameter, HasValue, HasNoValue }
  public enum ScheduleSortOrder { Ascending, Descending }
  public class Definition { public string Name; public ForgeTypeId Spec; public ForgeTypeId GetDataType() => Spec; }
- public class Parameter { public Definition Definition; public StorageType StorageType; public bool IsReadOnly; public ElementId AsElementId() => ElementId.InvalidElementId; public bool Set(ElementId id) => true; }
+ public class Parameter { public Element Element; public Definition Definition; public StorageType StorageType; public bool IsReadOnly; public ElementId AsElementId() => ElementId.InvalidElementId; public bool Set(ElementId id) => true; }
  public static class LabelUtils { public static string GetLabelFor(BuiltInParameter p) => "Localized " + p; }
  public class ElementId {
   public int IntegerValue;
@@ -298,7 +299,7 @@ namespace Autodesk.Revit.DB {
   public static bool operator !=(ElementId a, ElementId b) => !Equals(a, b);
  }
 """ + RvtMcp.Tests.Shared.Handlers.SpecUnitHandlerTests.CommonRevitUnitTypes + """
- public class Element { public ElementId Id = new ElementId(500); public string Name = "Sched"; public Parameter get_Parameter(BuiltInParameter p) => null; }
+ public class Element { public Document Document; public ElementId Id = new ElementId(500); public string Name = "Sched"; public Parameter get_Parameter(BuiltInParameter p) => null; }
  public class Phase : Element {}
  public class Category { public ElementId Id = new ElementId(-2000011); public string Name = "Walls"; public static Category GetCategory(Document d, ElementId id) => new Category(); }
  public class ScheduleFieldId {

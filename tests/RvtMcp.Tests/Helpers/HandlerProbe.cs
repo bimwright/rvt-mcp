@@ -21,6 +21,13 @@ internal static class HandlerProbe
     public static Func<string, JObject> Compile(string seam, string[] sources, [CallerFilePath] string file = "")
     {
         var root = RepoRoot(file);
+        if (sources.Contains(ParameterWriterSeam.Source))
+        {
+            if (!sources.Contains(ParameterWriterSeam.SpecResolverSource))
+                seam += ParameterWriterSeam.SpecResolver;
+            sources = sources.Append(ParameterWriterSeam.UnitConverterSource).Distinct().ToArray();
+            seam += ParameterWriterSeam.Types + (seam.Contains("class UnitFormatUtils") ? "" : ParameterWriterSeam.UnitFormat);
+        }
         var texts = sources.Select(path => File.ReadAllText(Path.Combine(root, path))).Append(seam);
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Append(typeof(JObject).Assembly.Location).Distinct().Select(path => MetadataReference.CreateFromFile(path));

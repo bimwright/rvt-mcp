@@ -211,17 +211,25 @@ namespace RvtMcp.Plugin.Handlers
                                 string name = string.IsNullOrEmpty(namePrefix) ? "Room" : namePrefix;
 
                                 var nameParam = room.get_Parameter(BuiltInParameter.ROOM_NAME) ?? room.LookupParameter("Name");
-                                if (nameParam != null && !nameParam.IsReadOnly) nameParam.Set(name);
+                                if (nameParam != null && !nameParam.IsReadOnly)
+                                {
+                                    if (!ParameterWriter.TryWrite(nameParam, name, false, out var nameError))
+                                        itemWarnings.Add($"Room name '{name}' was not set: {nameError}");
+                                }
                                 else room.Name = name;
 
                                 var numParam = room.get_Parameter(BuiltInParameter.ROOM_NUMBER) ?? room.LookupParameter("Number");
-                                if (numParam != null && !numParam.IsReadOnly) numParam.Set(number);
+                                if (numParam != null && !numParam.IsReadOnly)
+                                {
+                                    if (!ParameterWriter.TryWrite(numParam, number, false, out var numberError))
+                                        itemWarnings.Add($"Room number '{number}' was not set: {numberError}");
+                                }
                                 else room.Number = number;
 
                                 createdRoomIds.Add(RevitCompat.GetId(room.Id));
                             }
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
                         {
                             itemWarnings.Add($"Failed to place room: {ex.Message}");
                         }

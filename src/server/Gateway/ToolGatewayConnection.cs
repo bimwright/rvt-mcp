@@ -48,6 +48,7 @@ namespace RvtMcp.Server
             public bool ReportProvenance;
             public bool DialogAnswersProtocol;
             public bool DescribeApi;
+            public bool ParameterDryRun;
             /// <summary>
             /// Serializes wire writes on this connection so a blocked writer (plugin
             /// not reading) stalls only this call — never <c>_connectLock</c>, so
@@ -168,6 +169,28 @@ namespace RvtMcp.Server
                 finally { listener.Stop(); }
             }
             catch { }
+        }
+
+        // Commands whose dry run arrived with parameter_dry_run_v1.
+        internal static readonly HashSet<string> ParameterDryRunCommands = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "set_element_parameter_values", "set_type_parameter_values", "set_parameter_value_by_guid", "set_titleblock_parameters",
+            "set_material_identity", "assign_material_to_element", "set_structural_load", "set_project_info",
+            "set_element_phase", "set_view_phase", "assign_elements_to_workset", "set_wall_top"
+        };
+
+        /// <summary>The command whose dry run an add-in without parameter_dry_run_v1 would carry out as a write, or null.</summary>
+        internal static string UnsupportedDryRun(string command, JObject parameters)
+        {
+            if (parameters == null) return null;
+            if (command == "batch_execute")
+                return (parameters["commands"] as JArray)?.OfType<JObject>()
+                    .Select(step => UnsupportedDryRun(step["command"]?.ToString(), step["params"] as JObject))
+                    .FirstOrDefault(found => found != null);
+            // A baked tool can wrap any of the commands, and the gateway does not know which one.
+            if (command == "run_baked_tool")
+                return DryRunRequest.IsRequested(parameters["params"]) ? command : null;
+            return ParameterDryRunCommands.Contains(command) && DryRunRequest.IsRequested(parameters) ? command : null;
         }
 
         internal static bool ShouldSendToolCatalog(RvtMcp.ToolCatalog.ToolCatalog catalog, IReadOnlyList<string> capabilities)
@@ -611,6 +634,7 @@ namespace RvtMcp.Server
                 ReportProvenance = desc.Capabilities?.Any(c => string.Equals(c, "agent_report_provenance_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 DialogAnswersProtocol = desc.Capabilities?.Any(c => string.Equals(c, "dialog_answers_v2", StringComparison.OrdinalIgnoreCase)) == true,
                 DescribeApi = desc.Capabilities?.Any(c => string.Equals(c, "describe_api_v1", StringComparison.OrdinalIgnoreCase)) == true,
+                ParameterDryRun = desc.Capabilities?.Any(c => string.Equals(c, "parameter_dry_run_v1", StringComparison.OrdinalIgnoreCase)) == true,
             };
             if (transport is TcpClient tcp)
             {
@@ -728,6 +752,7 @@ namespace RvtMcp.Server
                     script
                 }, JsonSerializer.Create(RequestJsonSettings));
                 var request = requestObject.ToString(Formatting.None);
+                var requestParameters = requestObject["params"] as JObject;
                 var current = false;
                 var scriptReceipt = script == null ? null : ScriptTelemetry.Create(JObject.FromObject(script),
                     parameters == null ? null : JsonConvert.SerializeObject(parameters, RequestJsonSettings));
@@ -745,7 +770,8 @@ namespace RvtMcp.Server
                         {
                             string rejection = null;
                             GatewayPendingRequest blocking = null;
-                            var declared = DialogAnswers.ForWrite(conn.TargetId, effectiveGeneration, !ToolReadPolicy.IsReadOnly(command));
+                            var declared = DialogAnswers.ForWrite(conn.TargetId, effectiveGeneration,
+                                !ToolReadPolicy.IsReadOnly(command) && !DryRunRequest.IsRequested(requestParameters));
                             if (declared != null)
                             {
                                 requestObject["dialog_answer_context"] = DialogAnswers.DocumentStamp;
@@ -765,6 +791,9 @@ namespace RvtMcp.Server
                             // An older add-in treats describe_api as a write it does not know; refuse it here with a clear reason.
                             if (rejection == null && string.Equals(command, "describe_api", StringComparison.Ordinal) && !conn.DescribeApi)
                                 rejection = "CAPABILITY_REQUIRED: the pinned Revit add-in predates revit_describe_api. Update the gateway and Revit add-in together from the same rvt-mcp Setup release, then restart Revit.";
+                            // An older add-in ignores the dry-run key on these commands and would write to the model.
+                            if (rejection == null && !conn.ParameterDryRun && UnsupportedDryRun(command, requestParameters) is string dryRunCommand)
+                                rejection = "CAPABILITY_REQUIRED: the pinned Revit add-in predates the dry run of revit_" + dryRunCommand + " and would change the model. Nothing was sent. Update the gateway and Revit add-in together from the same rvt-mcp Setup release, then restart Revit.";
                             if (rejection == null && command == "report_task_result" && parameters != null
                                 && JObject.FromObject(parameters)["call_ids"]?.Type == JTokenType.String && !conn.ReportProvenance)
                                 rejection = "AGENT_REPORT_PROVENANCE_REQUIRED: Explicit call selection requires a matching gateway and Revit add-in with provenance support.";

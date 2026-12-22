@@ -107,6 +107,7 @@ namespace RvtMcp.Plugin.Handlers
 
             ElementType newType = null;
             var parametersSet = new JObject();
+            var parameterValues = new JObject();
             string txError = null;
 
             using (var tx = new Transaction(doc, "RvtMcp: duplicate type"))
@@ -158,7 +159,7 @@ namespace RvtMcp.Plugin.Handlers
                             if (string.IsNullOrWhiteSpace(paramName))
                                 continue;
 
-                            var status = ApplyOverride(newType, paramName, prop.Value);
+                            var status = ApplyOverride(newType, paramName, prop.Value, parameterValues);
                             parametersSet[paramName] = status;
                         }
                     }
@@ -215,6 +216,7 @@ namespace RvtMcp.Plugin.Handlers
                 family_name = newFamilyName,
                 category = newCategory,
                 parameters_set = parametersSet,
+                parameter_values = parameterValues,
                 error = (string)null
             });
         }
@@ -233,7 +235,7 @@ namespace RvtMcp.Plugin.Handlers
             });
         }
 
-        private static JToken ApplyOverride(ElementType typeElement, string parameterName, JToken value)
+        private static JToken ApplyOverride(ElementType typeElement, string parameterName, JToken value, JObject storedValues)
         {
             try
             {
@@ -268,9 +270,10 @@ namespace RvtMcp.Plugin.Handlers
                 if (!ok)
                     return new JValue("error: " + (err ?? "Revit rejected the value"));
 
+                storedValues[parameterName] = ParameterWriter.Stored(parameter);
                 return new JValue("set");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
             {
                 return new JValue("error: " + ex.Message);
             }
@@ -285,12 +288,7 @@ namespace RvtMcp.Plugin.Handlers
                 error = "value cannot be null for a String parameter.";
                 return false;
             }
-            if (!parameter.Set(s))
-            {
-                error = "Revit rejected the string value.";
-                return false;
-            }
-            return true;
+            return ParameterWriter.TryWrite(parameter, s, false, out error);
         }
 
         private static bool SetInteger(Parameter parameter, JToken value, out string error)
@@ -301,12 +299,7 @@ namespace RvtMcp.Plugin.Handlers
                 error = "value must be an integer.";
                 return false;
             }
-            if (!parameter.Set(parsed))
-            {
-                error = "Revit rejected the integer value.";
-                return false;
-            }
-            return true;
+            return ParameterWriter.TryWrite(parameter, parsed, false, out error);
         }
 
         private static bool SetDouble(Parameter parameter, JToken value, out string error)
@@ -318,13 +311,8 @@ namespace RvtMcp.Plugin.Handlers
                 return false;
             }
 
-            var internalValue = ConvertDoubleToInternal(parameter, parsed);
-            if (!parameter.Set(internalValue))
-            {
-                error = "Revit rejected the double value.";
-                return false;
-            }
-            return true;
+            return TryConvertToInternal(parameter, parsed, out var internalValue, out error)
+                && ParameterWriter.TryWrite(parameter, internalValue, false, out error);
         }
 
         private static bool SetElementId(Parameter parameter, JToken value, out string error)
@@ -342,12 +330,7 @@ namespace RvtMcp.Plugin.Handlers
                 return false;
             }
 
-            if (!parameter.Set(RevitCompat.ToElementId(parsed)))
-            {
-                error = "Revit rejected the element id value.";
-                return false;
-            }
-            return true;
+            return ParameterWriter.TryWrite(parameter, RevitCompat.ToElementId(parsed), false, out error);
         }
 
         private static bool TryToInt(JToken value, out int result)
@@ -455,60 +438,14 @@ namespace RvtMcp.Plugin.Handlers
             }
         }
 
-        private static double ConvertDoubleToInternal(Parameter parameter, double value)
+        // Same units as the parameter tools: every length kind (pipe size, duct size, ...) is mm.
+        private static bool TryConvertToInternal(Parameter parameter, double value, out double internalValue, out string error)
         {
-            switch (GetDoubleSpec(parameter))
-            {
-                case "length":
-                    return value / 304.8;
-                case "area":
-                    return value / 0.09290304;
-                case "volume":
-                    return value / 0.02831685;
-                case "angle":
-                    return value * Math.PI / 180.0;
-                default:
-                    return value;
-            }
-        }
-
-        private static string GetDoubleSpec(Parameter parameter)
-        {
-            string typeId;
-            try
-            {
-                typeId = parameter.Definition?.GetDataType()?.TypeId;
-            }
-            catch
-            {
-                return null;
-            }
-
-            if (string.IsNullOrWhiteSpace(typeId))
-                return null;
-
-            if (TypeIdMatchesSpec(typeId, "length"))
-                return "length";
-            if (TypeIdMatchesSpec(typeId, "area"))
-                return "area";
-            if (TypeIdMatchesSpec(typeId, "volume"))
-                return "volume";
-            if (TypeIdMatchesSpec(typeId, "angle"))
-                return "angle";
-
-            return null;
-        }
-
-        private static bool TypeIdMatchesSpec(string typeId, string specName)
-        {
-            var lower = typeId.ToLowerInvariant();
-            var colonPattern = ":" + specName;
-            var dotPattern = "." + specName;
-
-            return lower.EndsWith(colonPattern, StringComparison.Ordinal)
-                || lower.EndsWith(dotPattern, StringComparison.Ordinal)
-                || lower.Contains(colonPattern + "-")
-                || lower.Contains(dotPattern + "-");
+            ParameterSpecResolver.Resolve(parameter, out _, out var spec);
+            // Flow, pressure and similar kinds have no unit here and stay in Revit internal units.
+            var unit = spec == ParameterUnitConverter.SpecUnmappedPhysical ? "internal" : "auto";
+            internalValue = ParameterUnitConverter.ConvertByUnitToInternal(value, spec, unit, out _, out error);
+            return error == null;
         }
 
         private static Parameter FindParameter(ElementType typeElement, string parameterName)

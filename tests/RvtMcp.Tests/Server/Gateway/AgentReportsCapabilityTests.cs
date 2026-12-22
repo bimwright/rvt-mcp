@@ -96,6 +96,44 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Parameter_dry_run_is_not_sent_to_an_addin_that_would_ignore_it()
+        {
+            foreach (var command in ToolGateway.ParameterDryRunCommands)
+            {
+                using (var old = new ReportTestWire(agentReports: true))
+                {
+                    foreach (var parameters in new object[] { new { dryRun = true }, new { dry_run = true } })
+                    {
+                        var refused = await old.Send(command, parameters);
+                        Assert.StartsWith("CAPABILITY_REQUIRED: the pinned Revit add-in predates the dry run of revit_" + command, refused.Value<string>("error"));
+                    }
+                    Assert.Empty(old.Requests);
+                    Assert.True((await old.Send(command, new { dryRun = false })).Value<bool>("ok"));
+                }
+                using var current = new ReportTestWire(agentReports: true, parameterDryRun: true);
+                Assert.True((await current.Send(command, new { dryRun = true })).Value<bool>("ok"));
+                Assert.Equal(command, Assert.Single(current.Requests).Value<string>("command"));
+            }
+        }
+
+        [Fact]
+        public async Task Dry_run_inside_a_batch_or_baked_tool_is_not_sent_to_an_addin_that_would_ignore_it()
+        {
+            object Batch(object parameters) => new { commands = new object[] { new { command = "create_level", @params = new { elevation = 1 } }, new { command = "set_wall_top", @params = parameters } } };
+            object Baked(object parameters) => new { name = "preset", @params = parameters };
+            using (var old = new ReportTestWire(agentReports: true))
+            {
+                Assert.Contains("dry run of revit_set_wall_top", (await old.Send("batch_execute", Batch(new { dry_run = true }))).Value<string>("error"));
+                Assert.Contains("dry run of revit_run_baked_tool", (await old.Send("run_baked_tool", Baked(new { dryRun = "yes" }))).Value<string>("error"));
+                Assert.Empty(old.Requests);
+                Assert.True((await old.Send("batch_execute", Batch(new { dry_run = false }))).Value<bool>("ok"));
+                Assert.True((await old.Send("run_baked_tool", Baked(new { }))).Value<bool>("ok"));
+            }
+            using var current = new ReportTestWire(agentReports: true, parameterDryRun: true);
+            Assert.True((await current.Send("batch_execute", Batch(new { dry_run = true }))).Value<bool>("ok"));
+        }
+
+        [Fact]
         public async Task Fake_host_diagnostics_are_written_only_to_the_test_directory()
         {
             using var wire = new ReportTestWire(agentReports: true);
@@ -121,7 +159,7 @@ namespace RvtMcp.Tests
         private TcpClient _client;
         public ConcurrentQueue<JObject> Requests { get; } = new ConcurrentQueue<JObject>();
 
-        public ReportTestWire(bool agentReports, bool readOnly = false, bool confirmDocument = true, bool provenance = false, bool describeApi = false)
+        public ReportTestWire(bool agentReports, bool readOnly = false, bool confirmDocument = true, bool provenance = false, bool describeApi = false, bool parameterDryRun = false)
         {
             Directory.CreateDirectory(_root);
             _listener.Start();
@@ -131,6 +169,7 @@ namespace RvtMcp.Tests
             if (agentReports) capabilities.Add("agent_reports_v1");
             if (provenance) capabilities.Add("agent_report_provenance_v1");
             if (describeApi) capabilities.Add("describe_api_v1");
+            if (parameterDryRun) capabilities.Add("parameter_dry_run_v1");
             var descriptor = new JObject
             {
                 ["schema_version"] = 3, ["host_app"] = "revit", ["host_year"] = 2024,

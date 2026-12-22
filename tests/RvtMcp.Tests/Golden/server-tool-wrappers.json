@@ -334,7 +334,7 @@
       "calls": [
         {
           "command": "assign_elements_to_workset",
-          "params": "{\"elementIds\":null,\"worksetId\":null,\"worksetName\":\"\"}",
+          "params": "{\"elementIds\":null,\"worksetId\":null,\"worksetName\":\"\",\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -344,7 +344,7 @@
       "calls": [
         {
           "command": "assign_elements_to_workset",
-          "params": "{\"elementIds\":null,\"worksetId\":null,\"worksetName\":\"\"}",
+          "params": "{\"elementIds\":null,\"worksetId\":null,\"worksetName\":\"\",\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -356,7 +356,7 @@
       "calls": [
         {
           "command": "assign_material_to_element",
-          "params": "{\"element_ids\":null,\"material_id\":null,\"material_name\":\"\",\"parameter_name\":\"\",\"compound_layer_index\":null,\"allow_type_mutation\":false,\"duplicate_type_name\":\"\"}",
+          "params": "{\"element_ids\":null,\"material_id\":null,\"material_name\":\"\",\"parameter_name\":\"\",\"compound_layer_index\":null,\"allow_type_mutation\":false,\"duplicate_type_name\":\"\",\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -366,7 +366,7 @@
       "calls": [
         {
           "command": "assign_material_to_element",
-          "params": "{\"element_ids\":null,\"material_id\":null,\"material_name\":\"\",\"parameter_name\":\"\",\"compound_layer_index\":null,\"allow_type_mutation\":false,\"duplicate_type_name\":\"\"}",
+          "params": "{\"element_ids\":null,\"material_id\":null,\"material_name\":\"\",\"parameter_name\":\"\",\"compound_layer_index\":null,\"allow_type_mutation\":false,\"duplicate_type_name\":\"\",\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4382,7 +4382,7 @@
       "calls": [
         {
           "command": "set_element_parameter_values",
-          "params": "{\"elementIds\":null,\"parameterName\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\"}",
+          "params": "{\"elementIds\":null,\"parameterName\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\",\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -4392,7 +4392,7 @@
       "calls": [
         {
           "command": "set_element_parameter_values",
-          "params": "{\"elementIds\":null,\"parameterName\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\"}",
+          "params": "{\"elementIds\":null,\"parameterName\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\",\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -4404,7 +4404,7 @@
       "calls": [
         {
           "command": "set_element_phase",
-          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":null,\"phase_demolished_id\":null,\"phase_demolished_name\":null}",
+          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":null,\"phase_demolished_id\":null,\"phase_demolished_name\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4414,7 +4414,7 @@
       "calls": [
         {
           "command": "set_element_phase",
-          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":null,\"phase_demolished_id\":null,\"phase_demolished_name\":null}",
+          "params": "{\"element_ids\":null,\"phase_created_id\":null,\"phase_created_name\":null,\"phase_demolished_id\":null,\"phase_demolished_name\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4470,7 +4470,7 @@
       "calls": [
         {
           "command": "set_material_identity",
-          "params": "{\"material_id\":null,\"material_name\":\"\",\"manufacturer\":null,\"model\":null,\"cost\":null,\"keynote\":null,\"mark\":null,\"url\":null,\"material_class\":null,\"material_category\":null}",
+          "params": "{\"material_id\":null,\"material_name\":\"\",\"manufacturer\":null,\"model\":null,\"cost\":null,\"keynote\":null,\"mark\":null,\"url\":null,\"material_class\":null,\"material_category\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4480,7 +4480,7 @@
       "calls": [
         {
           "command": "set_material_identity",
-          "params": "{\"material_id\":null,\"material_name\":\"\",\"manufacturer\":null,\"model\":null,\"cost\":null,\"keynote\":null,\"mark\":null,\"url\":null,\"material_class\":null,\"material_category\":null}",
+          "params": "{\"material_id\":null,\"material_name\":\"\",\"manufacturer\":null,\"model\":null,\"cost\":null,\"keynote\":null,\"mark\":null,\"url\":null,\"material_class\":null,\"material_category\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4536,7 +4536,7 @@
       "calls": [
         {
           "command": "set_parameter_value_by_guid",
-          "params": "{\"elementIds\":null,\"guid\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\",\"unit\":\"auto\",\"target\":\"auto\",\"allOrNothing\":true}",
+          "params": "{\"elementIds\":null,\"guid\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\",\"unit\":\"auto\",\"target\":\"auto\",\"allOrNothing\":true,\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -4546,7 +4546,7 @@
       "calls": [
         {
           "command": "set_parameter_value_by_guid",
-          "params": "{\"elementIds\":null,\"guid\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\",\"unit\":\"auto\",\"target\":\"auto\",\"allOrNothing\":true}",
+          "params": "{\"elementIds\":null,\"guid\":\"probe\",\"value\":\"probe\",\"valueType\":\"auto\",\"unit\":\"auto\",\"target\":\"auto\",\"allOrNothing\":true,\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -4580,7 +4580,7 @@
       "calls": [
         {
           "command": "set_project_info",
-          "params": "{\"name\":null,\"number\":null,\"client_name\":null,\"address\":null,\"status\":null,\"issue_date\":null}",
+          "params": "{\"name\":null,\"number\":null,\"client_name\":null,\"address\":null,\"status\":null,\"issue_date\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4590,7 +4590,7 @@
       "calls": [
         {
           "command": "set_project_info",
-          "params": "{\"name\":null,\"number\":null,\"client_name\":null,\"address\":null,\"status\":null,\"issue_date\":null}",
+          "params": "{\"name\":null,\"number\":null,\"client_name\":null,\"address\":null,\"status\":null,\"issue_date\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4624,7 +4624,7 @@
       "calls": [
         {
           "command": "set_structural_load",
-          "params": "{\"action\":\"probe\",\"load_id\":null,\"force_x\":null,\"force_y\":null,\"force_z\":null,\"moment_x\":null,\"moment_y\":null,\"moment_z\":null}",
+          "params": "{\"action\":\"probe\",\"load_id\":null,\"force_x\":null,\"force_y\":null,\"force_z\":null,\"moment_x\":null,\"moment_y\":null,\"moment_z\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4634,7 +4634,7 @@
       "calls": [
         {
           "command": "set_structural_load",
-          "params": "{\"action\":\"probe\",\"load_id\":null,\"force_x\":null,\"force_y\":null,\"force_z\":null,\"moment_x\":null,\"moment_y\":null,\"moment_z\":null}",
+          "params": "{\"action\":\"probe\",\"load_id\":null,\"force_x\":null,\"force_y\":null,\"force_z\":null,\"moment_x\":null,\"moment_y\":null,\"moment_z\":null,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4668,7 +4668,7 @@
       "calls": [
         {
           "command": "set_titleblock_parameters",
-          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"target\":\"instance\",\"parameters\":{}}",
+          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"target\":\"instance\",\"parameters\":{},\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4678,7 +4678,7 @@
       "calls": [
         {
           "command": "set_titleblock_parameters",
-          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"target\":\"instance\",\"parameters\":{}}",
+          "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"target\":\"instance\",\"parameters\":{},\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4690,7 +4690,7 @@
       "calls": [
         {
           "command": "set_type_parameter_values",
-          "params": "{\"parameterName\":\"probe\",\"value\":\"probe\",\"typeIds\":null,\"elementIds\":null,\"valueType\":\"auto\"}",
+          "params": "{\"parameterName\":\"probe\",\"value\":\"probe\",\"typeIds\":null,\"elementIds\":null,\"valueType\":\"auto\",\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -4700,7 +4700,7 @@
       "calls": [
         {
           "command": "set_type_parameter_values",
-          "params": "{\"parameterName\":\"probe\",\"value\":\"probe\",\"typeIds\":null,\"elementIds\":null,\"valueType\":\"auto\"}",
+          "params": "{\"parameterName\":\"probe\",\"value\":\"probe\",\"typeIds\":null,\"elementIds\":null,\"valueType\":\"auto\",\"dryRun\":false}",
           "timeout": null
         }
       ],
@@ -4756,7 +4756,7 @@
       "calls": [
         {
           "command": "set_view_phase",
-          "params": "{\"view_id\":null,\"phase_id\":null,\"phase_name\":\"\",\"phase_filter_id\":null,\"phase_filter_name\":\"\"}",
+          "params": "{\"view_id\":null,\"phase_id\":null,\"phase_name\":\"\",\"phase_filter_id\":null,\"phase_filter_name\":\"\",\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4766,7 +4766,7 @@
       "calls": [
         {
           "command": "set_view_phase",
-          "params": "{\"view_id\":null,\"phase_id\":null,\"phase_name\":\"\",\"phase_filter_id\":null,\"phase_filter_name\":\"\"}",
+          "params": "{\"view_id\":null,\"phase_id\":null,\"phase_name\":\"\",\"phase_filter_id\":null,\"phase_filter_name\":\"\",\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4822,7 +4822,7 @@
       "calls": [
         {
           "command": "set_wall_top",
-          "params": "{\"wall_ids\":null,\"top_level\":\"probe\",\"top_offset\":0.0}",
+          "params": "{\"wall_ids\":null,\"top_level\":\"probe\",\"top_offset\":0.0,\"dry_run\":false}",
           "timeout": null
         }
       ],
@@ -4832,7 +4832,7 @@
       "calls": [
         {
           "command": "set_wall_top",
-          "params": "{\"wall_ids\":null,\"top_level\":\"probe\",\"top_offset\":0.0}",
+          "params": "{\"wall_ids\":null,\"top_level\":\"probe\",\"top_offset\":0.0,\"dry_run\":false}",
           "timeout": null
         }
       ],

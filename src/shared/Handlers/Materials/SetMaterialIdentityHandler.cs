@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json;
@@ -26,7 +27,8 @@ namespace RvtMcp.Plugin.Handlers
     ""mark"": { ""type"": ""string"" },
     ""url"": { ""type"": ""string"" },
     ""material_class"": { ""type"": ""string"" },
-    ""material_category"": { ""type"": ""string"" }
+    ""material_category"": { ""type"": ""string"" },
+    ""dry_run"": { ""type"": ""boolean"", ""default"": false }
   }
 }";
 
@@ -105,63 +107,41 @@ namespace RvtMcp.Plugin.Handlers
             if (attemptedCount == 0)
                 return CommandResult.Fail("No identity fields were provided for update.");
 
-            var fields = new Dictionary<string, object>();
+            var dryRun = request.Value<bool?>("dry_run") ?? false;
+            var fields = new Dictionary<string, JObject>();
             int successCount = 0;
+
+            void Apply(string key, BuiltInParameter bip, string label, string value)
+            {
+                if (value == null) return;
+                fields[key] = SetIdentityField(mat, bip, label, value, dryRun, out var done);
+                if (done) successCount++;
+            }
 
             using (var tx = new Transaction(doc, "RvtMcp: set material identity"))
             {
-                tx.Start();
+                if (!dryRun) tx.Start();
                 try
                 {
                     if (materialClass != null)
                     {
-                        mat.MaterialClass = materialClass;
-                        fields["material_class"] = new { status = "set" };
+                        if (!dryRun) mat.MaterialClass = materialClass;
+                        fields["material_class"] = new JObject { ["status"] = dryRun ? "planned" : "set", ["value"] = mat.MaterialClass };
                         successCount++;
                     }
                     if (materialCategory != null)
                     {
-                        mat.MaterialCategory = materialCategory;
-                        fields["material_category"] = new { status = "set" };
+                        if (!dryRun) mat.MaterialCategory = materialCategory;
+                        fields["material_category"] = new JObject { ["status"] = dryRun ? "planned" : "set", ["value"] = mat.MaterialCategory };
                         successCount++;
                     }
 
-                    if (manufacturer != null)
-                    {
-                        if (TrySetIdentityField(mat, BuiltInParameter.ALL_MODEL_MANUFACTURER, "Manufacturer", manufacturer, out var status))
-                            successCount++;
-                        fields["manufacturer"] = new { status };
-                    }
-                    if (model != null)
-                    {
-                        if (TrySetIdentityField(mat, BuiltInParameter.ALL_MODEL_MODEL, "Model", model, out var status))
-                            successCount++;
-                        fields["model"] = new { status };
-                    }
-                    if (cost != null)
-                    {
-                        if (TrySetIdentityField(mat, BuiltInParameter.ALL_MODEL_COST, "Cost", cost, out var status))
-                            successCount++;
-                        fields["cost"] = new { status };
-                    }
-                    if (keynote != null)
-                    {
-                        if (TrySetIdentityField(mat, BuiltInParameter.KEYNOTE_PARAM, "Keynote", keynote, out var status))
-                            successCount++;
-                        fields["keynote"] = new { status };
-                    }
-                    if (mark != null)
-                    {
-                        if (TrySetIdentityField(mat, BuiltInParameter.ALL_MODEL_MARK, "Mark", mark, out var status))
-                            successCount++;
-                        fields["mark"] = new { status };
-                    }
-                    if (url != null)
-                    {
-                        if (TrySetIdentityField(mat, BuiltInParameter.INVALID, "URL", url, out var status))
-                            successCount++;
-                        fields["url"] = new { status };
-                    }
+                    Apply("manufacturer", BuiltInParameter.ALL_MODEL_MANUFACTURER, "Manufacturer", manufacturer);
+                    Apply("model", BuiltInParameter.ALL_MODEL_MODEL, "Model", model);
+                    Apply("cost", BuiltInParameter.ALL_MODEL_COST, "Cost", cost);
+                    Apply("keynote", BuiltInParameter.KEYNOTE_PARAM, "Keynote", keynote);
+                    Apply("mark", BuiltInParameter.ALL_MODEL_MARK, "Mark", mark);
+                    Apply("url", BuiltInParameter.INVALID, "URL", url);
 
                     if (successCount == 0)
                     {
@@ -169,13 +149,17 @@ namespace RvtMcp.Plugin.Handlers
                         return CommandResult.Fail("All supplied fields failed to set (they were either not found or read-only).");
                     }
 
-                    var commitStatus = tx.Commit();
-                    if (commitStatus != TransactionStatus.Committed)
-                        return CommandResult.Fail($"Transaction did not commit. Status: {commitStatus}.");
+                    if (!dryRun)
+                    {
+                        var commitStatus = tx.Commit();
+                        if (commitStatus != TransactionStatus.Committed)
+                            return CommandResult.Fail($"Transaction did not commit. Status: {commitStatus}.");
+                    }
 
                     return CommandResult.Ok(new
                     {
-                        updated = true,
+                        dry_run = dryRun,
+                        updated = !dryRun,
                         material_id = RevitCompat.GetId(mat.Id),
                         name = mat.Name,
                         fields,
@@ -185,16 +169,18 @@ namespace RvtMcp.Plugin.Handlers
                 catch (Exception ex)
                 {
                     if (tx.HasStarted()) tx.RollBack();
-                    return CommandResult.Fail("Failed to set material identity: " + ex.Message);
+                    return CommandResult.Fail("Failed to set material identity, nothing was changed: " + ex.Message);
                 }
             }
         }
 
-        private static bool TrySetIdentityField(Material mat, BuiltInParameter bip, string name, string value, out string status)
+        /// <summary>
+        /// Sets one field and returns its status with the value Revit holds afterwards. A value Revit does not
+        /// take is an error for the whole call: until now it was reported as "set" and the old value stayed.
+        /// </summary>
+        private static JObject SetIdentityField(Material mat, BuiltInParameter bip, string name, string value, bool dryRun, out bool done)
         {
-            status = "ignored";
-            if (value == null) return false;
-
+            done = false;
             Parameter p = null;
             try
             {
@@ -213,53 +199,52 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             if (p == null)
-            {
-                status = "not_found";
-                return false;
-            }
-
+                return new JObject { ["status"] = "not_found" };
             if (p.IsReadOnly)
+                return new JObject { ["status"] = "read_only" };
+
+            string error;
+            if (p.StorageType == StorageType.String)
             {
-                status = "read_only";
-                return false;
+                ParameterWriter.TryWrite(p, value, dryRun, out error);
+            }
+            else if (p.StorageType == StorageType.Double && InvariantNumber.TryParse(value, out var number))
+            {
+                ParameterWriter.TryWrite(p, number, dryRun, out error);
+            }
+            else if (p.StorageType == StorageType.Integer && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+            {
+                ParameterWriter.TryWrite(p, integer, dryRun, out error);
+            }
+            else
+            {
+                // Revit reads "2,5" by the project's digit grouping and may store 25, so it never gets a number with a comma.
+                if (p.StorageType == StorageType.Double && (InvariantNumber.LooksLikeNumber(value) || Regex.IsMatch(value, @"\d,\d")))
+                    throw new ArgumentException($"{name} '{value}' is not a valid number. {InvariantNumber.FormatHint}");
+
+                if (ParameterWriter.TryWriteDisplay(p, value, dryRun, out var read, out error) && read.HasValue)
+                    error = OtherNumberRead(value, read.Value);
             }
 
-            // Revit reads "2,5" by the project's digit grouping and may store 25, so it never gets a bare number we refused.
-            if (p.StorageType == StorageType.Double && !InvariantNumber.TryParse(value, out _) && InvariantNumber.LooksLikeNumber(value))
-                throw new ArgumentException($"{name} '{value}' is not a valid number. {InvariantNumber.FormatHint}");
+            if (error != null)
+                throw new ArgumentException($"{name} '{value}' was not stored. {error}" +
+                    (p.StorageType == StorageType.Double ? " Pass a plain number, for example 2.5." : ""));
 
-            try
-            {
-                if (p.StorageType == StorageType.String)
-                {
-                    p.Set(value);
-                }
-                else if (p.StorageType == StorageType.Double)
-                {
-                    if (InvariantNumber.TryParse(value, out double val))
-                        p.Set(val);
-                    else
-                        p.SetValueString(value);
-                }
-                else if (p.StorageType == StorageType.Integer)
-                {
-                    if (int.TryParse(value, out int val))
-                        p.Set(val);
-                    else
-                        p.SetValueString(value);
-                }
-                else
-                {
-                    p.SetValueString(value);
-                }
-                status = "set";
-                return true;
-            }
-            catch (Exception ex)
-            {
-                status = "error: " + ex.Message;
-                return false;
-            }
+            done = true;
+            var field = ParameterWriter.Stored(p);
+            field["status"] = dryRun ? "planned" : "set";
+            return field;
+        }
+
+        // A project with a decimal comma reads "$1.234" as 1234.
+        private static string OtherNumberRead(string text, double read)
+        {
+            var numbers = Regex.Matches(text, @"[\d.]*\d[\d.]*");
+            if (text.TrimStart().StartsWith("=", StringComparison.Ordinal) || numbers.Count != 1
+                || !InvariantNumber.TryParse(numbers[0].Value, out var expected)
+                || Math.Abs(Math.Abs(read) - expected) <= 1e-9 * Math.Max(1, expected))
+                return null;
+            return "Revit read it as " + read.ToString("R", CultureInfo.InvariantCulture) + " with this project's number format.";
         }
     }
 }

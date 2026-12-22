@@ -548,11 +548,11 @@ namespace RvtMcp.Server
                 StringComparer.Ordinal);
         }
 
-        [McpServerTool(Name = "revit_set_project_info", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace project information fields; restore them with Revit Undo. Set typed fields on doc.ProjectInformation. Params: name, number, client_name, address, status, issue_date (all optional, at least one required). Before editing, survey the Project Information element with revit_survey_change_impact when its ID is known; read back parameters using the returned project_info_id. Also returns changed_fields and skipped reasons for read-only/missing parameters.")]
+        [McpServerTool(Name = "revit_set_project_info", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace project information fields; restore them with Revit Undo. Set typed fields on doc.ProjectInformation. Params: name, number, client_name, address, status, issue_date (all optional, at least one required). Before editing, survey the Project Information element with revit_survey_change_impact when its ID is known; read back parameters using the returned project_info_id. dry_run=true checks without writing. Also returns changed_fields and skipped reasons for read-only/missing parameters.")]
         public static async Task<string> SetProjectInfo(
             string name = null, string number = null,
             string client_name = null, string address = null,
-            string status = null, string issue_date = null)
+            string status = null, string issue_date = null, bool dry_run = false)
         {
             var blocked = ServerState.BlockIfReadOnly("set_project_info");
             if (blocked != null) return blocked;
@@ -564,7 +564,8 @@ namespace RvtMcp.Server
                 client_name,
                 address,
                 status,
-                issue_date
+                issue_date,
+                dry_run
             });
         }
 

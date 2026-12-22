@@ -19,7 +19,8 @@ namespace RvtMcp.Plugin.Handlers
     ""sheet_id"": { ""type"": ""integer"" },
     ""sheet_number"": { ""type"": ""string"" },
     ""target"": { ""type"": ""string"", ""enum"": [""instance"", ""type"", ""both""], ""default"": ""instance"" },
-    ""parameters"": { ""type"": ""object"", ""additionalProperties"": true }
+    ""parameters"": { ""type"": ""object"", ""additionalProperties"": true },
+    ""dry_run"": { ""type"": ""boolean"", ""default"": false }
   }
 }";
 
@@ -93,11 +94,13 @@ namespace RvtMcp.Plugin.Handlers
 
             var titleBlockType = doc.GetElement(titleBlockInstance.GetTypeId()) as FamilySymbol;
 
+            var dryRun = request.Value<bool?>("dry_run") ?? false;
+            var doneStatus = dryRun ? "planned" : "set";
             var results = new Dictionary<string, object>();
 
             using (var tx = new Transaction(doc, "RvtMcp: set titleblock parameters"))
             {
-                tx.Start();
+                if (!dryRun) tx.Start();
                 try
                 {
                     foreach (var property in parametersToken.Properties())
@@ -125,13 +128,13 @@ namespace RvtMcp.Plugin.Handlers
                                 }
                                 else
                                 {
-                                    if (!TrySetSingleParameter(doc, param, valueToken, out errorMsg))
+                                    if (!TrySetSingleParameter(param, valueToken, dryRun, out var planned, out errorMsg))
                                     {
-                                        tx.RollBack();
+                                        if (tx.HasStarted()) tx.RollBack();
                                         return CommandResult.Fail($"Failed to set instance parameter '{name}': {errorMsg}");
                                     }
                                     anySet = true;
-                                    targetResults["instance"] = new { status = "set", storage_type = param.StorageType.ToString() };
+                                    targetResults["instance"] = TargetResult(doneStatus, param, planned);
                                 }
                             }
                         }
@@ -150,20 +153,20 @@ namespace RvtMcp.Plugin.Handlers
                                 }
                                 else
                                 {
-                                    if (!TrySetSingleParameter(doc, param, valueToken, out errorMsg))
+                                    if (!TrySetSingleParameter(param, valueToken, dryRun, out var planned, out errorMsg))
                                     {
-                                        tx.RollBack();
+                                        if (tx.HasStarted()) tx.RollBack();
                                         return CommandResult.Fail($"Failed to set type parameter '{name}': {errorMsg}");
                                     }
                                     anySet = true;
-                                    targetResults["type"] = new { status = "set", storage_type = param.StorageType.ToString() };
+                                    targetResults["type"] = TargetResult(doneStatus, param, planned);
                                 }
                             }
                         }
 
                         if (!found)
                         {
-                            tx.RollBack();
+                            if (tx.HasStarted()) tx.RollBack();
                             return CommandResult.Fail($"Parameter '{name}' not found on the titleblock.");
                         }
 
@@ -175,15 +178,18 @@ namespace RvtMcp.Plugin.Handlers
                         {
                             results[name] = new
                             {
-                                status = anyReadOnly ? "partial" : "set",
+                                status = anyReadOnly ? "partial" : doneStatus,
                                 targets = targetResults
                             };
                         }
                     }
 
-                    var status = tx.Commit();
-                    if (status != TransactionStatus.Committed)
-                        return CommandResult.Fail($"Transaction did not commit. Status: {status}.");
+                    if (!dryRun)
+                    {
+                        var status = tx.Commit();
+                        if (status != TransactionStatus.Committed)
+                            return CommandResult.Fail($"Transaction did not commit. Status: {status}.");
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -194,7 +200,8 @@ namespace RvtMcp.Plugin.Handlers
 
             return CommandResult.Ok(new
             {
-                updated = true,
+                dry_run = dryRun,
+                updated = !dryRun,
                 sheet_id = RevitCompat.GetId(sheet.Id),
                 sheet_number = sheet.SheetNumber,
                 title_block_instance_id = RevitCompat.GetId(titleBlockInstance.Id),
@@ -217,30 +224,44 @@ namespace RvtMcp.Plugin.Handlers
             return null;
         }
 
-        private static bool TrySetSingleParameter(Document doc, Parameter parameter, JToken valueToken, out string error)
+        // The value Revit holds after the call, plus the one a dry run would write in the same unit.
+        private static JObject TargetResult(string status, Parameter parameter, object planned)
+        {
+            var result = ParameterWriter.Stored(parameter);
+            result["status"] = status;
+            result["storage_type"] = parameter.StorageType.ToString();
+            if (status == "planned")
+                result["planned_value"] = ParameterWriter.Describe(parameter, planned)["value"];
+            return result;
+        }
+
+        private static bool TrySetSingleParameter(Parameter parameter, JToken valueToken, bool dryRun, out object planned, out string error)
         {
             error = null;
+            planned = null;
             try
             {
                 switch (parameter.StorageType)
                 {
                     case StorageType.String:
                         {
-                            string val = valueToken.Type == JTokenType.Null ? "" : InvariantNumber.Text(valueToken);
-                            return parameter.Set(val);
+                            planned = valueToken.Type == JTokenType.Null ? "" : InvariantNumber.Text(valueToken);
+                            break;
                         }
                     case StorageType.Integer:
                         {
                             if (valueToken.Type == JTokenType.Boolean)
                             {
-                                return parameter.Set(valueToken.Value<bool>() ? 1 : 0);
+                                planned = valueToken.Value<bool>() ? 1 : 0;
+                                break;
                             }
                             if (!int.TryParse(valueToken.ToString(), out int val))
                             {
                                 error = "Value must be an integer.";
                                 return false;
                             }
-                            return parameter.Set(val);
+                            planned = val;
+                            break;
                         }
                     case StorageType.Double:
                         {
@@ -249,8 +270,8 @@ namespace RvtMcp.Plugin.Handlers
                                 error = "Value must be a number. " + InvariantNumber.FormatHint;
                                 return false;
                             }
-                            double converted = ConvertDoubleToInternal(parameter, val);
-                            return parameter.Set(converted);
+                            planned = ConvertDoubleToInternal(parameter, val);
+                            break;
                         }
                     case StorageType.ElementId:
                         {
@@ -264,12 +285,14 @@ namespace RvtMcp.Plugin.Handlers
                                 error = RevitCompat.ElementIdRangeError(val);
                                 return false;
                             }
-                            return parameter.Set(RevitCompat.ToElementId(val));
+                            planned = RevitCompat.ToElementId(val);
+                            break;
                         }
                     default:
                         error = $"Unsupported parameter storage type: {parameter.StorageType}";
                         return false;
                 }
+                return ParameterWriter.TryWrite(parameter, planned, dryRun, out error);
             }
             catch (Exception ex)
             {

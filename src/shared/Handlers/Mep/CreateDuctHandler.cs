@@ -186,6 +186,9 @@ namespace RvtMcp.Plugin.Handlers
                         system_type = systemType.Name,
                         level = level.Name,
                         length_mm = Math.Round(lengthMm, 1),
+                        width_mm = ReadMm(duct, BuiltInParameter.RBS_CURVE_WIDTH_PARAM),
+                        height_mm = ReadMm(duct, BuiltInParameter.RBS_CURVE_HEIGHT_PARAM),
+                        diameter_mm = ReadMm(duct, BuiltInParameter.RBS_CURVE_DIAMETER_PARAM),
                         error = (string)null
                     };
 
@@ -203,8 +206,14 @@ namespace RvtMcp.Plugin.Handlers
 
         private static bool SetParam(Element element, BuiltInParameter bip, double valueFeet)
         {
+            return ParameterWriter.TryWrite(element.get_Parameter(bip), valueFeet, false, out _);
+        }
+
+        // The size Revit stored; null for a size this duct shape does not have.
+        private static double? ReadMm(Element element, BuiltInParameter bip)
+        {
             var p = element.get_Parameter(bip);
-            return p != null && !p.IsReadOnly && p.Set(valueFeet);
+            return p == null || !p.HasValue ? (double?)null : Math.Round(p.AsDouble() * FeetToMm, 1);
         }
     }
 }

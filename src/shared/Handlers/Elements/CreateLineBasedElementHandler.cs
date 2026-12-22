@@ -71,7 +71,8 @@ namespace RvtMcp.Plugin.Handlers
                     {
                         case "wall":
                             var wall = Wall.Create(doc, line, level.Id, false);
-                            wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM)?.Set(heightFt);
+                            if (!ParameterWriter.TryWrite(wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM), heightFt, false, out var heightError))
+                                throw new InvalidOperationException("height: " + heightError + " No wall was created.");
                             if (wallType != null) wall.WallType = wallType;
                             created = wall;
                             break;

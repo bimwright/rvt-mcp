@@ -68,31 +68,31 @@ namespace RvtMcp.Server
         public static async Task<string> ColorElements(string category, string parameterName, int maxGroups = 100)
             => await ToolGateway.CallAsync("color_elements", new { category, parameterName, max_groups = maxGroups });
 
-        [McpServerTool(Name = "revit_set_element_parameter_values", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace instance parameter values; restore them with Revit Undo. Set an instance parameter on multiple elements. valueType can be auto/string/integer/double/elementId/display/internal. Plain numeric doubles use mm (all length-family specs including PipeSize/DuctSize/insulation), m2 (area), m3 (volume), and deg (angle); append an explicit Metric or Imperial unit (e.g. '32 mm', '4 in', '1.5 ft', '25000000 mm2') to override. Use valueType='display' for project-formatted strings or unmapped physical specs (Flow/Pressure/Slope), or valueType='internal' for raw Revit internal units. Call revit_survey_change_impact first and read back the result.")]
-        public static async Task<string> SetElementParameterValues(long[] elementIds, string parameterName, string value, string valueType = "auto")
-            => await ToolGateway.CallAsync("set_element_parameter_values", new { elementIds, parameterName, value, valueType });
+        [McpServerTool(Name = "revit_set_element_parameter_values", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace instance parameter values; restore them with Revit Undo. Set an instance parameter on multiple elements. valueType can be auto/string/integer/double/elementId/display/internal. Plain numeric doubles use mm (all length-family specs including PipeSize/DuctSize/insulation), m2 (area), m3 (volume), and deg (angle); append an explicit Metric or Imperial unit (e.g. '32 mm', '4 in', '1.5 ft', '25000000 mm2') to override. Use valueType='display' for project-formatted strings or unmapped physical specs (Flow/Pressure/Slope), or valueType='internal' for raw Revit internal units. dryRun=true returns old and planned values without writing. For many elements, change one first and check it before the rest. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> SetElementParameterValues(long[] elementIds, string parameterName, string value, string valueType = "auto", bool dryRun = false)
+            => await ToolGateway.CallAsync("set_element_parameter_values", new { elementIds, parameterName, value, valueType, dryRun });
 
-        [McpServerTool(Name = "revit_set_type_parameter_values", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace type parameter values; restore them with Revit Undo. Set a type parameter on explicit type ids or on the types resolved from element ids. valueType can be auto/string/integer/double/elementId/display/internal. Plain numeric doubles use mm (all length-family specs including PipeSize/DuctSize/insulation), m2 (area), m3 (volume), and deg (angle); append an explicit Metric or Imperial unit (e.g. '32 mm', '4 in', '1.5 ft', '25000000 mm2') to override. Use valueType='display' for project-formatted strings or unmapped physical specs (Flow/Pressure/Slope), or valueType='internal' for raw Revit internal units. Call revit_survey_change_impact first and read back the result.")]
-        public static async Task<string> SetTypeParameterValues(string parameterName, string value, long[] typeIds = null, long[] elementIds = null, string valueType = "auto")
-            => await ToolGateway.CallAsync("set_type_parameter_values", new { parameterName, value, typeIds, elementIds, valueType });
+        [McpServerTool(Name = "revit_set_type_parameter_values", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace type parameter values; restore them with Revit Undo. Set a type parameter on explicit type ids or on the types resolved from element ids. valueType can be auto/string/integer/double/elementId/display/internal. Plain numeric doubles use mm (all length-family specs including PipeSize/DuctSize/insulation), m2 (area), m3 (volume), and deg (angle); append an explicit Metric or Imperial unit (e.g. '32 mm', '4 in', '1.5 ft', '25000000 mm2') to override. Use valueType='display' for project-formatted strings or unmapped physical specs (Flow/Pressure/Slope), or valueType='internal' for raw Revit internal units. dryRun=true returns old and planned values without writing. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> SetTypeParameterValues(string parameterName, string value, long[] typeIds = null, long[] elementIds = null, string valueType = "auto", bool dryRun = false)
+            => await ToolGateway.CallAsync("set_type_parameter_values", new { parameterName, value, typeIds, elementIds, valueType, dryRun });
 
         [McpServerTool(Name = "revit_change_element_type", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace element types; restore them with Revit Undo. Change one or more elements to a target ElementType id after validating type compatibility. Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> ChangeElementType(long[] elementIds, long typeId)
             => await ToolGateway.CallAsync("change_element_type", new { elementIds, typeId });
 
-        [McpServerTool(Name = "revit_assign_elements_to_workset", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace element workset assignments; restore them with Revit Undo. Assign elements to a user workset by worksetId or worksetName in a workshared document. Call revit_survey_change_impact first and read back the result.")]
-        public static async Task<string> AssignElementsToWorkset(long[] elementIds, long? worksetId = null, string worksetName = "")
-            => await ToolGateway.CallAsync("assign_elements_to_workset", new { elementIds, worksetId, worksetName });
+        [McpServerTool(Name = "revit_assign_elements_to_workset", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace element workset assignments; restore them with Revit Undo. Assign elements to a user workset by worksetId or worksetName in a workshared document. dryRun=true checks every element without writing. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> AssignElementsToWorkset(long[] elementIds, long? worksetId = null, string worksetName = "", bool dryRun = false)
+            => await ToolGateway.CallAsync("assign_elements_to_workset", new { elementIds, worksetId, worksetName, dryRun });
 
         [McpServerTool(Name = "revit_set_wall_top", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description(
             "Replace walls' top constraint; restore it with Revit Undo. Attach walls to a level (Top Constraint: Up to level) with an optional top_offset in mm. " +
             "Use after revit_create_line_based_element, which only sets an unconnected height. Every wall is checked first: a non-wall id or a top at or below a wall's base changes nothing. " +
-            "Returns the stored constraint, offset and height per wall. Example: wall_ids=[1234,1235], top_level='Roof', top_offset=0. Call revit_survey_change_impact first and read back the result.")]
-        public static async Task<string> SetWallTop(long[] wall_ids, string top_level, double top_offset = 0)
+            "Returns the stored constraint, offset and height per wall. Example: wall_ids=[1234,1235], top_level='Roof', top_offset=0. dry_run=true runs the checks without writing. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> SetWallTop(long[] wall_ids, string top_level, double top_offset = 0, bool dry_run = false)
         {
             var blocked = ServerState.BlockIfReadOnly("set_wall_top");
             if (blocked != null) return blocked;
-            return await ToolGateway.CallAsync("set_wall_top", new { wall_ids, top_level, top_offset });
+            return await ToolGateway.CallAsync("set_wall_top", new { wall_ids, top_level, top_offset, dry_run });
         }
     }
 }

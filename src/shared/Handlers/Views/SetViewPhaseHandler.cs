@@ -11,7 +11,7 @@ namespace RvtMcp.Plugin.Handlers
     {
         public string Name => "set_view_phase";
         public string Description => "Set a view's Phase and/or Phase Filter. At least one of phase or phase filter must be supplied.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""view_id"":{""type"":""integer"",""description"":""Target view ElementId. If omitted, the active view is used.""},""phase_id"":{""type"":""integer"",""description"":""Phase ElementId. Optional.""},""phase_name"":{""type"":""string"",""description"":""Phase name (used if phase_id omitted). Optional.""},""phase_filter_id"":{""type"":""integer"",""description"":""PhaseFilter ElementId. Optional.""},""phase_filter_name"":{""type"":""string"",""description"":""PhaseFilter name (used if phase_filter_id omitted). Optional.""}}}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""view_id"":{""type"":""integer"",""description"":""Target view ElementId. If omitted, the active view is used.""},""phase_id"":{""type"":""integer"",""description"":""Phase ElementId. Optional.""},""phase_name"":{""type"":""string"",""description"":""Phase name (used if phase_id omitted). Optional.""},""phase_filter_id"":{""type"":""integer"",""description"":""PhaseFilter ElementId. Optional.""},""phase_filter_name"":{""type"":""string"",""description"":""PhaseFilter name (used if phase_filter_id omitted). Optional.""},""dry_run"":{""type"":""boolean"",""default"":false}}}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -79,9 +79,11 @@ namespace RvtMcp.Plugin.Handlers
                     return Error(filterError, resolvedViewId, view.Name, null, null);
             }
 
+            var dryRun = request.Value<bool?>("dry_run") ?? false;
+
             using (var tx = new Transaction(doc, "RvtMcp: set view phase"))
             {
-                tx.Start();
+                if (!dryRun) tx.Start();
                 try
                 {
                     if (phase != null)
@@ -89,20 +91,20 @@ namespace RvtMcp.Plugin.Handlers
                         var phaseParam = view.get_Parameter(BuiltInParameter.VIEW_PHASE);
                         if (phaseParam == null)
                         {
-                            tx.RollBack();
+                            if (tx.HasStarted()) tx.RollBack();
                             return Error($"View '{view.Name}' ({view.ViewType}) does not expose a Phase parameter.",
                                 resolvedViewId, view.Name, null, null);
                         }
                         if (phaseParam.IsReadOnly)
                         {
-                            tx.RollBack();
+                            if (tx.HasStarted()) tx.RollBack();
                             return Error($"View '{view.Name}' ({view.ViewType}) has a read-only Phase parameter.",
                                 resolvedViewId, view.Name, null, null);
                         }
-                        if (!phaseParam.Set(phase.Id))
+                        if (!ParameterWriter.TryWrite(phaseParam, phase.Id, dryRun, out var phaseError))
                         {
-                            tx.RollBack();
-                            return Error("Revit rejected the Phase value.", resolvedViewId, view.Name, null, null);
+                            if (tx.HasStarted()) tx.RollBack();
+                            return Error("Phase: " + phaseError, resolvedViewId, view.Name, null, null);
                         }
                     }
 
@@ -111,33 +113,36 @@ namespace RvtMcp.Plugin.Handlers
                         var phaseFilterParam = view.get_Parameter(BuiltInParameter.VIEW_PHASE_FILTER);
                         if (phaseFilterParam == null)
                         {
-                            tx.RollBack();
+                            if (tx.HasStarted()) tx.RollBack();
                             return Error($"View '{view.Name}' ({view.ViewType}) does not expose a Phase Filter parameter.",
                                 resolvedViewId, view.Name, null, null);
                         }
                         if (phaseFilterParam.IsReadOnly)
                         {
-                            tx.RollBack();
+                            if (tx.HasStarted()) tx.RollBack();
                             return Error($"View '{view.Name}' ({view.ViewType}) has a read-only Phase Filter parameter.",
                                 resolvedViewId, view.Name, null, null);
                         }
-                        if (!phaseFilterParam.Set(phaseFilter.Id))
+                        if (!ParameterWriter.TryWrite(phaseFilterParam, phaseFilter.Id, dryRun, out var filterError))
                         {
-                            tx.RollBack();
-                            return Error("Revit rejected the Phase Filter value.", resolvedViewId, view.Name, null, null);
+                            if (tx.HasStarted()) tx.RollBack();
+                            return Error("Phase Filter: " + filterError, resolvedViewId, view.Name, null, null);
                         }
                     }
 
-                    if (tx.Commit() != TransactionStatus.Committed)
+                    if (!dryRun && tx.Commit() != TransactionStatus.Committed)
                         return CommandResult.Fail("Revit did not commit the transaction; model changes were not confirmed.");
 
                     return CommandResult.Ok(new
                     {
-                        updated = true,
+                        dry_run = dryRun,
+                        updated = !dryRun,
                         view_id = resolvedViewId,
                         view_name = view.Name,
                         phase = ReadPhaseName(doc, view),
                         phase_filter = ReadPhaseFilterName(doc, view),
+                        planned_phase = dryRun ? phase?.Name : null,
+                        planned_phase_filter = dryRun ? phaseFilter?.Name : null,
                         error = (string)null
                     });
                 }

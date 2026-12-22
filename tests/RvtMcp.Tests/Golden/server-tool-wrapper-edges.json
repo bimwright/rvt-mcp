@@ -87,7 +87,7 @@
     "calls": [
       {
         "command": "set_titleblock_parameters",
-        "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"target\":\"instance\",\"parameters\":{}}",
+        "params": "{\"sheet_id\":null,\"sheet_number\":\"\",\"target\":\"instance\",\"parameters\":{},\"dry_run\":false}",
         "timeout": null
       }
     ],

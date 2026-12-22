@@ -12,7 +12,7 @@ namespace RvtMcp.Tests;
 public class CreateStructuralWallHandlerTests
 {
     private static readonly Lazy<Func<string, JObject>> Probe = new(() => HandlerProbe.Compile(Seam,
-        new[] { "src/shared/Handlers/Structural/CreateStructuralWallHandler.cs", "src/shared/Infrastructure/RevitCompat.cs" }));
+        new[] { "src/shared/Handlers/Structural/CreateStructuralWallHandler.cs", "src/shared/Infrastructure/ParameterWriter.cs", "src/shared/Infrastructure/RevitCompat.cs" }));
 
     [Theory]
     [InlineData("wrong_type_id", "is a FloorType ('Generic floor'), not a wall type")]
@@ -42,6 +42,17 @@ public class CreateStructuralWallHandlerTests
         Assert.Equal(expectedLevel, result.Value<string>("level"));
     }
 
+    [Fact]
+    public void Returns_the_stored_height_and_creates_no_wall_when_the_height_is_refused()
+    {
+        Assert.Equal(2700, Probe.Value("height")["data"]!.Value<double>("height_mm"));
+
+        var refused = Probe.Value("height_refused");
+        Assert.False(refused.Value<bool>("success"));
+        Assert.Contains("height_mm: Revit rejected", refused.Value<string>("error"));
+        Assert.Equal(0, refused.Value<int>("walls"));
+    }
+
     private const string Seam = """
 using System;
 using System.Collections;
@@ -61,12 +72,13 @@ namespace Autodesk.Revit.DB {
  public class ElementType:Element {}
  public class WallType:ElementType {}
  public class FloorType:ElementType {}
- public class Parameter { public bool Set(double value)=>true; }
+ public enum StorageType { None, Integer, Double, String, ElementId } public class ForgeTypeId {} public class Definition { public ForgeTypeId GetDataType() => null; }
+ public class Parameter { public Wall Element; public Definition Definition; public StorageType StorageType=StorageType.Double; public bool IsReadOnly; public double D=10; public double AsDouble()=>D; public bool Set(double value){ if(Element.Document.HeightRefused)return false; D=value;return true; } }
  public class Wall:Element {
   public WallType WallType; public ElementId LevelId;
-  public Parameter get_Parameter(BuiltInParameter p)=>new Parameter();
+  public Document Document; public Parameter Height=new Parameter(); public Parameter get_Parameter(BuiltInParameter p){Height.Element=this;return Height;}
   public static Wall Create(Document doc,Curve line,ElementId level,bool structural){
-   var w=new Wall{Id=new ElementId(900+doc.Walls.Count),WallType=doc.DefaultWallType,LevelId=level};doc.Walls.Add(w);return w;
+   var w=new Wall{Document=doc,Id=new ElementId(900+doc.Walls.Count),WallType=doc.DefaultWallType,LevelId=level};doc.Walls.Add(w);return w;
   }
  }
  public class XYZ {
@@ -76,7 +88,7 @@ namespace Autodesk.Revit.DB {
  public class Curve {}
  public class Line:Curve { public static Line CreateBound(XYZ a,XYZ b)=>new Line(); }
  public class Document {
-  public Dictionary<int,Element> Items=new Dictionary<int,Element>(); public List<Wall> Walls=new List<Wall>();
+  public Dictionary<int,Element> Items=new Dictionary<int,Element>(); public List<Wall> Walls=new List<Wall>(); public bool HeightRefused;
   public WallType DefaultWallType; public int Transactions;
   public Element GetElement(ElementId id)=>Items.TryGetValue(id.IntegerValue,out var e)?e:null;
  }
@@ -124,12 +136,14 @@ public static class Probe {
    case "by_type_id": request["wall_type_id"]=11; request["level_name"]="Level 2"; break;
    case "by_type_name": request["wall_type_name"]="concrete wall 200"; request["level_name"]="Level 2"; break;
    case "default_type": break;
+   case "height": request["height_mm"]=2700; break;
+   case "height_refused": doc.HeightRefused=true; break;
   }
   var app=new UIApplication{ActiveUIDocument=new UIDocument{Document=doc}};
   var result=new RvtMcp.Plugin.Handlers.CreateStructuralWallHandler().Execute(app,request.ToString());
   var made=doc.Walls.FirstOrDefault();
   return JsonConvert.SerializeObject(new{
-   success=result.Success,error=result.Error,transactions=doc.Transactions,walls=doc.Walls.Count,
+   success=result.Success,error=result.Error,data=result.Data,transactions=doc.Transactions,walls=doc.Walls.Count,
    wallType=made?.WallType?.Name,level=made==null?null:doc.GetElement(made.LevelId)?.Name});
  }
 }

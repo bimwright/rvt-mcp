@@ -68,8 +68,8 @@ namespace RvtMcp.Server
                 cut_background_pattern_id = cutBackgroundPatternId
             });
 
-        [McpServerTool(Name = "revit_set_material_identity", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace material identity values; restore them with Revit Undo. Set identity parameters for a material. Call revit_survey_change_impact first and read back the result.")]
-        public static async Task<string> SetMaterialIdentity(long? materialId = null, string materialName = "", string manufacturer = null, string model = null, string cost = null, string keynote = null, string mark = null, string url = null, string materialClass = null, string materialCategory = null)
+        [McpServerTool(Name = "revit_set_material_identity", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace material identity values; restore them with Revit Undo. Set identity parameters for a material. cost: a plain number such as 2.5. A value Revit refuses cancels the whole call. dryRun=true checks without writing. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> SetMaterialIdentity(long? materialId = null, string materialName = "", string manufacturer = null, string model = null, string cost = null, string keynote = null, string mark = null, string url = null, string materialClass = null, string materialCategory = null, bool dryRun = false)
             => await ToolGateway.CallAsync("set_material_identity", new
             {
                 material_id = materialId,
@@ -81,7 +81,8 @@ namespace RvtMcp.Server
                 mark,
                 url,
                 material_class = materialClass,
-                material_category = materialCategory
+                material_category = materialCategory,
+                dry_run = dryRun
             });
 
         [McpServerTool(Name = "revit_set_material_structural_asset", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace material structural properties; restore them with Revit Undo. Set or create a structural physical property asset for a material. Call revit_survey_change_impact first and read back the result.")]
@@ -112,8 +113,8 @@ namespace RvtMcp.Server
                 density_kg_per_m3 = densityKgPerM3
             });
 
-        [McpServerTool(Name = "revit_assign_material_to_element", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace element or type material assignments; restore them with Revit Undo. Assign a material to one or more elements, optionally specifying parameter name or compound layer index. Call revit_survey_change_impact first and read back the result.")]
-        public static async Task<string> AssignMaterialToElement(long[] elementIds, long? materialId = null, string materialName = "", string parameterName = "", int? compoundLayerIndex = null, bool allowTypeMutation = false, string duplicateTypeName = "")
+        [McpServerTool(Name = "revit_assign_material_to_element", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace element or type material assignments; restore them with Revit Undo. Assign a material to one or more elements, optionally specifying parameter name or compound layer index. parameterName must be a material parameter. dryRun=true returns the current materials without writing. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> AssignMaterialToElement(long[] elementIds, long? materialId = null, string materialName = "", string parameterName = "", int? compoundLayerIndex = null, bool allowTypeMutation = false, string duplicateTypeName = "", bool dryRun = false)
             => await ToolGateway.CallAsync("assign_material_to_element", new
             {
                 element_ids = elementIds,
@@ -122,7 +123,8 @@ namespace RvtMcp.Server
                 parameter_name = parameterName,
                 compound_layer_index = compoundLayerIndex,
                 allow_type_mutation = allowTypeMutation,
-                duplicate_type_name = duplicateTypeName
+                duplicate_type_name = duplicateTypeName,
+                dry_run = dryRun
             });
 
         [McpServerTool(Name = "revit_get_material_takeoff", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Calculate material takeoff. output=file writes SQLite to a local same-machine absolute path with schema and bounded preview; remote clients receive preview only.")]

@@ -91,6 +91,8 @@ namespace RvtMcp.Plugin.Survey
             if (ToolReadPolicy.ReadOnlyCommands.Contains(request.CommandName)) return null;
             try
             {
+                // The survey belongs to the write that follows the dry run.
+                if (!string.IsNullOrWhiteSpace(request.ParamsJson) && DryRunRequest.IsRequested(JToken.Parse(request.ParamsJson))) return null;
                 var doc = app.ActiveUIDocument?.Document;
                 var selection = Cache.Take(request.History.Session, doc, doc?.PathName, DateTimeOffset.UtcNow);
                 var prepared = new Prepared { Document = doc, Path = doc?.PathName, Selection = selection };

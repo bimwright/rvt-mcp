@@ -201,6 +201,8 @@ namespace RvtMcp.Plugin.Handlers
                     rollback = WorkflowSupport.Rollback("TransactionGroup", true, "A sheet step failed and continue_on_error=false.");
                     createdIds.Clear();
                     modifiedIds.Clear();
+                    foreach (var update in new[] { steps, sheetReports }.SelectMany(list => list.DescendantsAndSelf()).OfType<JObject>().ToList())
+                        update.Remove("stored");
                 }
                 else
                 {
@@ -382,6 +384,7 @@ namespace RvtMcp.Plugin.Handlers
                 if (WorkflowSupport.TrySetParameterFromString(parameter, InvariantNumber.Text(property.Value), out var error))
                 {
                     update["status"] = "succeeded";
+                    update["stored"] = ParameterWriter.Stored(parameter);
                     modifiedIds.Add(sheetId);
                 }
                 else

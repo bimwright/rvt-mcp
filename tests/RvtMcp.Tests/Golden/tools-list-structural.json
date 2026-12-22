@@ -492,12 +492,16 @@
     },
     {
       "name": "revit_set_structural_load",
-      "description_hash": "sha256:c8fe1bdb17ef4a7f60d8c635217270c3abfef545a3573acf612d7997dc75554d",
+      "description_hash": "sha256:ae4459c6b58cc25f89457547e88246c3a6c407ecc1e4a8216e445938214992f2",
       "inputSchema": {
         "properties": {
           "action": {
             "description": "",
             "type": "String"
+          },
+          "dry_run": {
+            "description": "",
+            "type": "Boolean"
           },
           "force_x": {
             "description": "",

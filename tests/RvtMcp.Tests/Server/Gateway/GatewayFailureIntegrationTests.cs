@@ -409,10 +409,10 @@ namespace RvtMcp.Tests
             }
         };
 
-        private static async Task<JObject> Send(string command = "get_current_view_info", int? timeout = null)
+        private static async Task<JObject> Send(string command = "get_current_view_info", int? timeout = null, object parameters = null)
         {
             var context = TargetCallContext.Begin();
-            try { return await ToolGateway.SendToRevit(command, timeoutSeconds: timeout); }
+            try { return await ToolGateway.SendToRevit(command, parameters, timeoutSeconds: timeout); }
             finally { TargetCallContext.End(context); }
         }
 
@@ -629,6 +629,18 @@ namespace RvtMcp.Tests
             await Send("create_wall");
             Assert.NotNull(wire.Requests.Last()["dialog_answers"]);
             await Send("create_wall"); Assert.Null(wire.Requests.Last()["dialog_answers"]);
+        }
+
+        [Fact]
+        public async Task Dry_run_leaves_the_dialog_answers_for_the_write()
+        {
+            using var wire = new WireHost(); Descriptor(wire.Port, dialogProtocol: true); await Send(); WriteDialogCatalog();
+            Assert.True(Declare().Value<bool>("success"));
+            await Send("delete_element", parameters: new { elementIds = new[] { 1 }, dryRun = true });
+            Assert.Equal("delete_element", wire.Requests.Last().Value<string>("command"));
+            Assert.Null(wire.Requests.Last()["dialog_answers"]);
+            await Send("delete_element", parameters: new { elementIds = new[] { 1 }, dryRun = false });
+            Assert.NotNull(wire.Requests.Last()["dialog_answers"]);
         }
 
         [Fact]

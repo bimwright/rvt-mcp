@@ -46,6 +46,16 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 - Fix numbers sent as text being read with the Windows regional format. With a Vietnamese, German or Spanish (Spain) format, `"2.5"` was read as 25; with a Russian or French format it was not understood. This affected `revit_ai_element_filter`, schedule filters in `revit_create_schedule` and `revit_set_titleblock_parameters`. `revit_workflow_sheet_set` also failed to write a JSON number such as `2.5` to a number parameter on those machines.
 - Refuse a decimal comma or thousands separator (`"2,5"`, `"1,234.5"`) in those tools, in `revit_create_view_filter` rules on numeric parameters and in the material `cost`, with a message that says to use a dot. View filters and material cost read `"2,5"` as 25 on every machine. `revit_ai_element_filter` returned an empty result for a value it could not read; it now returns an error.
 - Write numbers in results, labels and messages for the agent with a dot on every machine. Element counts in the model overview no longer have a thousands separator (`1234`, not `1,234`).
+- Fix tools that reported a parameter as written when Revit had refused the value. They now check what Revit stored, and most of them return it in the units of the read tools (mm, m2, m3, deg).
+  - `revit_set_material_identity`: a `cost` such as `abc`, `N/A` or `100 USD` was reported as set while the old cost stayed. Such a value now cancels the whole call. `"$1,234"` is refused too, because a project with a decimal comma stored it as 1.234.
+  - `revit_assign_material_to_element`: `parameterName` accepted any parameter that holds an element id, such as **Type** or **Phase Created**. Only material parameters are accepted now.
+  - `revit_set_structural_load`: a component that Revit refuses, or that the load does not have, now cancels the call instead of being counted or skipped.
+  - `revit_set_project_info` and `revit_apply_keynote_to_element` list a refused value as skipped or failed. `revit_create_line_based_element`, `revit_create_structural_wall` and `revit_create_structural_column` create nothing when the height cannot be set. `revit_set_element_phase` returns `updated: false` when no element changed.
+- `revit_create_duct` also returns the stored `width_mm`, `height_mm` and `diameter_mm`.
+- Fix `revit_duplicate_family_type` writing pipe, duct and cable tray sizes in feet instead of millimetres (100 became 30480 mm).
+- Add `dryRun` / `dry_run` to the 12 tools that edit parameters of existing elements. It checks the elements and values without a transaction, so nothing changes and no element is borrowed from a central model. The three `revit_set_*_parameter_value*` tools also return the old and planned values. The default is still to write. With an older Revit add-in the gateway refuses the dry run, also inside `revit_batch_execute` and `revit_run_baked_tool`, because that add-in would write.
+- The `change` workflow now asks the agent to use the dry run first, to try an edit on one element before many, and to compare stored values with the intended ones.
+- A dry run no longer uses up the impact survey or the one-time dialog answers meant for the write that follows it.
 
 ## v2.6.1 - 2026-12-19
 

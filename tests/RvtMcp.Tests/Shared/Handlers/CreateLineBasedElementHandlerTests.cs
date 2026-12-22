@@ -12,7 +12,7 @@ namespace RvtMcp.Tests;
 public class CreateLineBasedElementHandlerTests
 {
     private static readonly Lazy<Func<string, JObject>> Probe = new(() => HandlerProbe.Compile(Seam,
-        new[] { "src/shared/Handlers/Elements/CreateLineBasedElementHandler.cs", "src/shared/Infrastructure/RevitCompat.cs" }));
+        new[] { "src/shared/Handlers/Elements/CreateLineBasedElementHandler.cs", "src/shared/Infrastructure/ParameterWriter.cs", "src/shared/Infrastructure/RevitCompat.cs" }));
 
     [Theory]
     [InlineData("floor_type", "is a FloorType ('Generic floor'), not a wall type")]
@@ -56,6 +56,15 @@ public class CreateLineBasedElementHandlerTests
         Assert.Equal(level, result.Value<string>("level"));
     }
 
+    [Fact]
+    public void Creates_no_wall_when_revit_refuses_the_height()
+    {
+        var refused = Probe.Value("height_refused");
+        Assert.False(refused.Value<bool>("success"));
+        Assert.Contains("height: Revit rejected", refused.Value<string>("error"));
+        Assert.Equal(0, refused.Value<int>("walls"));
+    }
+
     // Doubles model element lookup, wall creation and the transaction count only.
     private const string Seam = """
 using System;
@@ -75,19 +84,20 @@ namespace Autodesk.Revit.DB {
  public class ElementType:Element {}
  public class WallType:ElementType {}
  public class FloorType:ElementType {}
- public class Parameter { public bool Set(double value)=>true; }
+ public enum StorageType { None, Integer, Double, String, ElementId } public class ForgeTypeId {} public class Definition { public ForgeTypeId GetDataType() => null; }
+ public class Parameter { public Wall Element; public Definition Definition; public StorageType StorageType=StorageType.Double; public bool IsReadOnly; public double D=10; public double AsDouble()=>D; public bool Set(double value){ if(Element.Document.HeightRefused)return false; D=value;return true; } }
  public class Wall:Element {
   public WallType WallType; public ElementId LevelId;
   public override string Name { get => WallType.Name; set {} }
-  public Parameter get_Parameter(BuiltInParameter p)=>new Parameter();
+  public Document Document; public Parameter Height=new Parameter(); public Parameter get_Parameter(BuiltInParameter p){Height.Element=this;return Height;}
   public static Wall Create(Document doc,Curve line,ElementId level,bool structural){
-   var w=new Wall{Id=new ElementId(900+doc.Walls.Count),WallType=doc.DefaultWallType,Category=new Category{Name="Walls"},LevelId=level};doc.Walls.Add(w);return w;}
+   var w=new Wall{Document=doc,Id=new ElementId(900+doc.Walls.Count),WallType=doc.DefaultWallType,Category=new Category{Name="Walls"},LevelId=level};doc.Walls.Add(w);return w;}
  }
  public class XYZ { public double X,Y,Z; public XYZ(double x,double y,double z){X=x;Y=y;Z=z;} }
  public class Curve {}
  public class Line:Curve { public static Line CreateBound(XYZ a,XYZ b)=>new Line(); }
  public class Document {
-  public Dictionary<int,Element> Items=new Dictionary<int,Element>(); public List<Wall> Walls=new List<Wall>(); public int Transactions; public WallType DefaultWallType;
+  public Dictionary<int,Element> Items=new Dictionary<int,Element>(); public List<Wall> Walls=new List<Wall>(); public bool HeightRefused; public int Transactions; public WallType DefaultWallType;
   public Element GetElement(ElementId id)=>Items.TryGetValue(id.IntegerValue,out var e)?e:null;
  }
  public class FilteredElementCollector:IEnumerable<Element> {
@@ -125,6 +135,7 @@ public static class Probe {
   doc.Items[11]=new WallType{Id=new ElementId(11),Name="Brick wall"};
   doc.Items[20]=new FloorType{Id=new ElementId(20),Name="Generic floor"};
   var request=new JObject{["elementType"]=scenario=="pipe"?"pipe":"wall",["startX"]=0,["startY"]=0,["endX"]=5000,["endY"]=0,["level"]="Level 1"};
+  doc.HeightRefused=scenario=="height_refused";
   if(scenario=="unknown_level")request["level"]="Level 9";
   if(scenario=="level_2")request["level"]="Level 2";
   if(scenario=="level_case")request["level"]="level 2";
