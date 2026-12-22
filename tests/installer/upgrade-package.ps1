@@ -20,7 +20,9 @@ if (Test-Path -LiteralPath $Sandbox) { throw 'Use a new sandbox directory.' }
 $sandboxUserProfile=Join-Path $Sandbox 'profile\userprofile'
 $sandboxAppData=Join-Path $Sandbox 'profile\appdata'
 $sandboxLocalAppData=Join-Path $Sandbox 'profile\localappdata'
-New-Item -ItemType Directory -Path $sandboxUserProfile,$sandboxAppData,$sandboxLocalAppData -Force | Out-Null
+# Windows PowerShell finds LocalApplicationData under USERPROFILE. Without this folder it gets an empty path and
+# writes its module cache (Microsoft\Windows\PowerShell\) into the current folder, which is the repository.
+New-Item -ItemType Directory -Path "$sandboxUserProfile\AppData\Local",$sandboxAppData,$sandboxLocalAppData -Force | Out-Null
 $savedUserProfile=$env:USERPROFILE
 $savedAppData=$env:APPDATA
 $savedLocalAppData=$env:LOCALAPPDATA

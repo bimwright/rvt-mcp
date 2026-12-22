@@ -55,7 +55,9 @@ function New-Case {
     $env:ProgramData = Join-Path $script:case 'programdata'
     $env:CODEX_HOME = Join-Path $env:USERPROFILE '.codex'
     $env:PATH = (Join-Path $env:WINDIR 'System32') + ';' + $env:WINDIR # no real client CLI
-    foreach ($dir in $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP, $env:ProgramData) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    # Windows PowerShell finds LocalApplicationData under USERPROFILE. Without this folder it gets an empty path and
+    # writes its module cache (Microsoft\Windows\PowerShell\) into the current folder, which is the repository.
+    foreach ($dir in "$env:USERPROFILE\AppData\Local", $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP, $env:ProgramData) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $script:root = Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp'
     $script:serverExe = Join-Path $script:root 'server\current\rvt-mcp.exe'
     $script:setupDir = Join-Path $script:root 'setup'

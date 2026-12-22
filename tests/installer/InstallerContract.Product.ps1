@@ -34,6 +34,9 @@ function New-ProductAddinXml([int]$Year) {
 # A complete synthetic setup root: scripts from this repo, a fake per-year
 # plug-in ZIP, the stub server and a manifest with every file's checksum.
 function New-ProductSetup([string]$Root, [string]$ServerStub) {
+    # Windows PowerShell finds LocalApplicationData under USERPROFILE. Without this folder it gets an empty path and
+    # writes its module cache (Microsoft\Windows\PowerShell\) into the current folder, which is the repository.
+    New-Item -ItemType Directory -Path "$env:USERPROFILE\AppData\Local" -Force | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     New-Item -ItemType Directory -Path $Root -Force | Out-Null
     foreach ($name in 'install.ps1', 'install-contract.ps1', 'uninstall.ps1', 'uninstall-all.ps1') {
