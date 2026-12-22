@@ -54,8 +54,9 @@ namespace RvtMcp.Failures
 
             bool ordinaryRead = facts.IsReadOnly && !facts.HasPersistedRecord && !facts.HasIncidents
                 && !facts.PolicyStopped && !facts.NativeOutcomeUnknown && !facts.StorageFailed && !applied;
-            bool dryRunNoChange = facts.IsDryRun && facts.HandlerSucceeded && !facts.HasPersistedRecord && !facts.HasIncidents
-                && !facts.PolicyStopped && !facts.NativeOutcomeUnknown && !facts.StorageFailed && !applied;
+            // Every write command is saved to the ledger before it runs, so a persisted record says nothing about a change.
+            bool dryRunNoChange = facts.IsDryRun && facts.HandlerSucceeded && !facts.HasIncidents
+                && noObservedChange && !unverifiedNoChange;
             if (ordinaryRead || dryRunNoChange)
             {
                 operation.Outcome = "not_started";

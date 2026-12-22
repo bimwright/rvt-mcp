@@ -231,7 +231,7 @@ namespace RvtMcp.Plugin.Handlers
             result["status"] = status;
             result["storage_type"] = parameter.StorageType.ToString();
             if (status == "planned")
-                result["planned_value"] = ParameterWriter.Describe(parameter, planned)["value"];
+                ParameterWriter.AddPlanned(result, parameter, planned);
             return result;
         }
 

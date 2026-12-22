@@ -416,14 +416,70 @@ public class ParameterWriteHandlerTests
         Assert.Equal(1, written.Value<int>("transactions"));
     }
 
+    [Theory]
+    [InlineData("2.5", 2.5)]
+    [InlineData("$100", 100)]
+    [InlineData("=2*3", 6)]
+    public void Material_dry_run_returns_the_planned_value_beside_the_current_one(string cost, double planned)
+    {
+        var fields = Succeeded(Run("SetMaterialIdentityHandler",
+            new { material_id = 400, cost, mark = "M1", material_class = "Metal", dry_run = true }))["fields"]!;
+        Assert.Equal(12.5, fields["cost"]!.Value<double>("value"));
+        Assert.Equal(planned, fields["cost"]!.Value<double>("planned_value"));
+        Assert.Equal("M0", fields["mark"]!.Value<string>("value"));
+        Assert.Equal("M1", fields["mark"]!.Value<string>("planned_value"));
+        Assert.Equal("Generic", fields["material_class"]!.Value<string>("value"));
+        Assert.Equal("Metal", fields["material_class"]!.Value<string>("planned_value"));
+
+        var written = Succeeded(Run("SetMaterialIdentityHandler", new { material_id = 400, cost }))["fields"]!["cost"]!;
+        Assert.Equal(planned, written.Value<double>("value"));
+        Assert.Null(written["planned_value"]);
+    }
+
+    [Fact]
+    public void Structural_load_dry_run_returns_the_planned_value_beside_the_current_one()
+    {
+        var field = Succeeded(Run("SetStructuralLoadHandler", new { action = "update", load_id = 300, force_x = 7, dry_run = true }))["fields"]!["force_x"]!;
+        Assert.Equal(1, field.Value<double>("value"));
+        Assert.Equal(7, field.Value<double>("planned_value"));
+        Assert.False(string.IsNullOrEmpty(field.Value<string>("planned_display")));
+    }
+
     // ---- creation
 
     [Fact]
     public void Structural_column_is_not_created_when_its_height_cannot_be_set()
     {
-        var error = Refused(Run("CreateStructuralColumnHandler", new { type_id = 201, level_id = 20, height_mm = 3000 }));
+        var error = Refused(Run("CreateStructuralColumnHandler", new { type_id = 202, level_id = 20, height_mm = 3500 }));
         Assert.Contains("height_mm", error);
         Assert.Contains("No column was created", error);
+    }
+
+    [Theory]
+    [InlineData(20, 0, 3500, 500)]     // Level 1 to Level 2 is 3000 mm
+    [InlineData(20, 0, 2000, -1000)]
+    [InlineData(20, 500, 3500, 500)]   // Revit ignores the Z of the point
+    [InlineData(21, 0, 3500, 3500)]    // no level above: Revit uses the base level for the top too
+    public void Structural_column_height_is_measured_from_its_base(int levelId, double z, double height, double topOffset)
+    {
+        var result = Run("CreateStructuralColumnHandler", new { type_id = 201, level_id = levelId, z_mm = z, height_mm = height });
+        Assert.Equal(height, Succeeded(result).Value<double>("height_mm"), 3);
+        Assert.Equal(topOffset, result["after"]!.Value<double>("901.Top Offset") * 304.8, 3);
+        Assert.Equal(levelId == 21 ? 3000 : 0, result["data"]!["base_point_mm"]!.Value<double>("z"), 3);
+    }
+
+    [Fact]
+    public void Structural_column_without_a_height_reports_the_height_revit_gave_it()
+        => Assert.Equal(3000, Succeeded(Run("CreateStructuralColumnHandler", new { type_id = 201, level_id = 20 })).Value<double>("height_mm"), 3);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-9000)]
+    public void Structural_column_height_must_be_positive(double height)
+    {
+        var result = Run("CreateStructuralColumnHandler", new { type_id = 201, level_id = 20, height_mm = height });
+        Assert.Contains("height_mm must be greater than 0", Refused(result));
+        Assert.Equal(0, result.Value<int>("transactions"));
     }
 
     private static readonly string Seam = """
@@ -440,7 +496,7 @@ namespace Autodesk.Revit.DB {
  public enum BuiltInCategory { INVALID = -1, OST_TitleBlocks = -2000280, OST_StructuralColumns = -2001330 }
  public enum BuiltInParameter { INVALID = -1, ALL_MODEL_MANUFACTURER = 1, ALL_MODEL_MODEL, ALL_MODEL_COST, KEYNOTE_PARAM, ALL_MODEL_MARK, STRUCTURAL_MATERIAL_PARAM,
   LOAD_FORCE_FX, LOAD_FORCE_FY, LOAD_FORCE_FZ, LOAD_MOMENT_MX, LOAD_MOMENT_MY, LOAD_MOMENT_MZ, PROJECT_NAME, PROJECT_NUMBER, CLIENT_NAME, PROJECT_ADDRESS, PROJECT_STATUS, PROJECT_ISSUE_DATE,
-  PHASE_CREATED, PHASE_DEMOLISHED, VIEW_PHASE, VIEW_PHASE_FILTER, ELEM_PARTITION_PARAM, FAMILY_TOP_LEVEL_OFFSET_PARAM }
+  PHASE_CREATED, PHASE_DEMOLISHED, VIEW_PHASE, VIEW_PHASE_FILTER, ELEM_PARTITION_PARAM, FAMILY_TOP_LEVEL_OFFSET_PARAM, FAMILY_BASE_LEVEL_PARAM, FAMILY_BASE_LEVEL_OFFSET_PARAM, FAMILY_TOP_LEVEL_PARAM }
  public enum StorageType { None, Integer, Double, String, ElementId }
  public enum TransactionStatus { Uninitialized, Started, RolledBack, Committed }
  public enum ViewType { FloorPlan }
@@ -499,7 +555,7 @@ namespace Autodesk.Revit.DB {
  public class CompoundStructure { public int LayerCount = 1; public ElementId Layer; public ElementId GetMaterialId(int i) => Layer; public void SetMaterialId(int i, ElementId id) { Layer = id; } }
  public class HostObjAttributes : ElementType { public ElementId Layer = new ElementId(401); public bool KeepsLayer; public CompoundStructure GetCompoundStructure() => new CompoundStructure { Layer = Layer }; public void SetCompoundStructure(CompoundStructure c) { if (!KeepsLayer) Layer = c.Layer; } }
  public class Material : Element { public string MaterialClass = "Generic", MaterialCategory = "Generic"; }
- public class Phase : Element {} public class PhaseFilter : Element {} public class Level : Element { public double Elevation; }
+ public class Phase : Element {} public class PhaseFilter : Element {} public class Level : Element { public double Elevation; public double ProjectElevation => Elevation; }
  public class ProjectInfo : Element {} public class View : Element { public ViewType ViewType; } public class ViewSheet : View { public string SheetNumber = "A101"; public bool IsPlaceholder; }
  public class FamilyInstance : Element {}
  public class PhaseArray : List<Phase> { public int Size => Count; }
@@ -507,7 +563,10 @@ namespace Autodesk.Revit.DB {
  public class Workset { public WorksetId Id; public string Name; } public enum WorksetKind { UserWorkset }
  public class WorksetTable { public Document Doc; public Workset GetWorkset(WorksetId id) => Doc.Worksets.FirstOrDefault(w => w.Id.IntegerValue == id.IntegerValue); }
  public class FilteredWorksetCollector { private Document _doc; public FilteredWorksetCollector(Document d) { _doc = d; } public FilteredWorksetCollector OfKind(WorksetKind k) => this; public IList<Workset> ToWorksets() => _doc.Worksets; }
- public class Creation { public Document Doc; public FamilyInstance NewFamilyInstance(XYZ p, FamilySymbol s, Level l, StructuralType t) { var column = new FamilyInstance { Id = new ElementId(901) }; column.Add("Top Offset", StorageType.Double, 0.0, b: BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, behaviour: Behaviour.Refuses); Doc.Add(column); return column; } }
+ public class Creation { public Document Doc; public FamilyInstance NewFamilyInstance(XYZ p, FamilySymbol s, Level l, StructuralType t) {
+  var top = Doc.Items.Values.OfType<Level>().Where(x => x.ProjectElevation > l.ProjectElevation).OrderBy(x => x.ProjectElevation).FirstOrDefault() ?? l; var column = new FamilyInstance { Id = new ElementId(901) };
+  column.Add("Base Level", StorageType.ElementId, l.Id, b: BuiltInParameter.FAMILY_BASE_LEVEL_PARAM).Add("Base Offset", StorageType.Double, 0.0, b: BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM).Add("Top Level", StorageType.ElementId, top.Id, b: BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)
+   .Add("Top Offset", StorageType.Double, 0.0, b: BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, behaviour: s.Name == "Refusing" ? Behaviour.Refuses : Behaviour.Stores); Doc.Add(column); return column; } }
  public class Document {
   public Dictionary<int, Element> Items = new Dictionary<int, Element>(); public View ActiveView; public ProjectInfo ProjectInformation; public bool Comma, IsWorkshared = true; public List<Workset> Worksets = new List<Workset>();
   public PhaseArray Phases { get { var a = new PhaseArray(); a.AddRange(Items.Values.OfType<Phase>()); return a; } } public Creation Create => new Creation { Doc = this };
@@ -557,7 +616,7 @@ public static class Probe {
   d.Add(new Element { Id = new ElementId(102), Name = "Locked" }).Add("Nominal Size", StorageType.Double, 1.0, SpecTypeId.PipeSize, readOnly: true);
   d.Add(new ElementType { Id = new ElementId(200), Name = "Basic" }).Add("Nominal Size", StorageType.Double, 50 / 304.8, SpecTypeId.PipeSize).Add("Tray Width", StorageType.Double, 1.0, SpecTypeId.CableTraySize).Add("Width", StorageType.Double, 1.0, SpecTypeId.Length)
    .Add("Flow", StorageType.Double, 1.0, SpecTypeId.Flow).Add("Refused", StorageType.String, "old", behaviour: no);
-  d.Add(new FamilySymbol { Id = new ElementId(201), Name = "Column" }); d.Add(new Level { Id = new ElementId(20), Name = "Level 1" });
+  d.Add(new FamilySymbol { Id = new ElementId(201), Name = "Column" }); d.Add(new FamilySymbol { Id = new ElementId(202), Name = "Refusing" }); d.Add(new Level { Id = new ElementId(20), Name = "Level 1" }); d.Add(new Level { Id = new ElementId(21), Name = "Level 2", Elevation = 3000 / 304.8 });
   d.Add(new Element { Id = new ElementId(300), Name = "Point Load" }).Add("FX", StorageType.Double, 1.0, b: BuiltInParameter.LOAD_FORCE_FX).Add("FY", StorageType.Double, 1.0, b: BuiltInParameter.LOAD_FORCE_FY, behaviour: ignore).Add("FZ", StorageType.Double, 1.0, b: BuiltInParameter.LOAD_FORCE_FZ, behaviour: no);
   d.ProjectInformation = d.Add(new ProjectInfo { Id = new ElementId(700) }); d.ProjectInformation.Add("Name", StorageType.String, "Old", b: BuiltInParameter.PROJECT_NAME).Add("Status", StorageType.String, "", b: BuiltInParameter.PROJECT_STATUS, behaviour: no).Add("Address", StorageType.String, "", b: BuiltInParameter.PROJECT_ADDRESS, behaviour: ignore);
   d.Add(new View { Id = new ElementId(600), Name = "Plan" }).Add("Phase", StorageType.ElementId, new ElementId(500), b: BuiltInParameter.VIEW_PHASE);

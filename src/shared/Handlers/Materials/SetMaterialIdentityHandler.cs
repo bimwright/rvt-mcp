@@ -127,12 +127,14 @@ namespace RvtMcp.Plugin.Handlers
                     {
                         if (!dryRun) mat.MaterialClass = materialClass;
                         fields["material_class"] = new JObject { ["status"] = dryRun ? "planned" : "set", ["value"] = mat.MaterialClass };
+                        if (dryRun) fields["material_class"]["planned_value"] = materialClass;
                         successCount++;
                     }
                     if (materialCategory != null)
                     {
                         if (!dryRun) mat.MaterialCategory = materialCategory;
                         fields["material_category"] = new JObject { ["status"] = dryRun ? "planned" : "set", ["value"] = mat.MaterialCategory };
+                        if (dryRun) fields["material_category"]["planned_value"] = materialCategory;
                         successCount++;
                     }
 
@@ -204,16 +206,19 @@ namespace RvtMcp.Plugin.Handlers
                 return new JObject { ["status"] = "read_only" };
 
             string error;
+            object planned = value;
             if (p.StorageType == StorageType.String)
             {
                 ParameterWriter.TryWrite(p, value, dryRun, out error);
             }
             else if (p.StorageType == StorageType.Double && InvariantNumber.TryParse(value, out var number))
             {
+                planned = number;
                 ParameterWriter.TryWrite(p, number, dryRun, out error);
             }
             else if (p.StorageType == StorageType.Integer && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
             {
+                planned = integer;
                 ParameterWriter.TryWrite(p, integer, dryRun, out error);
             }
             else
@@ -223,7 +228,10 @@ namespace RvtMcp.Plugin.Handlers
                     throw new ArgumentException($"{name} '{value}' is not a valid number. {InvariantNumber.FormatHint}");
 
                 if (ParameterWriter.TryWriteDisplay(p, value, dryRun, out var read, out error) && read.HasValue)
+                {
+                    planned = read.Value;
                     error = OtherNumberRead(value, read.Value);
+                }
             }
 
             if (error != null)
@@ -233,6 +241,8 @@ namespace RvtMcp.Plugin.Handlers
             done = true;
             var field = ParameterWriter.Stored(p);
             field["status"] = dryRun ? "planned" : "set";
+            if (dryRun)
+                ParameterWriter.AddPlanned(field, p, planned);
             return field;
         }
 

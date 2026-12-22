@@ -327,7 +327,7 @@
     },
     {
       "name": "revit_create_structural_column",
-      "description_hash": "sha256:78884483113682a9d7f9a42b8b402ede9ca76af07916a56d5cc6efff2c9a5311",
+      "description_hash": "sha256:2802697daa4d968d21ab4470dc09ac247695e00658a926e659a6a1e50b1bc6b8",
       "inputSchema": {
         "properties": {
           "height_mm": {

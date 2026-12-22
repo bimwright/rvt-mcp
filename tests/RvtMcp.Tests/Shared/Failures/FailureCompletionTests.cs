@@ -36,6 +36,33 @@ namespace RvtMcp.Tests
                 HandlerSucceeded = succeeds }), "not_started", false, false);
         }
 
+        // Every write command is saved to the ledger before it runs, a dry run too.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SuccessfulDryRunIsNotStartedEvenAfterItWasSavedToTheLedger(bool persisted)
+        {
+            AssertOutcome(Complete(new FailureCompletionFacts { ExecutionStarted = true, HandlerSucceeded = true, IsDryRun = true,
+                HasPersistedRecord = persisted }), "not_started", false, false);
+        }
+
+        [Theory]
+        [InlineData(true, false, "unknown")]
+        [InlineData(false, true, "committed")]
+        public void DryRunClaimsNoChangeOnlyWhenItWasObserved(bool dynamicCode, bool hasIncidents, string outcome)
+        {
+            AssertOutcome(Complete(new FailureCompletionFacts { ExecutionStarted = true, HandlerSucceeded = true, IsDryRun = true,
+                HasPersistedRecord = true, HasIncidents = hasIncidents }, dynamicCode: dynamicCode), outcome, null, false);
+            Assert.True(Complete(new FailureCompletionFacts { ExecutionStarted = true, HandlerSucceeded = true, IsDryRun = true,
+                HasPersistedRecord = true }, captureComplete: false).RequiresReview);
+        }
+
+        [Fact] public void DryRunThatChangedTheModelIsReportedAsCommitted()
+        {
+            AssertOutcome(Complete(new FailureCompletionFacts { ExecutionStarted = true, HandlerSucceeded = true, IsDryRun = true,
+                HasPersistedRecord = true, AnyCommittedChanges = true }), "committed", true, false);
+        }
+
         [Fact] public void SuccessfulDynamicCodeWithoutObservedEffectsDoesNotProveNoMutationOrCreateBlanketGate()
         {
             AssertOutcome(Complete(new FailureCompletionFacts { ExecutionStarted = true, HandlerSucceeded = true },
