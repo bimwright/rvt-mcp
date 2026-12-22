@@ -52,6 +52,10 @@
 
 ## Showcase
 
+https://github.com/user-attachments/assets/5ac2f567-cb60-42e7-8483-bc20f4621f53
+
+*Animated walkthrough: the agent tags doors, sends a report, and a link in the report selects the door in Revit.*
+
 <img src="docs/images/agent-reports-demo.gif" alt="Agent tagging doors in Revit through rvt-mcp and sending a clickable report to the Reports window" width="720" />
 
 *Revit 2026 with Autodesk sample models: an agent tags doors through `rvt-mcp`, sends a report to the Revit Reports window, and clicking a link selects the element directly in Revit.*
@@ -74,6 +78,10 @@ Paste this prompt into an AI agent with local terminal access (Claude, Antigravi
 ```text
 Check the current version of Revit in this PC and install the BIMwright rvt-mcp latest release for me
 ```
+
+https://github.com/user-attachments/assets/6e7e817a-4a1d-4bc0-9fe8-05a7da0ca5c4
+
+*Animated walkthrough of the agent-assisted install: the agent checks the release, shows its plan, installs after you approve, then verifies the result.*
 
 ### Option 2: Manual install (Windows Setup or PowerShell ZIP)
 
