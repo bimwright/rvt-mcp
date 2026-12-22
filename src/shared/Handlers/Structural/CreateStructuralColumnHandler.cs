@@ -54,17 +54,9 @@ namespace RvtMcp.Plugin.Handlers
 
                     var inst = doc.Create.NewFamilyInstance(pt, symbol, level, StructuralType.Column);
 
-                    // Revit constrains a new column to the level above its base, so Top Offset alone is not the height.
+                    // Revit puts the base on the level whatever the Z of the point is, and the top on the level above.
                     doc.Regenerate();
-                    if (heightMm.HasValue)
-                    {
-                        var height = Height(doc, inst);
-                        if (height == null)
-                            throw new InvalidOperationException("height_mm: this column has no base and top level to measure from. No column was created.");
-                        var topOffset = inst.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM);
-                        if (!ParameterWriter.TryWrite(topOffset, topOffset.AsDouble() + heightMm.Value / 304.8 - height.Value, false, out var heightError))
-                            throw new InvalidOperationException("height_mm: " + heightError + " No column was created.");
-                    }
+                    PlaceEnds(doc, inst, zMm, heightMm);
 
                     if (Math.Abs(rotationDeg) > 1e-6)
                     {
@@ -81,7 +73,6 @@ namespace RvtMcp.Plugin.Handlers
                         created_id = RevitCompat.GetId(inst.Id),
                         type_id = RevitCompat.GetId(symbol.Id),
                         level_id = RevitCompat.GetId(level.Id),
-                        // Revit puts the base on the level and ignores the Z of the point.
                         base_point_mm = new { x = xMm, y = yMm, z = baseZ.HasValue ? Math.Round(baseZ.Value * 304.8, 3) : zMm },
                         height_mm = storedHeight.HasValue ? Math.Round(storedHeight.Value * 304.8, 3) : (double?)null,
                         structural_type = "Column"
@@ -93,6 +84,37 @@ namespace RvtMcp.Plugin.Handlers
                     return CommandResult.Fail($"Failed to create structural column: {ex.Message}");
                 }
             }
+        }
+
+        private static void PlaceEnds(Document doc, FamilyInstance column, double zMm, double? heightMm)
+        {
+            var baseOffset = column.get_Parameter(BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
+            var height = Height(doc, column);
+            if (height == null)
+            {
+                if (zMm != 0 || heightMm.HasValue)
+                    throw new InvalidOperationException((heightMm.HasValue ? "height_mm" : "z_mm") + ": this column has no base and top level to measure from. No column was created.");
+                return;
+            }
+
+            var raise = zMm / 304.8 - baseOffset.AsDouble();
+            var newHeight = heightMm.HasValue ? heightMm.Value / 304.8 : height.Value - raise;
+            if (!(newHeight > 0))
+                throw new InvalidOperationException("z_mm: the base would be at or above the top of the column. Pass height_mm. No column was created.");
+
+            // The end that moves away goes first, so the base never passes the top.
+            var top = newHeight - height.Value + raise;
+            if (raise > 0) Move(column, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, top, "height_mm");
+            Move(column, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM, raise, "z_mm");
+            if (!(raise > 0)) Move(column, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, top, "height_mm");
+        }
+
+        private static void Move(FamilyInstance column, BuiltInParameter offsetParameter, double feet, string input)
+        {
+            if (Math.Abs(feet) < 1e-9) return;
+            var offset = column.get_Parameter(offsetParameter);
+            if (!ParameterWriter.TryWrite(offset, offset.AsDouble() + feet, false, out var error))
+                throw new InvalidOperationException(input + ": " + error + " No column was created.");
         }
 
         // From the base to the top constraint, in feet; null for a column without them.
