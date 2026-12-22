@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace RvtMcp.Server.Memory
@@ -28,6 +29,8 @@ namespace RvtMcp.Server.Memory
         private const int RecentBufferSize = 100;
         private const int RepeatThreshold = 5;
         private const double ErrorRateThreshold = 0.5;
+
+        internal static string PercentText(double rate) => rate.ToString("0%", CultureInfo.InvariantCulture);
 
         public void Record(string toolName, bool success)
         {
@@ -70,7 +73,7 @@ namespace RvtMcp.Server.Memory
                 .ToArray();
 
             foreach (var ep in errorProne)
-                flags.Add($"High error rate: {ep.Tool} ({ep.ErrorCount}/{ep.CallCount} = {ep.ErrorRate:P0})");
+                flags.Add($"High error rate: {ep.Tool} ({ep.ErrorCount}/{ep.CallCount} = {PercentText(ep.ErrorRate)})");
 
             return new PatternReport
             {

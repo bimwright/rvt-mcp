@@ -49,6 +49,15 @@ public class SetWallTopHandlerTests
     }
 
     [Theory]
+    [MemberData(nameof(Cultures.All), MemberType = typeof(Cultures))]
+    public void Below_base_error_writes_heights_with_a_dot_in_every_culture(string culture)
+    {
+        _ = Probe.Value;
+        var result = Cultures.Run(culture, () => Run("below_base_decimal"));
+        Assert.Contains("starts at 4500.5 mm", result.Value<string>("error"));
+    }
+
+    [Theory]
     [InlineData("top_readonly")]
     [InlineData("offset_readonly")]
     [InlineData("top_missing")]
@@ -164,7 +173,7 @@ public static class Probe {
   doc.Items[100]=new Level{Id=new ElementId(100),Name="Level 1",Elevation=scenario=="shared_base_positive"?100000/304.8:0,ProjectElevation=0};
   doc.Items[200]=new Level{Id=new ElementId(200),Name="Level 2",Elevation=(scenario=="shared_top_negative"?-96000:scenario=="shared_top_below_base"?100500:4000)/304.8,ProjectElevation=(scenario=="shared_top_below_base"?500:4000)/304.8};
   doc.Items[1]=new Wall{Id=new ElementId(1),Doc=doc};
-  doc.Items[2]=new Wall{Id=new ElementId(2),Doc=doc,Fault=scenario,BaseOffset=scenario=="below_base"?4500/304.8:scenario=="shared_top_below_base"?1000/304.8:0};
+  doc.Items[2]=new Wall{Id=new ElementId(2),Doc=doc,Fault=scenario,BaseOffset=scenario=="below_base"?4500/304.8:scenario=="below_base_decimal"?4500.5/304.8:scenario=="shared_top_below_base"?1000/304.8:0};
   doc.Items[3]=new Element{Id=new ElementId(3)};
   Func<object> state=()=>doc.Walls.Select(w=>new{top=w.Top,offset=w.Offset,base_offset=w.BaseOffset}).ToArray();
   var before=state();var ids=scenario=="empty"?new long[0]:new long[]{1,scenario=="non_wall"?3:scenario=="missing_id"?999:scenario=="overflow"?2147483648L:2};

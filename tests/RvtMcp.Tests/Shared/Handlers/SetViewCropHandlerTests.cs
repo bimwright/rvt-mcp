@@ -37,6 +37,15 @@ public class SetViewCropHandlerTests
         Assert.False(result.Value<bool>("cropChanged"));
     }
 
+    [Theory]
+    [MemberData(nameof(Cultures.All), MemberType = typeof(Cultures))]
+    public void Empty_bounds_error_writes_numbers_with_a_dot_in_every_culture(string culture)
+    {
+        var run = Probe.Value;
+        var result = Cultures.Run(culture, () => run("empty_decimal_box"));
+        Assert.Contains("(x 0.5..1, y 0..2.5, z 1.5..3.5)", result.Value<string>("error"));
+    }
+
     [Fact]
     public void Fit_with_no_bounding_box_rolls_back_instead_of_reporting_success()
     {
@@ -222,6 +231,7 @@ public static class Probe {
    case "missing_key": { var b=flat(0,0,1000,1000); b.Remove("max_y_mm"); request["bounds"]=b; break; }
    case "string_value": { var b=flat(0,0,1000,1000); b["max_y_mm"]="1000"; request["bounds"]=b; break; }
    case "empty_box": request["bounds"]=flat(0,0,1000,0); break;
+   case "empty_decimal_box": { var b=flat(0.5,0,1,2.5); b["min_z_mm"]=1.5; b["max_z_mm"]=3.5; request["bounds"]=b; break; }
    case "one_z": { var b=flat(0,0,1000,1000); b["min_z_mm"]=0; request["bounds"]=b; break; }
    case "bounds_and_fit": request["bounds"]=flat(0,0,1000,1000); request["fit_element_ids"]=new JArray(7); break;
    case "fit_none": request["fit_element_ids"]=new JArray(8); break;

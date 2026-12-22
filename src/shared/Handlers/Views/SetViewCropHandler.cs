@@ -115,8 +115,8 @@ namespace RvtMcp.Plugin.Handlers
                 return "bounds gives only one of min_z_mm and max_z_mm; give both or neither.";
             if (values[2] - values[0] < 1 || values[3] - values[1] < 1 || values[5] - values[4] < 1)
             {
-                var zText = double.IsNaN(values[4]) ? "" : $", z {values[4]}..{values[5]}";
-                return $"bounds is empty: each max must exceed its min by at least 1 mm (x {values[0]}..{values[2]}, y {values[1]}..{values[3]}{zText}).";
+                var zText = double.IsNaN(values[4]) ? "" : FormattableString.Invariant($", z {values[4]}..{values[5]}");
+                return FormattableString.Invariant($"bounds is empty: each max must exceed its min by at least 1 mm (x {values[0]}..{values[2]}, y {values[1]}..{values[3]}{zText}).");
             }
             bounds = values;
             return null;

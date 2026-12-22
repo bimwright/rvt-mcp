@@ -14,6 +14,14 @@ namespace RvtMcp.Tests
             Assert.Contains("Project Base Point Moved Too Far", warning);
         }
 
+        [Theory]
+        [MemberData(nameof(Cultures.All), MemberType = typeof(Cultures))]
+        public void Warning_writes_the_distance_with_a_dot_in_every_culture(string culture)
+        {
+            var warning = Cultures.Run(culture, () => BasePointMoveCheck.FarMoveWarning(17500000, 0, 0, 0));
+            Assert.StartsWith("This moves the point 17.5 km.", warning);
+        }
+
         [Fact]
         public void Diagonal_move_counts_the_planar_distance()
         {

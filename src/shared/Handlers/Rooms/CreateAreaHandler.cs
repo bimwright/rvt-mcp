@@ -182,7 +182,7 @@ namespace RvtMcp.Plugin.Handlers
                         }
                         catch (Exception ex)
                         {
-                            throw new InvalidOperationException($"Revit was unable to create an area at coordinate ({x}, {y}) in area plan '{areaPlan.Name}': {ex.Message}");
+                            throw new InvalidOperationException(FormattableString.Invariant($"Revit was unable to create an area at coordinate ({x}, {y}) in area plan '{areaPlan.Name}': {ex.Message}"));
                         }
 
                         if (!string.IsNullOrEmpty(name))

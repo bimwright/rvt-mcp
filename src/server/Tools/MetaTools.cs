@@ -631,8 +631,8 @@ namespace RvtMcp.Server
                     {
                         total_calls = report.TotalCalls,
                         total_errors = report.TotalErrors,
-                        top_tools = report.TopTools.Select(t => new { t.Tool, t.CallCount, t.ErrorCount, error_rate = t.ErrorRate.ToString("P0") }),
-                        error_prone = report.ErrorProne.Select(t => new { t.Tool, t.CallCount, t.ErrorCount, error_rate = t.ErrorRate.ToString("P0") }),
+                        top_tools = report.TopTools.Select(t => new { t.Tool, t.CallCount, t.ErrorCount, error_rate = Memory.PatternDetector.PercentText(t.ErrorRate) }),
+                        error_prone = report.ErrorProne.Select(t => new { t.Tool, t.CallCount, t.ErrorCount, error_rate = Memory.PatternDetector.PercentText(t.ErrorRate) }),
                         flags = report.Flags
                     },
                     history = new
