@@ -193,11 +193,11 @@ namespace RvtMcp.Plugin.Handlers
                                 continue;
                             }
 
-                            var preparedValueToken = PrepareRuleValue(doc, paramId, trimmedParamName,
-                                sampleElements, valueToken, out var unitNote);
-
+                            string unitNote = null;
                             try
                             {
+                                var preparedValueToken = PrepareRuleValue(doc, paramId, trimmedParamName,
+                                    sampleElements, valueToken, out unitNote);
                                 var rule = BuildFilterRule(paramId, trimmedEvaluator, preparedValueToken);
                                 if (rule != null)
                                 {
@@ -470,8 +470,15 @@ namespace RvtMcp.Plugin.Handlers
         {
             unitNote = null;
 
-            if (!TryReadNumericRuleValue(valueToken, out var numericValue))
+            if (!InvariantNumber.TryRead(valueToken, out var numericValue))
+            {
+                // Without this check "2,5" on a numeric parameter would become a text rule that never matches.
+                if (valueToken?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)valueToken)
+                    && TryResolveParameterDataType(doc, paramId, paramName, sampleElements, out var textValueDataType)
+                    && IsNumericSpec(textValueDataType))
+                    throw new ArgumentException($"value '{(string)valueToken}' is not a number, and the parameter is numeric. {InvariantNumber.FormatHint}");
                 return valueToken;
+            }
 
             if (!TryResolveParameterDataType(doc, paramId, paramName, sampleElements, out var dataType))
             {
@@ -485,32 +492,9 @@ namespace RvtMcp.Plugin.Handlers
             return valueToken;
         }
 
-        private static bool TryReadNumericRuleValue(JToken valueToken, out double value)
-        {
-            value = 0;
-            if (valueToken == null || valueToken.Type == JTokenType.Null)
-                return false;
-
-            try
-            {
-                if (valueToken.Type == JTokenType.Integer || valueToken.Type == JTokenType.Float)
-                {
-                    value = valueToken.Value<double>();
-                    return true;
-                }
-
-                if (valueToken.Type == JTokenType.String)
-                {
-                    return double.TryParse(valueToken.Value<string>(),
-                        System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out value);
-                }
-            }
-            catch { }
-
-            return false;
-        }
+        private static bool IsNumericSpec(ForgeTypeId dataType) =>
+            ParameterSpecResolver.ResolveDataType(dataType) != ParameterUnitConverter.SpecDimensionless
+            || dataType == SpecTypeId.Number || dataType == SpecTypeId.Currency;
 
         private static bool TryConvertToInternalUnits(ForgeTypeId dataType, double value, out double internalValue)
         {
@@ -766,8 +750,7 @@ namespace RvtMcp.Plugin.Handlers
                     if (int.TryParse(sv, out parsedInt))
                         values.Add(parsedInt);
                     double parsedDouble;
-                    if (double.TryParse(sv, System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture, out parsedDouble))
+                    if (InvariantNumber.TryParse(sv, out parsedDouble))
                         values.Add(parsedDouble);
                     break;
             }
@@ -803,6 +786,13 @@ namespace RvtMcp.Plugin.Handlers
                 }
                 if (targetType == typeof(double))
                 {
+                    // Convert.ToDouble reads "2,5" as 25.
+                    if (value is string text)
+                    {
+                        var isNumber = InvariantNumber.TryParse(text, out var number);
+                        result = number;
+                        return isNumber;
+                    }
                     result = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
                     return true;
                 }

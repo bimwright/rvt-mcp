@@ -161,7 +161,7 @@ namespace RvtMcp.Tests.Shared.Handlers
  }
 """;
 
-        private const string TitleblockSeam = """
+        internal const string TitleblockSeam = """
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -356,7 +356,7 @@ public static class Probe {
 }
 """;
 
-        private const string ScheduleSeam = """
+        internal const string ScheduleSeam = """
 using System;
 using System.Collections;
 using System.Collections.Generic;

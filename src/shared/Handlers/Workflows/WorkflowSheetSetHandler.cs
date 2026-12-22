@@ -368,7 +368,7 @@ namespace RvtMcp.Plugin.Handlers
                 var update = new JObject
                 {
                     ["parameter"] = property.Name,
-                    ["value"] = property.Value.Type == JTokenType.Null ? null : property.Value.ToString()
+                    ["value"] = property.Value.Type == JTokenType.Null ? null : InvariantNumber.Text(property.Value)
                 };
 
                 if (parameter == null)
@@ -379,7 +379,7 @@ namespace RvtMcp.Plugin.Handlers
                     continue;
                 }
 
-                if (WorkflowSupport.TrySetParameterFromString(parameter, property.Value.ToString(), out var error))
+                if (WorkflowSupport.TrySetParameterFromString(parameter, InvariantNumber.Text(property.Value), out var error))
                 {
                     update["status"] = "succeeded";
                     modifiedIds.Add(sheetId);

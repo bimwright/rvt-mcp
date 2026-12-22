@@ -226,7 +226,7 @@ namespace RvtMcp.Plugin.Handlers
                 {
                     case StorageType.String:
                         {
-                            string val = valueToken.Type == JTokenType.Null ? "" : valueToken.ToString();
+                            string val = valueToken.Type == JTokenType.Null ? "" : InvariantNumber.Text(valueToken);
                             return parameter.Set(val);
                         }
                     case StorageType.Integer:
@@ -244,9 +244,9 @@ namespace RvtMcp.Plugin.Handlers
                         }
                     case StorageType.Double:
                         {
-                            if (!double.TryParse(valueToken.ToString(), out double val))
+                            if (!InvariantNumber.TryRead(valueToken, out double val))
                             {
-                                error = "Value must be a double.";
+                                error = "Value must be a number. " + InvariantNumber.FormatHint;
                                 return false;
                             }
                             double converted = ConvertDoubleToInternal(parameter, val);
