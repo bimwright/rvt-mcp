@@ -141,15 +141,15 @@ When you intentionally add, rename, or reshape a tool:
 2. Review the diff in `tests/RvtMcp.Tests/Golden/`.
 3. Commit the updated golden files alongside your source change in the same PR.
 
-### Weak-model benchmark
-Run the Haiku benchmark before merging when your PR:
+### Tool-selection benchmark
+Run the Sonnet benchmark before merging when your PR:
 - Adds five or more new handler files, OR
 - Edits any tool's description text, OR
 - Precedes tagging a minor or major release.
 
-The benchmark uses Claude Code to spawn a Haiku sub-agent; no Anthropic API key is required. The procedure is maintainer-internal.
+The benchmark asks Claude Sonnet, through Claude Code, which tools it would call; no Anthropic API key is required. It asks the same questions with the tool list of `master` and with that of the PR. The procedure is maintainer-internal.
 
-A ≥15% param-accuracy drop vs the last baseline blocks merge until the regression is understood. Smaller drops are human-review.
+A ≥15% param-accuracy drop vs `master` blocks merge until the regression is understood. Smaller drops are human-review.
 
 ### Client compatibility
 Primary verified clients are documented in `README.md` and `AGENTS.md`. Client wiring is not fully automated in tests; if you hit a client-specific bug, open an issue with a minimal repro so we can add regression coverage once the behavior is understood.
