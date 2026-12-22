@@ -75,12 +75,14 @@ namespace RvtMcp.Plugin.Handlers
                     if (tx.Commit() != TransactionStatus.Committed)
                         return CommandResult.Fail("Revit did not commit the transaction; model changes were not confirmed.");
                     var storedHeight = Height(doc, inst);
+                    var baseZ = Base(doc, inst);
                     return CommandResult.Ok(new
                     {
                         created_id = RevitCompat.GetId(inst.Id),
                         type_id = RevitCompat.GetId(symbol.Id),
                         level_id = RevitCompat.GetId(level.Id),
-                        base_point_mm = new { x = xMm, y = yMm, z = zMm },
+                        // Revit puts the base on the level and ignores the Z of the point.
+                        base_point_mm = new { x = xMm, y = yMm, z = baseZ.HasValue ? Math.Round(baseZ.Value * 304.8, 3) : zMm },
                         height_mm = storedHeight.HasValue ? Math.Round(storedHeight.Value * 304.8, 3) : (double?)null,
                         structural_type = "Column"
                     });
@@ -96,10 +98,11 @@ namespace RvtMcp.Plugin.Handlers
         // From the base to the top constraint, in feet; null for a column without them.
         private static double? Height(Document doc, FamilyInstance column)
         {
-            var bottom = End(doc, column, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
-            var top = End(doc, column, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM);
-            return top - bottom;
+            return End(doc, column, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM) - Base(doc, column);
         }
+
+        private static double? Base(Document doc, FamilyInstance column)
+            => End(doc, column, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
 
         private static double? End(Document doc, FamilyInstance column, BuiltInParameter levelParameter, BuiltInParameter offsetParameter)
         {

@@ -458,13 +458,14 @@ public class ParameterWriteHandlerTests
     [Theory]
     [InlineData(20, 0, 3500, 500)]     // Level 1 to Level 2 is 3000 mm
     [InlineData(20, 0, 2000, -1000)]
-    [InlineData(20, 200, 3500, 700)]   // base 200 mm above its level
-    [InlineData(21, 3000, 3500, 3500)] // no level above: Revit uses the base level for the top too
+    [InlineData(20, 500, 3500, 500)]   // Revit ignores the Z of the point
+    [InlineData(21, 0, 3500, 3500)]    // no level above: Revit uses the base level for the top too
     public void Structural_column_height_is_measured_from_its_base(int levelId, double z, double height, double topOffset)
     {
         var result = Run("CreateStructuralColumnHandler", new { type_id = 201, level_id = levelId, z_mm = z, height_mm = height });
         Assert.Equal(height, Succeeded(result).Value<double>("height_mm"), 3);
         Assert.Equal(topOffset, result["after"]!.Value<double>("901.Top Offset") * 304.8, 3);
+        Assert.Equal(levelId == 21 ? 3000 : 0, result["data"]!["base_point_mm"]!.Value<double>("z"), 3);
     }
 
     [Fact]
@@ -564,7 +565,7 @@ namespace Autodesk.Revit.DB {
  public class FilteredWorksetCollector { private Document _doc; public FilteredWorksetCollector(Document d) { _doc = d; } public FilteredWorksetCollector OfKind(WorksetKind k) => this; public IList<Workset> ToWorksets() => _doc.Worksets; }
  public class Creation { public Document Doc; public FamilyInstance NewFamilyInstance(XYZ p, FamilySymbol s, Level l, StructuralType t) {
   var top = Doc.Items.Values.OfType<Level>().Where(x => x.ProjectElevation > l.ProjectElevation).OrderBy(x => x.ProjectElevation).FirstOrDefault() ?? l; var column = new FamilyInstance { Id = new ElementId(901) };
-  column.Add("Base Level", StorageType.ElementId, l.Id, b: BuiltInParameter.FAMILY_BASE_LEVEL_PARAM).Add("Base Offset", StorageType.Double, p.Z - l.ProjectElevation, b: BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM).Add("Top Level", StorageType.ElementId, top.Id, b: BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)
+  column.Add("Base Level", StorageType.ElementId, l.Id, b: BuiltInParameter.FAMILY_BASE_LEVEL_PARAM).Add("Base Offset", StorageType.Double, 0.0, b: BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM).Add("Top Level", StorageType.ElementId, top.Id, b: BuiltInParameter.FAMILY_TOP_LEVEL_PARAM)
    .Add("Top Offset", StorageType.Double, 0.0, b: BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, behaviour: s.Name == "Refusing" ? Behaviour.Refuses : Behaviour.Stores); Doc.Add(column); return column; } }
  public class Document {
   public Dictionary<int, Element> Items = new Dictionary<int, Element>(); public View ActiveView; public ProjectInfo ProjectInformation; public bool Comma, IsWorkshared = true; public List<Workset> Worksets = new List<Workset>();
