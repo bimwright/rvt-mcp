@@ -20,7 +20,7 @@ namespace RvtMcp.Plugin.Handlers
 
         public string Description => "Set walls' top constraint to a level (Up to level) with an optional top offset in mm";
 
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""wall_ids"":{""type"":""array"",""items"":{""type"":""integer""},""description"":""Wall element ids""},""top_level"":{""type"":""string"",""description"":""Level name, e.g. Level 2""},""top_offset"":{""type"":""number"",""description"":""Top offset in mm (default 0)""}},""required"":[""wall_ids"",""top_level""]}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""wall_ids"":{""type"":""array"",""items"":{""type"":""integer""},""description"":""Wall element ids""},""top_level"":{""type"":""string"",""description"":""Level name, e.g. Level 2""},""top_offset"":{""type"":""number"",""description"":""Top offset in mm (default 0)""},""dry_run"":{""type"":""boolean"",""default"":false}},""required"":[""wall_ids"",""top_level""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -60,6 +60,23 @@ namespace RvtMcp.Plugin.Handlers
                 walls.Add(wall);
             }
 
+            if (request.Value<bool?>("dry_run") ?? false)
+            {
+                foreach (var wall in walls)
+                {
+                    if (!ParameterWriter.TryWrite(wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE), level.Id, true, out _))
+                        return CommandResult.Fail("Wall " + RevitCompat.GetId(wall.Id) + " does not allow changing its top constraint. Nothing was changed.");
+                }
+                return CommandResult.Ok(new
+                {
+                    dry_run = true,
+                    updated = 0,
+                    planned_top_constraint = level.Name,
+                    planned_top_offset_mm = offsetMm,
+                    walls = walls.Select(wall => Describe(doc, wall)).ToList()
+                });
+            }
+
             using (var tx = new Transaction(doc, "MCP: Set wall top"))
             {
                 tx.Start();
@@ -74,7 +91,8 @@ namespace RvtMcp.Plugin.Handlers
                             tx.RollBack();
                             return CommandResult.Fail("Wall " + id + " does not allow changing its top constraint. Nothing was changed.");
                         }
-                        top.Set(level.Id);
+                        if (!ParameterWriter.TryWrite(top, level.Id, false, out var topError))
+                            throw new InvalidOperationException("Wall " + id + " top constraint: " + topError);
                         // Top Offset is read-only while the wall is Unconnected, so look it up only after attaching.
                         var offset = wall.get_Parameter(BuiltInParameter.WALL_TOP_OFFSET);
                         if (offset == null || offset.IsReadOnly)
@@ -82,7 +100,8 @@ namespace RvtMcp.Plugin.Handlers
                             tx.RollBack();
                             return CommandResult.Fail("Wall " + id + " does not allow a top offset. Nothing was changed.");
                         }
-                        offset.Set(offsetMm / MmPerFoot);
+                        if (!ParameterWriter.TryWrite(offset, offsetMm / MmPerFoot, false, out var offsetError))
+                            throw new InvalidOperationException("Wall " + id + " top offset: " + offsetError);
                     }
 
                     if (tx.Commit() != TransactionStatus.Committed)
@@ -96,20 +115,22 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             // Report what Revit stored, since joins and attachments can change the resulting height.
-            var result = walls.Select(wall =>
-            {
-                var topId = wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE)?.AsElementId();
-                var offset = wall.get_Parameter(BuiltInParameter.WALL_TOP_OFFSET);
-                var height = wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM);
-                return new
-                {
-                    wall_id = RevitCompat.GetId(wall.Id),
-                    top_constraint = topId == null ? null : doc.GetElement(topId)?.Name,
-                    top_offset_mm = offset == null ? (double?)null : Mm(offset.AsDouble()),
-                    height_mm = height == null ? (double?)null : Mm(height.AsDouble())
-                };
-            }).ToList();
+            var result = walls.Select(wall => Describe(doc, wall)).ToList();
             return CommandResult.Ok(new { updated = result.Count, walls = result });
+        }
+
+        private static object Describe(Document doc, Wall wall)
+        {
+            var topId = wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE)?.AsElementId();
+            var offset = wall.get_Parameter(BuiltInParameter.WALL_TOP_OFFSET);
+            var height = wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM);
+            return new
+            {
+                wall_id = RevitCompat.GetId(wall.Id),
+                top_constraint = topId == null ? null : doc.GetElement(topId)?.Name,
+                top_offset_mm = offset == null ? (double?)null : Mm(offset.AsDouble()),
+                height_mm = height == null ? (double?)null : Mm(height.AsDouble())
+            };
         }
 
         private static double Mm(double feet) => Math.Round(feet * MmPerFoot, 1);

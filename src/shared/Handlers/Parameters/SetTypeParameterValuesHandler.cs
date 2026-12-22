@@ -13,7 +13,7 @@ namespace RvtMcp.Plugin.Handlers
     {
         public string Name => "set_type_parameter_values";
         public string Description => "Set a type parameter value for ElementType records resolved from explicit type IDs and/or source element IDs.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""parameterName"":{""type"":""string""},""value"":{""type"":""string""},""typeIds"":{""type"":""array"",""items"":{""type"":""integer""}},""elementIds"":{""type"":""array"",""items"":{""type"":""integer""}},""valueType"":{""type"":""string"",""enum"":[""auto"",""string"",""integer"",""double"",""elementId"",""display"",""internal""],""default"":""auto""}},""required"":[""parameterName"",""value""]}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""parameterName"":{""type"":""string""},""value"":{""type"":""string""},""typeIds"":{""type"":""array"",""items"":{""type"":""integer""}},""elementIds"":{""type"":""array"",""items"":{""type"":""integer""}},""valueType"":{""type"":""string"",""enum"":[""auto"",""string"",""integer"",""double"",""elementId"",""display"",""internal""],""default"":""auto""},""dryRun"":{""type"":""boolean"",""default"":false}},""required"":[""parameterName"",""value""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -56,6 +56,7 @@ namespace RvtMcp.Plugin.Handlers
 
             var orderedTypeIds = new List<long>();
             var sourceElementIdsByType = new Dictionary<long, List<long>>();
+            var dryRun = request.Value<bool?>("dryRun") ?? false;
             var updated = new JArray();
             var failed = new JArray();
             var errors = new JArray();
@@ -69,7 +70,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 try
                 {
-                    tx.Start();
+                    if (!dryRun) tx.Start();
 
                     foreach (var typeId in orderedTypeIds)
                     {
@@ -80,6 +81,7 @@ namespace RvtMcp.Plugin.Handlers
                             parameterName,
                             value,
                             requestedValueType,
+                            dryRun,
                             updated,
                             failed,
                             errors);
@@ -88,13 +90,16 @@ namespace RvtMcp.Plugin.Handlers
                     // Nothing was set: report a failure instead of a committed no-op.
                     if (updated.Count == 0)
                     {
-                        tx.RollBack();
+                        if (tx.HasStarted()) tx.RollBack();
                         return CommandResult.Fail(ParameterUpdateSummary.NoneUpdated("type", orderedTypeIds.Count, errors.Values<string>().ToList()));
                     }
 
-                    var status = tx.Commit();
-                    if (status != TransactionStatus.Committed)
-                        return CommandResult.Fail("Revit did not commit type parameter updates. Transaction status: " + status);
+                    if (!dryRun)
+                    {
+                        var status = tx.Commit();
+                        if (status != TransactionStatus.Committed)
+                            return CommandResult.Fail("Revit did not commit type parameter updates. Transaction status: " + status);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -113,9 +118,12 @@ namespace RvtMcp.Plugin.Handlers
                 parameterName,
                 value,
                 valueType = requestedValueType,
-                updatedCount = updated.Count,
+                dryRun,
+                updatedCount = dryRun ? 0 : updated.Count,
+                plannedCount = dryRun ? updated.Count : 0,
                 failedCount = failed.Count,
-                updated,
+                updated = dryRun ? new JArray() : updated,
+                planned = dryRun ? updated : new JArray(),
                 failed,
                 errors
             });
@@ -174,6 +182,7 @@ namespace RvtMcp.Plugin.Handlers
             string parameterName,
             string value,
             string requestedValueType,
+            bool dryRun,
             JArray updated,
             JArray failed,
             JArray errors)
@@ -217,7 +226,7 @@ namespace RvtMcp.Plugin.Handlers
                     return;
                 }
 
-                if (!TrySetParameterValue(parameter, value, requestedValueType, result, out var error))
+                if (!TrySetParameterValue(parameter, value, requestedValueType, dryRun, result, out var error))
                 {
                     result["newValue"] = GetRawValue(parameter);
                     result["newDisplayValue"] = GetDisplayValue(doc, parameter);
@@ -225,11 +234,17 @@ namespace RvtMcp.Plugin.Handlers
                     return;
                 }
 
+                if (dryRun)
+                {
+                    updated.Add(result);
+                    return;
+                }
+
                 result["newValue"] = GetRawValue(parameter);
                 result["newDisplayValue"] = GetDisplayValue(doc, parameter);
                 updated.Add(result);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
             {
                 if (result["oldDisplayValue"] != null && result["newDisplayValue"] == null)
                     result["newDisplayValue"] = result["oldDisplayValue"]?.DeepClone();
@@ -242,6 +257,7 @@ namespace RvtMcp.Plugin.Handlers
             Parameter parameter,
             string value,
             string requestedValueType,
+            bool dryRun,
             JObject result,
             out string error)
         {
@@ -256,22 +272,22 @@ namespace RvtMcp.Plugin.Handlers
             switch (effectiveValueType)
             {
                 case "display":
-                    return SetDisplay(parameter, value, result, out error);
+                    return SetDisplay(parameter, value, dryRun, result, out error);
 
                 case "internal":
-                    return SetInternalDouble(parameter, value, result, out error);
+                    return SetInternalDouble(parameter, value, dryRun, result, out error);
 
                 case "string":
-                    return SetString(parameter, value, out error);
+                    return SetString(parameter, value, dryRun, result, out error);
 
                 case "integer":
-                    return SetInteger(parameter, value, out error);
+                    return SetInteger(parameter, value, dryRun, result, out error);
 
                 case "double":
-                    return SetDouble(parameter, value, result, out error);
+                    return SetDouble(parameter, value, dryRun, result, out error);
 
                 case "elementId":
-                    return SetElementId(parameter, value, out error);
+                    return SetElementId(parameter, value, dryRun, result, out error);
 
                 default:
                     error = "Unsupported parameter storage type: " + parameter.StorageType;
@@ -279,7 +295,7 @@ namespace RvtMcp.Plugin.Handlers
             }
         }
 
-        private static bool SetDisplay(Parameter parameter, string value, JObject result, out string error)
+        private static bool SetDisplay(Parameter parameter, string value, bool dryRun, JObject result, out string error)
         {
             error = null;
             ParameterSpecResolver.Resolve(parameter, out var specId, out var specKind);
@@ -287,14 +303,14 @@ namespace RvtMcp.Plugin.Handlers
             result["specKind"] = specKind;
             result["inputUnit"] = "projectDisplay";
 
-            if (parameter.SetValueString(value))
-                return true;
-
-            error = "Revit rejected the parameter display value (parsed using active project units and Revit UI locale).";
-            return false;
+            if (!ParameterWriter.TryWriteDisplay(parameter, value, dryRun, out var number, out error))
+                return false;
+            if (dryRun)
+                ParameterWriter.AddPlan(result, parameter, number);
+            return true;
         }
 
-        private static bool SetInternalDouble(Parameter parameter, string value, JObject result, out string error)
+        private static bool SetInternalDouble(Parameter parameter, string value, bool dryRun, JObject result, out string error)
         {
             error = null;
 
@@ -315,10 +331,10 @@ namespace RvtMcp.Plugin.Handlers
             result["inputUnit"] = "internal";
             result["internalDouble"] = parsed;
 
-            return SetAndCheck(parameter.Set(parsed), out error);
+            return Write(parameter, parsed, dryRun, result, out error);
         }
 
-        private static bool SetString(Parameter parameter, string value, out string error)
+        private static bool SetString(Parameter parameter, string value, bool dryRun, JObject result, out string error)
         {
             error = null;
 
@@ -328,10 +344,10 @@ namespace RvtMcp.Plugin.Handlers
                 return false;
             }
 
-            return SetAndCheck(parameter.Set(value), out error);
+            return Write(parameter, value, dryRun, result, out error);
         }
 
-        private static bool SetInteger(Parameter parameter, string value, out string error)
+        private static bool SetInteger(Parameter parameter, string value, bool dryRun, JObject result, out string error)
         {
             error = null;
 
@@ -347,10 +363,10 @@ namespace RvtMcp.Plugin.Handlers
                 return false;
             }
 
-            return SetAndCheck(parameter.Set(parsed), out error);
+            return Write(parameter, parsed, dryRun, result, out error);
         }
 
-        private static bool SetDouble(Parameter parameter, string value, JObject result, out string error)
+        private static bool SetDouble(Parameter parameter, string value, bool dryRun, JObject result, out string error)
         {
             error = null;
 
@@ -380,10 +396,10 @@ namespace RvtMcp.Plugin.Handlers
             result["inputUnit"] = interpretedUnit;
             result["internalDouble"] = internalValue;
 
-            return SetAndCheck(parameter.Set(internalValue), out error);
+            return Write(parameter, internalValue, dryRun, result, out error);
         }
 
-        private static bool SetElementId(Parameter parameter, string value, out string error)
+        private static bool SetElementId(Parameter parameter, string value, bool dryRun, JObject result, out string error)
         {
             error = null;
 
@@ -407,19 +423,16 @@ namespace RvtMcp.Plugin.Handlers
             }
 #endif
 
-            return SetAndCheck(parameter.Set(RevitCompat.ToElementId(parsed)), out error);
+            return Write(parameter, RevitCompat.ToElementId(parsed), dryRun, result, out error);
         }
 
-        private static bool SetAndCheck(bool setResult, out string error)
+        private static bool Write(Parameter parameter, object value, bool dryRun, JObject result, out string error)
         {
-            if (setResult)
-            {
-                error = null;
-                return true;
-            }
-
-            error = "Revit rejected the parameter value.";
-            return false;
+            if (!ParameterWriter.TryWrite(parameter, value, dryRun, out error))
+                return false;
+            if (dryRun)
+                ParameterWriter.AddPlan(result, parameter, value);
+            return true;
         }
 
         private static string ResolveValueType(StorageType storageType, string requestedValueType, out string error)

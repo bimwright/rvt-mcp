@@ -538,9 +538,13 @@
     },
     {
       "name": "revit_assign_elements_to_workset",
-      "description_hash": "sha256:dcfbc7ffccad50450a38f7a027c4acdd4d0d20eac6a0e009a7f5a3afea2b0faf",
+      "description_hash": "sha256:be33624e94cf26818afe004acbc14ddf11e8131a06b2d72745cbbc00a3923880",
       "inputSchema": {
         "properties": {
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
+          },
           "elementIds": {
             "description": "",
             "type": "Int64[]"
@@ -568,7 +572,7 @@
     },
     {
       "name": "revit_assign_material_to_element",
-      "description_hash": "sha256:1bf34ed04a4cf3cd1807b4c19ba9efe7aa42e3b4f75f41688db0c88af37dc951",
+      "description_hash": "sha256:1be16a1429c1030f154cc243555c50572780538280773ad7878d8b2e3bb626e7",
       "inputSchema": {
         "properties": {
           "allowTypeMutation": {
@@ -578,6 +582,10 @@
           "compoundLayerIndex": {
             "description": "",
             "type": "Nullable`1"
+          },
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
           },
           "duplicateTypeName": {
             "description": "",
@@ -7598,9 +7606,13 @@
     },
     {
       "name": "revit_set_element_parameter_values",
-      "description_hash": "sha256:25aa0748218b3c64a80f8fd98d02967d1dd40968912999426154f35c9f9d2649",
+      "description_hash": "sha256:37022443b9dce7231d54795f38c5724540cc43f4f1ce3158e49a97b226bd1492",
       "inputSchema": {
         "properties": {
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
+          },
           "elementIds": {
             "description": "",
             "type": "Int64[]"
@@ -7634,9 +7646,13 @@
     },
     {
       "name": "revit_set_element_phase",
-      "description_hash": "sha256:57dbe60baf6dec54040da6a0c61ab25d53f7eb54486bc4ed9d687260f1738cd7",
+      "description_hash": "sha256:b6ad1a864d2b2766289e834fd5cfd84749af3443d2aeb92b800325a93e5faac7",
       "inputSchema": {
         "properties": {
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
+          },
           "elementIds": {
             "description": "",
             "type": "Int64[]"
@@ -7790,12 +7806,16 @@
     },
     {
       "name": "revit_set_material_identity",
-      "description_hash": "sha256:e12b5f371dcc7e97d579a4b6f875df4e2537bc5f2cbb6933cd4d04374769b39d",
+      "description_hash": "sha256:5ce4665a3cedd53a0f7107c67837d41334bdd3b9a2dad81d680e63c3078f8f19",
       "inputSchema": {
         "properties": {
           "cost": {
             "description": "",
             "type": "String"
+          },
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
           },
           "keynote": {
             "description": "",
@@ -7942,10 +7962,14 @@
     },
     {
       "name": "revit_set_parameter_value_by_guid",
-      "description_hash": "sha256:554b31cdf72c2edd8063258de7df2025ce2e1962d6ea77a640922027245d9c7b",
+      "description_hash": "sha256:9b03d21eb9b0f852e08f47e267dbcbf8dfd70d0f6987cce6cca82cd8254ff0ab",
       "inputSchema": {
         "properties": {
           "allOrNothing": {
+            "description": "",
+            "type": "Boolean"
+          },
+          "dryRun": {
             "description": "",
             "type": "Boolean"
           },
@@ -8033,7 +8057,7 @@
     },
     {
       "name": "revit_set_project_info",
-      "description_hash": "sha256:004708efdbc35332d0f22f1449bcabcde63458e6088a43cb868775eb349ea2d2",
+      "description_hash": "sha256:55617be8d7bb9e2e0d8a0d60b796c9636af62c5866e4d946d72a736a94475e1f",
       "inputSchema": {
         "properties": {
           "address": {
@@ -8043,6 +8067,10 @@
           "client_name": {
             "description": "",
             "type": "String"
+          },
+          "dry_run": {
+            "description": "",
+            "type": "Boolean"
           },
           "issue_date": {
             "description": "",
@@ -8117,12 +8145,16 @@
     },
     {
       "name": "revit_set_structural_load",
-      "description_hash": "sha256:c8fe1bdb17ef4a7f60d8c635217270c3abfef545a3573acf612d7997dc75554d",
+      "description_hash": "sha256:ae4459c6b58cc25f89457547e88246c3a6c407ecc1e4a8216e445938214992f2",
       "inputSchema": {
         "properties": {
           "action": {
             "description": "",
             "type": "String"
+          },
+          "dry_run": {
+            "description": "",
+            "type": "Boolean"
           },
           "force_x": {
             "description": "",
@@ -8193,9 +8225,13 @@
     },
     {
       "name": "revit_set_titleblock_parameters",
-      "description_hash": "sha256:54962cd4707f8ffc87e19a95ec2e5ec67f0d141937d29583c10f6eefa37e21b2",
+      "description_hash": "sha256:b4a2a4906ffde9ed59a3a66b700224bb324e9f36c16d6b7655c15993ee39402a",
       "inputSchema": {
         "properties": {
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
+          },
           "parameters": {
             "description": "",
             "type": "IDictionary`2"
@@ -8227,9 +8263,13 @@
     },
     {
       "name": "revit_set_type_parameter_values",
-      "description_hash": "sha256:2f74ef2c4201b4d07bd5e194ceb1adb38660116d1c34ee7f169fb0409a963dae",
+      "description_hash": "sha256:7a8cff50a9c104f7656fb4c7611bd0bd61602191024a86b6bbae03ad332afbf6",
       "inputSchema": {
         "properties": {
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
+          },
           "elementIds": {
             "description": "",
             "type": "Int64[]"
@@ -8353,9 +8393,13 @@
     },
     {
       "name": "revit_set_view_phase",
-      "description_hash": "sha256:a6f4cba1d04fe6f279a19e12149c27e1742dd087fb924abc966bf761fef10757",
+      "description_hash": "sha256:3730a95df0f2ec6cba482e6a0270a8fb417e5f37718dd201ccbf0d7d37fda3e0",
       "inputSchema": {
         "properties": {
+          "dryRun": {
+            "description": "",
+            "type": "Boolean"
+          },
           "phaseFilterId": {
             "description": "",
             "type": "Nullable`1"
@@ -8447,9 +8491,13 @@
     },
     {
       "name": "revit_set_wall_top",
-      "description_hash": "sha256:10e87b295022262a4d9c02877fe478309b3e190e052f82e2305c983250369cc7",
+      "description_hash": "sha256:72d8d68861599638211b5018825fc1da8f29cb97722fe8c27550e0b59f6d8229",
       "inputSchema": {
         "properties": {
+          "dry_run": {
+            "description": "",
+            "type": "Boolean"
+          },
           "top_level": {
             "description": "",
             "type": "String"

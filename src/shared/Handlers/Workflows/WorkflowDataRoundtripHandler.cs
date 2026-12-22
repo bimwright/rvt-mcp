@@ -175,6 +175,8 @@ namespace RvtMcp.Plugin.Handlers
                         var status = tx.Commit();
                         if (status != TransactionStatus.Committed)
                             throw new InvalidOperationException("Transaction status: " + status);
+                        foreach (var change in changes)
+                            change.Result["stored"] = ParameterWriter.Stored(change.Parameter);
 
                         steps.Add(WorkflowSupport.Step(
                             "Apply Import Changes",
@@ -378,22 +380,24 @@ namespace RvtMcp.Plugin.Handlers
                     if (WorkflowRoundtripValidator.IsUnchangedValue(oldText, newValue, isCsvImport))
                         continue;
 
-                    changes.Add(new ImportChange
-                    {
-                        Element = element,
-                        ElementId = resolvedId,
-                        Parameter = parameter,
-                        ParameterName = parameterName,
-                        Value = newValue
-                    });
-                    changedElements.Add(new JObject
+                    var changedElement = new JObject
                     {
                         ["row"] = i,
                         ["element_id"] = resolvedId,
                         ["parameter"] = parameterName,
                         ["old_value"] = oldValue == null ? JValue.CreateNull() : JToken.FromObject(oldValue),
                         ["new_value"] = newValue
+                    };
+                    changes.Add(new ImportChange
+                    {
+                        Result = changedElement,
+                        Element = element,
+                        ElementId = resolvedId,
+                        Parameter = parameter,
+                        ParameterName = parameterName,
+                        Value = newValue
                     });
+                    changedElements.Add(changedElement);
                 }
             }
 
@@ -452,6 +456,7 @@ namespace RvtMcp.Plugin.Handlers
 
         private class ImportChange
         {
+            public JObject Result;
             public Element Element;
             public long ElementId;
             public Parameter Parameter;

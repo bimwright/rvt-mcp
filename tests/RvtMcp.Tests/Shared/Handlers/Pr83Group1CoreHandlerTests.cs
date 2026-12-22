@@ -32,6 +32,7 @@ namespace RvtMcp.Tests.Shared.Handlers
         private static readonly Lazy<Func<string, JObject>> PhaseProbe = new(() => HandlerProbe.Compile(PhaseSeam, new[]
         {
             "src/shared/Handlers/Organization/SetElementPhaseHandler.cs",
+            "src/shared/Infrastructure/ParameterWriter.cs",
             "src/shared/Infrastructure/RevitCompat.cs",
         }));
 
@@ -489,9 +490,10 @@ namespace Autodesk.Revit.DB {
  public enum BuiltInParameter { PHASE_CREATED, PHASE_DEMOLISHED }
  public enum TransactionStatus { Started, Committed, RolledBack }
  public class ElementId { public int IntegerValue; public ElementId(int id) { IntegerValue = id; } public static ElementId InvalidElementId = new ElementId(-1); }
- public class Parameter { public bool IsReadOnly; public ElementId Val; public bool Set(ElementId id) { Val = id; return true; } }
+ public enum StorageType { None, Integer, Double, String, ElementId } public class ForgeTypeId {} public class Definition { public ForgeTypeId GetDataType() => null; }
+ public class Parameter { public Element Element; public Definition Definition; public StorageType StorageType = StorageType.ElementId; public bool IsReadOnly; public ElementId Val; public ElementId AsElementId() => Val; public bool Set(ElementId id) { Val = id; return true; } }
  public class Element {
-  public ElementId Id; public string Name = "";
+  public Document Document; public ElementId Id; public string Name = "";
   public Dictionary<BuiltInParameter, Parameter> Params = new Dictionary<BuiltInParameter, Parameter>();
   public Parameter get_Parameter(BuiltInParameter p) => Params.TryGetValue(p, out var v) ? v : null;
  }

@@ -43,6 +43,7 @@ namespace RvtMcp.Tests
 
             Assert.Contains((JArray)descriptor["capabilities"], value => value.Value<string>() == "agent_reports_v1");
             Assert.Contains((JArray)descriptor["capabilities"], value => value.Value<string>() == "describe_api_v1");
+            Assert.Contains((JArray)descriptor["capabilities"], value => value.Value<string>() == "parameter_dry_run_v1");
         }
 
         [Fact]

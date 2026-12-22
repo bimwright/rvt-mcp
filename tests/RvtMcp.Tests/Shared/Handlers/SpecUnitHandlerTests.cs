@@ -16,6 +16,7 @@ namespace RvtMcp.Tests.Shared.Handlers
         {
             "src/shared/Handlers/Sheets/GetTitleblockParametersHandler.cs",
             "src/shared/Handlers/Sheets/SetTitleblockParametersHandler.cs",
+            "src/shared/Infrastructure/ParameterWriter.cs",
             "src/shared/Infrastructure/ParameterSpecResolver.cs",
             "src/shared/Infrastructure/ParameterUnitConverter.cs",
             "src/shared/Infrastructure/RevitCompat.cs",
@@ -34,6 +35,7 @@ namespace RvtMcp.Tests.Shared.Handlers
             "src/shared/Handlers/Schedules/GetScheduleDefinitionHandler.cs",
             "src/shared/Handlers/Schedules/ApplyScheduleFilterSortHandler.cs",
             "src/shared/Handlers/Schedules/CreateScheduleHandler.cs",
+            "src/shared/Infrastructure/ParameterWriter.cs",
             "src/shared/Handlers/Schedules/ScheduleCombinedField.cs",
             "src/shared/Handlers/Schedules/ScheduleColumnWidth.cs",
             "src/shared/Handlers/Schedules/ScheduleColumnWidthContract.cs",
@@ -185,7 +187,7 @@ namespace Autodesk.Revit.DB {
 """ + CommonRevitUnitTypes + """
  public class Definition { public string Name; public ForgeTypeId Spec; public ForgeTypeId GetDataType() => Spec; }
  public class Parameter {
-  public Definition Definition; public StorageType StorageType; public bool IsReadOnly; public bool HasValue = true; public double D;
+  public Element Element; public Definition Definition; public StorageType StorageType; public bool IsReadOnly; public bool HasValue = true; public double D;
   public double AsDouble() => D;
   public string AsString() => null;
   public int AsInteger() => 0;
@@ -197,7 +199,7 @@ namespace Autodesk.Revit.DB {
  }
  public class ParameterSet : IEnumerable { public List<Parameter> Items = new List<Parameter>(); public IEnumerator GetEnumerator() => Items.GetEnumerator(); }
  public class Element {
-  public ElementId Id; public string Name = ""; public ElementId TypeId = ElementId.InvalidElementId;
+  public Document Document; public ElementId Id; public string Name = ""; public ElementId TypeId = ElementId.InvalidElementId;
   public ParameterSet Parameters = new ParameterSet();
   public ElementId GetTypeId() => TypeId;
   public Parameter LookupParameter(string name) => Parameters.Items.FirstOrDefault(p => p.Definition.Name == name);
@@ -377,7 +379,7 @@ namespace Autodesk.Revit.DB {
  public enum ScheduleFilterType { Equal, NotEqual, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual, Contains, NotContains, BeginsWith, NotBeginsWith, EndsWith, NotEndsWith, HasParameter, HasNoParameter, HasValue, HasNoValue }
  public enum ScheduleSortOrder { Ascending, Descending }
  public class Definition { public string Name; public ForgeTypeId Spec; public ForgeTypeId GetDataType() => Spec; }
- public class Parameter { public Definition Definition; public StorageType StorageType; public bool IsReadOnly; public ElementId AsElementId() => ElementId.InvalidElementId; public bool Set(ElementId id) => true; }
+ public class Parameter { public Element Element; public Definition Definition; public StorageType StorageType; public bool IsReadOnly; public ElementId AsElementId() => ElementId.InvalidElementId; public bool Set(ElementId id) => true; }
  public static class LabelUtils { public static string GetLabelFor(BuiltInParameter p) => p.ToString(); }
  public class Phase : Element {}
  public class ElementId {
@@ -459,7 +461,7 @@ namespace Autodesk.Revit.DB {
  public class Category { public ElementId Id = new ElementId(-2008044); public string Name = "Pipes"; public bool AllowsBoundParameters = true; public static Category GetCategory(Document d, BuiltInCategory c) => new Category(); public static Category GetCategory(Document d, ElementId id) => new Category(); }
  public class Categories : IEnumerable { public IEnumerator GetEnumerator() => new List<Category>().GetEnumerator(); }
  public class Settings { public Categories Categories = new Categories(); }
- public class Element { public ElementId Id = new ElementId(1); public string Name = "Sched"; public Category Category = new Category(); public Parameter get_Parameter(BuiltInParameter p) => null; }
+ public class Element { public Document Document; public ElementId Id = new ElementId(1); public string Name = "Sched"; public Category Category = new Category(); public Parameter get_Parameter(BuiltInParameter p) => null; }
  public class ViewSchedule : Element {
   public ScheduleDefinition Definition = new ScheduleDefinition();
   public bool IsTitleblockRevisionSchedule, IsInternalKeynoteSchedule;

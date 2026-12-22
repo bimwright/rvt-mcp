@@ -150,17 +150,21 @@ namespace RvtMcp.Plugin.Handlers
                             try
                             {
                                 var oldVal = keynoteParam.AsString() ?? "";
-                                keynoteParam.Set(keynote);
+                                if (!ParameterWriter.TryWrite(keynoteParam, keynote, false, out var writeError))
+                                {
+                                    failed.Add(new JObject { ["element_id"] = id, ["error"] = writeError });
+                                    continue;
+                                }
                                 updatedCount++;
                                 changes.Add(new JObject
                                 {
                                     ["element_id"] = id,
                                     ["old_keynote"] = oldVal,
-                                    ["new_keynote"] = keynote,
+                                    ["new_keynote"] = keynoteParam.AsString() ?? "",
                                     ["parameter_name"] = keynoteParam.Definition.Name
                                 });
                             }
-                            catch (Exception ex)
+                            catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
                             {
                                 failed.Add(new JObject { ["element_id"] = id, ["error"] = ex.Message });
                             }

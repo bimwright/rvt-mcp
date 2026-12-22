@@ -13,7 +13,7 @@ namespace RvtMcp.Plugin.Handlers
     {
         public string Name => "assign_elements_to_workset";
         public string Description => "Assign one or more elements to a user workset by workset ID or name.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""elementIds"":{""type"":""array"",""items"":{""type"":""integer""}},""worksetId"":{""type"":""integer""},""worksetName"":{""type"":""string""}},""required"":[""elementIds""]}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""elementIds"":{""type"":""array"",""items"":{""type"":""integer""}},""worksetId"":{""type"":""integer""},""worksetName"":{""type"":""string""},""dryRun"":{""type"":""boolean"",""default"":false}},""required"":[""elementIds""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -54,13 +54,14 @@ namespace RvtMcp.Plugin.Handlers
 
             var targetWorksetId = targetWorkset.Id.IntegerValue;
             var targetWorksetName = targetWorkset.Name;
+            var dryRun = request.Value<bool?>("dryRun") ?? false;
             var updated = new List<object>();
             var failed = new List<object>();
             var errors = new List<string>();
 
             using (var tx = new Transaction(doc, "MCP: Assign elements to workset"))
             {
-                tx.Start();
+                if (!dryRun) tx.Start();
 
                 foreach (var requestedElementId in elementIds)
                 {
@@ -89,7 +90,7 @@ namespace RvtMcp.Plugin.Handlers
                         }
 
                         var changed = oldWorkset == null || oldWorkset.Id != targetWorksetId;
-                        if (changed)
+                        if (changed && !dryRun)
                         {
                             var setAccepted = SetWorksetParameter(parameter, targetWorksetId, out var setError);
                             if (!setAccepted)
@@ -110,27 +111,33 @@ namespace RvtMcp.Plugin.Handlers
                             oldWorksetName = oldWorkset?.Name,
                             newWorksetId = targetWorksetId,
                             newWorksetName = targetWorksetName,
+                            storedWorksetId = ReadWorksetId(parameter),
                             changed
                         });
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
                     {
                         AddFailure(failed, errors, requestedElementId, oldWorkset, targetWorksetId, targetWorksetName, ex.Message);
                     }
                 }
 
-                var status = tx.Commit();
-                if (status != TransactionStatus.Committed)
-                    return CommandResult.Fail("Revit did not commit workset assignments. Transaction status: " + status);
+                if (!dryRun)
+                {
+                    var status = tx.Commit();
+                    if (status != TransactionStatus.Committed)
+                        return CommandResult.Fail("Revit did not commit workset assignments. Transaction status: " + status);
+                }
             }
 
             return CommandResult.Ok(new
             {
                 requested = elementIds.Count,
-                updated,
+                dryRun,
+                updated = dryRun ? new List<object>() : updated,
+                planned = dryRun ? updated : new List<object>(),
                 failed,
                 errors,
-                updatedCount = updated.Count,
+                updatedCount = dryRun ? 0 : updated.Count,
                 failedCount = failed.Count,
                 newWorksetId = targetWorksetId,
                 newWorksetName = targetWorksetName
@@ -250,23 +257,17 @@ namespace RvtMcp.Plugin.Handlers
                 switch (parameter.StorageType)
                 {
                     case StorageType.Integer:
-                        if (parameter.Set(worksetId))
-                            return true;
-                        error = "Revit rejected the workset parameter update.";
-                        return false;
+                        return ParameterWriter.TryWrite(parameter, worksetId, false, out error);
 
                     case StorageType.ElementId:
-                        if (parameter.Set(RevitCompat.ToElementId(worksetId)))
-                            return true;
-                        error = "Revit rejected the workset parameter update.";
-                        return false;
+                        return ParameterWriter.TryWrite(parameter, RevitCompat.ToElementId(worksetId), false, out error);
 
                     default:
                         error = $"Workset parameter storage type '{parameter.StorageType}' is not supported.";
                         return false;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
             {
                 error = ex.Message;
                 return false;

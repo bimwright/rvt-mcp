@@ -34,6 +34,7 @@ public static class Probe {
             "src/shared/Handlers/Schedules/GetScheduleDefinitionHandler.cs",
             "src/shared/Handlers/Schedules/ApplyScheduleFilterSortHandler.cs",
             "src/shared/Handlers/Schedules/CreateScheduleHandler.cs",
+            "src/shared/Infrastructure/ParameterWriter.cs",
             "src/shared/Handlers/Schedules/ScheduleCombinedField.cs",
             "src/shared/Handlers/Schedules/ScheduleColumnWidth.cs",
             "src/shared/Handlers/Schedules/ScheduleColumnWidthContract.cs",
@@ -104,6 +105,7 @@ public static class Probe {
 """), new[]
         {
             "src/shared/Handlers/Sheets/SetTitleblockParametersHandler.cs",
+            "src/shared/Infrastructure/ParameterWriter.cs",
             "src/shared/Infrastructure/ParameterSpecResolver.cs",
             "src/shared/Infrastructure/ParameterUnitConverter.cs",
             "src/shared/Infrastructure/RevitCompat.cs",

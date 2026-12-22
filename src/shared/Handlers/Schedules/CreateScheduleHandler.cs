@@ -128,7 +128,8 @@ namespace RvtMcp.Plugin.Handlers
                             if (schedulePhase == null)
                                 throw new ArgumentException("The active view has no valid phase. Supply phase as a phase name or element ID.");
                         }
-                        phaseParameter.Set(schedulePhase.Id);
+                        if (!ParameterWriter.TryWrite(phaseParameter, schedulePhase.Id, false, out var phaseError))
+                            throw new ArgumentException("Phase '" + schedulePhase.Name + "' was not set. " + phaseError);
                     }
                     else if (!string.IsNullOrWhiteSpace(phaseInput))
                         throw new ArgumentException("This schedule does not support setting a phase.");

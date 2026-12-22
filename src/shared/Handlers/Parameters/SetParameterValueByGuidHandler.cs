@@ -39,7 +39,8 @@ namespace RvtMcp.Plugin.Handlers
       ""enum"": [""auto"", ""instance"", ""type""],
       ""default"": ""auto""
     },
-    ""allOrNothing"": { ""type"": ""boolean"", ""default"": true }
+    ""allOrNothing"": { ""type"": ""boolean"", ""default"": true },
+    ""dryRun"": { ""type"": ""boolean"", ""default"": false }
   }
 }";
 
@@ -66,6 +67,7 @@ namespace RvtMcp.Plugin.Handlers
             var unit = request.Value<string>("unit") ?? "auto";
             var target = request.Value<string>("target") ?? "auto";
             var allOrNothing = request.Value<bool?>("allOrNothing") ?? true;
+            var dryRun = request.Value<bool?>("dryRun") ?? false;
 
             if (elementIdsInput == null || elementIdsInput.Length == 0)
                 return CommandResult.Fail("elementIds is required and cannot be empty.");
@@ -201,8 +203,38 @@ namespace RvtMcp.Plugin.Handlers
                 return CommandResult.Fail($"Validation failed for element {firstErr.elementId}: {firstErr.error}");
             }
 
+            var planned = new List<object>();
+            if (dryRun)
+            {
+                foreach (var t in targets)
+                {
+                    if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, true, out var unitUsed, out var typeUsed, out _, out var specKind, out var plannedValue, out var err))
+                    {
+                        if (allOrNothing)
+                            return CommandResult.Fail($"Validation failed for element {t.ElementId}: {err}");
+                        failed.Add(new { elementId = t.ElementId, error = err });
+                        continue;
+                    }
+
+                    var plan = JObject.FromObject(new
+                    {
+                        elementId = t.ElementId,
+                        name = t.ElementName,
+                        category = t.CategoryName,
+                        parameterName = t.Parameter.Definition.Name,
+                        specKind,
+                        oldValue = GetRawValue(t.Parameter),
+                        oldDisplayValue = GetDisplayValue(doc, t.Parameter),
+                        valueTypeUsed = typeUsed,
+                        unitUsed,
+                        targetUsed = t.TargetUsed
+                    });
+                    ParameterWriter.AddPlan(plan, t.Parameter, plannedValue);
+                    planned.Add(plan);
+                }
+            }
             // 2. Perform transaction / mutations
-            if (allOrNothing)
+            else if (allOrNothing)
             {
                 using (var tx = new Transaction(doc, "RvtMcp: set parameter by GUID"))
                 {
@@ -213,7 +245,7 @@ namespace RvtMcp.Plugin.Handlers
                         var oldVal = GetRawValue(t.Parameter);
                         var oldDisplay = GetDisplayValue(doc, t.Parameter);
 
-                        if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, out var unitUsed, out var typeUsed, out var specId, out var specKind, out var err))
+                        if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, false, out var unitUsed, out var typeUsed, out var specId, out var specKind, out _, out var err))
                         {
                             tx.RollBack();
                             return CommandResult.Fail($"Failed to set parameter value for element {t.ElementId}: {err}");
@@ -263,7 +295,7 @@ namespace RvtMcp.Plugin.Handlers
                             var oldVal = GetRawValue(t.Parameter);
                             var oldDisplay = GetDisplayValue(doc, t.Parameter);
 
-                            if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, out var unitUsed, out var typeUsed, out var specId, out var specKind, out var err))
+                            if (!TrySetParameterValue(t.Parameter, valueStr, valueType, unit, false, out var unitUsed, out var typeUsed, out var specId, out var specKind, out _, out var err))
                             {
                                 subTx.RollBack();
                                 failed.Add(new { elementId = t.ElementId, error = err });
@@ -319,7 +351,10 @@ namespace RvtMcp.Plugin.Handlers
                 unit,
                 target,
                 allOrNothing,
+                dryRun,
                 updated,
+                plannedCount = planned.Count,
+                planned,
                 failed,
                 skippedDuplicateTypeIds = skippedDuplicateTypeIds.ToArray(),
                 warnings = warnings.ToArray()
@@ -331,13 +366,16 @@ namespace RvtMcp.Plugin.Handlers
             string value,
             string requestedValueType,
             string requestedUnit,
+            bool dryRun,
             out string unitUsed,
             out string typeUsed,
             out string specId,
             out string specKind,
+            out object plannedValue,
             out string error)
         {
             error = null;
+            plannedValue = null;
             unitUsed = null;
             typeUsed = requestedValueType;
             ParameterSpecResolver.Resolve(parameter, out specId, out specKind);
@@ -350,12 +388,9 @@ namespace RvtMcp.Plugin.Handlers
                     return false;
                 }
                 unitUsed = "projectDisplay";
-                if (parameter.SetValueString(value))
-                {
-                    return true;
-                }
-                error = "Revit rejected the parameter display value (parsed using active project units and Revit UI locale).";
-                return false;
+                var written = ParameterWriter.TryWriteDisplay(parameter, value, dryRun, out var number, out error);
+                plannedValue = number;
+                return written;
             }
 
             if (string.Equals(requestedValueType, "internal", StringComparison.OrdinalIgnoreCase))
@@ -375,7 +410,8 @@ namespace RvtMcp.Plugin.Handlers
                     return false;
                 }
                 unitUsed = "internal";
-                return SetAndCheck(parameter.Set(parsedInternal), out error);
+                plannedValue = parsedInternal;
+                return ParameterWriter.TryWrite(parameter, plannedValue, dryRun, out error);
             }
 
             var effectiveValueType = ResolveValueType(parameter.StorageType, requestedValueType, out error);
@@ -392,7 +428,8 @@ namespace RvtMcp.Plugin.Handlers
                         error = $"valueType string is incompatible with storage type {parameter.StorageType}.";
                         return false;
                     }
-                    return SetAndCheck(parameter.Set(value), out error);
+                    plannedValue = value;
+                    return ParameterWriter.TryWrite(parameter, plannedValue, dryRun, out error);
 
                 case "integer":
                     if (parameter.StorageType != StorageType.Integer)
@@ -405,7 +442,8 @@ namespace RvtMcp.Plugin.Handlers
                         error = "Value must be an integer.";
                         return false;
                     }
-                    return SetAndCheck(parameter.Set(parsedInt), out error);
+                    plannedValue = parsedInt;
+                    return ParameterWriter.TryWrite(parameter, plannedValue, dryRun, out error);
 
                 case "double":
                     if (parameter.StorageType != StorageType.Double)
@@ -424,7 +462,8 @@ namespace RvtMcp.Plugin.Handlers
                         return false;
                     }
 
-                    return SetAndCheck(parameter.Set(internalDouble), out error);
+                    plannedValue = internalDouble;
+                    return ParameterWriter.TryWrite(parameter, plannedValue, dryRun, out error);
 
                 case "elementId":
                     if (parameter.StorageType != StorageType.ElementId)
@@ -442,7 +481,8 @@ namespace RvtMcp.Plugin.Handlers
                         error = "Element ID is outside the Revit integer range.";
                         return false;
                     }
-                    return SetAndCheck(parameter.Set(RevitCompat.ToElementId(parsedElId)), out error);
+                    plannedValue = RevitCompat.ToElementId(parsedElId);
+                    return ParameterWriter.TryWrite(parameter, plannedValue, dryRun, out error);
 
                 default:
                     error = "Unsupported parameter storage type: " + parameter.StorageType;
@@ -539,17 +579,6 @@ namespace RvtMcp.Plugin.Handlers
             {
                 return null;
             }
-        }
-
-        private static bool SetAndCheck(bool setResult, out string error)
-        {
-            if (setResult)
-            {
-                error = null;
-                return true;
-            }
-            error = "Revit rejected the parameter value.";
-            return false;
         }
 
         private class ParameterTargetInfo

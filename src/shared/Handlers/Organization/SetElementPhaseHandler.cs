@@ -32,7 +32,8 @@ namespace RvtMcp.Plugin.Handlers
     ""phase_created_id"":{""type"":""integer"",""description"":""Phase ElementId for 'Phase Created'. Optional.""},
     ""phase_created_name"":{""type"":""string"",""description"":""Phase name (used if phase_created_id omitted). Optional.""},
     ""phase_demolished_id"":{""type"":""integer"",""description"":""Phase ElementId for 'Phase Demolished'. Use -1 / phase_demolished_name='None' to clear demolition. Optional.""},
-    ""phase_demolished_name"":{""type"":""string"",""description"":""Phase name, or 'None' to clear. Optional.""}
+    ""phase_demolished_name"":{""type"":""string"",""description"":""Phase name, or 'None' to clear. Optional.""},
+    ""dry_run"":{""type"":""boolean"",""default"":false}
   }
 }";
 
@@ -87,6 +88,29 @@ namespace RvtMcp.Plugin.Handlers
             var succeeded = 0;
             var failed = new List<object>();
 
+            if (request.Value<bool?>("dry_run") ?? false)
+            {
+                foreach (var elementId in elementIds)
+                {
+                    if (TrySetElementPhase(doc, elementId, hasPhaseCreated, phaseCreatedId, hasPhaseDemolished, phaseDemolishedId, true, out var failure))
+                        succeeded++;
+                    else
+                        failed.Add(failure);
+                }
+
+                return CommandResult.Ok(new
+                {
+                    dry_run = true,
+                    updated = false,
+                    element_count = elementIds.Count,
+                    planned = succeeded,
+                    failed = failed.ToArray(),
+                    phase_created = hasPhaseCreated ? phaseCreatedName : null,
+                    phase_demolished = hasPhaseDemolished ? phaseDemolishedName : null,
+                    error = (string)null
+                });
+            }
+
             using (var tx = new Transaction(doc, "RvtMcp: set element phase"))
             {
                 try
@@ -104,7 +128,7 @@ namespace RvtMcp.Plugin.Handlers
                                 subStarted = true;
 
                                 var ok = TrySetElementPhase(doc, elementId, hasPhaseCreated, phaseCreatedId,
-                                    hasPhaseDemolished, phaseDemolishedId, out var failure);
+                                    hasPhaseDemolished, phaseDemolishedId, false, out var failure);
 
                                 if (ok)
                                 {
@@ -127,7 +151,7 @@ namespace RvtMcp.Plugin.Handlers
                                     failed.Add(failure);
                                 }
                             }
-                            catch (Exception ex)
+                            catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
                             {
                                 if (subStarted)
                                 {
@@ -155,7 +179,7 @@ namespace RvtMcp.Plugin.Handlers
 
             return CommandResult.Ok(new
             {
-                updated = true,
+                updated = succeeded > 0,
                 element_count = elementIds.Count,
                 succeeded,
                 failed = failed.ToArray(),
@@ -172,6 +196,7 @@ namespace RvtMcp.Plugin.Handlers
             ElementId phaseCreatedId,
             bool hasPhaseDemolished,
             ElementId phaseDemolishedId,
+            bool dryRun,
             out object failure)
         {
             failure = null;
@@ -196,7 +221,7 @@ namespace RvtMcp.Plugin.Handlers
             if (hasPhaseCreated)
             {
                 if (!TrySetPhaseParameter(element, BuiltInParameter.PHASE_CREATED, phaseCreatedId,
-                        "Phase Created", out var createdError))
+                        "Phase Created", dryRun, out var createdError))
                 {
                     failure = MakeFailure(elementId, createdError);
                     return false;
@@ -206,7 +231,7 @@ namespace RvtMcp.Plugin.Handlers
             if (hasPhaseDemolished)
             {
                 if (!TrySetPhaseParameter(element, BuiltInParameter.PHASE_DEMOLISHED, phaseDemolishedId,
-                        "Phase Demolished", out var demolishedError))
+                        "Phase Demolished", dryRun, out var demolishedError))
                 {
                     failure = MakeFailure(elementId, demolishedError);
                     return false;
@@ -221,6 +246,7 @@ namespace RvtMcp.Plugin.Handlers
             BuiltInParameter bip,
             ElementId phaseId,
             string label,
+            bool dryRun,
             out string error)
         {
             error = null;
@@ -250,13 +276,13 @@ namespace RvtMcp.Plugin.Handlers
 
             try
             {
-                if (!parameter.Set(phaseId))
+                if (!ParameterWriter.TryWrite(parameter, phaseId, dryRun, out var writeError))
                 {
-                    error = "Revit rejected the " + label + " value.";
+                    error = label + ": " + writeError;
                     return false;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
             {
                 error = "Failed to set " + label + ": " + ex.Message;
                 return false;

@@ -150,7 +150,7 @@ namespace RvtMcp.Plugin.Handlers
                                         {
                                             CopyParameterValue(param, newParam);
                                         }
-                                        catch (Exception ex)
+                                        catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
                                         {
                                             warnings.Add($"Could not copy titleblock parameter '{param.Definition.Name}': {ex.Message}");
                                         }
@@ -299,21 +299,26 @@ namespace RvtMcp.Plugin.Handlers
 
         private static void CopyParameterValue(Parameter source, Parameter target)
         {
+            object value;
             switch (source.StorageType)
             {
                 case StorageType.String:
-                    target.Set(source.AsString() ?? "");
+                    value = source.AsString() ?? "";
                     break;
                 case StorageType.Integer:
-                    target.Set(source.AsInteger());
+                    value = source.AsInteger();
                     break;
                 case StorageType.Double:
-                    target.Set(source.AsDouble());
+                    value = source.AsDouble();
                     break;
                 case StorageType.ElementId:
-                    target.Set(source.AsElementId());
+                    value = source.AsElementId();
                     break;
+                default:
+                    return;
             }
+            if (!ParameterWriter.TryWrite(target, value, false, out var error))
+                throw new InvalidOperationException(error);
         }
     }
 }

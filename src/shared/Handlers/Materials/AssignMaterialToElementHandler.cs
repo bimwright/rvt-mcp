@@ -23,7 +23,8 @@ namespace RvtMcp.Plugin.Handlers
     ""parameter_name"": { ""type"": ""string"" },
     ""compound_layer_index"": { ""type"": ""integer"", ""minimum"": 0 },
     ""allow_type_mutation"": { ""type"": ""boolean"", ""default"": false },
-    ""duplicate_type_name"": { ""type"": ""string"" }
+    ""duplicate_type_name"": { ""type"": ""string"" },
+    ""dry_run"": { ""type"": ""boolean"", ""default"": false }
   }
 }";
 
@@ -53,6 +54,7 @@ namespace RvtMcp.Plugin.Handlers
             var compoundLayerIndex = request.Value<int?>("compound_layer_index");
             var allowTypeMutation = request.Value<bool?>("allow_type_mutation") ?? false;
             var duplicateTypeName = request.Value<string>("duplicate_type_name") ?? "";
+            var dryRun = request.Value<bool?>("dry_run") ?? false;
             var typeOptionsError = MaterialAssignmentInput.TypeOptionsError(allowTypeMutation, duplicateTypeName);
             if (typeOptionsError != null)
                 return CommandResult.Fail(typeOptionsError);
@@ -141,7 +143,9 @@ namespace RvtMcp.Plugin.Handlers
                     var param = FindMaterialParameter(el, parameterName);
                     if (param == null)
                     {
-                        return CommandResult.Fail($"Could not find a writable material parameter on element {RevitCompat.GetId(el.Id)}.");
+                        return CommandResult.Fail(string.IsNullOrEmpty(parameterName)
+                            ? $"Could not find a writable material parameter on element {RevitCompat.GetId(el.Id)}."
+                            : $"Element {RevitCompat.GetId(el.Id)} has no writable material parameter named '{parameterName}'.");
                     }
                 }
             }
@@ -155,6 +159,18 @@ namespace RvtMcp.Plugin.Handlers
 
                 if (distinctSourceTypeIds.Count > 1)
                     return CommandResult.Fail("duplicate_type_name can only be used with elements that share one source host type. Split multi-type requests or allow type mutation.");
+            }
+
+            if (dryRun)
+            {
+                return CommandResult.Ok(new
+                {
+                    dry_run = true,
+                    updated = false,
+                    material_id = RevitCompat.GetId(material.Id),
+                    results = elements.Select(el => PlanAssignment(doc, el, parameterName, compoundLayerIndex)).ToList(),
+                    error = (string)null
+                });
             }
 
             // 4. Perform atomic assignment inside transaction
@@ -187,6 +203,7 @@ namespace RvtMcp.Plugin.Handlers
                                     var cs = newType.GetCompoundStructure();
                                     cs.SetMaterialId((int)compoundLayerIndex.Value, material.Id);
                                     newType.SetCompoundStructure(cs);
+                                    EnsureLayerMaterial(newType, compoundLayerIndex.Value, material);
                                     duplicatedTypes[sourceTypeId] = newType;
                                 }
 
@@ -207,6 +224,7 @@ namespace RvtMcp.Plugin.Handlers
                                 var cs = hostType.GetCompoundStructure();
                                 cs.SetMaterialId((int)compoundLayerIndex.Value, material.Id);
                                 hostType.SetCompoundStructure(cs);
+                                EnsureLayerMaterial(hostType, compoundLayerIndex.Value, material);
 
                                 results.Add(new
                                 {
@@ -222,14 +240,18 @@ namespace RvtMcp.Plugin.Handlers
                         else
                         {
                             var param = FindMaterialParameter(el, parameterName);
-                            param.Set(material.Id);
+                            var previous = RevitCompat.GetIdOrNull(param.AsElementId());
+                            if (!ParameterWriter.TryWrite(param, material.Id, false, out var writeError))
+                                throw new InvalidOperationException($"Element {elIdVal}, '{param.Definition?.Name}': {writeError}");
 
                             results.Add(new
                             {
                                 element_id = elIdVal,
                                 status = "set",
                                 mode = "parameter",
-                                parameter_name = param.Definition?.Name ?? ""
+                                parameter_name = param.Definition?.Name ?? "",
+                                previous_material_id = previous,
+                                stored_material_id = RevitCompat.GetIdOrNull(param.AsElementId())
                             });
                         }
                     }
@@ -249,23 +271,60 @@ namespace RvtMcp.Plugin.Handlers
                 catch (Exception ex)
                 {
                     if (tx.HasStarted()) tx.RollBack();
-                    return CommandResult.Fail("Failed to assign material: " + ex.Message);
+                    return CommandResult.Fail("Failed to assign material, nothing was changed: " + ex.Message);
                 }
             }
         }
+
+        private static object PlanAssignment(Document doc, Element element, string parameterName, int? layerIndex)
+        {
+            if (layerIndex.HasValue)
+            {
+                var type = (HostObjAttributes)doc.GetElement(element.GetTypeId());
+                return new
+                {
+                    element_id = RevitCompat.GetId(element.Id),
+                    status = "planned",
+                    mode = "compound_layer",
+                    compound_layer_index = layerIndex,
+                    source_type_id = RevitCompat.GetId(type.Id),
+                    current_material_id = RevitCompat.GetIdOrNull(type.GetCompoundStructure().GetMaterialId(layerIndex.Value))
+                };
+            }
+
+            var parameter = FindMaterialParameter(element, parameterName);
+            return new
+            {
+                element_id = RevitCompat.GetId(element.Id),
+                status = "planned",
+                mode = "parameter",
+                parameter_name = parameter.Definition?.Name ?? "",
+                current_material_id = RevitCompat.GetIdOrNull(parameter.AsElementId())
+            };
+        }
+
+        private static void EnsureLayerMaterial(HostObjAttributes type, int layerIndex, Material material)
+        {
+            if (!material.Id.Equals(type.GetCompoundStructure().GetMaterialId(layerIndex)))
+                throw new InvalidOperationException($"Revit did not store the material on layer {layerIndex} of type '{type.Name}'.");
+        }
+
+        // Many parameters hold an element id (Type, Phase Created, Base Constraint); only this data type takes a material.
+        private static bool IsWritableMaterial(Parameter parameter)
+            => parameter != null && !parameter.IsReadOnly && parameter.StorageType == StorageType.ElementId
+                && SpecTypeId.Reference.Material.Equals(parameter.Definition?.GetDataType());
 
         private static Parameter FindMaterialParameter(Element element, string parameterName)
         {
             if (!string.IsNullOrEmpty(parameterName))
             {
                 var p = element.LookupParameter(parameterName);
-                if (p != null && !p.IsReadOnly && p.StorageType == StorageType.ElementId)
+                if (IsWritableMaterial(p))
                     return p;
 
                 foreach (Parameter param in element.Parameters)
                 {
-                    if (param != null && !param.IsReadOnly && param.StorageType == StorageType.ElementId &&
-                        param.Definition != null && param.Definition.Name.Equals(parameterName, StringComparison.OrdinalIgnoreCase))
+                    if (IsWritableMaterial(param) && param.Definition.Name.Equals(parameterName, StringComparison.OrdinalIgnoreCase))
                     {
                         return param;
                     }
@@ -274,12 +333,12 @@ namespace RvtMcp.Plugin.Handlers
             else
             {
                 var structuralMatParam = element.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM);
-                if (structuralMatParam != null && !structuralMatParam.IsReadOnly)
+                if (IsWritableMaterial(structuralMatParam))
                     return structuralMatParam;
 
                 foreach (Parameter param in element.Parameters)
                 {
-                    if (param != null && !param.IsReadOnly && param.StorageType == StorageType.ElementId)
+                    if (IsWritableMaterial(param))
                     {
                         var name = param.Definition?.Name ?? "";
                         if (name.IndexOf("Material", StringComparison.OrdinalIgnoreCase) >= 0)

@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -24,11 +26,13 @@ public class HandlerNumberTextTests
         "src/shared/Handlers/Sheets/ViewportLayoutMath.cs",
         "src/shared/Handlers/Sheets/ViewportSheetSupport.cs",
         "src/shared/Handlers/Workflows/SheetSetInput.cs",
+        "src/shared/Handlers/Workflows/WorkflowDataRoundtripHandler.cs",
         "src/shared/Handlers/Workflows/WorkflowSheetSetHandler.cs",
         "src/shared/Handlers/Workflows/WorkflowSupport.cs",
         "src/shared/Infrastructure/CategoryLookup.cs",
         "src/shared/Infrastructure/ParameterSpecResolver.cs",
         "src/shared/Infrastructure/ParameterUnitConverter.cs",
+        "src/shared/Infrastructure/ParameterWriter.cs",
         "src/shared/Infrastructure/RevitCompat.cs",
     }));
 
@@ -103,6 +107,55 @@ public class HandlerNumberTextTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Sheet_set_reports_stored_values_only_for_sheets_it_kept(bool continueOnError)
+    {
+        var data = Run("en-US", "WorkflowSheetSetHandler", new
+        {
+            dry_run = false,
+            continue_on_error = continueOnError,
+            sheets = new object[]
+            {
+                new { sheet_number = "S1", sheet_name = "One", parameters = new { Factor = 2.5 } },
+                new { sheet_number = "S2", sheet_name = "Two", view_ids = new[] { 811 } },
+            }
+        })["data"]!;
+        Assert.Contains("refused", data["sheets"]![1]!.Value<string>("error"));
+        var stored = data.SelectTokens("$..stored").ToList();
+        if (continueOnError)
+            Assert.All(stored, value => Assert.Equal(2.5, value.Value<double>("value")));
+        Assert.Equal(continueOnError, stored.Count > 0);
+    }
+
+    [Theory]
+    [InlineData("Factor", true)]
+    [InlineData("Locked", false)]
+    public void Data_roundtrip_reports_stored_values_only_after_the_commit(string secondParameter, bool committed)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "rvtmcp-roundtrip-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, new JArray(
+                new JObject { ["element_id"] = 10000, ["Factor"] = 7 },
+                new JObject { ["element_id"] = 10001, [secondParameter] = 8 }).ToString());
+            var data = Run("en-US", "WorkflowDataRoundtripHandler",
+                new { category = "Walls", export_path = path, import_path = path, mode = "import_only", dry_run = false })["data"]!;
+            Assert.Equal(committed ? "succeeded" : "failed", data.Value<string>("status"));
+            var changes = data["changed_elements"]!;
+            Assert.Equal(2, changes.Count());
+            if (committed)
+                Assert.Equal(new[] { 7.0, 8.0 }, changes.Select(c => c["stored"]!.Value<double>("value")));
+            else
+                Assert.All(changes, c => Assert.Null(c["stored"]));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(Cultures.All), MemberType = typeof(Cultures))]
     public void Material_cost_reads_a_dot_and_accepts_a_json_number(string culture)
     {
@@ -171,17 +224,17 @@ namespace Autodesk.Revit.DB {
  public class OverrideGraphicSettings { public void SetProjectionLineColor(Color c) {} public void SetSurfaceForegroundPatternColor(Color c) {} }
  public class Definition { public string Name; public ForgeTypeId Spec = SpecTypeId.Number; public ForgeTypeId GetDataType() => Spec; }
  public class InternalDefinition : Definition { public BuiltInParameter BuiltInParameter; }
- public class Parameter { public Definition Definition; public StorageType StorageType; public bool IsReadOnly, HasValue = true; public double D; public string S;
+ public class Parameter { public Element Element; public Definition Definition; public StorageType StorageType; public bool IsReadOnly, HasValue = true; public double D; public string S;
   public double AsDouble() => D; public string AsString() => S; public int AsInteger() => 0; public ElementId AsElementId() => ElementId.InvalidElementId;
-  public bool Set(double v) { global::Probe.Written[Definition.Name] = v; return true; } public bool Set(string v) { global::Probe.Written[Definition.Name] = v; return true; }
+  public bool Set(double v) { if (Definition.Name == "Locked") return false; global::Probe.Written[Definition.Name] = v; D = v; return true; } public bool Set(string v) { global::Probe.Written[Definition.Name] = v; S = v; return true; }
   public bool Set(int v) => true; public bool Set(ElementId v) => true;
-  public bool SetValueString(string v) { global::Probe.Written[Definition.Name + " display"] = v; return true; } }
+  public bool SetValueString(string v) { global::Probe.Written[Definition.Name + " display"] = v; D = double.Parse(v.TrimStart('$'), System.Globalization.CultureInfo.InvariantCulture); return true; } }
  public class ParameterSet : IEnumerable { public List<Parameter> Items = new List<Parameter>(); public IEnumerator GetEnumerator() => Items.GetEnumerator(); }
  public class ElementSet : List<Element> {}
  public class Category { public string Name; public BuiltInCategory Bic; public ElementId Id => new ElementId((int)Bic); public static Category GetCategory(Document d, BuiltInCategory b) => d.Settings.Categories.FirstOrDefault(c => c.Bic == b); }
  public class Settings { public List<Category> Categories = new List<Category>(); }
  public class Location {} public class LocationPoint : Location { public XYZ Point; } public class Curve { public double Length; } public class LocationCurve : Location { public Curve Curve; }
- public class Element { public ElementId Id = new ElementId(1); public string UniqueId = "u", Name = "", Number = ""; public Category Category; public ElementId TypeId = ElementId.InvalidElementId, OwnerViewId = ElementId.InvalidElementId; public Location Location;
+ public class Element { public Document Document; public ElementId Id = new ElementId(1); public string UniqueId = "u", Name = "", Number = ""; public Category Category; public ElementId LevelId, TypeId = ElementId.InvalidElementId, OwnerViewId = ElementId.InvalidElementId; public Location Location;
   public ParameterSet Parameters = new ParameterSet(); public ElementId GetTypeId() => TypeId;
   public Parameter LookupParameter(string n) => Parameters.Items.FirstOrDefault(p => p.Definition.Name == n);
   public Parameter get_Parameter(BuiltInParameter b) => b == BuiltInParameter.ALL_MODEL_COST ? LookupParameter("Cost") : b == BuiltInParameter.ALL_MODEL_MARK ? LookupParameter("Mark") : null;
@@ -212,6 +265,7 @@ namespace Autodesk.Revit.DB {
  public class TransactionGroup : Transaction { public TransactionGroup(Document d, string n) : base(d, n) {} public TransactionStatus Assimilate() => TransactionStatus.Committed; }
  public class Creation { public Area NewArea(ViewPlan v, UV p) => throw new InvalidOperationException("refused"); }
  public class Document { public string Title = "T", PathName = ""; public View ActiveView = new View { Name = "Plan" }; public Settings Settings = new Settings(); public Creation Create = new Creation(); public List<Element> Items = new List<Element>();
+  public Element GetElement(string uniqueId) => Items.FirstOrDefault(e => e.UniqueId == uniqueId);
   public Element GetElement(ElementId id) => id == null ? null : Items.FirstOrDefault(e => e.Id == id); public void Regenerate() {} }
  public class FilteredElementCollector : IEnumerable<Element> { private IEnumerable<Element> Q;
   public FilteredElementCollector(Document d) { Q = d.Items; }
@@ -260,7 +314,7 @@ public static class Probe {
   var doc = new Document();
   var walls = new Category { Name = "Walls", Bic = BuiltInCategory.OST_Walls };
   doc.Settings.Categories.Add(walls);
-  for (var i = 0; i < 1234; i++) { var wall = new Element { Id = new ElementId(10000 + i), Category = walls, OwnerViewId = new ElementId(500) }; wall.Parameters.Items.Add(Number("Factor", 2.5)); doc.Items.Add(wall); }
+  for (var i = 0; i < 1234; i++) { var wall = new Element { Id = new ElementId(10000 + i), Category = walls, OwnerViewId = new ElementId(500) }; wall.Parameters.Items.Add(Number("Factor", 2.5)); wall.Parameters.Items.Add(Number("Locked", 1)); doc.Items.Add(wall); }
   var material = new Material { Id = new ElementId(400), Name = "Steel" }; material.Parameters.Items.Add(Number("Cost", 1)); material.Parameters.Items.Add(Text("Mark")); doc.Items.Add(material);
   doc.Items.Add(new ViewSchedule { Id = new ElementId(500), Name = "S" });
   var system = new PipingSystem { Id = new ElementId(600), Name = "Sys" }; system.Elements.Add(doc.Items[0]); doc.Items.Add(system);

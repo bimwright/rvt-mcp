@@ -68,12 +68,13 @@ namespace RvtMcp.Server
             long? element_id = null, string load_type = null, int limit = 500)
             => await ToolGateway.CallAsync("get_structural_loads", new { element_id, load_type, limit });
 
-        [McpServerTool(Name = "revit_set_structural_load", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace structural load values; restore them with Revit Undo. Update force/moment of an existing structural load. action='update' supported; action='create' returns not_implemented. Params: action ('update'), load_id (required for update), force_x/y/z, moment_x/y/z (optional, units = Revit internal). Call revit_survey_change_impact first and read back the result.")]
+        [McpServerTool(Name = "revit_set_structural_load", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace structural load values; restore them with Revit Undo. Update force/moment of an existing structural load. action='update' supported; action='create' returns not_implemented. Params: action ('update'), load_id (required for update), force_x/y/z, moment_x/y/z (optional, units = Revit internal). A component the load does not have (line and area loads) cancels the call. dry_run=true checks without writing. Call revit_survey_change_impact first and read back the result.")]
         public static async Task<string> SetStructuralLoad(
             string action,
             long? load_id = null,
             double? force_x = null, double? force_y = null, double? force_z = null,
-            double? moment_x = null, double? moment_y = null, double? moment_z = null)
+            double? moment_x = null, double? moment_y = null, double? moment_z = null,
+            bool dry_run = false)
         {
             if (string.Equals(action, "update", StringComparison.OrdinalIgnoreCase))
             {
@@ -90,7 +91,8 @@ namespace RvtMcp.Server
                 force_z,
                 moment_x,
                 moment_y,
-                moment_z
+                moment_z,
+                dry_run
             });
         }
 

@@ -100,8 +100,8 @@ namespace RvtMcp.Server
                 limit
             });
 
-        [McpServerTool(Name = "revit_set_titleblock_parameters", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace titleblock parameter values; restore them with Revit Undo. Set titleblock instance and type parameters for a sheet. parameters: object map of {paramName: value}. Call revit_survey_change_impact first and read back the result.")]
-        public static async Task<string> SetTitleblockParameters(IDictionary<string, object> parameters, long? sheetId = null, string sheetNumber = "", string target = "instance")
+        [McpServerTool(Name = "revit_set_titleblock_parameters", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Replace titleblock parameter values; restore them with Revit Undo. Set titleblock instance and type parameters for a sheet. parameters: object map of {paramName: value}. dryRun=true returns current and planned values without writing. Call revit_survey_change_impact first and read back the result.")]
+        public static async Task<string> SetTitleblockParameters(IDictionary<string, object> parameters, long? sheetId = null, string sheetNumber = "", string target = "instance", bool dryRun = false)
             => await ToolGateway.CallWithParamsAsync("set_titleblock_parameters", () =>
             {
                 var parsedParameters = ToolbakerTools.NormalizeRunBakedToolParams(parameters);
@@ -110,7 +110,8 @@ namespace RvtMcp.Server
                     sheet_id = sheetId,
                     sheet_number = sheetNumber,
                     target,
-                    parameters = parsedParameters
+                    parameters = parsedParameters,
+                    dry_run = dryRun
                 };
             });
 

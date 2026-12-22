@@ -54,7 +54,8 @@ namespace RvtMcp.Plugin.Handlers
                     if (heightMm.HasValue)
                     {
                         var topParam = inst.get_Parameter(BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM);
-                        topParam?.Set(heightMm.Value / 304.8);
+                        if (!ParameterWriter.TryWrite(topParam, heightMm.Value / 304.8, false, out var heightError))
+                            throw new InvalidOperationException("height_mm: " + heightError + " No column was created.");
                     }
 
                     if (Math.Abs(rotationDeg) > 1e-6)

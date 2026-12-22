@@ -47,7 +47,9 @@ namespace RvtMcp.Plugin.Handlers
                 try
                 {
                     var wall = Wall.Create(doc, line, level.Id, true); // isStructural=true
-                    wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM)?.Set(heightMm / 304.8);
+                    var height = wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM);
+                    if (!ParameterWriter.TryWrite(height, heightMm / 304.8, false, out var heightError))
+                        throw new InvalidOperationException("height_mm: " + heightError + " No wall was created.");
 
                     if (wallType != null) wall.WallType = wallType;
 
@@ -58,7 +60,7 @@ namespace RvtMcp.Plugin.Handlers
                         created_id = RevitCompat.GetId(wall.Id),
                         wall_type_id = RevitCompat.GetId(wall.WallType.Id),
                         level_id = RevitCompat.GetId(level.Id),
-                        height_mm = heightMm,
+                        height_mm = Math.Round(height.AsDouble() * 304.8, 1),
                         is_structural = true
                     });
                 }

@@ -10,7 +10,7 @@ namespace RvtMcp.Plugin.Handlers
     {
         public string Name => "set_project_info";
         public string Description => "Set typed fields on doc.ProjectInformation: name, number, client_name, address, status, issue_date. Skips read-only/missing parameters with structured warnings. At least one field required.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""name"":{""type"":""string""},""number"":{""type"":""string""},""client_name"":{""type"":""string""},""address"":{""type"":""string""},""status"":{""type"":""string""},""issue_date"":{""type"":""string""}}}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""name"":{""type"":""string""},""number"":{""type"":""string""},""client_name"":{""type"":""string""},""address"":{""type"":""string""},""status"":{""type"":""string""},""issue_date"":{""type"":""string""},""dry_run"":{""type"":""boolean"",""default"":false}}}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
@@ -40,12 +40,14 @@ namespace RvtMcp.Plugin.Handlers
             var projectInfo = doc.ProjectInformation;
             if (projectInfo == null) return CommandResult.Fail("doc.ProjectInformation is null.");
 
+            var dryRun = req.Value<bool?>("dry_run") ?? false;
             var changed = new List<string>();
+            var values = new JObject();
             var skipped = new List<object>();
 
             using (var tx = new Transaction(doc, "RvtMcp: Set project info"))
             {
-                tx.Start();
+                if (!dryRun) tx.Start();
                 try
                 {
                     foreach (var entry in fields)
@@ -68,16 +70,22 @@ namespace RvtMcp.Plugin.Handlers
 
                         try
                         {
-                            parameter.Set(field.Value);
+                            var previous = parameter.AsString();
+                            if (!ParameterWriter.TryWrite(parameter, field.Value, dryRun, out var error))
+                            {
+                                skipped.Add(new { field = key, reason = "set_failed", detail = error });
+                                continue;
+                            }
                             changed.Add(key);
+                            values[key] = new JObject { ["before"] = previous, ["requested"] = field.Value, ["stored"] = parameter.AsString() };
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ParameterWriter.CanContinueAfter(ex))
                         {
                             skipped.Add(new { field = key, reason = "set_failed", detail = ex.Message });
                         }
                     }
 
-                    if (tx.Commit() != TransactionStatus.Committed)
+                    if (!dryRun && tx.Commit() != TransactionStatus.Committed)
                         return CommandResult.Fail("Revit did not commit the transaction; model changes were not confirmed.");
                 }
                 catch (Exception ex)
@@ -90,8 +98,10 @@ namespace RvtMcp.Plugin.Handlers
             return CommandResult.Ok(new
             {
                 project_info_id = RevitCompat.GetId(projectInfo.Id),
+                dry_run = dryRun,
                 supplied,
-                changed_fields = changed,
+                changed_fields = dryRun ? new List<string>() : changed,
+                values,
                 skipped
             });
         }
