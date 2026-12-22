@@ -42,6 +42,9 @@ try {
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
         [Environment]::SetEnvironmentVariable($pair[0], $folder)
     }
+    # Windows PowerShell finds LocalApplicationData under USERPROFILE. Without this folder it gets an empty path and
+    # writes its module cache (Microsoft\Windows\PowerShell\) into the current folder, which is the repository.
+    New-Item -ItemType Directory -Path "$env:USERPROFILE\AppData\Local" -Force | Out-Null
     $product = Join-Path $env:LOCALAPPDATA 'Bimwright\rvt-mcp'
     $years = @($manifest.packedYears)
 

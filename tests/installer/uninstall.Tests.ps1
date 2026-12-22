@@ -10,7 +10,9 @@ $testRoot = Join-Path $TestRootParent ('rvt-uninstaller-tests-' + [guid]::NewGui
 $sandboxUserProfile = Join-Path $testRoot 'profile\userprofile'
 $sandboxAppData = Join-Path $testRoot 'profile\appdata'
 $sandboxLocalAppData = Join-Path $testRoot 'profile\localappdata'
-New-Item -ItemType Directory -Path $sandboxUserProfile, $sandboxAppData, $sandboxLocalAppData -Force | Out-Null
+# Windows PowerShell finds LocalApplicationData under USERPROFILE. Without this folder it gets an empty path and
+# writes its module cache (Microsoft\Windows\PowerShell\) into the current folder, which is the repository.
+New-Item -ItemType Directory -Path "$sandboxUserProfile\AppData\Local", $sandboxAppData, $sandboxLocalAppData -Force | Out-Null
 $savedUserProfile = $env:USERPROFILE
 $savedAppData = $env:APPDATA
 $savedLocalAppData = $env:LOCALAPPDATA
