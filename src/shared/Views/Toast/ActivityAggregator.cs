@@ -96,6 +96,8 @@ namespace RvtMcp.Plugin.Views.Toast
     public sealed class ActivityAggregator
     {
         public const int DefaultIdleSeconds = 20;
+        /// <summary>The end of the idle time that is shown on the card.</summary>
+        private const int ClosingSeconds = 10;
         public const int ThumbnailHoldSeconds = 5;
 
         // Pending: counted while the Revit frame was unusable, shown by FlushIfUsable.
@@ -448,8 +450,9 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// How much of the idle time of the visible card is used: 0 after a result, 1 when it closes.
-        /// Null when nothing runs out, for example while the pointer holds the card open.
+        /// How far the visible card is through its last <see cref="ClosingSeconds"/> seconds, or through the whole
+        /// idle time when that is shorter: 1 when it closes. Null before that and when nothing runs out, for example
+        /// while the pointer holds the card open.
         /// </summary>
         public double? IdleProgress()
         {
@@ -457,8 +460,9 @@ namespace RvtMcp.Plugin.Views.Toast
             {
                 if (_phase != Phase.Visible || _hovering)
                     return null;
-                var left = (_deadline - _now()).TotalSeconds / _idleTime.TotalSeconds;
-                return Math.Max(0, Math.Min(1, 1 - left));
+                var shown = Math.Min(ClosingSeconds, _idleTime.TotalSeconds);
+                var left = (_deadline - _now()).TotalSeconds;
+                return left > shown ? (double?)null : Math.Max(0, Math.Min(1, 1 - left / shown));
             }
         }
 

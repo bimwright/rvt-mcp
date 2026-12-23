@@ -298,7 +298,7 @@ namespace RvtMcp.Plugin.Views.Toast
             : DockExpandRowHeight + DetailsExpansionHeight + SnoozeRowHeight + ThumbnailRowHeight + BrandRowMaxHeight;
         /// <summary>Where the card starts inside its window; more than 0 while there is free room above it.</summary>
         internal double CardTop => _growUp ? Math.Max(0, _windowHost.ActualHeight - _cardStack.ActualHeight) : 0;
-        /// <summary>Share of the idle time already used (0..1), or null while nothing runs out.</summary>
+        /// <summary>Share of the last seconds before closing already used (0..1), or null while the card is not about to close.</summary>
         internal Func<double?> IdleProgress { get; set; }
         internal Action DragStarted { get; set; }
         internal Func<Point, Point> ConstrainDrag { get; set; }
@@ -1453,7 +1453,7 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// Shows how much idle time is left. The manager's tick starts it; while the light is on the card it then
+        /// Shows that the card is about to close. The manager's tick starts it; while the light is on the card it then
         /// follows the screen's own frames. Off with reduced motion and over Remote Desktop, like all other motion.
         /// </summary>
         internal void UpdateRimLight()

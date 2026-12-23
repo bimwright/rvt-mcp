@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace RvtMcp.Plugin.Views.Toast
 {
     /// <summary>
-    /// A hair-thin streak of light that runs one lap of the card's rim while the idle time runs out: clockwise,
+    /// A hair-thin streak of light that runs one lap of the card's rim in the last seconds before the card closes: clockwise,
     /// from the middle of the left edge. It draws plain strokes only (no Effect, no OpacityMask, no animation
     /// clock) and asks for no room, so it can never change the card's size.
     /// </summary>

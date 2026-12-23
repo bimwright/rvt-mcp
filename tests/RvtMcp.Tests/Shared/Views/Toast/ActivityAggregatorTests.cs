@@ -410,20 +410,24 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public void Idle_progress_runs_from_0_to_1_and_starts_again_with_the_deadline()
+        public void Idle_progress_runs_from_0_to_1_in_the_last_10_seconds_and_starts_again_with_the_deadline()
         {
             var a = Make();
             Assert.Null(a.IdleProgress());
 
             Ok(a);
             var id = Visible(a).CardId;
+            Assert.Null(a.IdleProgress());
+            _clock.At(9.9);
+            Assert.Null(a.IdleProgress());
+            _clock.At(10);
             Assert.Equal(0, a.IdleProgress().Value, 6);
-            _clock.At(5);
+            _clock.At(12.5);
             Assert.Equal(0.25, a.IdleProgress().Value, 6);
 
             Ok(a); // a new result
-            Assert.Equal(0, a.IdleProgress().Value, 6);
-            _clock.At(15);
+            Assert.Null(a.IdleProgress());
+            _clock.At(27.5);
             Assert.Equal(0.5, a.IdleProgress().Value, 6);
 
             a.PointerEntered(id); // held open: nothing runs out
@@ -431,6 +435,8 @@ namespace RvtMcp.Tests
             _clock.At(100);
             Assert.Null(a.IdleProgress());
             a.PointerLeft(id);
+            Assert.Null(a.IdleProgress());
+            _clock.At(110);
             Assert.Equal(0, a.IdleProgress().Value, 6);
 
             _clock.At(130); // past the deadline, before the tick
@@ -440,7 +446,7 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public void Idle_progress_of_a_status_card_uses_its_own_duration()
+        public void Idle_progress_of_a_card_shown_for_less_than_10_seconds_uses_all_of_it()
         {
             var a = Make();
             a.ShowStatus("Agent connected", "Ready", 6);

@@ -683,15 +683,23 @@ internal static class ToastVisualTests
             var window = Field<McpToastWindow>(manager, "_window");
             var light = Field<ToastRimLight>(window, "_rimLight");
             double Progress() => Field<double>(light, "_progress");
-            now = TimeSpan.FromSeconds(10);
+            now = TimeSpan.FromSeconds(9);
+            Pump(150);
+            if (light.IsVisible || Field<bool>(window, "_rimLightRunning"))
+                throw new Exception("The light must stay off, without frames, until the last 10 seconds.");
+            now = TimeSpan.FromSeconds(15);
             Pump(150);
             if (!light.IsVisible || Math.Abs(Progress() - 0.5) > 0.001)
-                throw new Exception($"Halfway through the idle time the light must be halfway: {Progress()}.");
+                throw new Exception($"Halfway through the last 10 seconds the light must be halfway: {Progress()}.");
             aggregator.RecordResult("List Sheets", "Done", true, null, true);
             manager.Render();
             Pump(150);
-            if (!light.IsVisible || Progress() > 0.001)
-                throw new Exception($"A new result must start the lap again: {Progress()}.");
+            if (light.IsVisible || Field<bool>(window, "_rimLightRunning"))
+                throw new Exception("A new result must take the light away.");
+            now = TimeSpan.FromSeconds(26);
+            Pump(150);
+            if (!light.IsVisible || Math.Abs(Progress() - 0.1) > 0.001)
+                throw new Exception($"The light must start again 10 seconds before the new closing time: {Progress()}.");
             cursor = new Point(20, 10);
             RaisePointer(window, Mouse.MouseEnterEvent);
             Pump(150);
@@ -699,7 +707,7 @@ internal static class ToastVisualTests
                 throw new Exception("A card held open by the pointer must not show the light.");
         }
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
-        Console.WriteLine("PASS: the rim light follows the idle time, starts again with a new result and hides while the pointer holds the card");
+        Console.WriteLine("PASS: the rim light runs in the last 10 seconds only, starts again after a new result and hides while the pointer holds the card");
     }
 
     private static void CheckReducedMotionAndStatus()
