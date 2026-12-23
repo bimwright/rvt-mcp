@@ -28,6 +28,7 @@ internal static class ToastVisualTests
         CheckPalette();
         CheckOpticalGlassAndWowEffects();
         CheckEventWave();
+        CheckStatusMark();
         CheckShadowAndWaveFitWindow();
         CheckReportCounterClickAndFilter();
         CheckReportWave();
@@ -799,7 +800,7 @@ internal static class ToastVisualTests
             var miniPill = Field<Border>(window, "_miniPill");
             var toolText = Field<TextBlock>(window, "_toolText");
             var toolSwapTransform = Field<TranslateTransform>(window, "_toolSwapTransform");
-            var iconPath = Field<System.Windows.Shapes.Path>(window, "_iconPath");
+            var mark = Field<ToastStatusMark>(window, "_mark");
             var orbPulse = Field<Border>(window, "_orbPulseRing");
             var orbPulseScale = Field<ScaleTransform>(window, "_orbPulseScale");
             var orbScale = Field<ScaleTransform>(window, "_orbScale");
@@ -854,15 +855,15 @@ internal static class ToastVisualTests
             AssertNoShaderEffects(window, "hover expanded card");
 
             // While expanded: dock lens slides with elastic stretch, GlassSwap rises cleanly without blur,
-            // GlassDraw draws vector icons, orb ripples in semantic colour, and errors NEVER shake.
+            // the mark is written, the orb ripples in semantic colour, and errors NEVER shake.
             AssertLensMatchesColumn(0, "initial en col 0");
             var leftBeforeError = window.Left;
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             if (!dockShift.HasAnimatedProperties || !dockScale.HasAnimatedProperties)
                 throw new Exception("Incrementing Failed while expanded must animate the elastic GlassLens to column 1.");
             if (toolText.Effect != null || !toolSwapTransform.HasAnimatedProperties
-                || !iconPath.HasAnimatedProperties || !orbPulse.HasAnimatedProperties)
-                throw new Exception("Live title & failure updates must trigger blur-free GlassSwap, GlassDraw stroke, and orb ripple.");
+                || !mark.IsPlaying || !orbPulse.HasAnimatedProperties)
+                throw new Exception("Live title & failure updates must trigger blur-free GlassSwap, a written mark, and orb ripple.");
             AssertNoShaderEffects(window, "live failure update");
             for (var sample = 0; sample < 3; sample++)
             {
@@ -871,24 +872,23 @@ internal static class ToastVisualTests
                     throw new Exception($"Errors must never shake or shift the toast card (slide.X={slide.X}, left={window.Left}).");
             }
             Pump(450);
+            WaitUntil(() => !mark.IsPlaying && !orbPulse.HasAnimatedProperties, 1000);
             if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
                 || Math.Abs(dockScale.ScaleX - 1.0) > 0.001 || toolText.Effect != null || Math.Abs(toolSwapTransform.Y) > 0.01
-                || iconPath.HasAnimatedProperties || Math.Abs(iconPath.StrokeDashOffset) > 0.01
+                || mark.IsPlaying
                 || orbPulse.HasAnimatedProperties || orbPulse.Opacity > 0.01)
-                throw new Exception("Dock lens, GlassSwap, GlassDraw and orb ripple did not settle cleanly with zero retained clocks.");
+                throw new Exception("Dock lens, GlassSwap, the mark and orb ripple did not settle cleanly with zero retained clocks.");
             AssertLensMatchesColumn(1, "en failed col 1");
 
             // Bug 2 regression: no-op Update and deferred-capture Update (same counts) on a card with HasFailure
             // must NOT trigger a false red ripple.
             window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "Set Parameter", "Read-only", false, true));
             Pump(60);
-            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties)
-                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}).");
+            if (orbPulse.Opacity > 0.01 || orbPulse.HasAnimatedProperties || mark.IsPlaying)
+                throw new Exception($"Duplicate snapshot triggered false feedback (ripple opacity={orbPulse.Opacity}, mark={mark.IsPlaying}).");
 
             // Orb follows LatestSuccess (turns emerald checkmark again on a later success), while Failed stays crimson.
-            var successGeom = (Geometry)typeof(McpToastWindow).GetField("SuccessIconGeometry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-            var failureGeom = (Geometry)typeof(McpToastWindow).GetField("FailureIconGeometry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-            if (!ReferenceEquals(iconPath.Data, failureGeom) || !ReferenceEquals(iconPath.Stroke, ToastPalette.Light.Error))
+            if (!ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Error))
                 throw new Exception("Failed latest call must render crimson cross in the orb.");
 
             var deferredCapture = WritePng("rvtmcp-toast-deferred-capture.png", 120, 80);
@@ -898,7 +898,8 @@ internal static class ToastVisualTests
                 throw new Exception("Deferred capture tick without counter increase triggered false red ripple.");
 
             window.Update(new ActivitySnapshot(1, false, 2, 1, 1, "Capture View", "Saved", true, true));
-            if (!ReferenceEquals(iconPath.Data, successGeom) || !ReferenceEquals(iconPath.Stroke, ToastPalette.Light.Success))
+            WaitUntil(() => !mark.IsPlaying, 1500);
+            if (!ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Success))
                 throw new Exception("A subsequent successful call must restore the emerald checkmark in the orb even when HasFailure is true.");
             if (!ReferenceEquals(Field<TextBlock>(window, "_miniFailText").Foreground, ToastPalette.Light.Error))
                 throw new Exception("The mini pill failure count must stay crimson after a later success.");
@@ -936,7 +937,7 @@ internal static class ToastVisualTests
             if (dockShift.HasAnimatedProperties || dockSlider.HasAnimatedProperties || dockScale.HasAnimatedProperties
                 || orbPulse.HasAnimatedProperties || orbPulseScale.HasAnimatedProperties || orbScale.HasAnimatedProperties
                 || toolText.Effect != null || toolSwapTransform.HasAnimatedProperties
-                || iconPath.HasAnimatedProperties)
+                || mark.IsPlaying)
                 throw new Exception("Closing the toast retained animation clocks.");
         }
         finally { window.CloseImmediate(); }
@@ -1221,7 +1222,7 @@ internal static class ToastVisualTests
             Pump(20);
             if (RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Error).Color)
                 throw new Exception("A report during a failure ripple must keep the red ripple.");
-            Pump(360);
+            WaitUntil(() => !orbPulse.HasAnimatedProperties, 1500);
             window.Update(new ActivitySnapshot(1, false, 4, 1, 0, "Agent sent a report", "Done", true, true, reports: 3));
             Pump(20);
             if (!orbPulse.HasAnimatedProperties || RippleColor() != McpToastTheme.OrbRippleBrush(ToastPalette.Light, ToastEventKind.Report).Color)
@@ -1299,6 +1300,173 @@ internal static class ToastVisualTests
         Console.WriteLine("PASS: Light and Dark 0-shader 2-layer shadows stay inside the 12 DIP window margin with zero edge clipping");
     }
 
+    private const double TickLength = 13.95, CrossLength = 20.93;
+
+    /// <summary>Length of the mark's own strokes in one colour; the ring, the disc and the light do not count.</summary>
+    private static double Ink(ToastStatusMark mark, Color color)
+    {
+        mark.UpdateLayout();
+        double Sum(Drawing drawing)
+        {
+            if (drawing is DrawingGroup group) return group.Children.Sum(Sum);
+            if (!(drawing is GeometryDrawing stroke) || stroke.Pen == null || stroke.Pen.Thickness < 2
+                || !(stroke.Pen.Brush is SolidColorBrush brush) || brush.Color != color) return 0;
+            var length = 0.0;
+            foreach (var figure in PathGeometry.CreateFromGeometry(stroke.Geometry).Figures)
+            {
+                var last = figure.StartPoint;
+                foreach (var segment in figure.Segments)
+                    foreach (var point in segment is PolyLineSegment many ? (IEnumerable<Point>)many.Points : new[] { ((LineSegment)segment).Point })
+                    {
+                        length += (point - last).Length;
+                        last = point;
+                    }
+            }
+            return length;
+        }
+        return VisualTreeHelper.GetDrawing(mark) is DrawingGroup all ? Sum(all) : 0;
+    }
+
+    /// <summary>Green tick, blue tick for a capture, violet tick for a report, or red cross; and no other mark.</summary>
+    private static bool ShowsOnly(ToastStatusMark mark, ToastPalette palette, ToastEventKind kind)
+    {
+        bool Shows(ToastEventKind other, SolidColorBrush ink, double length) =>
+            Math.Abs(Ink(mark, ink.Color) - (kind == other ? length : 0)) < 0.2;
+        return Shows(ToastEventKind.Success, palette.Success, TickLength) && Shows(ToastEventKind.Capture, palette.Capture, TickLength)
+            && Shows(ToastEventKind.Report, palette.DotReport, TickLength) && Shows(ToastEventKind.Error, palette.Error, CrossLength);
+    }
+
+    /// <summary>
+    /// The tick used to be complete within one frame, while a new card was still fading in, so nobody saw it drawn.
+    /// It must be written over time once the card is there, and be right at once when results come fast.
+    /// </summary>
+    private static void CheckStatusMark()
+    {
+        var elapsed = (DependencyProperty)typeof(ToastStatusMark).GetField("ElapsedProperty", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+        foreach (var dark in new[] { false, true })
+        foreach (var kind in new[] { ToastEventKind.Success, ToastEventKind.Capture, ToastEventKind.Report, ToastEventKind.Error })
+        {
+            var success = kind != ToastEventKind.Error;
+            var palette = ToastPalette.For(dark);
+            var ink = (kind == ToastEventKind.Success ? palette.Success : kind == ToastEventKind.Capture ? palette.Capture
+                : kind == ToastEventKind.Report ? palette.DotReport : palette.Error).Color;
+            var full = success ? TickLength : CrossLength;
+            var still = new ToastStatusMark();
+            still.SetDarkTheme(dark);
+            still.Show(kind);
+            still.Measure(new Size(100, 100)); still.Arrange(new Rect(0, 0, 28, 28));
+            if (!ShowsOnly(still, palette, kind))
+                throw new Exception($"A resting mark must be complete (dark={dark}, {kind}).");
+
+            double At(double ms, bool lightOnly)
+            {
+                typeof(ToastStatusMark).GetField("_lightOnly", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(still, lightOnly);
+                still.SetValue(elapsed, ms);
+                return Ink(still, ink);
+            }
+            var written = new[] { -50.0, 60, 180, 240, 300, 380, 500 }.Select(ms => At(ms, false)).ToList();
+            if (written[0] != 0 || written[1] != 0 || Math.Abs(written[5] - full) > 0.2 || Math.Abs(written[6] - full) > 0.2
+                || !(written[2] > 0 && written[2] < written[3] && written[3] < written[4] && written[4] < full - 0.5))
+                throw new Exception($"The mark must be written over time ({kind}): {string.Join(", ", written.Select(x => x.ToString("0.0")))} of {full}.");
+            if (success && new[] { 0.0, 100, 300, 450, 600 }.Any(ms => Math.Abs(At(ms, true) - full) > 0.2))
+                throw new Exception("The tick must stay complete while only the light passes.");
+        }
+
+        var motion = true;
+        McpToastWindow Card(bool success, bool dark = false)
+        {
+            var card = new McpToastWindow(
+                new ActivitySnapshot(1, false, success ? 1 : 0, success ? 0 : 1, 0, "List Rooms", "Done", success, !success),
+                null, null, null, null, null, () => new Point(-999, -999), () => motion, isDark: dark);
+            card.SetPosition(50, 50);
+            card.Show();
+            return card;
+        }
+
+        var window = Card(true, dark: true);
+        try
+        {
+            var mark = Field<ToastStatusMark>(window, "_mark");
+            window.PlayEnterAnimation();
+            var partial = 0;
+            for (var i = 0; i < 100 && (i < 5 || mark.IsPlaying); i++)
+            {
+                Pump(10);
+                var ink = Ink(mark, ToastPalette.Dark.Success.Color);
+                if (ink > 0 && window.Opacity < 0.9)
+                    throw new Exception($"The mark was written while the card was still fading in (opacity {window.Opacity:0.00}).");
+                if (ink > 0.5 && ink < TickLength - 0.5) partial++;
+            }
+            if (partial == 0 || mark.IsPlaying || !ShowsOnly(mark, ToastPalette.Dark, ToastEventKind.Success))
+                throw new Exception($"A new card must write its tick and then rest without a clock ({partial} partial pictures).");
+
+            window.SetDarkTheme(false);
+            if (!ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Success))
+                throw new Exception("The mark must follow a theme change.");
+
+            // The first change is written. The ones that come faster than a mark is written show the finished mark.
+            int good = 1, bad = 0;
+            for (var i = 0; i < 8; i++)
+            {
+                var success = i % 2 == 1;
+                if (success) good++; else bad++;
+                window.Update(new ActivitySnapshot(1, false, good, bad, 0, "Call " + i, "Done", success, true));
+                if (i == 0 ? !mark.IsPlaying : mark.IsPlaying || !ShowsOnly(mark, ToastPalette.Light, success ? ToastEventKind.Success : ToastEventKind.Error))
+                    throw new Exception($"Result {i} of a burst must {(i == 0 ? "be written" : "show its finished mark at once")}.");
+                Pump(30);
+            }
+        }
+        finally { window.CloseImmediate(); }
+
+        motion = false;
+        window = Card(false);
+        try
+        {
+            var mark = Field<ToastStatusMark>(window, "_mark");
+            window.PlayEnterAnimation();
+            if (mark.IsPlaying || !ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Error))
+                throw new Exception("Reduced motion must show the finished mark at once.");
+            window.Update(new ActivitySnapshot(1, false, 1, 1, 0, "List Walls", "Done", true, true));
+            if (mark.IsPlaying || !ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Success))
+                throw new Exception("Reduced motion must change the mark at once.");
+        }
+        finally { window.CloseImmediate(); }
+
+        // Through the real aggregator: the newest result decides, and a failed capture or report is a failure.
+        const string report = "0123456789abcdef0123456789abcdef";
+        var results = new[]
+        {
+            (Name: "Capture View", Success: true, Image: "a.png", Report: (string)null, Kind: ToastEventKind.Capture),
+            (Name: "List Rooms", Success: true, Image: null, Report: null, Kind: ToastEventKind.Success),
+            (Name: "Agent sent a report", Success: true, Image: null, Report: report, Kind: ToastEventKind.Report),
+            (Name: "Capture View", Success: false, Image: "a.png", Report: null, Kind: ToastEventKind.Error),
+            (Name: "Capture View", Success: true, Image: "b.png", Report: null, Kind: ToastEventKind.Capture),
+            (Name: "Agent sent a report", Success: false, Image: null, Report: report, Kind: ToastEventKind.Error),
+            (Name: "Set Parameter", Success: false, Image: null, Report: null, Kind: ToastEventKind.Error),
+            (Name: "List Walls", Success: true, Image: null, Report: null, Kind: ToastEventKind.Success)
+        };
+        foreach (var animated in new[] { false, true })
+        {
+            var activity = new ActivityAggregator(() => 60);
+            var manager = new McpToastManager(System.Windows.Threading.Dispatcher.CurrentDispatcher, activity, motionEnabled: () => animated,
+                cursorPosition: () => new Point(-999, -999));
+            try
+            {
+                foreach (var result in results)
+                {
+                    activity.RecordResult(result.Name, "", result.Success, result.Image, true, 5, result.Report);
+                    manager.Render();
+                    var mark = Field<ToastStatusMark>(Field<McpToastWindow>(manager, "_window"), "_mark");
+                    if (animated) WaitUntil(() => !mark.IsPlaying, 2000);
+                    if (!ShowsOnly(mark, ToastPalette.Light, result.Kind))
+                        throw new Exception($"{result.Name} (success={result.Success}) must show the {result.Kind} mark (animated={animated}).");
+                }
+            }
+            finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        }
+        Console.WriteLine("PASS: the status mark is green, blue for a capture, violet for a report and red for any failure, is written stroke by stroke after the card has faded in, keeps its tick while the light passes, is complete at once in a burst or with reduced motion, and rests without a clock");
+    }
+
     /// <summary>
     /// Lightweight coalesced 4-colour orb feedback (success green, failure red, capture blue, report violet).
     /// Bursts coalesce; failures always show; theme switches recolour live; clocks clear cleanly on settle and close.
@@ -1349,7 +1517,7 @@ internal static class ToastVisualTests
                 throw new Exception("Switching to Dark mid-ripple must recolour from the Dark palette.");
             window.SetDarkTheme(false);
 
-            Pump(360);
+            WaitUntil(() => !orbPulse.HasAnimatedProperties, 1500); // it runs as the cross is finished
             if (orbPulse.HasAnimatedProperties || orbPulse.Opacity > 0.01 || orbScale.HasAnimatedProperties)
                 throw new Exception("The orb feedback must settle with zero retained clocks.");
 

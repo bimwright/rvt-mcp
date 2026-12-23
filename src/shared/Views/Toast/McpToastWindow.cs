@@ -61,10 +61,11 @@ namespace RvtMcp.Plugin.Views.Toast
         internal static bool DefaultMotionEnabled() =>
             SystemParameters.ClientAreaAnimation && !IsRemoteSession();
         private const int OrbRippleMs = 240;
-        private const int OrbPopMs = 160;
+        private const int OrbPopMs = 90;
+        private const double OrbPopScale = 1.06;
+        // A new card is still fading in for 180 ms; a mark written before that is not seen.
+        private const double MarkWaitOnNewCardMs = 140;
         private const int GlassSwapMs = 140;
-        private const int GlassDrawMs = 180;
-        private const double GlassDrawDashLength = 24.0;
         private const double BrandSettleOpacity = 0.8;
         // Unified hover intent delay (140ms) opens brand + PID + details smoothly inside 1 locked HWND resize.
         private const int BrandRevealDelayMs = 140;
@@ -86,23 +87,19 @@ namespace RvtMcp.Plugin.Views.Toast
         private const uint SwpNoZOrder = 0x0004;
         private const uint SwpNoActivate = 0x0010;
 
-        private static readonly Geometry SuccessIconGeometry = ParseFrozenGeometry("M 2.4,7.3 L 5.8,10.6 L 11.8,3.6");
-        private static readonly Geometry FailureIconGeometry = ParseFrozenGeometry("M 3.2,3.2 L 10.8,10.8 M 10.8,3.2 L 3.2,10.8");
         private static readonly string CachedPidSuffix = InitPidSuffix();
         private static readonly CubicEase EaseOutCubic = FreezeEase(new CubicEase { EasingMode = EasingMode.EaseOut });
         private static readonly CubicEase EaseInOutCubic = FreezeEase(new CubicEase { EasingMode = EasingMode.EaseInOut });
         private static readonly QuadraticEase EaseOutQuad = FreezeEase(new QuadraticEase { EasingMode = EasingMode.EaseOut });
         private static readonly QuadraticEase EaseInQuad = FreezeEase(new QuadraticEase { EasingMode = EasingMode.EaseIn });
         private static readonly SineEase EaseInOutSine = FreezeEase(new SineEase { EasingMode = EasingMode.EaseInOut });
-        private static readonly BackEase EaseOutBack = FreezeEase(new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.45 });
 
         private ToastPalette _palette;
         private bool _isDark;
         private readonly Border _shadowOuter;
         private readonly Border _shadowInner;
         private readonly TextBlock _iconText;
-        private readonly System.Windows.Shapes.Path _iconPath;
-        private int _iconDrawGeneration;
+        private readonly ToastStatusMark _mark;
         private readonly Border _orbBorder;
         private readonly ScaleTransform _orbScale = new ScaleTransform(1, 1);
         private readonly Border _orbPulseRing;
@@ -193,7 +190,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private int _lastFailed;
         private int _lastImages;
         private int _lastReports;
-        private bool _lastLatestSuccess = true;
+        private ToastEventKind _lastLatestKind;
         private readonly RollingToastNumber _successCount = new RollingToastNumber();
         private readonly RollingToastNumber _failedCount = new RollingToastNumber();
         private readonly RollingToastNumber _captureCount = new RollingToastNumber();
@@ -418,32 +415,19 @@ namespace RvtMcp.Plugin.Views.Toast
             PreviewMouseLeftButtonUp += OnDragMouseUp;
             LostMouseCapture += OnDragCaptureLost;
 
-            // Hidden bound glyph keeps ToastCardViewModel.Icon wired while _iconPath renders GlassDraw vector strokes.
+            // Hidden bound glyph keeps ToastCardViewModel.Icon wired while _mark draws the tick or cross.
             _iconText = new TextBlock
             {
                 FontFamily = McpToastTheme.IconFont,
                 FontSize = 13,
                 Visibility = Visibility.Collapsed
             };
-            _iconPath = new System.Windows.Shapes.Path
-            {
-                Width = 14,
-                Height = 14,
-                Stretch = Stretch.None,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                StrokeThickness = 2.0,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeDashArray = new DoubleCollection { GlassDrawDashLength, GlassDrawDashLength },
-                StrokeDashOffset = 0,
-                Data = SuccessIconGeometry,
-                Stroke = _palette.Success
-            };
+            // Drawn over the orb's own 1 DIP border, so its ring takes the border's place.
+            _mark = new ToastStatusMark { Margin = new Thickness(-1) };
+            _mark.SetDarkTheme(_isDark);
             var orbContent = new Grid();
             orbContent.Children.Add(_iconText);
-            orbContent.Children.Add(_iconPath);
+            orbContent.Children.Add(_mark);
 
             _orbBorder = new Border
             {
@@ -933,7 +917,7 @@ namespace RvtMcp.Plugin.Views.Toast
             {
                 _slideTransform.X = 0;
                 Opacity = 1;
-                SettleGlassDraw();
+                _mark.Settle();
                 return;
             }
             var duration = TimeSpan.FromMilliseconds(180);
@@ -941,12 +925,12 @@ namespace RvtMcp.Plugin.Views.Toast
             _slideTransform.BeginAnimation(TranslateTransform.XProperty,
                 new DoubleAnimation(_alignRight ? 16 : -16, 0, duration) { EasingFunction = EaseOutCubic });
             BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = EaseOutCubic });
-            PlayGlassDraw();
+            _mark.Write(from: null, MarkWaitOnNewCardMs);
             if (!_card.IsStatus)
             {
                 PlayEventFeedback(!_card.LatestSuccess ? ToastEventKind.Error
                     : _card.Reports > 0 ? ToastEventKind.Report
-                    : _card.Images > 0 ? ToastEventKind.Capture : ToastEventKind.Success, skipGlassDraw: true);
+                    : _card.Images > 0 ? ToastEventKind.Capture : ToastEventKind.Success, newCard: true);
             }
         }
 
@@ -1375,9 +1359,8 @@ namespace RvtMcp.Plugin.Views.Toast
 
             _orbBorder.Background = p.OrbSurfaceBrush;
             _orbBorder.BorderBrush = p.OrbBorder;
-            var iconBrush = _card.LatestSuccess ? p.Success : p.Error;
-            _iconText.Foreground = iconBrush;
-            _iconPath.Stroke = iconBrush;
+            _iconText.Foreground = ToastStatusMark.Ink(p, LatestKind);
+            _mark.SetDarkTheme(_isDark);
 
             _titleText.Foreground = p.TextSecondary;
             _pidBrush.Color = p.TextSecondary.Color;
@@ -2595,46 +2578,42 @@ namespace RvtMcp.Plugin.Views.Toast
             _toolText.Opacity = 1;
         }
 
-        /// <summary>
-        /// GlassDraw micro-interaction: self-draws the vector checkmark or cross inside the frosted status orb.
-        /// </summary>
-        private void PlayGlassDraw()
+        /// <summary>What the newest result was. A failed capture or report is a failure.</summary>
+        private ToastEventKind LatestKind
         {
-            if (!_motionEnabled() || _closedCallbackRaised)
+            get
             {
-                SettleGlassDraw();
-                return;
+                var entries = _card.RecentEntries;
+                var latest = entries.Count > 0 ? entries[entries.Count - 1] : null;
+                return !_card.LatestSuccess ? ToastEventKind.Error
+                    : latest?.IsReport == true ? ToastEventKind.Report
+                    : latest?.IsCapture == true ? ToastEventKind.Capture : ToastEventKind.Success;
             }
-            var generation = ++_iconDrawGeneration;
-            _iconPath.BeginAnimation(Shape.StrokeDashOffsetProperty, null);
-            _iconPath.StrokeDashOffset = GlassDrawDashLength;
-            var draw = new DoubleAnimation(GlassDrawDashLength, 0.0, TimeSpan.FromMilliseconds(GlassDrawMs))
-            {
-                EasingFunction = EaseOutCubic
-            };
-            draw.Completed += (_, __) =>
-            {
-                if (generation == _iconDrawGeneration && !_closedCallbackRaised)
-                    SettleGlassDraw();
-            };
-            _iconPath.BeginAnimation(Shape.StrokeDashOffsetProperty, draw);
         }
 
-        private void SettleGlassDraw()
+        /// <summary>
+        /// A changed kind and every failure are written out; the same success again only gets a light. During a burst
+        /// <see cref="PlayEventFeedback"/> skips this, so the card shows the finished mark.
+        /// </summary>
+        private void PlayMark()
         {
-            _iconPath.BeginAnimation(Shape.StrokeDashOffsetProperty, null);
-            _iconPath.StrokeDashOffset = 0;
+            if (!_motionEnabled() || _closedCallbackRaised)
+                _mark.Settle();
+            else if (_mark.Kind != _lastLatestKind || _mark.Kind == ToastEventKind.Error)
+                _mark.Write(from: _lastLatestKind);
+            else
+                _mark.PassLight();
         }
 
         private static int EventFeedbackRank(ToastEventKind kind) =>
             kind == ToastEventKind.Error ? 2 : kind == ToastEventKind.Report ? 1 : 0;
 
         /// <summary>
-        /// Calm, coalesced 0-shader optical feedback: 4-colour orb ripple + subtle orb pop + GlassDraw.
+        /// Calm, coalesced 0-shader optical feedback: the mark, then a 4-colour orb ripple + subtle orb pop as it is finished.
         /// Bursts of equal/lower rank coalesce without restarting clocks; higher-rank events (Error &gt; Report &gt; Success/Capture)
         /// take over immediately and always show even inside the burst cooldown. Never shakes or blurs.
         /// </summary>
-        private void PlayEventFeedback(ToastEventKind kind, bool skipGlassDraw = false)
+        private void PlayEventFeedback(ToastEventKind kind, bool newCard = false)
         {
             var now = Stopwatch.GetTimestamp();
             var gap = EventFeedbackIdleGapForTests ?? DefaultEventFeedbackIdleGap;
@@ -2655,18 +2634,17 @@ namespace RvtMcp.Plugin.Views.Toast
                 return;
 
             var orbGen = ++_orbEffectGeneration;
+            if (!newCard)
+                PlayMark();
+            SettleOrbFeedback();
             _orbFeedbackRunning = true;
             _orbFeedbackKind = kind;
             _orbPulseRing.BorderBrush = McpToastTheme.OrbRippleBrush(_palette, kind);
-            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            _orbPulseRing.BeginAnimation(OpacityProperty, null);
-            _orbPulseScale.ScaleX = _orbPulseScale.ScaleY = 0.92;
-            _orbPulseRing.Opacity = 0.72;
 
+            var delay = TimeSpan.FromMilliseconds(Math.Max(0, _mark.WrittenAfterMs - 40));
             var rippleDuration = TimeSpan.FromMilliseconds(OrbRippleMs);
-            var expand = new DoubleAnimation(0.92, 1.50, rippleDuration) { EasingFunction = EaseOutCubic };
-            var fadeRing = new DoubleAnimation(0.72, 0, rippleDuration) { EasingFunction = EaseOutCubic };
+            var expand = new DoubleAnimation(0.92, 1.50, rippleDuration) { BeginTime = delay, EasingFunction = EaseOutCubic };
+            var fadeRing = new DoubleAnimation(0.36, 0, rippleDuration) { BeginTime = delay, EasingFunction = EaseOutCubic };
             fadeRing.Completed += (_, __) =>
             {
                 if (orbGen == _orbEffectGeneration && !_closedCallbackRaised)
@@ -2676,23 +2654,12 @@ namespace RvtMcp.Plugin.Views.Toast
             _orbPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, expand);
             _orbPulseRing.BeginAnimation(OpacityProperty, fadeRing);
 
-            var pop = new DoubleAnimation(0.86, 1.0, TimeSpan.FromMilliseconds(OrbPopMs))
+            var pop = new DoubleAnimation(1.0, OrbPopScale, TimeSpan.FromMilliseconds(OrbPopMs))
             {
-                EasingFunction = EaseOutBack
-            };
-            pop.Completed += (_, __) =>
-            {
-                if (orbGen == _orbEffectGeneration && !_closedCallbackRaised)
-                {
-                    _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-                    _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-                    _orbScale.ScaleX = _orbScale.ScaleY = 1;
-                }
+                BeginTime = delay, AutoReverse = true, EasingFunction = EaseOutCubic
             };
             _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
             _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
-            if (!skipGlassDraw)
-                PlayGlassDraw();
         }
 
         private void SettleOrbFeedback()
@@ -2706,13 +2673,6 @@ namespace RvtMcp.Plugin.Views.Toast
             _orbPulseScale.ScaleX = _orbPulseScale.ScaleY = 1;
             _orbPulseRing.Opacity = 0;
             _orbScale.ScaleX = _orbScale.ScaleY = 1;
-        }
-
-        private static Geometry ParseFrozenGeometry(string pathData)
-        {
-            var geometry = Geometry.Parse(pathData);
-            geometry.Freeze();
-            return geometry;
         }
 
         private static T FreezeEase<T>(T ease) where T : Freezable
@@ -2785,12 +2745,11 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private void RenderCard(bool preserveSnapshot = false)
         {
-            if (!_hasRenderedSnapshot || _card.LatestSuccess != _lastLatestSuccess)
+            var kind = LatestKind;
+            if (!_hasRenderedSnapshot || kind != _lastLatestKind)
             {
-                var iconBrush = _card.LatestSuccess ? _palette.Success : _palette.Error;
-                _iconText.Foreground = iconBrush;
-                _iconPath.Stroke = iconBrush;
-                _iconPath.Data = _card.LatestSuccess ? SuccessIconGeometry : FailureIconGeometry;
+                _iconText.Foreground = ToastStatusMark.Ink(_palette, kind);
+                _mark.Show(kind);
             }
 
             var dragging = _dragPending;
@@ -2893,8 +2852,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 PlayEventFeedback(failedIncreased ? ToastEventKind.Error
                     : reportsIncreased ? ToastEventKind.Report
                     : imagesIncreased ? ToastEventKind.Capture : ToastEventKind.Success);
-            else if (isLiveUpdate && animate && _card.LatestSuccess != _lastLatestSuccess)
-                PlayGlassDraw();
+            else if (isLiveUpdate && animate && kind != _lastLatestKind)
+                PlayMark();
 
             var countsChanged = !_hasRenderedSnapshot || anyCounterIncreased || preserveSnapshot;
             _hasRenderedSnapshot = true;
@@ -2902,7 +2861,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _lastFailed = _card.Failed;
             _lastImages = _card.Images;
             _lastReports = _card.Reports;
-            _lastLatestSuccess = _card.LatestSuccess;
+            _lastLatestKind = kind;
             if (_islandExpanded || countsChanged)
                 UpdateDockFilterState();
             _lastRenderedTitle = _card.Title;
@@ -3297,8 +3256,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _dockSliderScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             _glassSwapGeneration++;
             SettleGlassSwap();
-            _iconDrawGeneration++;
-            SettleGlassDraw();
+            _mark.Settle();
             _orbEffectGeneration++;
             SettleOrbFeedback();
             _detailsRow.MouseLeftButtonUp -= _detailsUpHandler;
