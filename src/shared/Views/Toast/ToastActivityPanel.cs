@@ -66,10 +66,8 @@ namespace RvtMcp.Plugin.Views.Toast
             _motionEnabled = motionEnabled ?? McpToastWindow.DefaultMotionEnabled;
             _palette = ToastPalette.For(isDark);
             CacheOutcomeLabels();
-            Margin = new Thickness(0, 6, 0, 0);
-            Padding = new Thickness(0, 6, 0, 0);
             BorderBrush = _palette.HairlineBorder;
-            BorderThickness = new Thickness(0, 1, 0, 0);
+            SetHeaderBelow(false);
             Cursor = Cursors.Arrow;
             Focusable = false;
             var content = new StackPanel();
@@ -100,6 +98,13 @@ namespace RvtMcp.Plugin.Views.Toast
             _list.PreviewMouseLeftButtonDown += OnReportRowPressed;
             _list.PreviewMouseLeftButtonUp += OnReportRowReleased;
             _list.MouseLeave += (_, __) => ReleaseReportRow();
+        }
+
+        /// <summary>Puts the gap and the divider on the side of the card's header.</summary>
+        internal void SetHeaderBelow(bool below)
+        {
+            Margin = Padding = below ? new Thickness(0, 0, 0, 6) : new Thickness(0, 6, 0, 0);
+            BorderThickness = below ? new Thickness(0, 0, 0, 1) : new Thickness(0, 1, 0, 0);
         }
 
         private void CacheOutcomeLabels()

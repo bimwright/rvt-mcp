@@ -68,12 +68,15 @@ namespace RvtMcp.Tests
         }
 
         [Theory]
-        [InlineData(16, false, false)]
-        [InlineData(570, false, true)]
-        [InlineData(16, true, false)]
-        [InlineData(570, true, true)]
-        public void Expansion_reverses_when_preferred_side_has_no_space(double top, bool preferUp, bool expected) =>
-            Assert.Equal(expected, ToastPlacement.GrowUp(new ToastBounds(16, top, 316, 101), new ToastBounds(0, 0, 1200, 700), 157, preferUp));
+        [InlineData(16, 157, false)]
+        [InlineData(300, 157, false)] // the middle of the screen: there is room below
+        [InlineData(442, 157, false)] // exactly enough room below
+        [InlineData(443, 157, true)]  // one short
+        [InlineData(570, 157, true)]
+        [InlineData(280, 400, false)] // neither side has room: the larger one, below
+        [InlineData(320, 400, true)]  // neither side has room: the larger one, above
+        public void Card_opens_upward_only_when_the_extra_height_does_not_fit_below(double top, double extra, bool expected) =>
+            Assert.Equal(expected, ToastPlacement.GrowUp(new ToastBounds(16, top, 316, 101), new ToastBounds(0, 0, 1200, 700), extra));
 
         [Fact]
         public void Drag_threshold_does_not_turn_a_click_into_a_drag()

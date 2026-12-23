@@ -77,6 +77,7 @@ namespace RvtMcp.Plugin.Views.Toast
         // Height the expansion adds: identity + dock + recent-results panel (+ pause row when shown).
         private const double DetailsExpansionHeight = 157;
         private const double SnoozeRowHeight = 24;
+        private const double BrandRowMaxHeight = 24;
         private const int GwlExStyle = -20;
         private const int SmRemoteSession = 0x1000;
         private const long WsExNoActivate = 0x08000000L;
@@ -278,6 +279,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _dragEnabled = true;
         private bool _alignRight;
         private bool _growUp;
+        private double _roomAbove;
         private bool _dragPending;
         private bool _dragStarted;
         private bool _dragUseDevicePixels;
@@ -294,7 +296,11 @@ namespace RvtMcp.Plugin.Views.Toast
         internal bool IsThumbnailClickable => _thumbnailShown && !_thumbnailSwapping && !_isClosing && !_closedCallbackRaised
             && !string.IsNullOrEmpty(_displayedThumbnailPath);
         internal bool IsPositionAnimating { get; private set; }
-        internal Action<double> PrepareExpansion { get; set; }
+        /// <summary>The most the card can grow: the hover rows, a capture and the wordmark.</summary>
+        internal double MaxExtraHeight => _card.IsStatus ? 0
+            : DockExpandRowHeight + DetailsExpansionHeight + SnoozeRowHeight + ThumbnailRowHeight + BrandRowMaxHeight;
+        /// <summary>Where the card starts inside its window; more than 0 while there is free room above it.</summary>
+        internal double CardTop => _growUp ? Math.Max(0, _windowHost.ActualHeight - _cardStack.ActualHeight) : 0;
         /// <summary>Share of the idle time already used (0..1), or null while nothing runs out.</summary>
         internal Func<double?> IdleProgress { get; set; }
         internal Action DragStarted { get; set; }
@@ -944,16 +950,70 @@ namespace RvtMcp.Plugin.Views.Toast
             }
         }
 
-        internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp)
+        /// <param name="roomAbove">
+        /// Free height above a card that opens upward. When a transparent window is resized, Windows shows its old
+        /// picture for a frame or two; with a moving top edge that picture is in the wrong place and the card flashes.
+        /// With the room there from the start, opening and closing never resize the window. The room is see-through
+        /// and clicks pass through it.
+        /// </param>
+        internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp, double roomAbove = 0)
         {
             _dragEnabled = dragEnabled;
             _alignRight = alignRight;
-            _growUp = growUp;
-            _cardStack.VerticalAlignment = growUp ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+            if (_growUp != growUp || Math.Abs(_roomAbove - roomAbove) > 0.5)
+            {
+                double HeaderTop() => _dragHeader.TranslatePoint(new Point(), _windowHost).Y;
+                var headerTop = HeaderTop();
+                _growUp = growUp;
+                _roomAbove = roomAbove;
+                _cardStack.VerticalAlignment = growUp ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+                ArrangeBody();
+                if (!_windowHeightLocked)
+                    _windowHost.MinHeight = UnlockedMinHeight;
+                if (IsVisible)
+                {
+                    UpdateLayout();
+                    var shift = HeaderTop() - headerTop;
+                    if (Math.Abs(shift) > 0.1)
+                        SetPosition(Top - shift, Left); // the header stays where it is
+                }
+                else
+                    _windowHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            }
             _windowHost.RenderTransformOrigin = new Point(alignRight ? 1 : 0, growUp ? 1 : 0);
             // Keep the cursor unchanged during hover/drag-move (never switch to Cursors.SizeAll).
             if (!dragEnabled) CancelHeaderDrag();
         }
+
+        /// <summary>
+        /// The header is where the pointer is, so it never moves when the card opens. A card that opens upward is the
+        /// mirror image of one that opens downward: header on the bottom edge, and each row further away above it.
+        /// </summary>
+        private void ArrangeBody()
+        {
+            var rows = new FrameworkElement[] { _dragHeader, _dockExpandRow, _detailsRow, _thumbnailRow, _brandRow };
+            for (var i = 0; i < rows.Length; i++)
+                Grid.SetRow(rows[i], _growUp ? rows.Length - 1 - i : i);
+
+            Thickness Gap(double gap) => _growUp ? new Thickness(0, 0, 0, gap) : new Thickness(0, gap, 0, 0);
+            _counterRow.Margin = Gap(8);
+            _detailsPanel.SetHeaderBelow(_growUp);
+            _detailsFooterRow.Margin = Gap(4);
+            DockPanel.SetDock(_detailsFooterRow, _growUp ? Dock.Top : Dock.Bottom);
+            _thumbnailHost.Margin = Gap(ThumbnailGap);
+            _brandCell.Margin = Gap(6);
+
+            // While a row opens or closes, the part next to the header is the part that shows.
+            var alignment = _growUp ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            ((FrameworkElement)_dockExpandRow.Child).VerticalAlignment = alignment;
+            _detailsBody.VerticalAlignment = alignment;
+            _detailsBody.Height = double.NaN;
+            _thumbnailHost.VerticalAlignment = alignment;
+            _detailsShift.Y = _detailsRevealed ? 0 : _growUp ? 4 : -4;
+            UpdateCornerRadii();
+        }
+
+        private double UnlockedMinHeight => _roomAbove > 0 ? CompactHeight + _roomAbove : 0;
 
         internal void MoveTo(double top, double left)
         {
@@ -1141,12 +1201,21 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (!ToastPlacement.DragThreshold(delta.X, delta.Y,
                     SystemParameters.MinimumHorizontalDragDistance, SystemParameters.MinimumVerticalDragDistance)) return;
                 _dragStarted = true;
-                // Header (Row 0) is always at the top of the card, even when _growUp is true; collapsing the
-                // hover rows below it keeps Top fixed and keeps the header directly under the pointer.
+                // The header stays at the fixed edge of the card (the bottom one when _growUp is true); collapsing the
+                // hover rows below it must keep the header directly under the pointer.
+                var windowHeight = _windowHost.ActualHeight;
                 HideDetails(immediate: true);
                 HideBrand(immediate: true);
                 HidePid(immediate: true);
                 UpdateLayout();
+                if (_growUp)
+                {
+                    // Only a card without enough free room above it still changes its window here.
+                    var shrunk = windowHeight - _windowHost.ActualHeight;
+                    var toDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice;
+                    _dragWindowStart.Y += shrunk;
+                    _dragWindowStartPx.Y += shrunk * (toDevice?.M22 ?? 1);
+                }
             }
             if (_dragUseDevicePixels && ConstrainDragPixels != null)
             {
@@ -1387,9 +1456,11 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             if (_glassBody == null)
                 return;
-            // The head of the card keeps its shape when the card opens; only the bottom corners tighten.
-            const double top = McpToastTheme.RestingOuterCornerRadius;
-            var bottom = HasExpandedRows ? McpToastTheme.ExpandedBottomCornerRadius : top;
+            // The head of the card keeps its shape when the card opens; only the corners of the body tighten.
+            const double head = McpToastTheme.RestingOuterCornerRadius;
+            var body = HasExpandedRows ? McpToastTheme.ExpandedBodyCornerRadius : head;
+            var top = _growUp ? body : head;
+            var bottom = _growUp ? head : body;
             CornerRadius Corners(double offset) => new CornerRadius(top + offset, top + offset, bottom + offset, bottom + offset);
             _root.CornerRadius = Corners(0);
             _shadowOuter.CornerRadius = Corners(2.5);
@@ -1836,7 +1907,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (_detailsHeightAnimating || _thumbnailHeightAnimating || !_windowHeightLocked)
                 return;
             _windowHeightLocked = false;
-            _windowHost.MinHeight = 0;
+            _windowHost.MinHeight = UnlockedMinHeight;
         }
 
         private void BeginDetailsReveal()
@@ -1847,12 +1918,6 @@ namespace RvtMcp.Plugin.Views.Toast
             var newIsland = !_islandExpanded;
             var newReading = hasRecent && !_detailsRevealed;
 
-            if (newIsland)
-            {
-                var extra = DockExpandRowHeight
-                    + (hasRecent ? DetailsExpansionHeight + (_detailsFooterRow.Visibility == Visibility.Visible ? SnoozeRowHeight : 0) : 0);
-                PrepareExpansion?.Invoke(extra);
-            }
             var wasHiding = _detailsHiding;
             if (newReading)
             {
@@ -1879,8 +1944,11 @@ namespace RvtMcp.Plugin.Views.Toast
             double detailsHeight = 0;
             if (hasRecent)
             {
+                _detailsBody.Height = double.NaN;
                 _detailsBody.Measure(new Size(CardWidth - 28, double.PositiveInfinity));
                 detailsHeight = _detailsBody.DesiredSize.Height;
+                if (_growUp)
+                    _detailsBody.Height = detailsHeight; // full height from the start, so the row uncovers it from the header up
                 _detailsRow.Visibility = Visibility.Visible;
                 if (newReading)
                     _detailsPanel.ScrollToLatest();
@@ -2963,7 +3031,6 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private void RevealThumbnail(string path, BitmapSource bitmap, bool animate)
         {
-            PrepareExpansion?.Invoke(ThumbnailRowHeight);
             var generation = ++_thumbnailStateGeneration;
             _thumbnailShown = true;
             _thumbnailSwapping = false;
@@ -3203,7 +3270,6 @@ namespace RvtMcp.Plugin.Views.Toast
             PreviewMouseMove -= OnDragMouseMove;
             PreviewMouseLeftButtonUp -= OnDragMouseUp;
             LostMouseCapture -= OnDragCaptureLost;
-            PrepareExpansion = null;
             DragStarted = null;
             ConstrainDrag = null;
             ConstrainDragPixels = null;

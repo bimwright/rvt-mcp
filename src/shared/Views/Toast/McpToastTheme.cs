@@ -323,8 +323,8 @@ namespace RvtMcp.Plugin.Views.Toast
         // Exact half-height stadium caps on the 50 DIP resting pill so the curved ends join the straight edges seamlessly.
         public const double RestingOuterCornerRadius = 25.0;
         public const double RestingInnerCornerRadius = 23.5;
-        /// <summary>Bottom corners of the open card. Its top corners keep the resting radius.</summary>
-        public const double ExpandedBottomCornerRadius = 18.0;
+        /// <summary>Corners of the open card's body. The corners at its header keep the resting radius.</summary>
+        public const double ExpandedBodyCornerRadius = 18.0;
         public const double OuterCornerRadius = RestingOuterCornerRadius;
         public const double InnerCornerRadius = RestingInnerCornerRadius;
         public const double RimThickness = 1.5;
