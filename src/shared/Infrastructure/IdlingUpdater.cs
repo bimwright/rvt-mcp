@@ -37,9 +37,11 @@ namespace RvtMcp.Plugin
             // Toast title ("Revit 2027") so parallel gateways and Revit processes
             // serving different agents are distinguishable.
             var year = AuthToken.RevitVersion;
-            _toastNotifier?.SetInstanceInfo(string.IsNullOrEmpty(year)
+            var host = string.IsNullOrEmpty(year)
                 ? Views.BrandAssets.HostName
-                : Views.BrandAssets.HostName + " " + year);
+                : Views.BrandAssets.HostName + " " + year;
+            _toastNotifier?.SetInstanceInfo(host);
+            _toastNotifier?.ShowReadyOncePerDay(host, isRunning);
 
             // Rising edge: first client attach (and each re-attach) confirms
             // the agent↔plugin wire end-to-end.

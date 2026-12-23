@@ -40,7 +40,7 @@
   "toast.category.connected": "MCP · 接続",
   "toast.category.failed": "MCP · 失敗",
   "toast.connected.title": "エージェントが接続しました",
-  "toast.connected.summary": "rvt-mcp の準備ができました",
+  "toast.connected.summary": "rvt-mcp の準備完了",
   "toast.activity.header": "MCP · Activity",
   "toast.activity.latest": "Latest",
   "toast.activity.counts.tooltip": "Success / failed / images",

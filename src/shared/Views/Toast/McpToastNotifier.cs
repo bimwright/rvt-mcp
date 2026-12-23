@@ -14,6 +14,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly McpToastHost _host;
         private readonly ActivityAggregator _activity;
         private readonly Func<bool> _isEnabled;
+        private readonly DailyReadyNotice _ready = new DailyReadyNotice();
         private IntPtr _ownerHwnd;
 
         public McpToastNotifier(McpToastHost host, Func<bool> isEnabled)
@@ -214,6 +215,17 @@ namespace RvtMcp.Plugin.Views.Toast
             // Keep Revit's normalized outcome and measured duration; a report keeps its id for its row.
             Record(vm.Title, vm.Body, vm.Success, vm.ThumbnailPath, vm.DurationMs,
                 ToastReportRoute.ReportIdFrom(toolName, success, resultJson));
+        }
+
+        /// <summary>"rvt-mcp is ready" in the first Revit session of the day; see <see cref="DailyReadyNotice"/>.</summary>
+        public void ShowReadyOncePerDay(string host, bool mcpRunning)
+        {
+            if (!_ready.ShouldShow(mcpRunning, IsOwnerFrameUsable(), _isEnabled))
+                return;
+
+            Func<ActivityStatusText> localize = () => new ActivityStatusText(L.T("toast.connected.summary"), host);
+            var initial = localize();
+            ShowStatus(initial.Title, initial.Body, DailyReadyNotice.Seconds, statusTextProvider: localize);
         }
 
         /// <summary>One-shot connection confirmation, independent of activity counters.</summary>
