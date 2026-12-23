@@ -274,7 +274,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private int _glassOpacityPercent;
         private DockPanel _dragHeader;
         private bool _dragEnabled = true;
-        private bool _alignRight;
         private bool _growUp;
         private double _roomAbove;
         private bool _dragPending;
@@ -368,7 +367,7 @@ namespace RvtMcp.Plugin.Views.Toast
             Width = CardWidth + CardShadowMargin * 2;
             Opacity = 0;
 
-            _slideTransform = new TranslateTransform(-16, 0);
+            _slideTransform = new TranslateTransform();
 
             // Lightweight 0-shader two-layer elevation behind _root: zero DropShadowEffect software rasterization.
             _shadowOuter = new Border
@@ -911,19 +910,24 @@ namespace RvtMcp.Plugin.Views.Toast
             SourceInitialized += _sourceInitializedHandler;
         }
 
+        /// <summary>
+        /// Where a new card comes from and a closing one goes to: from above when it opens downward, from below when it
+        /// opens upward. It stays within the shadow margin, so the edge of the window never cuts the card.
+        /// </summary>
+        private double SlideOffset => _growUp ? CardShadowMargin : -CardShadowMargin;
+
         public void PlayEnterAnimation()
         {
             if (!_motionEnabled())
             {
-                _slideTransform.X = 0;
                 Opacity = 1;
                 _mark.Settle();
                 return;
             }
             var duration = TimeSpan.FromMilliseconds(180);
 
-            _slideTransform.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(_alignRight ? 16 : -16, 0, duration) { EasingFunction = EaseOutCubic });
+            _slideTransform.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(SlideOffset, 0, duration) { EasingFunction = EaseOutCubic });
             BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = EaseOutCubic });
             _mark.Write(from: null, MarkWaitOnNewCardMs);
             if (!_card.IsStatus)
@@ -943,7 +947,6 @@ namespace RvtMcp.Plugin.Views.Toast
         internal void SetPositionPreferences(bool dragEnabled, bool alignRight, bool growUp, double roomAbove = 0)
         {
             _dragEnabled = dragEnabled;
-            _alignRight = alignRight;
             if (_growUp != growUp || Math.Abs(_roomAbove - roomAbove) > 0.5)
             {
                 double HeaderTop() => _dragHeader.TranslatePoint(new Point(), _windowHost).Y;
@@ -2704,8 +2707,8 @@ namespace RvtMcp.Plugin.Views.Toast
             CancelDetailsHideTimer();
             var duration = TimeSpan.FromMilliseconds(160);
             CancelHeaderDrag();
-            _slideTransform.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(_slideTransform.X, _alignRight ? 16 : -16, duration) { EasingFunction = EaseInQuad });
+            _slideTransform.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(_slideTransform.Y, SlideOffset, duration) { EasingFunction = EaseInQuad });
             var fade = new DoubleAnimation(Opacity, 0, duration) { EasingFunction = EaseInQuad };
             fade.Completed += (_, __) =>
             {
@@ -3313,7 +3316,7 @@ namespace RvtMcp.Plugin.Views.Toast
             Closed -= _closedHandler;
 
             BeginAnimation(OpacityProperty, null);
-            _slideTransform.BeginAnimation(TranslateTransform.XProperty, null);
+            _slideTransform.BeginAnimation(TranslateTransform.YProperty, null);
             _successCount.StopAnimation();
             _failedCount.StopAnimation();
             _captureCount.StopAnimation();

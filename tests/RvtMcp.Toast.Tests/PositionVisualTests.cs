@@ -27,6 +27,7 @@ internal static class PositionVisualTests
             CheckDragStabilityUnderLiveUpdates();
             CheckMultiMonitorDragAndFallback();
         }
+        CheckSlideFollowsTheSide();
         CheckMotionAndCleanup();
         Console.WriteLine(includeNativeDrag
             ? "PASS: four corners, fixed expansion edge, upward cards are mirrored and never resize or move their window, a card opens upward only when a capture would not fit below, a drop chooses the side again, moves land on target after dropped frames, relative drag/reset, mid-drag tool stability, multi-monitor drag/fallback, click threshold, owner reflow and motion cleanup"
@@ -494,6 +495,60 @@ internal static class PositionVisualTests
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
     }
 
+    /// <summary>
+    /// A new card slides in from above when it opens downward and from below when it opens upward, and closes the way
+    /// it came. A card moved to the other side in between closes the way of its new side.
+    /// </summary>
+    private static void CheckSlideFollowsTheSide()
+    {
+        foreach (var startUp in new[] { false, true })
+        foreach (var moved in new[] { false, true })
+        {
+            var options = new ToastPositionOptions(false, startUp);
+            var manager = new McpToastManager(Dispatcher.CurrentDispatcher, Activity(), motionEnabled: () => true,
+                positionOptions: () => options, cursorPosition: () => new Point(-1000, -1000),
+                geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800)));
+            try
+            {
+                manager.Render();
+                var window = Window(manager);
+                var slide = Field<TranslateTransform>(window, "_slideTransform");
+                var margin = Field<Border>(window, "_root").Margin.Top;
+
+                // Every frame of a slide: only up or down, on the expected side, and never so far that the window edge cuts the card.
+                void Slides(bool up, string what, Func<bool> done)
+                {
+                    var furthest = 0.0;
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    while (!done() && clock.ElapsedMilliseconds < 3000)
+                    {
+                        Pump(5);
+                        if (slide.X != 0 || (up ? slide.Y < 0 : slide.Y > 0) || Math.Abs(slide.Y) > margin + .01)
+                            throw new Exception($"A card that opens {(up ? "upward" : "downward")} must {what} {(up ? "below" : "above")} within {margin} DIP: ({slide.X:0.0}, {slide.Y:0.0}).");
+                        furthest = Math.Max(furthest, Math.Abs(slide.Y));
+                    }
+                    if (!done() || furthest < 1)
+                        throw new Exception($"The card must slide when it has to {what} {(up ? "below" : "above")}; it moved {furthest:0.0} DIP.");
+                }
+                Slides(startUp, "come from", () => window.Opacity == 1);
+                if (slide.Y != 0)
+                    throw new Exception($"A card must end its entrance in its place, not {slide.Y:0.0} DIP away.");
+
+                var endUp = startUp != moved;
+                if (moved)
+                {
+                    options = new ToastPositionOptions(false, endUp);
+                    manager.ApplyPosition();
+                    Pump(400);
+                }
+                window.BeginClose();
+                Slides(endUp, "leave to", () => !window.IsVisible);
+            }
+            finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        }
+        Console.WriteLine("PASS: a new card slides in from above, or from below when it opens upward, and closes the way it came");
+    }
+
     private static void CheckMotionAndCleanup()
     {
         var options = new ToastPositionOptions();
@@ -523,11 +578,6 @@ internal static class PositionVisualTests
                 throw new Exception($"The header jumped as the glide started ({headerShare:0.00} of the way down, {share:0.00} across).");
             Near(window.Top + window.ActualHeight, 684);
             if (window.IsPositionAnimating) throw new Exception("Position animation did not settle.");
-            var slide = Field<TranslateTransform>(window, "_slideTransform");
-            window.PlayEnterAnimation();
-            for (var i = 0; i < 8 && slide.X <= 0; i++) Pump(20);
-            if (slide.X <= 0) throw new Exception("Right-aligned toast must enter from right.");
-            Pump(300);
             Hover(window, ref cursor); Pump(235);
             options = new ToastPositionOptions();
             var swMove = System.Diagnostics.Stopwatch.StartNew();
@@ -553,9 +603,7 @@ internal static class PositionVisualTests
             Pump(600); Near(window.Left, 116); Near(window.Top, 116 + ToastPlacement.RibbonClearance);
             options = new ToastPositionOptions(true, true); manager.ApplyPosition(); Pump(350);
             window.BeginClose();
-            // Poll for the first animation frame; a fixed short pump can sample before it renders.
-            for (var i = 0; i < 8 && slide.X <= 0; i++) Pump(20);
-            if (slide.X <= 0) throw new Exception("Right-aligned toast must exit to right.");
+            Pump(40);
             manager.DismissAllImmediate();
             if (window.IsPositionAnimating || window.DragStarted != null
                 || window.ConstrainDrag != null || window.ConstrainDragPixels != null || window.DragEnded != null)
