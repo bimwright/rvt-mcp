@@ -28,7 +28,7 @@ internal static class TimelineVisualTests
         var cursor = new Point(10, 10);
         var paused = false;
         var window = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null,
-            () => cursor, () => false, "rvt-mcp 2027 · sample",
+            () => cursor, () => false, "Revit 2027 · sample",
             isPaused: () => paused, setPaused: v => paused = v, onOpenSettings: () => { });
         try
         {

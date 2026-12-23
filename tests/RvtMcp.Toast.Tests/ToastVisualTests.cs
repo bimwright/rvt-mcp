@@ -32,7 +32,7 @@ internal static class ToastVisualTests
         CheckReportCounterClickAndFilter();
         CheckReportWave();
         CheckGlassOpacityAndPreview();
-        CheckHostIdentityIntro();
+        CheckAppLine();
         CheckLightweightPerfInvariants();
     }
 
@@ -511,8 +511,9 @@ internal static class ToastVisualTests
 
     private static void CheckHiddenBrand()
     {
-        string expectedTitle;
-        using (var process = System.Diagnostics.Process.GetCurrentProcess()) expectedTitle = "rvt-mcp · PID " + process.Id;
+        const string expectedTitle = "Revit";
+        string hoverTitle;
+        using (var process = System.Diagnostics.Process.GetCurrentProcess()) hoverTitle = "Revit · PID " + process.Id;
         var cursor = new Point(10, 10);
         var window = new McpToastWindow(
             new ActivitySnapshot(1, false, 9, 0, 0, "List Rooms", "Done", true, false),
@@ -542,7 +543,7 @@ internal static class ToastVisualTests
             cursor = new Point(80, 80);
             RaisePointer(window, Mouse.MouseLeaveEvent);
             WaitUntil(() => footer.Visibility == Visibility.Collapsed && !window.HasExpandedRows
-                && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
+                && Program.PlainText(title) == expectedTitle && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
             window.SetShowBranding(false);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle
@@ -554,12 +555,12 @@ internal static class ToastVisualTests
             if (footer.Visibility != Visibility.Collapsed)
                 throw new Exception("Branding off must ignore hover.");
             window.Update(new ActivitySnapshot(1, false, 10, 0, 0, "Capture View", "Saved", true, false));
-            if (Program.PlainText(title) != expectedTitle || tool.Text != "Capture View")
+            if (Program.PlainText(title) != hoverTitle || tool.Text != "Capture View")
                 throw new Exception("Later results must update the tool line under an unchanged title.");
 
             cursor = new Point(90, 90);
             RaisePointer(window, Mouse.MouseLeaveEvent);
-            WaitUntil(() => !window.HasExpandedRows && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
+            WaitUntil(() => !window.HasExpandedRows && Program.PlainText(title) == expectedTitle && Math.Abs(window.ActualHeight - restingHeight) <= 1, 900);
             window.SetShowBranding(true);
             window.UpdateLayout();
             if (footer.Visibility != Visibility.Collapsed || Program.PlainText(title) != expectedTitle || tool.Text != "Capture View"
@@ -730,7 +731,7 @@ internal static class ToastVisualTests
             Pump(60);
             if (identityRow.Height < 15 || dockExpandRow.Height < 40 || miniPill.Opacity > 0.05
                 || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius))
-                throw new Exception("Deliberate hover must expand the Dynamic Island (identity + dock + r18 corners) and fade the mini pill.");
+                throw new Exception("Deliberate hover must expand the Dynamic Island (dock + r18 corners) and fade the mini pill.");
             AssertNoShaderEffects(window, "hover expanded card");
 
             // While expanded: dock lens slides with elastic stretch, GlassSwap rises cleanly without blur,
@@ -799,14 +800,14 @@ internal static class ToastVisualTests
                 throw new Exception("Dock lens retained clocks after 99 -> 100 mid-slide growth.");
             AssertLensMatchesColumn(0, "en 99->100 mid-slide col 0");
 
-            // Pointer leave collapses back to the 1-row resting stadium pill in 1 single resize.
+            // Pointer leave collapses back to the two resting lines in 1 single resize.
             cursor = new Point(120, 120);
             RaisePointer(window, Mouse.MouseLeaveEvent);
             WaitUntil(() => !window.HasExpandedRows && dockExpandRow.Visibility == Visibility.Collapsed, 600);
             Pump(40);
-            if (identityRow.Height > 0.1 || dockExpandRow.Height > 0.1 || miniPill.Opacity < 0.99
+            if (identityRow.Height < 15 || dockExpandRow.Height > 0.1 || miniPill.Opacity < 0.99
                 || root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
-                throw new Exception("Pointer leave must collapse the Dynamic Island back to the 1-row resting stadium pill.");
+                throw new Exception("Pointer leave must collapse the card back to its two resting lines.");
             if (sizeChanges > 4) // 1 expand + 1 deferred capture thumbnail open + 1 thumbnail close + 1 collapse
                 throw new Exception($"Unexpected HWND resize churn during hover/thumbnail cycle: {sizeChanges} [{string.Join(", ", sizeLog)}].");
 
@@ -1351,141 +1352,71 @@ internal static class ToastVisualTests
         Console.WriteLine("PASS: 50-100% glass opacity scales only background alpha, previews live in place without flicker, and preserves activity cards");
     }
 
-    private static void CheckHostIdentityIntro()
+    /// <summary>
+    /// The resting card names its app and agent at once and in full, so cards of several hosts are never mixed up.
+    /// Hovering adds the PID without moving or cutting the line.
+    /// </summary>
+    private static void CheckAppLine()
     {
-        if (McpToastWindow.ExtractHostIdentity("rvt-mcp 2027 · Claude") != "rvt-mcp 2027"
-            || McpToastWindow.ExtractHostIdentity("rvt-mcp 2024 · Codex · PID 4242") != "rvt-mcp 2024"
-            || McpToastWindow.ExtractHostIdentity("rvt-mcp 2022") != "rvt-mcp 2022"
-            || McpToastWindow.ExtractHostIdentity("") != "rvt-mcp")
-            throw new Exception("ExtractHostIdentity must keep only '<product> <year>' without agent or PID.");
-
-        var previousHold = McpToastWindow.HostIntroHoldForTests;
-        McpToastWindow.HostIntroHoldForTests = TimeSpan.FromMilliseconds(140);
-        try
+        foreach (var identity in new[] { "Revit 2022 · Claude", "AutoCAD 2024 · Codex", "Navisworks 2025 · Antigravity", "Inventor 2026 · Antigravity" })
         {
-            // 1. Fresh card opens showing host identity only ("rvt-mcp 2027"), mid-intro update updates target without overlap,
-            // then rolls upward into the latest tool name and settles with zero retained clocks.
-            var cursor = new Point(-999, -999);
+            var cursor = new Point(10, 10);
             var window = new McpToastWindow(
-                new ActivitySnapshot(1, false, 1, 0, 0, "Get View Info", "Done", true, false),
-                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
+                new ActivitySnapshot(1, false, 4, 1, 0, "List Sheets", "Done", true, false),
+                null, null, null, null, null, () => cursor, () => true, instanceIdentity: identity);
             try
             {
-                window.SetPosition(50, 50);
-                window.Show();
-                window.UpdateLayout();
-                var heightBefore = window.ActualHeight;
+                window.CapturePointerBaseline(); window.SetPosition(50, 50); window.Show();
                 window.PlayEnterAnimation();
-                Pump(30);
+                window.UpdateLayout();
+                var line = Field<TextBlock>(window, "_titleText");
+                var tool = Field<TextBlock>(window, "_toolText");
+                var pill = Field<Border>(window, "_miniPill");
+                var resting = window.ActualHeight;
+                if (Program.PlainText(line) != identity || !line.IsVisible || line.ActualHeight < 10 || tool.Text != "List Sheets" || tool.Opacity < 0.99)
+                    throw new Exception($"The app and the tool must both show from the first frame: '{Program.PlainText(line)}' / '{tool.Text}' ({tool.Opacity:0.##}).");
+                AssertNotCut(line, "resting");
+                Pump(300); // the card slides in first
+                var at = line.TranslatePoint(new Point(0, 0), window);
 
-                var introText = Field<TextBlock>(window, "_introIdentityText");
-                var introShift = Field<TranslateTransform>(window, "_introIdentityTransform");
-                var toolText = Field<TextBlock>(window, "_toolText");
-                var toolShift = Field<TranslateTransform>(window, "_toolSwapTransform");
-                var toolSlot = Field<Grid>(window, "_toolSlot");
+                cursor = new Point(30, 14);
+                RaisePointer(window, Mouse.MouseEnterEvent);
+                WaitUntil(() => window.HasExpandedRows && pill.Visibility == Visibility.Collapsed
+                    && !Field<Border>(window, "_dockExpandRow").HasAnimatedProperties, 1500);
+                window.UpdateLayout();
+                var moved = line.TranslatePoint(new Point(0, 0), window) - at;
+                if (!Program.PlainText(line).StartsWith(identity + " · PID ") || moved.Length > 0.1)
+                    throw new Exception($"Hovering must add the PID and keep the app line in place: {Program.PlainText(line)}, moved {moved}.");
+                AssertNotCut(line, "expanded");
 
-                if (introText.Visibility != Visibility.Visible || introText.Text != "rvt-mcp 2027"
-                    || introText.Opacity < 0.99 || toolText.Opacity > 0.01 || !toolSlot.ClipToBounds)
-                    throw new Exception($"Fresh open must hold host identity 'rvt-mcp 2027' (vis={introText.Visibility}, text='{introText.Text}', introOp={introText.Opacity:0.##}, toolOp={toolText.Opacity:0.##}).");
-                if (Math.Abs(window.ActualHeight - heightBefore) > 0.5)
-                    throw new Exception($"Host intro must not change compact capsule height ({heightBefore:0.#} -> {window.ActualHeight:0.#}).");
-
-                // Incoming update during intro hold must not fire GlassSwap overlap; roll must reveal the newer title.
-                window.Update(new ActivitySnapshot(1, false, 2, 0, 0, "List Sheets", "Done", true, false));
-                if (introText.Visibility != Visibility.Visible || toolText.Effect != null || toolShift.HasAnimatedProperties)
-                    throw new Exception("Update during host intro hold must not overlap GlassSwap over the intro.");
-
-                // Wait for roll to start and observe upward motion before settling.
-                WaitUntil(() => introShift.Y < -0.5 && toolShift.Y < 15.5, 400);
-                if (introShift.Y >= 0 || toolShift.Y < 0)
-                    throw new Exception($"Intro roll must slide identity upward and tool upward from below (introY={introShift.Y:0.##}, toolY={toolShift.Y:0.##}).");
-
-                WaitUntil(() => introText.Visibility == Visibility.Collapsed && toolText.Opacity > 0.99 && Math.Abs(toolShift.Y) < 0.01, 700);
-                if (introText.Visibility != Visibility.Collapsed || introText.HasAnimatedProperties || introShift.HasAnimatedProperties
-                    || toolText.HasAnimatedProperties || toolShift.HasAnimatedProperties || toolSlot.ClipToBounds
-                    || toolText.Text != "List Sheets")
-                    throw new Exception("Host intro roll did not settle cleanly onto the latest tool title with zero retained clocks.");
-
-                // Subsequent update on the same open card must NOT replay intro — uses blur-free GlassSwap.
-                window.Update(new ActivitySnapshot(1, false, 3, 0, 0, "Create Wall", "Done", true, false));
-                if (introText.Visibility != Visibility.Collapsed || toolText.Effect != null || !toolShift.HasAnimatedProperties)
-                    throw new Exception("Subsequent update on an already-open card must not replay host intro and must run blur-free GlassSwap.");
+                cursor = new Point(200, 200);
+                RaisePointer(window, Mouse.MouseLeaveEvent);
+                WaitUntil(() => !window.HasExpandedRows && Program.PlainText(line) == identity && Math.Abs(window.ActualHeight - resting) < 0.5, 1500);
+                if (Program.PlainText(line) != identity || pill.Visibility != Visibility.Visible || Math.Abs(window.ActualHeight - resting) > 0.5)
+                    throw new Exception("Leaving must bring back the resting card: " + Program.PlainText(line));
             }
             finally { window.CloseImmediate(); }
-
-            // 2. Hovering mid-intro immediately settles to tool title so expanded _identityRow never duplicates "rvt-mcp 2024".
-            var hoverCursor = new Point(10, 10);
-            var hoverWindow = new McpToastWindow(
-                new ActivitySnapshot(2, false, 1, 0, 0, "List Levels", "Done", true, false),
-                null, null, null, null, null, () => hoverCursor, () => true, instanceIdentity: "rvt-mcp 2024 · Codex");
-            try
-            {
-                McpToastWindow.HostIntroHoldForTests = TimeSpan.FromMilliseconds(900);
-                hoverWindow.CapturePointerBaseline();
-                hoverWindow.SetPosition(50, 50);
-                hoverWindow.Show();
-                hoverWindow.PlayEnterAnimation();
-                Pump(30);
-                var introText = Field<TextBlock>(hoverWindow, "_introIdentityText");
-                var toolText = Field<TextBlock>(hoverWindow, "_toolText");
-                if (introText.Visibility != Visibility.Visible || introText.Text != "rvt-mcp 2024")
-                    throw new Exception("Expected mid-intro state before hover.");
-
-                hoverCursor = new Point(30, 14);
-                RaisePointer(hoverWindow, Mouse.MouseEnterEvent);
-                WaitUntil(() => hoverWindow.HasExpandedRows, 600);
-                if (introText.Visibility != Visibility.Collapsed || toolText.Opacity < 0.99)
-                    throw new Exception("Expanding the card mid-intro must immediately end host intro to avoid duplicate identity lines.");
-            }
-            finally { hoverWindow.CloseImmediate(); }
-
-            // 3. Reduced motion and Status cards skip host intro completely.
-            var noMotion = new McpToastWindow(
-                new ActivitySnapshot(3, false, 1, 0, 0, "List Rooms", "Done", true, false),
-                null, null, null, null, null, () => cursor, () => false, instanceIdentity: "rvt-mcp 2027 · Claude");
-            try
-            {
-                noMotion.Show();
-                noMotion.PlayEnterAnimation();
-                if (Field<TextBlock>(noMotion, "_introIdentityText").Visibility != Visibility.Collapsed
-                    || Field<TextBlock>(noMotion, "_toolText").Opacity < 0.99)
-                    throw new Exception("Reduced motion must skip host intro and display the tool immediately.");
-            }
-            finally { noMotion.CloseImmediate(); }
-
-            var status = new McpToastWindow(
-                new ActivitySnapshot(4, true, 0, 0, 0, "Glass opacity", "80%", true, false),
-                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
-            try
-            {
-                status.Show();
-                status.PlayEnterAnimation();
-                if (Field<TextBlock>(status, "_introIdentityText").Visibility != Visibility.Collapsed
-                    || Field<TextBlock>(status, "_toolText").Opacity < 0.99)
-                    throw new Exception("Status cards must skip host intro and display immediately.");
-            }
-            finally { status.CloseImmediate(); }
-
-            // 4. CloseImmediate mid-roll releases every intro animation clock cleanly.
-            McpToastWindow.HostIntroHoldForTests = TimeSpan.Zero;
-            var midClose = new McpToastWindow(
-                new ActivitySnapshot(5, false, 1, 0, 0, "List Rooms", "Done", true, false),
-                null, null, null, null, null, () => cursor, () => true, instanceIdentity: "rvt-mcp 2027 · Claude");
-            midClose.Show();
-            midClose.PlayEnterAnimation();
-            Pump(30);
-            midClose.CloseImmediate();
-            if (Field<TextBlock>(midClose, "_introIdentityText").HasAnimatedProperties
-                || Field<TranslateTransform>(midClose, "_introIdentityTransform").HasAnimatedProperties
-                || Field<TextBlock>(midClose, "_toolText").HasAnimatedProperties
-                || Field<TranslateTransform>(midClose, "_toolSwapTransform").HasAnimatedProperties)
-                throw new Exception("Closing mid-intro-roll retained animation clocks.");
         }
-        finally
+
+        var status = new McpToastWindow(new ActivitySnapshot(4, true, 0, 0, 0, "Glass opacity", "80%", true, false),
+            null, null, null, null, null, () => new Point(-999, -999), () => true, instanceIdentity: "Revit 2027 · Claude");
+        try
         {
-            McpToastWindow.HostIntroHoldForTests = previousHold;
+            status.Show();
+            if (Field<Border>(status, "_identityRow").ActualHeight > 0.1)
+                throw new Exception("A status card has no app line.");
         }
-        Console.WriteLine("PASS: compact host identity intro rolls '<product> <year>' cleanly into tool title, skips status/reduced-motion, and cleans up clocks");
+        finally { status.CloseImmediate(); }
+        Console.WriteLine("PASS: the resting card names its app and agent in full, hovering adds the PID in place, status cards have no app line");
+
+        void AssertNotCut(TextBlock line, string state)
+        {
+            var full = new TextBlock { FontFamily = line.FontFamily, FontSize = line.FontSize, FontWeight = line.FontWeight, Text = Program.PlainText(line) };
+            full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var room = ((FrameworkElement)line.Parent).ActualWidth - line.Margin.Left - line.Margin.Right;
+            if (full.DesiredSize.Width > room + 0.5)
+                throw new Exception($"The {state} card cuts its app line '{full.Text}': needs {full.DesiredSize.Width:0.#}, has {room:0.#}.");
+        }
     }
 
     /// <summary>
@@ -1497,7 +1428,7 @@ internal static class ToastVisualTests
         var activity = new ActivityAggregator(() => 60);
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
             darkTheme: () => true, glassOpacity: () => 84, showBranding: () => true,
-            instanceIdentity: () => "rvt-mcp 2027 · Claude");
+            instanceIdentity: () => "Revit 2027 · Claude");
         try
         {
             // 1. Leading call renders immediately (0 ms delay) in the right initial theme/opacity with zero ShaderEffects.
@@ -1528,7 +1459,7 @@ internal static class ToastVisualTests
             // 3. Hover expand + collapse (including branding!) triggers <= 2 HWND SizeChanged events total.
             var cursor = new Point(10, 10);
             var hWin = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null,
-                () => cursor, () => true, "rvt-mcp 2027 · Claude", isDark: true, glassOpacity: 84, showBranding: true);
+                () => cursor, () => true, "Revit 2027 · Claude", isDark: true, glassOpacity: 84, showBranding: true);
             try
             {
                 hWin.CapturePointerBaseline();

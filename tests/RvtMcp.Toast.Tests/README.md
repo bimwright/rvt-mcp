@@ -13,7 +13,7 @@ Exit code 0 requires all checks to pass:
 - Deliberate hover reveals a three-row activity timeline; a stationary pointer or quick pass does not. The first real movement pauses idle. Verify live-tail updates, older fractional scroll positions, interrupted collapse, one-to-three-row growth and reset/close cleanup.
 - Timeline rails have correct endpoints after appending to a reused row. Success/failure have different node shapes and localized automation labels. Chrome hot reload preserves the historical text and reader position. A 5,001-call card realizes only a bounded viewport.
 - Merge outcome and context into one body, preserving errors/capture hints and omitting blank or duplicate context.
-- Verify the five-row optical glass activity card (`r16` outer / `r14.5` inner frosted surface, neutral white/silver optical rim, no coloured card gradient) with its collapsed details row: the header combines the circular status orb, identity/PID (`rvt-mcp · PID 12345`, or `rvt-mcp 2027 · PID 12345`), latest tool line, and close control; the unified recessed counter dock (`Success`, `Failed`, `Capture`) lines up with the tool title with a sliding frosted lens; and the brand row is right-aligned. The card keeps its height for any result text.
+- Verify the five-row optical glass activity card (`r16` outer / `r14.5` inner frosted surface, neutral white/silver optical rim, no coloured card gradient) with its collapsed details row: the header combines the circular status orb, app line (`Revit 2027 · Claude`, with ` · PID 12345` added on hover), latest tool line, and close control; the unified recessed counter dock (`Success`, `Failed`, `Capture`) lines up with the tool title with a sliding frosted lens; and the brand row is right-aligned. The card keeps its height for any result text.
 - Odometer counters: only the digits that change roll, a new value continues the roll from where it is, a number that gains a digit widens gradually, a burst settles on the last value without resizing the card, and unchanged counters do not animate.
 - Optical glass interactions: pointer hover illuminates the cursor-tracking specular rim and caustic reflection and fades cleanly on leave; incrementing Failed/Capture/Success slides the counter dock lens to the active column; errors never shake or shift the card; and closing cancels every animation clock.
 - Thumbnail: the capture sits centred on both axes in one fixed frame whatever its shape. The frame opens with the card growing around it, cross-fades to the next capture and fades out before the card closes. An interrupted close still ends fully open, and nothing animates when Windows animation effects are off. A path outside the allowlist never renders.
@@ -50,7 +50,7 @@ dotnet run --project tests/RvtMcp.Toast.Tests -c Release -- --demo
 Opens the production window/manager with simulated results (no Revit tool calls or model edits).
 Motion is forced on, whatever Windows' animation setting says. Ten successes play automatically; two are
 also counted as captures, one wide and one tall, to show the centring and the cross-fade. Controls replay
-the sequence, produce a burst, add an error, show a status card, cycle the instance title, or reset.
+the sequence, produce a burst, add an error, show a status card, switch between simulated apps, or reset.
 Hover to inspect the brand sweep and pause the 60-second preview idle timer. Closing the controller
 closes its toast.
 

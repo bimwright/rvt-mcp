@@ -17,10 +17,10 @@ Open **Add-Ins -> RvtMcp** in Revit:
 Activity toasts report completed tool calls without interrupting work with modal dialogs:
 
 - **Free users from watching the chat:** see completed calls while focusing on Revit or another application.
-- **Support multitasking:** track parallel sessions across multiple Revit instances (`rvt-mcp 2026 | Claude`; the owning Revit PID fades in on hover).
+- **Support multitasking:** every card names its app, year and agent (`Revit 2026 | Claude`), so toasts from several hosts are told apart at a glance; the owning Revit PID fades in on hover.
 - **Clear scope:** a toast reports a tool result, **not progress inside a running tool or completion of the entire task**. Notifications wait while Revit is minimized or blocked by a modal dialog, and do not replace reviewing the agent's work.
 
-Each card shows the gateway, Revit year, latest agent name, latest tool, and `Success / Failed / Capture / Report` counts. A capture preview stays visible on the card for at least 5 seconds.
+Each card shows the Revit year, latest agent name, latest tool, and `Success / Failed / Capture / Report` counts. A capture preview stays visible on the card for at least 5 seconds.
 
 - **Agent reports on the card:** a report the agent sends with `revit_report_task_result` adds a violet **Report** count (it also counts as a success) and a soft violet wave around the card. To read a report, hover the card and click its violet row in the timeline: the row opens that report in the **Reports** window.
 - **Hover timeline:** deliberate hover opens an activity timeline showing the newest three results with local completion times (`HH:mm:ss`). Scroll up for earlier calls; incoming results glide in at the bottom while preserving your scroll position when reading older items. Click inside the timeline to read without closing it. Click a count (Success, Failed, Capture or Report) to list only those results, and click it again to list all of them; each hover starts with all results. The footer below the timeline holds **Pause for today** on the left and a **Settings** icon on the right that opens **Settings -> Toast**. Summaries are bounded, redacted, kept in memory only, and cleared when the card closes.
