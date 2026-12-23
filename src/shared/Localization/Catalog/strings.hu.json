@@ -328,7 +328,6 @@
   "update.installed": "Telepítve: {current}",
   "update.copyPrompt": "Prompt másolása",
   "update.copied": "Másolva ✓",
-  "update.openRelease": "Kiadási oldal megnyitása",
   "update.skip": "Verzió kihagyása",
   "update.close": "Bezárás",
   "failure.tab.history": "Tevékenységek",

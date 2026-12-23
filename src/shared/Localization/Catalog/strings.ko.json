@@ -328,7 +328,6 @@
   "update.installed": "설치됨: {current}",
   "update.copyPrompt": "프롬프트 복사",
   "update.copied": "복사됨 ✓",
-  "update.openRelease": "릴리스 페이지 열기",
   "update.skip": "이 버전 건너뛰기",
   "update.close": "닫기",
   "failure.tab.history": "활동",

@@ -328,7 +328,6 @@
   "update.installed": "Instalada: {current}",
   "update.copyPrompt": "Copiar prompt",
   "update.copied": "Copiado ✓",
-  "update.openRelease": "Abrir página de la versión",
   "update.skip": "Omitir esta versión",
   "update.close": "Cerrar",
   "failure.tab.history": "Actividades",

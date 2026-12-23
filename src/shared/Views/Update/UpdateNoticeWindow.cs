@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using RvtMcp.Plugin.Localization;
 using RvtMcp.Plugin.Update;
 using RvtMcp.Plugin.Views.Settings;
 
@@ -16,16 +17,18 @@ namespace RvtMcp.Plugin.Views.Update
     {
         private readonly UpdateInfo _info;
         private readonly string _prompt;
-        private readonly Button _copy;
+        private readonly Action<string> _skip;
+        private bool _promptExpanded; // the prompt itself stays folded until the user wants to read it
+        private Button _copy;
 
-        public UpdateNoticeWindow(UpdateInfo info)
+        /// <param name="skip">Remembers the skipped version; null writes it to the user's update state.</param>
+        public UpdateNoticeWindow(UpdateInfo info, Action<string> skip = null)
         {
             _info = info ?? throw new ArgumentNullException(nameof(info));
+            _skip = skip ?? (version => UpdateChecker.SkipVersion(version));
             _prompt = UpdateNoticeText.BuildAgentPrompt(info);
 
-            Title = T("update.title", "rvt-mcp update available");
-            Width = 480;
-            SizeToContent = SizeToContent.Height;
+            SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.ToolWindow;
             ShowInTaskbar = false;
@@ -33,17 +36,29 @@ namespace RvtMcp.Plugin.Views.Update
             Topmost = false;
             WindowStartupLocation = WindowStartupLocation.Manual;
             FontFamily = new FontFamily("Segoe UI");
-            FontSize = 13;
+            FontSize = 12;
             Foreground = SettingsStyles.Text;
             Background = SettingsStyles.Background;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
             Resources.MergedDictionaries.Add(SettingsStyles.Create());
-            ScrollBarFadeBehavior.SetIsEnabled(this, true);
+            BuildContent();
 
-            var root = new StackPanel { Margin = new Thickness(16, 14, 16, 12) };
+            Loaded += (_, __) => PlaceBottomRight();
+            SizeChanged += (_, e) => KeepBottomRight(e);
+            L.Changed += OnLanguageChanged;
+            Closed += (_, __) => L.Changed -= OnLanguageChanged;
+        }
 
-            // Header: version badge on the left, subtle release-page link on the right.
+        /// <summary>May run on a background thread. The card is built again in the new language and keeps its place.</summary>
+        private void OnLanguageChanged(object sender, EventArgs e) => Dispatcher.BeginInvoke(new Action(BuildContent));
+
+        private void BuildContent()
+        {
+            Title = T("update.title", "rvt-mcp update available");
+            var root = new StackPanel { Margin = new Thickness(14, 12, 14, 12) };
+
+            // Header: version badge on the left; what is new is read on the release page.
             var header = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -51,7 +66,7 @@ namespace RvtMcp.Plugin.Views.Update
             var pillText = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             pillText.Children.Add(new TextBlock
             {
-                Text = info.CurrentVersion,
+                Text = _info.CurrentVersion,
                 Foreground = SettingsStyles.Secondary,
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -65,7 +80,7 @@ namespace RvtMcp.Plugin.Views.Update
             });
             pillText.Children.Add(new TextBlock
             {
-                Text = info.LatestVersion,
+                Text = _info.LatestVersion,
                 Foreground = SettingsStyles.Blue,
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
@@ -87,7 +102,7 @@ namespace RvtMcp.Plugin.Views.Update
 
             var openLink = new Button
             {
-                Content = T("update.openRelease", "Open release page") + " ↗",
+                Content = T("update.whatsNew", "What's new") + " ↗",
                 Style = (Style)FindResource("Link"),
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -101,48 +116,11 @@ namespace RvtMcp.Plugin.Views.Update
             {
                 Text = T("update.message",
                     "A new version of rvt-mcp is available ({latest}). Copy the prompt below and paste it to your AI agent to update.",
-                    ("latest", info.LatestVersion)),
+                    ("latest", _info.LatestVersion)),
                 TextWrapping = TextWrapping.Wrap,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 10),
+                Margin = new Thickness(0, 0, 0, 8),
             });
 
-            // Changelog / What's new (shown when GitHub release notes were captured).
-            if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
-            {
-                root.Children.Add(new TextBlock
-                {
-                    Text = T("update.whatsNew", "What's new"),
-                    Foreground = SettingsStyles.Secondary,
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(0, 0, 0, 4),
-                });
-                root.Children.Add(new Border
-                {
-                    Background = SettingsStyles.Surface,
-                    BorderBrush = SettingsStyles.Line,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Margin = new Thickness(0, 0, 0, 10),
-                    Child = new TextBox
-                    {
-                        Text = info.ReleaseNotes,
-                        IsReadOnly = true,
-                        TextWrapping = TextWrapping.Wrap,
-                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                        MaxHeight = 160,
-                        BorderThickness = new Thickness(0),
-                        Background = Brushes.Transparent,
-                        Foreground = SettingsStyles.Text,
-                        FontSize = 12,
-                        Padding = new Thickness(10, 8, 10, 8),
-                    },
-                });
-            }
-
-            // Collapsible agent prompt preview (collapsed by default when release notes exist).
-            var promptExpanded = string.IsNullOrWhiteSpace(info.ReleaseNotes);
             var promptLabel = T("update.previewPrompt", "Preview agent update prompt");
             var promptBox = new Border
             {
@@ -150,15 +128,13 @@ namespace RvtMcp.Plugin.Views.Update
                 BorderBrush = SettingsStyles.Line,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
-                Margin = new Thickness(0, 4, 0, 12),
-                Visibility = promptExpanded ? Visibility.Visible : Visibility.Collapsed,
+                Margin = new Thickness(0, 4, 0, 10),
+                Visibility = _promptExpanded ? Visibility.Visible : Visibility.Collapsed,
                 Child = new TextBox
                 {
                     Text = _prompt,
                     IsReadOnly = true,
                     TextWrapping = TextWrapping.Wrap,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    MaxHeight = 130,
                     BorderThickness = new Thickness(0),
                     Background = Brushes.Transparent,
                     Foreground = SettingsStyles.Text,
@@ -169,20 +145,20 @@ namespace RvtMcp.Plugin.Views.Update
             };
             var promptToggle = new Button
             {
-                Content = (promptExpanded ? "▾ " : "▸ ") + promptLabel,
+                Content = (_promptExpanded ? "▾ " : "▸ ") + promptLabel,
                 Style = (Style)FindResource("Link"),
                 Foreground = SettingsStyles.Secondary,
                 FontSize = 12,
                 FontWeight = FontWeights.Normal,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 0, 0, promptExpanded ? 0 : 8),
+                Margin = new Thickness(0, 0, 0, _promptExpanded ? 0 : 8),
             };
             promptToggle.Click += (_, __) =>
             {
-                promptExpanded = !promptExpanded;
-                promptToggle.Content = (promptExpanded ? "▾ " : "▸ ") + promptLabel;
-                promptToggle.Margin = new Thickness(0, 0, 0, promptExpanded ? 0 : 8);
-                promptBox.Visibility = promptExpanded ? Visibility.Visible : Visibility.Collapsed;
+                _promptExpanded = !_promptExpanded;
+                promptToggle.Content = (_promptExpanded ? "▾ " : "▸ ") + promptLabel;
+                promptToggle.Margin = new Thickness(0, 0, 0, _promptExpanded ? 0 : 8);
+                promptBox.Visibility = _promptExpanded ? Visibility.Visible : Visibility.Collapsed;
             };
             root.Children.Add(promptToggle);
             root.Children.Add(promptBox);
@@ -198,7 +174,7 @@ namespace RvtMcp.Plugin.Views.Update
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var skip = new Button
+            var skipLink = new Button
             {
                 Content = T("update.skip", "Skip this version"),
                 Style = (Style)FindResource("Link"),
@@ -206,10 +182,11 @@ namespace RvtMcp.Plugin.Views.Update
                 FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 14, 0),
             };
-            skip.Click += (_, __) => { UpdateChecker.SkipVersion(_info.LatestVersion); Close(); };
-            Grid.SetColumn(skip, 0);
-            footer.Children.Add(skip);
+            skipLink.Click += (_, __) => { _skip(_info.LatestVersion); Close(); };
+            Grid.SetColumn(skipLink, 0);
+            footer.Children.Add(skipLink);
 
             var actions = new StackPanel
             {
@@ -221,14 +198,14 @@ namespace RvtMcp.Plugin.Views.Update
                 Content = T("update.copyPrompt", "Copy prompt"),
                 Style = (Style)FindResource("Primary"),
                 Margin = new Thickness(0, 0, 8, 0),
-                MinWidth = 104,
+                MinWidth = 92,
             };
             _copy.Click += (_, __) => CopyPrompt();
             var close = new Button
             {
                 Content = T("update.close", "Close"),
                 IsCancel = true,
-                MinWidth = 72,
+                MinWidth = 64,
             };
             close.Click += (_, __) => Close();
             actions.Children.Add(_copy);
@@ -240,8 +217,9 @@ namespace RvtMcp.Plugin.Views.Update
             root.Children.Add(footerDivider);
             Content = root;
 
-            Loaded += (_, __) => PlaceBottomRight();
-            SizeChanged += (_, __) => ClampInsideWorkArea();
+            // Longer languages get as much more width as their button row needs.
+            footer.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            root.Width = Math.Max(336, footer.DesiredSize.Width);
         }
 
         // SettingsText falls back to the raw English text without filling placeholders.
@@ -274,16 +252,12 @@ namespace RvtMcp.Plugin.Views.Update
             catch { }
         }
 
-        private void ClampInsideWorkArea()
+        /// <summary>The prompt or another language changes the size: the corner the card sits in stays where it is.</summary>
+        private void KeepBottomRight(SizeChangedEventArgs e)
         {
             if (!IsLoaded) return;
-            try
-            {
-                var area = SystemParameters.WorkArea;
-                if (Top + ActualHeight > area.Bottom - 16)
-                    Top = Math.Max(area.Top + 16, area.Bottom - ActualHeight - 16);
-            }
-            catch { }
+            Left += e.PreviousSize.Width - e.NewSize.Width;
+            Top += e.PreviousSize.Height - e.NewSize.Height;
         }
 
         private static void OpenUrl(string url)

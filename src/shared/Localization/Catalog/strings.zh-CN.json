@@ -328,7 +328,6 @@
   "update.installed": "已安装：{current}",
   "update.copyPrompt": "复制提示词",
   "update.copied": "已复制 ✓",
-  "update.openRelease": "打开发布页面",
   "update.skip": "跳过此版本",
   "update.close": "关闭",
   "failure.tab.history": "活动",

@@ -26,6 +26,7 @@ Exit code 0 requires all checks to pass:
 - The connection pill is green when a client is connected, amber while waiting, neutral when stopped; Copy is disabled with an explanation when there is no TCP port.
 - The State row's switch stops/starts the listener and its restart button brings it back on a new port; both are reflected in the transport line, Copy and the restart button.
 - The Tools grid has five read-only columns; switching to Tools refreshes the catalog, a combo selection inside another tab does not.
+- The update card is small, links to the release page, offers a four-line prompt and fits in every language. An open card switches language and keeps its corner. The check and the card run only while MCP is on. No network request and no write to the user's update state.
 - Opening and closing the window three times leaves no `PropertyChanged` / `LanguageChanged` handlers and disposes both presentations.
 
 Run only the History regressions, model-picker interactions or real Settings adapter checks:
@@ -46,10 +47,12 @@ dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --snapshot <folde
 dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --history-demo
 dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --history-demo --lang ja
 dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --history-snapshot <folder>
+dotnet run --project tests/RvtMcp.Settings.Tests -c Release -- --update-demo --lang de
 ```
 
 `--demo` opens `SettingsWindow` with sample data; Apply / Discard work in memory only.
 `--history-demo` opens `HistoryWindow` with synthetic entries covering normal calls, table output, long/script/redacted `send_code_to_revit`, truncated params, errors, historical sessions (Load Latest), and in-memory Re-run. Pass `--lang <code>` (for example `ja`, `fr`, `de`, `zh-CN`) to preview another locale.
+`--update-demo` opens the update card for a made-up older version; **Skip this version** is not remembered.
 `--snapshot` renders each Settings tab to `<folder>/<tab>.png`, plus `license.png`, at 150 % scale (the Toast tab with one staged change).
 `--history-snapshot` renders each History Detail state to `<folder>/*.png` at 150 % scale.
 This harness is separate from the cross-platform xUnit suite and does not establish live Revit acceptance.

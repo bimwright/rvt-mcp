@@ -328,7 +328,6 @@
   "update.installed": "インストール済み：{current}",
   "update.copyPrompt": "プロンプトをコピー",
   "update.copied": "コピーしました ✓",
-  "update.openRelease": "リリースページを開く",
   "update.skip": "このバージョンをスキップ",
   "update.close": "閉じる",
   "failure.tab.history": "アクティビティ",

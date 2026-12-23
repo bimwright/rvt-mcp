@@ -328,7 +328,6 @@
   "update.installed": "Nainstalováno: {current}",
   "update.copyPrompt": "Kopírovat prompt",
   "update.copied": "Zkopírováno ✓",
-  "update.openRelease": "Otevřít stránku vydání",
   "update.skip": "Přeskočit tuto verzi",
   "update.close": "Zavřít",
   "failure.tab.history": "Aktivity",

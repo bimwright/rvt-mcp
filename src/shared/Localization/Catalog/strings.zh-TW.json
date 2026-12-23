@@ -328,7 +328,6 @@
   "update.installed": "已安裝：{current}",
   "update.copyPrompt": "複製提示詞",
   "update.copied": "已複製 ✓",
-  "update.openRelease": "開啟發行頁面",
   "update.skip": "略過此版本",
   "update.close": "關閉",
   "failure.tab.history": "活動",

@@ -328,7 +328,6 @@
   "update.installed": "Geïnstalleerd: {current}",
   "update.copyPrompt": "Prompt kopiëren",
   "update.copied": "Gekopieerd ✓",
-  "update.openRelease": "Releasepagina openen",
   "update.skip": "Deze versie overslaan",
   "update.close": "Sluiten",
   "failure.tab.history": "Activiteiten",

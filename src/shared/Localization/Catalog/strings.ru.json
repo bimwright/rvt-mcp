@@ -328,7 +328,6 @@
   "update.installed": "Установлена: {current}",
   "update.copyPrompt": "Копировать подсказку",
   "update.copied": "Скопировано ✓",
-  "update.openRelease": "Открыть страницу релиза",
   "update.skip": "Пропустить эту версию",
   "update.close": "Закрыть",
   "failure.tab.history": "Действия",
