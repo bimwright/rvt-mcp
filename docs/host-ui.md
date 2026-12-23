@@ -18,6 +18,7 @@ Activity toasts report completed tool calls without interrupting work with modal
 
 - **Free users from watching the chat:** see completed calls while focusing on Revit or another application.
 - **Support multitasking:** every card names its app, year and agent (`Revit 2026 | Claude`), so toasts from several hosts are told apart at a glance; the owning Revit PID fades in on hover.
+- **Ready for the day:** the first Revit session of each day shows `rvt-mcp is ready` for 20 seconds, once per computer and only while MCP is on.
 - **Clear scope:** a toast reports a tool result, **not progress inside a running tool or completion of the entire task**. Notifications wait while Revit is minimized or blocked by a modal dialog, and do not replace reviewing the agent's work.
 
 Each card shows the Revit year, latest agent name, latest tool, and `Success / Failed / Capture / Report` counts. A capture preview stays visible on the card for at least 5 seconds.

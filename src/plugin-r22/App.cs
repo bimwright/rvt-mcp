@@ -68,7 +68,6 @@ namespace RvtMcp.Plugin
                 application.ControlledApplication.Language.ToString(), Config.UiLanguage, DebugLog);
             ToastEnabled = Config.EnableToastOrDefault;
             _updateNotice = new Update.UpdateNoticeCoordinator(DebugLog);
-            _updateNotice.Start();
             DebugLog("OnStartup: McpLogger + SessionLog OK");
 
             BakedToolRuntimeCache = new ToolBaker.BakedToolRuntimeCache();
@@ -198,7 +197,7 @@ namespace RvtMcp.Plugin
 
         public void ShowOrFocusHistoryWindow()
         {
-            _updateNotice?.TriggerFromUi();
+            _updateNotice?.TriggerFromUi(IsTransportRunning);
             if (_historyWindow == null || !_historyWindow.IsLoaded)
             {
                 _historyWindow?.Dispose();
@@ -279,7 +278,7 @@ namespace RvtMcp.Plugin
         /// <summary>Ribbon command: <paramref name="app"/> lets the module re-read the active document first.</summary>
         public void ShowOrFocusReportsWindow(UIApplication app = null)
         {
-            _updateNotice?.TriggerFromUi();
+            _updateNotice?.TriggerFromUi(IsTransportRunning);
             Reports.Revit.ReportsModule.ShowOrFocus(app);
         }
 
@@ -337,7 +336,7 @@ namespace RvtMcp.Plugin
                     _mainWindowCaptured = true;
                 }
             }
-            _updateNotice?.OnIdling(_ribbonApplication?.MainWindowHandle ?? IntPtr.Zero);
+            _updateNotice?.OnIdling(_ribbonApplication?.MainWindowHandle ?? IntPtr.Zero, IsTransportRunning);
             _idlingUpdater?.Update(IsTransportRunning, Transport, SessionLog, ToastEnabled);
         }
 

@@ -5,45 +5,46 @@ using RvtMcp.Plugin.Views.Update;
 namespace RvtMcp.Plugin.Update
 {
     /// <summary>
-    /// Plugin glue for the update check: <see cref="Start"/> runs the (cached,
-    /// at most daily) GitHub check on a thread-pool thread during OnStartup;
-    /// <see cref="TriggerFromUi"/> allows a shorter-cooldown check when the user
-    /// opens History or Reports; <see cref="OnIdling"/> runs on Revit's UI thread
-    /// and shows the modeless notice at most once per session.
+    /// Plugin glue for the update check. Nothing happens while MCP is off, whatever the reason (switched off in
+    /// Revit, another MCP add-in, a failed start): someone who does not use rvt-mcp is not asked to update it.
+    /// <see cref="OnIdling"/> runs on Revit's UI thread, starts the (cached, at most daily) GitHub check on a
+    /// thread-pool thread once MCP is on, and shows the modeless notice at most once per session;
+    /// <see cref="TriggerFromUi"/> allows a shorter-cooldown check when the user opens History or Reports.
     /// </summary>
     public sealed class UpdateNoticeCoordinator
     {
         private readonly Action<string> _log;
+        private readonly Func<TimeSpan, Task<UpdateInfo>> _runCheck;
         private readonly object _gate = new object();
         private Task<UpdateInfo> _check;
+        private bool _started;
         private bool _disabled;
         private bool _shown;
         private UpdateNoticeWindow _window;
 
         public UpdateNoticeCoordinator(Action<string> log)
+            : this(log, interval =>
+            {
+                var current = UpdateChecker.VersionOf(typeof(UpdateNoticeCoordinator).Assembly);
+                return Task.Run(() => UpdateChecker.CheckAsync(current, checkInterval: interval));
+            })
         {
-            _log = log ?? (_ => { });
         }
 
-        public void Start()
+        internal UpdateNoticeCoordinator(Action<string> log, Func<TimeSpan, Task<UpdateInfo>> runCheck)
         {
-            if (UpdateChecker.IsDisabledByEnvironment())
-            {
-                _disabled = true;
-                _log("UpdateCheck: disabled by " + UpdateChecker.DisableEnvVar);
-                return;
-            }
-            StartCheck(UpdateChecker.CheckInterval);
+            _log = log ?? (_ => { });
+            _runCheck = runCheck;
         }
 
         /// <summary>
         /// Triggers a non-blocking update check with a shorter cooldown (30 min)
-        /// when the user opens History or Reports, unless a notice was already
-        /// shown in this session or a check is already running.
+        /// when the user opens History or Reports, unless MCP is off, a notice was
+        /// already shown in this session or a check is already running.
         /// </summary>
-        public void TriggerFromUi()
+        public void TriggerFromUi(bool mcpRunning)
         {
-            if (_disabled || _shown || _window != null) return;
+            if (!mcpRunning || !_started) return;
             StartCheck(UpdateChecker.InteractiveCheckInterval);
         }
 
@@ -52,14 +53,21 @@ namespace RvtMcp.Plugin.Update
             lock (_gate)
             {
                 if (_disabled || _shown || (_check != null && !_check.IsCompleted)) return;
-                var current = UpdateChecker.VersionOf(typeof(UpdateNoticeCoordinator).Assembly);
-                _check = Task.Run(() => UpdateChecker.CheckAsync(current, checkInterval: interval));
+                _check = _runCheck(interval);
             }
         }
 
-        public void OnIdling(IntPtr ownerHwnd)
+        public void OnIdling(IntPtr ownerHwnd, bool mcpRunning)
         {
-            if (_disabled || _shown || ownerHwnd == IntPtr.Zero) return;
+            if (!mcpRunning || _disabled || _shown || ownerHwnd == IntPtr.Zero) return;
+            if (!_started)
+            {
+                _started = true;
+                _disabled = UpdateChecker.IsDisabledByEnvironment();
+                if (_disabled) _log("UpdateCheck: disabled by " + UpdateChecker.DisableEnvVar);
+                else StartCheck(UpdateChecker.CheckInterval);
+                return;
+            }
             Task<UpdateInfo> completed;
             lock (_gate)
             {
