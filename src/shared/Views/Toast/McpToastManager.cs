@@ -266,6 +266,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 _window.ReconcilePointerOutside();
             if (_aggregator.Tick(frameUsable))
                 Render();
+            _window?.UpdateRimLight();
             // Follow the owner when it moves or resizes, except while the user is dragging.
             if (_window != null && !_window.IsDragging && !_window.IsPositionAnimating)
                 PositionWindow(_window);
@@ -420,6 +421,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 _compactHeight = surface.DesiredSize.Height;
             }
             _growUp = _positionOptions().Bottom;
+            window.IdleProgress = _aggregator.IdleProgress;
             window.PrepareExpansion = extra => PrepareExpansion(window, extra);
             window.DragStarted = () => OnDragStarted(window);
             window.ConstrainDrag = point => ConstrainDrag(window, point);

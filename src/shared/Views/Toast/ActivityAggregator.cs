@@ -129,6 +129,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private Func<ActivityStatusText> _statusTextProvider;
         private bool _hovering;
         private TimeSpan _deadline;
+        private TimeSpan _idleTime;
         private bool _renderPending;
 
         /// <param name="idleSeconds">Read each time the deadline is set, so a changed setting
@@ -442,7 +443,23 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (seconds <= 0)
                     seconds = DefaultIdleSeconds;
             }
-            _deadline = _now() + TimeSpan.FromSeconds(seconds);
+            _idleTime = TimeSpan.FromSeconds(seconds);
+            _deadline = _now() + _idleTime;
+        }
+
+        /// <summary>
+        /// How much of the idle time of the visible card is used: 0 after a result, 1 when it closes.
+        /// Null when nothing runs out, for example while the pointer holds the card open.
+        /// </summary>
+        public double? IdleProgress()
+        {
+            lock (_gate)
+            {
+                if (_phase != Phase.Visible || _hovering)
+                    return null;
+                var left = (_deadline - _now()).TotalSeconds / _idleTime.TotalSeconds;
+                return Math.Max(0, Math.Min(1, 1 - left));
+            }
         }
 
         private bool Expired() => !_hovering && _now() >= _deadline;

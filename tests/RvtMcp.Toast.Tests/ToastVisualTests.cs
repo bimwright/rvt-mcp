@@ -33,6 +33,8 @@ internal static class ToastVisualTests
         CheckReportWave();
         CheckGlassOpacityAndPreview();
         CheckAppLine();
+        CheckRimLight();
+        CheckRimLightFollowsTheIdleTime();
         CheckLightweightPerfInvariants();
     }
 
@@ -580,6 +582,123 @@ internal static class ToastVisualTests
         }
         finally { window.CloseImmediate(); }
         Console.WriteLine("PASS: branding off ignores hover; branding on reveals only while the pointer is on the card");
+    }
+
+    /// <summary>One lap of the rim, clockwise from the middle of the left edge; off without motion; stops with the card.</summary>
+    private static void CheckRimLight()
+    {
+        double? progress = 0.02;
+        var asked = 0;
+        var motion = true;
+        var window = new McpToastWindow(
+            new ActivitySnapshot(1, false, 9, 0, 0, "List Rooms", "Done", true, false),
+            null, null, null, null, null, () => new Point(-900, -900), () => motion, instanceIdentity: "Revit 2026 · Claude")
+        {
+            IdleProgress = () => { asked++; return progress; }
+        };
+        try
+        {
+            window.SetPosition(50, 50);
+            window.CapturePointerBaseline();
+            window.Show();
+            window.PlayEnterAnimation();
+            Pump(300);
+            var light = Field<ToastRimLight>(window, "_rimLight");
+            var root = Field<Border>(window, "_root");
+            double w = root.ActualWidth, h = root.ActualHeight, windowHeight = window.ActualHeight;
+            if (light.IsVisible)
+                throw new Exception("The rim light must wait for the first tick.");
+
+            Rect At(double value)
+            {
+                progress = value;
+                window.UpdateRimLight();
+                window.UpdateLayout();
+                return VisualTreeHelper.GetDrawing(light).Bounds;
+            }
+            void Expect(bool ok, string where, Rect bounds)
+            {
+                if (!ok) throw new Exception($"The rim light must be {where}: {bounds} on a {w:0.#}x{h:0.#} card.");
+            }
+            var at = At(0.02);
+            Expect(at.Right < 8 && at.Bottom < h / 2 + 2 && at.Top > h / 2 - 22, "just above the middle of the left edge at the start", at);
+            at = At(0.25);
+            Expect(at.Top < 2 && at.Bottom < h / 2 + 2 && at.Right > w * 0.35 && at.Right < w * 0.65, "on the top edge after a quarter", at);
+            at = At(0.5);
+            Expect(at.Right > w - 2 && at.Bottom > h / 2 - 3 && at.Bottom < h / 2 + 3, "at the middle of the right edge halfway", at);
+            at = At(0.75);
+            Expect(at.Bottom > h - 2 && at.Top > h / 2 - 2 && at.Left > w * 0.35 && at.Left < w * 0.65, "on the bottom edge after three quarters", at);
+            at = At(1);
+            Expect(at.Left < 2 && at.Bottom > h - 2 && at.Top > h / 2 - 3 && at.Top < h / 2 + 3, "back at the middle of the left edge at the end", at);
+            if (Math.Abs(window.ActualHeight - windowHeight) > 0.1)
+                throw new Exception($"The rim light changed the window height from {windowHeight} to {window.ActualHeight}.");
+            AssertNoShaderEffects(window, "rim light");
+
+            Color Stroke() => ((SolidColorBrush)VisualTreeHelper.GetDrawing(light).Children.OfType<GeometryDrawing>().Last().Pen.Brush).Color;
+            var onLight = Stroke();
+            window.SetDarkTheme(true);
+            window.UpdateLayout();
+            if (Stroke().R <= onLight.R)
+                throw new Exception("The rim light must use its brighter colour on the dark card.");
+
+            asked = 0;
+            Pump(400);
+            if (asked < 8)
+                throw new Exception($"The rim light must follow the screen's frames; it moved {asked} times in 400 ms.");
+            progress = null;
+            Pump(100);
+            asked = 0;
+            Pump(150);
+            if (light.IsVisible || asked != 0)
+                throw new Exception("The rim light must hide and stop its frames when nothing runs out.");
+
+            motion = false;
+            At(0.5);
+            if (light.IsVisible || Field<bool>(window, "_rimLightRunning"))
+                throw new Exception("Reduced motion must keep the rim light off.");
+            motion = true;
+            At(0.5);
+            window.CloseImmediate();
+            asked = 0;
+            Pump(100);
+            if (asked != 0 || Field<bool>(window, "_rimLightRunning"))
+                throw new Exception("A closed card must stop its rim light.");
+        }
+        finally { window.CloseImmediate(); }
+        Console.WriteLine("PASS: the rim light runs one lap from the middle of the left edge, without resizing the card, and stops with the card or reduced motion");
+    }
+
+    private static void CheckRimLightFollowsTheIdleTime()
+    {
+        var now = TimeSpan.Zero;
+        var cursor = new Point(-900, -900);
+        var aggregator = new ActivityAggregator(() => 20, () => now);
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator, motionEnabled: () => true, cursorPosition: () => cursor);
+        try
+        {
+            aggregator.RecordResult("List Rooms", "Done", true, null, true);
+            manager.Render();
+            Pump(300);
+            var window = Field<McpToastWindow>(manager, "_window");
+            var light = Field<ToastRimLight>(window, "_rimLight");
+            double Progress() => Field<double>(light, "_progress");
+            now = TimeSpan.FromSeconds(10);
+            Pump(150);
+            if (!light.IsVisible || Math.Abs(Progress() - 0.5) > 0.001)
+                throw new Exception($"Halfway through the idle time the light must be halfway: {Progress()}.");
+            aggregator.RecordResult("List Sheets", "Done", true, null, true);
+            manager.Render();
+            Pump(150);
+            if (!light.IsVisible || Progress() > 0.001)
+                throw new Exception($"A new result must start the lap again: {Progress()}.");
+            cursor = new Point(20, 10);
+            RaisePointer(window, Mouse.MouseEnterEvent);
+            Pump(150);
+            if (light.IsVisible)
+                throw new Exception("A card held open by the pointer must not show the light.");
+        }
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        Console.WriteLine("PASS: the rim light follows the idle time, starts again with a new result and hides while the pointer holds the card");
     }
 
     private static void CheckReducedMotionAndStatus()

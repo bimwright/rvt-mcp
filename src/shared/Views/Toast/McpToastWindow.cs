@@ -234,6 +234,9 @@ namespace RvtMcp.Plugin.Views.Toast
         private int _thumbnailSwapGeneration;
         private readonly Grid _windowHost;
         private readonly Grid _cardStack;
+        private readonly ToastRimLight _rimLight = new ToastRimLight { Margin = new Thickness(CardShadowMargin) };
+        private bool _rimLightRunning;
+        private TimeSpan _rimLightFrame;
         private readonly Border _glassBody;
         private readonly Func<Point> _cursorPosition;
         private readonly bool _usesNativeCursor;
@@ -292,6 +295,8 @@ namespace RvtMcp.Plugin.Views.Toast
             && !string.IsNullOrEmpty(_displayedThumbnailPath);
         internal bool IsPositionAnimating { get; private set; }
         internal Action<double> PrepareExpansion { get; set; }
+        /// <summary>Share of the idle time already used (0..1), or null while nothing runs out.</summary>
+        internal Func<double?> IdleProgress { get; set; }
         internal Action DragStarted { get; set; }
         internal Func<Point, Point> ConstrainDrag { get; set; }
         internal Func<Point, Point, Point> ConstrainDragPixels { get; set; }
@@ -842,6 +847,9 @@ namespace RvtMcp.Plugin.Views.Toast
             _cardStack.Children.Add(_shadowOuter);
             _cardStack.Children.Add(_shadowInner);
             _cardStack.Children.Add(_root);
+            _cardStack.Children.Add(_rimLight);
+            _rimLight.SetDarkTheme(_isDark);
+            _root.SizeChanged += (_, __) => _rimLight.SetCard(_root.RenderSize, _root.CornerRadius);
 
             // Leave Background = null so clicks in the transparent shadow/morph margin pass through to Revit.
             _windowHost = new Grid
@@ -1288,6 +1296,7 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             var p = _palette;
             _root.Background = p.OpticalRimBrush;
+            _rimLight.SetDarkTheme(_isDark);
             _shadowOuter.Background = p.ShadowOuterBrush;
             _shadowInner.Background = p.ShadowInnerBrush;
             _glassBody.Background = McpToastTheme.BuildGlassSurfaceBrush(_glassOpacityPercent, _isDark);
@@ -1386,6 +1395,47 @@ namespace RvtMcp.Plugin.Views.Toast
             _shadowOuter.CornerRadius = Corners(2.5);
             _shadowInner.CornerRadius = Corners(1.0);
             _glassBody.CornerRadius = Corners(-McpToastTheme.RimThickness);
+            _rimLight.SetCard(_root.RenderSize, _root.CornerRadius);
+        }
+
+        /// <summary>
+        /// Shows how much idle time is left. The manager's tick starts it; while the light is on the card it then
+        /// follows the screen's own frames. Off with reduced motion and over Remote Desktop, like all other motion.
+        /// </summary>
+        internal void UpdateRimLight()
+        {
+            if (_isClosing || _closedCallbackRaised)
+            {
+                StopRimLight(); // the last drawn light fades out with the card
+                return;
+            }
+            var progress = _motionEnabled() ? IdleProgress?.Invoke() : null;
+            _rimLight.SetProgress(progress);
+            if (progress == null)
+                StopRimLight();
+            else if (!_rimLightRunning)
+            {
+                _rimLightRunning = true;
+                CompositionTarget.Rendering += OnRimLightFrame;
+            }
+        }
+
+        private void OnRimLightFrame(object sender, EventArgs e)
+        {
+            // WPF can raise this more than once for one frame, and 120+ Hz screens need no more than 60-80.
+            var frame = ((RenderingEventArgs)e).RenderingTime;
+            if ((frame - _rimLightFrame).TotalMilliseconds < 12)
+                return;
+            _rimLightFrame = frame;
+            UpdateRimLight();
+        }
+
+        private void StopRimLight()
+        {
+            if (!_rimLightRunning)
+                return;
+            _rimLightRunning = false;
+            CompositionTarget.Rendering -= OnRimLightFrame;
         }
 
         public void RefreshLocalization()
@@ -3147,6 +3197,8 @@ namespace RvtMcp.Plugin.Views.Toast
                 return;
             _handlersDetached = true;
             CancelHeaderDrag();
+            StopRimLight();
+            IdleProgress = null;
             _root.PreviewMouseLeftButtonDown -= OnHeaderMouseDown;
             PreviewMouseMove -= OnDragMouseMove;
             PreviewMouseLeftButtonUp -= OnDragMouseUp;
