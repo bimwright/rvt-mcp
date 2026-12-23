@@ -67,6 +67,9 @@ internal static class ToastVisualTests
             RaisePointer(window, Mouse.MouseEnterEvent);
             WaitUntil(() => window.HasExpandedRows, 500);
             Pump(200);
+            // The capture above is still being written on the mark; on a slow display that delays the first frame of the roll.
+            var mark = Field<ToastStatusMark>(window, "_mark");
+            WaitUntil(() => !mark.IsPlaying, 2000);
             window.UpdateLayout();
             var width = window.ActualWidth;
             var height = window.ActualHeight;

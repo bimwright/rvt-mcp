@@ -25,6 +25,7 @@ Exit code 0 requires all checks to pass:
 - The card opens downward unless the tallest card (hover rows, capture and wordmark) does not fit below it and there is more space above. A drop chooses the side again, also while a capture is open. The header stays where it is: a card that opens upward is the mirror image of one that opens downward.
 - A card that opens upward never resizes or moves its window: the free room above it is there from the start, lets clicks through, stays inside the work area and is ignored by drags. Resizing a transparent window made such a card flash in the wrong place each time it closed.
 - Entrance and closing: a card that opens downward comes from above and leaves upward; a card that opens upward comes from below and leaves downward. The side at closing counts, and the slide stays within the shadow margin, so the window edge never cuts the card.
+- Moving: the mark is finished before the card glides to another corner or is dragged, and a result that arrives during a drag shows its finished mark at once.
 - A slide to a new position ends exactly on its target even when its last frames are dropped (WPF writes each frame's rounded window position back into `Top`/`Left`).
 - Filter a stationary pointer baseline, deliver 100 results into one card, update it without replaying the enter animation, replace a card during its fade, and close it synchronously.
 - Park the card while the owner frame is unusable, restore it when usable, and turn it off during a fade without leaving a topmost window behind.

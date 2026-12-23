@@ -74,6 +74,8 @@ internal static class RecentActivityVisualTests
             Pump(250);
             if (pid.Opacity != 0)
                 throw new Exception("A stationary pointer revealed the PID.");
+            var mark = Field<ToastStatusMark>(window, "_mark");
+            for (var i = 0; i < 100 && mark.IsPlaying; i++) Pump(20); // a new card rests once its mark is written
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
             var fade = Sample(() => pid.Opacity, () => pid.Opacity == 1 && !pid.HasAnimatedProperties);
             AssertGradual(fade, 0, 1, "PID reveal");

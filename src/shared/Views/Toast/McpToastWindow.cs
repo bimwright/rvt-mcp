@@ -1008,8 +1008,7 @@ namespace RvtMcp.Plugin.Views.Toast
             var fromLeft = Left;
             SetPosition(top, left);
             if (!_motionEnabled() || !IsVisible) return;
-            _orbEffectGeneration++;
-            SettleOrbFeedback();
+            SettleStatusEffects();
             var generation = ++_positionGeneration;
             IsPositionAnimating = true;
             var duration = TimeSpan.FromMilliseconds(200);
@@ -1162,8 +1161,7 @@ namespace RvtMcp.Plugin.Views.Toast
             if (!CaptureMouse()) return;
             _dragPending = true;
             _dragStarted = false;
-            _orbEffectGeneration++;
-            SettleOrbFeedback();
+            SettleStatusEffects();
             CancelBrandRevealTimer();
             CancelPidRevealTimer();
             CancelDetailsRevealTimer();
@@ -2600,7 +2598,7 @@ namespace RvtMcp.Plugin.Views.Toast
         /// </summary>
         private void PlayMark()
         {
-            if (!_motionEnabled() || _closedCallbackRaised)
+            if (!_motionEnabled() || _closedCallbackRaised || _dragPending)
                 _mark.Settle();
             else if (_mark.Kind != _lastLatestKind || _mark.Kind == ToastEventKind.Error)
                 _mark.Write(from: _lastLatestKind);
@@ -2663,6 +2661,17 @@ namespace RvtMcp.Plugin.Views.Toast
             };
             _orbScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
             _orbScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        }
+
+        /// <summary>
+        /// Finishes the mark and the orb's effects before the card moves. When a transparent window moves while its
+        /// content is drawn again, WPF can hold the UI thread until the next frame, and the move gets fewer steps.
+        /// </summary>
+        private void SettleStatusEffects()
+        {
+            _orbEffectGeneration++;
+            SettleOrbFeedback();
+            _mark.Settle();
         }
 
         private void SettleOrbFeedback()

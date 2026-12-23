@@ -28,6 +28,7 @@ internal static class PositionVisualTests
             CheckMultiMonitorDragAndFallback();
         }
         CheckSlideFollowsTheSide();
+        CheckMarkIsFinishedBeforeTheCardMoves(includeNativeDrag);
         CheckMotionAndCleanup();
         Console.WriteLine(includeNativeDrag
             ? "PASS: four corners, fixed expansion edge, upward cards are mirrored and never resize or move their window, a card opens upward only when a capture would not fit below, a drop chooses the side again, moves land on target after dropped frames, relative drag/reset, mid-drag tool stability, multi-monitor drag/fallback, click threshold, owner reflow and motion cleanup"
@@ -549,6 +550,48 @@ internal static class PositionVisualTests
         Console.WriteLine("PASS: a new card slides in from above, or from below when it opens upward, and closes the way it came");
     }
 
+    private static void CheckMarkIsFinishedBeforeTheCardMoves(bool includeNativeDrag)
+    {
+        foreach (var drag in includeNativeDrag ? new[] { false, true } : new[] { false })
+        {
+            var options = new ToastPositionOptions(dragEnabled: true);
+            var activity = Activity();
+            var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
+                positionOptions: () => options, cursorPosition: () => new Point(-1000, -1000),
+                geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800)));
+            try
+            {
+                manager.Render();
+                var window = Window(manager);
+                var mark = Field<ToastStatusMark>(window, "_mark");
+                Pump(30);
+                if (!mark.IsPlaying)
+                    throw new Exception("A new card must still be writing its mark here, or this check proves nothing.");
+                if (drag)
+                    window.BeginHeaderDrag(new Point(window.Left + 60, window.Top + 20));
+                else
+                {
+                    options = new ToastPositionOptions(true, true);
+                    manager.ApplyPosition();
+                }
+                if (drag ? !Field<bool>(window, "_dragPending") : !window.IsPositionAnimating)
+                    throw new Exception("The card did not start to move.");
+                if (mark.IsPlaying)
+                    throw new Exception($"The mark must be finished before the card {(drag ? "is dragged" : "glides to another corner")}.");
+                if (!drag)
+                    continue;
+                activity.RecordResult("Delete Element", "It is pinned", false, null, true);
+                manager.Render();
+                if (mark.Kind != ToastEventKind.Error || mark.IsPlaying)
+                    throw new Exception("A result that arrives during a drag must show its finished mark at once.");
+            }
+            finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        }
+        Console.WriteLine(includeNativeDrag
+            ? "PASS: the mark is finished before the card glides or is dragged, and stays finished during a drag"
+            : "PASS: the mark is finished before the card glides; native drag was not exercised");
+    }
+
     private static void CheckMotionAndCleanup()
     {
         var options = new ToastPositionOptions();
@@ -557,7 +600,10 @@ internal static class PositionVisualTests
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
             positionOptions: () => options, cursorPosition: () => cursor,
             geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800)));
-        manager.Render(); var window = Window(manager); Pump(350);
+        manager.Render(); var window = Window(manager);
+        // The card rests once its mark is written; a card that is still drawing glides in fewer steps.
+        var mark = Field<ToastStatusMark>(window, "_mark");
+        PumpUntil(() => window.Opacity == 1 && !mark.IsPlaying);
         try
         {
             var original = window.Left;
@@ -861,6 +907,16 @@ internal static class PositionVisualTests
     {
         if (Math.Abs(actual - expected) > .7) throw new Exception("Position mismatch: " + actual + " vs " + expected);
     }
+    private static void PumpUntil(Func<bool> done)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            if (clock.ElapsedMilliseconds > 5000) throw new Exception("The card did not come to rest.");
+            Pump(10);
+        }
+    }
+
     private static void Pump(int milliseconds)
     {
         var frame = new DispatcherFrame();
