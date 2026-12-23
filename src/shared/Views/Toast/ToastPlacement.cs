@@ -178,12 +178,15 @@ namespace RvtMcp.Plugin.Views.Toast
             return null;
         }
 
-        /// <summary>True when extra height should open upward: preferred if there is room or more room above.</summary>
-        public static bool GrowUp(ToastBounds card, ToastBounds work, double extraHeight, bool preferUp)
+        /// <summary>
+        /// A card opens downward. Only when the extra height does not fit below it, and there is more space above,
+        /// it opens upward. The set corner does not matter: only where the resting card is.
+        /// </summary>
+        public static bool GrowUp(ToastBounds card, ToastBounds work, double extraHeight)
         {
             var above = card.Top - work.Top;
             var below = work.Bottom - card.Bottom;
-            return preferUp ? above >= extraHeight || above >= below : below < extraHeight && above > below;
+            return below < extraHeight && above > below;
         }
 
         /// <summary>A press only becomes a drag past the system drag distance; below it stays a click.</summary>

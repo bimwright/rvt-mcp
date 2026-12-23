@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using RvtMcp.Plugin;
 using RvtMcp.Plugin.Localization;
 using RvtMcp.Plugin.Views.Toast;
@@ -424,6 +425,28 @@ namespace RvtMcp.Tests
 
             Assert.True(vm.Success);
             Assert.Equal("Completed successfully", vm.Summary);
+        }
+
+        [Fact]
+        public void BuildCompleted_parses_a_large_result_only_once()
+        {
+            // The card is built on Revit's UI thread. Allocation stands in for time: it does not depend on the machine's load.
+            var json = "{\"count\":4000,\"category\":\"Walls\",\"elements\":[" + string.Join(",", Enumerable.Range(0, 4000)
+                .Select(i => "{\"id\":" + i + ",\"name\":\"Wall " + i + "\"}")) + "]}";
+            long Allocated(Action action)
+            {
+                action(); // first call: JIT and static setup
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                action();
+                return GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+
+            McpToastViewModel vm = null;
+            var oneParse = Allocated(() => Newtonsoft.Json.Linq.JObject.Parse(json));
+            var card = Allocated(() => vm = ToastContentBuilder.BuildCompleted("ai_element_filter", "{}", json, true, null, 5, null));
+
+            Assert.Equal("Matched 4,000 Walls", vm.Summary);
+            Assert.True(card < oneParse * 1.5, $"The card allocated {card} bytes; one parse of the result allocates {oneParse}.");
         }
 
         [Fact]

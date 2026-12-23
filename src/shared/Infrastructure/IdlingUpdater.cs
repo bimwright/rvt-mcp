@@ -34,12 +34,12 @@ namespace RvtMcp.Plugin
             // Toasts held while the frame was minimized/modal flush here.
             _toastNotifier?.FlushPendingIfUsable();
 
-            // Toast title ("rvt-mcp 2027") so parallel gateways and Revit processes
+            // Toast title ("Revit 2027") so parallel gateways and Revit processes
             // serving different agents are distinguishable.
             var year = AuthToken.RevitVersion;
             _toastNotifier?.SetInstanceInfo(string.IsNullOrEmpty(year)
-                ? Views.BrandAssets.ProductName
-                : Views.BrandAssets.ProductName + " " + year);
+                ? Views.BrandAssets.HostName
+                : Views.BrandAssets.HostName + " " + year);
 
             // Rising edge: first client attach (and each re-attach) confirms
             // the agent↔plugin wire end-to-end.

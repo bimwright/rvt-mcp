@@ -30,7 +30,10 @@ namespace RvtMcp.Plugin.Views
         public const string Wordmark = "BIMwright";
         /// <summary>Lowercase product tag used in tooltips.</summary>
         public const string ProductTag = "bimwright rvt-mcp";
-        /// <summary>Gateway name in the toast title, followed by the Revit year.</summary>
-        public const string ProductName = "rvt-mcp";
+        /// <summary>
+        /// App name in the toast title, followed by the Revit year. Several hosts can show toasts at once, so the card
+        /// names the app, not the gateway.
+        /// </summary>
+        public const string HostName = "Revit";
     }
 }

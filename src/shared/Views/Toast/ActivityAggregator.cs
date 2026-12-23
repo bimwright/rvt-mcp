@@ -96,6 +96,8 @@ namespace RvtMcp.Plugin.Views.Toast
     public sealed class ActivityAggregator
     {
         public const int DefaultIdleSeconds = 20;
+        /// <summary>The end of the idle time that is shown on the card.</summary>
+        private const int ClosingSeconds = 10;
         public const int ThumbnailHoldSeconds = 5;
 
         // Pending: counted while the Revit frame was unusable, shown by FlushIfUsable.
@@ -129,6 +131,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private Func<ActivityStatusText> _statusTextProvider;
         private bool _hovering;
         private TimeSpan _deadline;
+        private TimeSpan _idleTime;
         private bool _renderPending;
 
         /// <param name="idleSeconds">Read each time the deadline is set, so a changed setting
@@ -442,7 +445,25 @@ namespace RvtMcp.Plugin.Views.Toast
                 if (seconds <= 0)
                     seconds = DefaultIdleSeconds;
             }
-            _deadline = _now() + TimeSpan.FromSeconds(seconds);
+            _idleTime = TimeSpan.FromSeconds(seconds);
+            _deadline = _now() + _idleTime;
+        }
+
+        /// <summary>
+        /// How far the visible card is through its last <see cref="ClosingSeconds"/> seconds, or through the whole
+        /// idle time when that is shorter: 1 when it closes. Null before that and when nothing runs out, for example
+        /// while the pointer holds the card open.
+        /// </summary>
+        public double? IdleProgress()
+        {
+            lock (_gate)
+            {
+                if (_phase != Phase.Visible || _hovering)
+                    return null;
+                var shown = Math.Min(ClosingSeconds, _idleTime.TotalSeconds);
+                var left = (_deadline - _now()).TotalSeconds;
+                return left > shown ? (double?)null : Math.Max(0, Math.Min(1, 1 - left / shown));
+            }
         }
 
         private bool Expired() => !_hovering && _now() >= _deadline;

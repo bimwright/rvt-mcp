@@ -44,11 +44,14 @@ internal sealed class ToastPreview : Window
     private bool _streamMode;
     private int _reportSeq;
 
+    // Several hosts, to check that their cards are told apart at a glance.
     private readonly string[] _identities =
     {
-        "rvt-mcp 2027 · Claude",
-        "rvt-mcp 2024 · Codex",
-        "rvt-mcp 2022 · Antigravity"
+        "Revit 2022 · Claude",
+        "AutoCAD 2024 · Codex",
+        "Navisworks 2025 · Claude",
+        "Inventor 2026 · Antigravity",
+        "Revit 2027 · Codex"
     };
 
     private readonly (string Name, bool Success, int? CaptureKind, bool IsReport)[] _commands =
@@ -224,14 +227,14 @@ internal sealed class ToastPreview : Window
         panel.Children.Add(toggleRow);
 
         // Row 2: Tool activity & drag-stress triggers
-        panel.Children.Add(SectionLabel("Activity, Intro Roll & Drag Stress Tests"));
+        panel.Children.Add(SectionLabel("Activity & Drag Stress Tests"));
         var actions = new WrapPanel();
-        AddButton(actions, "Fresh open (test intro)", () =>
+        AddButton(actions, "Fresh open", () =>
         {
             Reset();
             Deliver("List Sheets", true, null, false);
         });
-        AddButton(actions, "Switch year & fresh open", () =>
+        AddButton(actions, "Switch app (new card)", () =>
         {
             _identityIndex = (_identityIndex + 1) % _identities.Length;
             Reset();
@@ -260,7 +263,7 @@ internal sealed class ToastPreview : Window
             _manager.Render();
             Log("Showed status card (try dragging it while firing +1 Success to test deferred CardId switch).");
         });
-        AddButton(actions, "Switch agent", () =>
+        AddButton(actions, "Switch app (same card)", () =>
         {
             _identityIndex = (_identityIndex + 1) % _identities.Length;
             Log("Agent identity -> " + _identities[_identityIndex]);

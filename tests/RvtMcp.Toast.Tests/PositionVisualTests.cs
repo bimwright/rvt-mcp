@@ -16,16 +16,23 @@ internal static class PositionVisualTests
         CheckAnchorsAndExpansion();
         CheckMoveEndsOnTargetAfterDroppedFrames();
         CheckBottomLiveTail();
+        CheckUpwardCardNeverMovesItsWindow();
+        CheckRoomAboveStopsAtTheWorkArea();
+        CheckSideLeavesRoomForACapture();
         if (includeNativeDrag)
         {
+            CheckDragWithRoomAbove();
+            CheckDropChoosesTheSide();
             CheckDragAndClick();
             CheckDragStabilityUnderLiveUpdates();
             CheckMultiMonitorDragAndFallback();
         }
+        CheckSlideFollowsTheSide();
+        CheckMarkIsFinishedBeforeTheCardMoves(includeNativeDrag);
         CheckMotionAndCleanup();
         Console.WriteLine(includeNativeDrag
-            ? "PASS: four corners, fixed expansion edge, opposite-side fallback, moves land on target after dropped frames, relative drag/reset, mid-drag tool stability, multi-monitor drag/fallback, click threshold, owner reflow and motion cleanup"
-            : "PASS: positioning layout, moves land on target after dropped frames, and motion cleanup; native drag/click was not exercised");
+            ? "PASS: four corners, fixed expansion edge, upward cards are mirrored and never resize or move their window, a card opens upward only when a capture would not fit below, a drop chooses the side again, moves land on target after dropped frames, relative drag/reset, mid-drag tool stability, multi-monitor drag/fallback, click threshold, owner reflow and motion cleanup"
+            : "PASS: positioning layout, upward cards are mirrored and never resize or move their window, a card opens upward only when a capture would not fit below, moves land on target after dropped frames, and motion cleanup; native drag/click was not exercised");
     }
 
     /// <summary>
@@ -110,7 +117,7 @@ internal static class PositionVisualTests
                 var compactBottom = window.Top + window.ActualHeight;
                 Hover(window, ref cursor);
                 Pump(270);
-                if (bottom) Near(window.Top, compactTop); // Near the top: bottom preference must expand downward.
+                if (bottom) Near(window.Top, compactTop); // Near the top: expand downward, whatever corner is set.
                 else Near(window.Top + window.ActualHeight, compactBottom); // Near bottom: expand upward.
                 if (window.Top < work.Top || window.Top + window.ActualHeight > work.Bottom + .5)
                     throw new Exception("Expansion escaped monitor work area.");
@@ -148,6 +155,252 @@ internal static class PositionVisualTests
             Near(window.Left, 116); Near(window.Top, 116 + ToastPlacement.RibbonClearance);
         }
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
+    }
+
+    /// <summary>
+    /// Resizing a transparent window shows its old picture for a frame or two. A card that opens upward moved its top
+    /// edge at the same time, so it flashed about 200 px too high each time it closed. Its window now has the room
+    /// above the card from the start and stays exactly as it is. The card is the mirror image of one that opens
+    /// downward: the header stays under the pointer and the rows open above it.
+    /// </summary>
+    private static void CheckUpwardCardNeverMovesItsWindow()
+    {
+        var thumbPath = CreateTempPng("rvtmcp-upward-card.png", 320, 180);
+        var cursor = new Point(-1000, -1000);
+        var activity = Activity();
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
+            positionOptions: () => new ToastPositionOptions(false, true), cursorPosition: () => cursor, showBranding: () => true,
+            geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800)));
+        manager.Render(); var window = Window(manager); Pump(350);
+        try
+        {
+            var card = Field<Grid>(window, "_cardStack");
+            var resting = card.ActualHeight;
+            var headerTop = HeaderTop(window);
+            var changes = new System.Collections.Generic.List<string>();
+            window.SizeChanged += (_, e) => changes.Add($"height {e.PreviousSize.Height:0.#} -> {e.NewSize.Height:0.#}");
+            window.LocationChanged += (_, _) => changes.Add($"top {window.Top:0.#}");
+            void Expect(bool open, string step)
+            {
+                Near(window.Top + window.ActualHeight, 684);
+                Near(window.Top + window.CardTop + card.ActualHeight, 684);
+                if (open != card.ActualHeight > resting + 80 || changes.Count > 0)
+                    throw new Exception($"{step}: card {card.ActualHeight:0.#} (resting {resting:0.#}), window changes: {string.Join(", ", changes)}.");
+                Near(HeaderTop(window), headerTop);
+                var above = headerTop; // each row further from the header is further up
+                foreach (var name in new[] { "_dockExpandRow", "_detailsRow", "_thumbnailRow", "_brandRow" })
+                {
+                    var row = Field<FrameworkElement>(window, name);
+                    if (!row.IsVisible) continue; // a collapsed row has no place
+                    var top = window.Top + row.TranslatePoint(new Point(), (UIElement)window.Content).Y;
+                    if (top + row.ActualHeight > above + .5)
+                        throw new Exception($"{step}: {name} must be above the row before it (ends at {top + row.ActualHeight:0.#}, limit {above:0.#}).");
+                    above = top;
+                }
+            }
+            // Until the hover rows are open and the height rests; a busy machine can stall the card past any fixed wait.
+            void Settle()
+            {
+                var details = Field<Border>(window, "_detailsRow");
+                for (var wait = 0; wait < 100 && !(window.HasExpandedRows && details.ActualHeight > 100); wait++) Pump(20);
+                for (double last = -1; Math.Abs(card.ActualHeight - last) > .1; Pump(120)) last = card.ActualHeight;
+            }
+            Expect(false, "A resting card");
+            if (window.CardTop < window.MaxExtraHeight
+                || VisualTreeHelper.HitTest(window, new Point(window.ActualWidth / 2, window.CardTop / 2)) != null)
+                throw new Exception($"The free room above the card must fit the open card and let clicks through (room {window.CardTop:0.#}).");
+            for (var i = 0; i < 2; i++)
+            {
+                Hover(window, ref cursor);
+                Settle();
+                Expect(true, "Opening upward");
+                cursor += new Vector(300, 300);
+                window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = UIElement.MouseLeaveEvent });
+                for (var wait = 0; wait < 40 && window.HasExpandedRows; wait++) Pump(20);
+                Pump(60);
+                Expect(false, "Closing");
+            }
+            activity.RecordResult("Capture View", "Saved", true, thumbPath, true);
+            manager.Render();
+            for (var wait = 0; wait < 60 && card.ActualHeight < resting + 140; wait++) Pump(20);
+            Pump(80);
+            Expect(true, "Showing a capture");
+            Hover(window, ref cursor);
+            Settle();
+            Expect(true, "The tallest card: hover rows, capture and wordmark");
+            if (card.ActualHeight - resting > window.MaxExtraHeight)
+                throw new Exception($"The card grew by {card.ActualHeight - resting:0.#}, more than the {window.MaxExtraHeight:0.#} its side is chosen for.");
+        }
+        finally
+        {
+            manager.DismissAllImmediate(); manager.Dispose();
+            try { System.IO.File.Delete(thumbPath); } catch { }
+        }
+    }
+
+    /// <summary>The free room never pushes the card off its place, and a card that opens downward has none.</summary>
+    private static void CheckRoomAboveStopsAtTheWorkArea()
+    {
+        var bottom = true;
+        var screenHeight = 300;
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, Activity(), motionEnabled: () => false,
+            positionOptions: () => new ToastPositionOptions(false, bottom), cursorPosition: () => new Point(-1000, -1000),
+            geometry: () => Tuple.Create(new ToastBounds(100, 60, 1000, 220), new ToastBounds(0, 0, 1200, screenHeight)));
+        manager.Render(); var window = Window(manager); Pump(50);
+        try
+        {
+            var card = Field<Grid>(window, "_cardStack");
+            Near(window.Top + window.CardTop + card.ActualHeight, 264);
+            if (window.Top < 0 || window.CardTop < 150)
+                throw new Exception($"The room must use the space there is and stay in the work area (top {window.Top:0.#}, room {window.CardTop:0.#}).");
+            bottom = false; screenHeight = 800; manager.ApplyPosition(); Pump(50);
+            Near(window.Top, 76 + ToastPlacement.RibbonClearance);
+            Near(window.ActualHeight, card.ActualHeight);
+            if (window.CardTop != 0)
+                throw new Exception("A card that opens downward must not keep free room above it.");
+        }
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+    }
+
+    /// <summary>The side is chosen for the tallest card, so a capture that arrives later does not push the header away.</summary>
+    private static void CheckSideLeavesRoomForACapture()
+    {
+        var thumbPath = CreateTempPng("rvtmcp-side-capture.png", 320, 180);
+        try
+        {
+            foreach (var bottom in new[] { false, true })
+            foreach (var spare in new[] { -20, 20 }) // the space below is a little too small, or just enough
+            {
+                var cursor = new Point(-1000, -1000);
+                var activity = Activity();
+                var options = new ToastPositionOptions(false, bottom);
+                var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false,
+                    positionOptions: () => options, cursorPosition: () => cursor, showBranding: () => true,
+                    geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 900), new ToastBounds(0, 0, 1200, 1100)));
+                manager.Render(); var window = Window(manager); Pump(50);
+                try
+                {
+                    var top = 1100 - window.MaxExtraHeight - spare - Field<Grid>(window, "_cardStack").ActualHeight;
+                    options = new ToastPositionOptions(false, bottom, true, 0, top - RestingTop(window)); manager.ApplyPosition(); Pump(50);
+                    var up = spare < 0;
+                    Near(RestingTop(window), top);
+                    if (window.CardTop > 0 != up)
+                        throw new Exception($"With {spare} DIP to spare below, a card with the {(bottom ? "bottom" : "top")} corner set must open {(up ? "upward" : "downward")}.");
+                    var header = HeaderTop(window);
+                    Hover(window, ref cursor); Pump(500);
+                    activity.RecordResult("Capture View", "Saved", true, thumbPath, true); manager.Render();
+                    for (var wait = 0; wait < 60 && !window.IsThumbnailClickable; wait++) Pump(20);
+                    Pump(60);
+                    if (!window.IsThumbnailClickable || Field<Border>(window, "_detailsRow").ActualHeight < 100)
+                        throw new Exception("The capture and the hover rows must both be open here.");
+                    Near(HeaderTop(window), header);
+                }
+                finally { manager.DismissAllImmediate(); manager.Dispose(); }
+            }
+        }
+        finally { try { System.IO.File.Delete(thumbPath); } catch { } }
+    }
+
+    /// <summary>
+    /// A drop chooses the side again for the new place, also while a capture is open, and the header stays where it
+    /// was dropped.
+    /// </summary>
+    private static void CheckDropChoosesTheSide()
+    {
+        var thumbPath = CreateTempPng("rvtmcp-drop-side.png", 320, 180);
+        try
+        {
+            foreach (var bottom in new[] { false, true })
+            foreach (var capture in new[] { false, true })
+            {
+                var options = new ToastPositionOptions(false, bottom);
+                var activity = Activity();
+                var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false,
+                    positionOptions: () => options, positionChanged: value => options = value, cursorPosition: () => new Point(-1000, -1000),
+                    geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 900), new ToastBounds(0, 0, 1200, 1100)));
+                manager.Render(); var window = Window(manager); Pump(50);
+                try
+                {
+                    if (capture)
+                    {
+                        activity.RecordResult("Capture View", "Saved", true, thumbPath, true); manager.Render();
+                        for (var wait = 0; wait < 60 && !window.IsThumbnailClickable; wait++) Pump(20);
+                        if (!window.IsThumbnailClickable) throw new Exception("The capture did not open.");
+                    }
+                    var up = bottom;
+                    for (var i = 0; i < 4; i++)
+                    {
+                        if (window.CardTop > 0 != up) throw new Exception($"Drop {i}: the card must open {(up ? "upward" : "downward")}.");
+                        window.BeginHeaderDrag(new Point(500, 1000));
+                        window.ContinueHeaderDrag(new Point(500, up ? 200 : 1800));
+                        var header = HeaderTop(window);
+                        window.FinishHeaderDrag(); Pump(50);
+                        up = !up;
+                        Near(HeaderTop(window), header);
+                        var row = Field<FrameworkElement>(window, "_thumbnailRow");
+                        var rowTop = window.Top + row.TranslatePoint(new Point(), (UIElement)window.Content).Y;
+                        if (capture && (row.ActualHeight < 100 || rowTop > header == up))
+                            throw new Exception($"Drop {i}: the open capture must move to the {(up ? "upper" : "lower")} side of the header.");
+                    }
+                }
+                finally { manager.DismissAllImmediate(); manager.Dispose(); }
+            }
+        }
+        finally { try { System.IO.File.Delete(thumbPath); } catch { } }
+    }
+
+    /// <summary>Where the header is on the screen.</summary>
+    private static double HeaderTop(McpToastWindow window) =>
+        window.Top + Field<FrameworkElement>(window, "_dragHeader").TranslatePoint(new Point(), (UIElement)window.Content).Y;
+
+    /// <summary>Where a resting card starts on the screen, without the free room above it.</summary>
+    private static double RestingTop(McpToastWindow window) => window.Top + window.CardTop;
+
+    /// <summary>A drag moves and limits the card, not the free room above it, whatever corner is set.</summary>
+    private static void CheckDragWithRoomAbove()
+    {
+        // With a real owner window the manager places the card in device pixels, as it does in Revit.
+        foreach (var realOwner in new[] { false, true })
+        foreach (var bottom in new[] { false, true })
+        {
+            var owner = realOwner ? new Window { Left = 100, Top = 100, Width = 1000, Height = 600, ShowActivated = false, ShowInTaskbar = false } : null;
+            owner?.Show();
+            // Low enough to open upward from either corner.
+            var options = new ToastPositionOptions(false, bottom, true, 0, bottom ? 0 : 450);
+            Func<Tuple<ToastBounds, ToastBounds>> geometry = null;
+            if (!realOwner) geometry = () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800));
+            var screenTop = realOwner ? SystemParameters.WorkArea.Top : 0;
+            var manager = new McpToastManager(Dispatcher.CurrentDispatcher, Activity(), motionEnabled: () => false,
+                positionOptions: () => options, positionChanged: value => options = value, cursorPosition: () => new Point(-1000, -1000),
+                geometry: geometry);
+            if (realOwner) manager.SetOwnerHandle(new System.Windows.Interop.WindowInteropHelper(owner).Handle);
+            manager.Render(); var window = Window(manager); Pump(50);
+            try
+            {
+                double CardTop() => window.Top + window.CardTop;
+                if (window.CardTop < window.MaxExtraHeight)
+                    throw new Exception($"This card must have room to open upward ({window.CardTop:0.#}).");
+                var top = CardTop();
+                var scale = PresentationSource.FromVisual(window).CompositionTarget.TransformFromDevice.M22;
+                for (var i = 1; i <= 4; i++) // a pixel lost in each drop would add up
+                {
+                    window.BeginHeaderDrag(new Point(500, 500));
+                    window.ContinueHeaderDrag(new Point(540, 480));
+                    Near(CardTop(), top - 20 * scale * i);
+                    window.FinishHeaderDrag(); Pump(50);
+                    Near(CardTop(), top - 20 * scale * i);
+                }
+
+                window.BeginHeaderDrag(new Point(500, 1000));
+                window.ContinueHeaderDrag(new Point(500, 5));
+                Near(CardTop(), screenTop); // the card itself reaches the edge of the screen
+                window.FinishHeaderDrag(); Pump(50);
+                Near(CardTop(), screenTop);
+                if (window.CardTop != 0)
+                    throw new Exception("A card dropped at the top must open downward.");
+            }
+            finally { manager.DismissAllImmediate(); manager.Dispose(); owner?.Close(); }
+        }
     }
 
     private static void CheckDragAndClick()
@@ -243,6 +496,102 @@ internal static class PositionVisualTests
         finally { manager.DismissAllImmediate(); manager.Dispose(); }
     }
 
+    /// <summary>
+    /// A new card slides in from above when it opens downward and from below when it opens upward, and closes the way
+    /// it came. A card moved to the other side in between closes the way of its new side.
+    /// </summary>
+    private static void CheckSlideFollowsTheSide()
+    {
+        foreach (var startUp in new[] { false, true })
+        foreach (var moved in new[] { false, true })
+        {
+            var options = new ToastPositionOptions(false, startUp);
+            var manager = new McpToastManager(Dispatcher.CurrentDispatcher, Activity(), motionEnabled: () => true,
+                positionOptions: () => options, cursorPosition: () => new Point(-1000, -1000),
+                geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800)));
+            try
+            {
+                manager.Render();
+                var window = Window(manager);
+                var slide = Field<TranslateTransform>(window, "_slideTransform");
+                var margin = Field<Border>(window, "_root").Margin.Top;
+
+                // Every frame of a slide: only up or down, on the expected side, and never so far that the window edge cuts the card.
+                void Slides(bool up, string what, Func<bool> done)
+                {
+                    var furthest = 0.0;
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    while (!done() && clock.ElapsedMilliseconds < 3000)
+                    {
+                        Pump(5);
+                        if (slide.X != 0 || (up ? slide.Y < 0 : slide.Y > 0) || Math.Abs(slide.Y) > margin + .01)
+                            throw new Exception($"A card that opens {(up ? "upward" : "downward")} must {what} {(up ? "below" : "above")} within {margin} DIP: ({slide.X:0.0}, {slide.Y:0.0}).");
+                        furthest = Math.Max(furthest, Math.Abs(slide.Y));
+                    }
+                    if (!done() || furthest < 1)
+                        throw new Exception($"The card must slide when it has to {what} {(up ? "below" : "above")}; it moved {furthest:0.0} DIP.");
+                }
+                Slides(startUp, "come from", () => window.Opacity == 1);
+                if (slide.Y != 0)
+                    throw new Exception($"A card must end its entrance in its place, not {slide.Y:0.0} DIP away.");
+
+                var endUp = startUp != moved;
+                if (moved)
+                {
+                    options = new ToastPositionOptions(false, endUp);
+                    manager.ApplyPosition();
+                    Pump(400);
+                }
+                window.BeginClose();
+                Slides(endUp, "leave to", () => !window.IsVisible);
+            }
+            finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        }
+        Console.WriteLine("PASS: a new card slides in from above, or from below when it opens upward, and closes the way it came");
+    }
+
+    private static void CheckMarkIsFinishedBeforeTheCardMoves(bool includeNativeDrag)
+    {
+        foreach (var drag in includeNativeDrag ? new[] { false, true } : new[] { false })
+        {
+            var options = new ToastPositionOptions(dragEnabled: true);
+            var activity = Activity();
+            var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
+                positionOptions: () => options, cursorPosition: () => new Point(-1000, -1000),
+                geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800)));
+            try
+            {
+                manager.Render();
+                var window = Window(manager);
+                var mark = Field<ToastStatusMark>(window, "_mark");
+                Pump(30);
+                if (!mark.IsPlaying)
+                    throw new Exception("A new card must still be writing its mark here, or this check proves nothing.");
+                if (drag)
+                    window.BeginHeaderDrag(new Point(window.Left + 60, window.Top + 20));
+                else
+                {
+                    options = new ToastPositionOptions(true, true);
+                    manager.ApplyPosition();
+                }
+                if (drag ? !Field<bool>(window, "_dragPending") : !window.IsPositionAnimating)
+                    throw new Exception("The card did not start to move.");
+                if (mark.IsPlaying)
+                    throw new Exception($"The mark must be finished before the card {(drag ? "is dragged" : "glides to another corner")}.");
+                if (!drag)
+                    continue;
+                activity.RecordResult("Delete Element", "It is pinned", false, null, true);
+                manager.Render();
+                if (mark.Kind != ToastEventKind.Error || mark.IsPlaying)
+                    throw new Exception("A result that arrives during a drag must show its finished mark at once.");
+            }
+            finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        }
+        Console.WriteLine(includeNativeDrag
+            ? "PASS: the mark is finished before the card glides or is dragged, and stays finished during a drag"
+            : "PASS: the mark is finished before the card glides; native drag was not exercised");
+    }
+
     private static void CheckMotionAndCleanup()
     {
         var options = new ToastPositionOptions();
@@ -251,25 +600,30 @@ internal static class PositionVisualTests
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => true,
             positionOptions: () => options, cursorPosition: () => cursor,
             geometry: () => Tuple.Create(new ToastBounds(100, 100, 1000, 600), new ToastBounds(0, 0, 1200, 800)));
-        manager.Render(); var window = Window(manager); Pump(350);
+        manager.Render(); var window = Window(manager);
+        // The card rests once its mark is written; a card that is still drawing glides in fewer steps.
+        var mark = Field<ToastStatusMark>(window, "_mark");
+        PumpUntil(() => window.Opacity == 1 && !mark.IsPlaying);
         try
         {
             var original = window.Left;
+            var header = HeaderTop(window);
             options = new ToastPositionOptions(true, true);
             manager.ApplyPosition();
             Pump(80);
             var target = 1100 - 16 - window.ActualWidth;
             if (window.Left <= original || window.Left >= target || !window.IsPositionAnimating)
                 throw new Exception("Corner changes must slide through intermediate positions.");
+            var share = (window.Left - original) / (target - original);
+            var halfway = HeaderTop(window);
             Pump(250);
             Near(window.Left, target);
+            // The side changes as the glide starts; the header must still travel all the way from where it was.
+            var headerShare = (halfway - header) / (HeaderTop(window) - header);
+            if (Math.Abs(headerShare - share) > .1)
+                throw new Exception($"The header jumped as the glide started ({headerShare:0.00} of the way down, {share:0.00} across).");
             Near(window.Top + window.ActualHeight, 684);
             if (window.IsPositionAnimating) throw new Exception("Position animation did not settle.");
-            var slide = Field<TranslateTransform>(window, "_slideTransform");
-            window.PlayEnterAnimation();
-            for (var i = 0; i < 8 && slide.X <= 0; i++) Pump(20);
-            if (slide.X <= 0) throw new Exception("Right-aligned toast must enter from right.");
-            Pump(300);
             Hover(window, ref cursor); Pump(235);
             options = new ToastPositionOptions();
             var swMove = System.Diagnostics.Stopwatch.StartNew();
@@ -295,11 +649,9 @@ internal static class PositionVisualTests
             Pump(600); Near(window.Left, 116); Near(window.Top, 116 + ToastPlacement.RibbonClearance);
             options = new ToastPositionOptions(true, true); manager.ApplyPosition(); Pump(350);
             window.BeginClose();
-            // Poll for the first animation frame; a fixed short pump can sample before it renders.
-            for (var i = 0; i < 8 && slide.X <= 0; i++) Pump(20);
-            if (slide.X <= 0) throw new Exception("Right-aligned toast must exit to right.");
+            Pump(40);
             manager.DismissAllImmediate();
-            if (window.IsPositionAnimating || window.PrepareExpansion != null || window.DragStarted != null
+            if (window.IsPositionAnimating || window.DragStarted != null
                 || window.ConstrainDrag != null || window.ConstrainDragPixels != null || window.DragEnded != null)
                 throw new Exception("Forced close retained positioning callbacks/clocks.");
         }
@@ -368,31 +720,33 @@ internal static class PositionVisualTests
         var thumbPath = CreateTempPng("rvtmcp-drag-stability-thumb.png", 320, 180);
         try
         {
-            var restingHeight = window.ActualHeight;
+            // The window of a card that opens upward also holds the free room above the card.
+            var card = Field<Grid>(window, "_cardStack");
+            var restingHeight = card.ActualHeight;
             // 1. Hover bottom-anchored card so it expands upward, then start dragging Row 0 header.
             Hover(window, ref cursor);
             Pump(320);
-            var expandedHeight = window.ActualHeight;
+            var expandedHeight = card.ActualHeight;
             if (expandedHeight <= restingHeight + 80)
                 throw new Exception($"Expected hovered bottom-anchored card to expand (resting={restingHeight}, expanded={expandedHeight}).");
-            var topBeforeDrag = window.Top;
+            var headerBeforeDrag = HeaderTop(window);
             window.BeginHeaderDrag(new Point(500, 500));
             window.ContinueHeaderDrag(new Point(512, 500));
             Pump(20);
-            // Row 0 sits at window.Top; collapsing rows below it must keep window.Top glued to topBeforeDrag (no downward jump).
-            if (Math.Abs(window.Top - topBeforeDrag) > 2.0)
-                throw new Exception($"Dragging a hovered bottom-anchored card jumped vertically ({topBeforeDrag:0.#} -> {window.Top:0.#}).");
+            // Collapsing the open rows must keep the header under the pointer (no vertical jump).
+            if (Math.Abs(HeaderTop(window) - headerBeforeDrag) > 2.0)
+                throw new Exception($"Dragging a hovered bottom-anchored card moved its header ({headerBeforeDrag:0.#} -> {HeaderTop(window):0.#}).");
 
             // 2. While dragging: incoming capture thumbnail + new tool must NOT change height or start event waves,
             // and transient frameUsable=false must NOT close the window mid-drag.
-            var heightDuringDrag = window.ActualHeight;
+            var heightDuringDrag = card.ActualHeight;
             activity.RecordResult("Capture View", "Saved", true, thumbPath, frameUsable: true);
             manager.Render();
             Pump(40);
             if (!ReferenceEquals(Window(manager), window) || !window.IsDragging)
                 throw new Exception("Live tool update interrupted an active drag.");
-            if (Math.Abs(window.ActualHeight - heightDuringDrag) > 0.5)
-                throw new Exception($"Thumbnail mutated card height mid-drag ({heightDuringDrag:0.#} -> {window.ActualHeight:0.#}).");
+            if (Math.Abs(card.ActualHeight - heightDuringDrag) > 0.5)
+                throw new Exception($"Thumbnail mutated card height mid-drag ({heightDuringDrag:0.#} -> {card.ActualHeight:0.#}).");
             var orbPulse = Field<Border>(window, "_orbPulseRing");
             if (orbPulse.HasAnimatedProperties)
                 throw new Exception("Event feedback animation started during an active drag.");
@@ -409,7 +763,7 @@ internal static class PositionVisualTests
             if (!window.FinishHeaderDrag() || !options.HasOffset)
                 throw new Exception("Drag release failed to persist offset.");
             Pump(350);
-            if (!window.HasExpandedRows || window.ActualHeight < restingHeight + 140)
+            if (!window.HasExpandedRows || card.ActualHeight < restingHeight + 140)
                 throw new Exception("Deferred thumbnail did not open after drag finished.");
 
             // 3. Dragging & releasing while a thumbnail is ALREADY open must NOT pollute _compactHeight.
@@ -553,6 +907,16 @@ internal static class PositionVisualTests
     {
         if (Math.Abs(actual - expected) > .7) throw new Exception("Position mismatch: " + actual + " vs " + expected);
     }
+    private static void PumpUntil(Func<bool> done)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            if (clock.ElapsedMilliseconds > 5000) throw new Exception("The card did not come to rest.");
+            Pump(10);
+        }
+    }
+
     private static void Pump(int milliseconds)
     {
         var frame = new DispatcherFrame();
