@@ -15,7 +15,7 @@ internal static class FailureModelPickerChecks
     internal static void Run(string snapshots)
     {
         var picker = new FailureModelPicker { Height = 28, MinWidth = 440, MaxDropDownHeight = 160 };
-        var entries = new[] { "R26 - Project - Cao Bằng Farm    12", "R27 - Family - Pump    3", "R26 - Unknown - Sample    1" };
+        var entries = new[] { "R26 - Project - Cây Xanh Farm    12", "R27 - Family - Pump    3", "R26 - Unknown - Sample    1" };
         picker.ItemsSource = entries;
         picker.SelectedIndex = 0;
         picker.SearchHint.Text = "Search models…";

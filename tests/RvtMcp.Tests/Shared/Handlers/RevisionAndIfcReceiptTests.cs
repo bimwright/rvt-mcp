@@ -51,7 +51,7 @@ public class RevisionAndIfcReceiptTests
         var result = Probe.Value(scenario);
         Assert.Equal(expectedSuccess, result.Value<bool>("success"));
         var data = (JObject)result["data"]!;
-        Assert.Equal("LongDuc-MP-Model", data.Value<string>("document_title"));
+        Assert.Equal("Sample-MP-Model", data.Value<string>("document_title"));
         Assert.Equal(expectedSuccess, data.Value<bool>("exported"));
     }
 
@@ -81,7 +81,7 @@ namespace Autodesk.Revit.DB {
  }
  public class IFCExportOptions { public IFCVersion FileVersion = IFCVersion.Default; }
  public class Document {
-  public string Title = "LongDuc-MP-Model";
+  public string Title = "Sample-MP-Model";
   public bool IsWorkshared;
   public bool IsReadOnly;
   public bool CreateOutputFile = true;

@@ -12,9 +12,6 @@ Applies to all project spaces: GitHub issues and pull requests, discussions, com
 
 ## Reporting
 
-Report unacceptable behavior privately:
-
-- Email the maintainer via the address on the commit history, or
-- Open a GitHub private vulnerability report if the behavior also has a security dimension.
+Report unacceptable behavior privately through a [GitHub private report](https://github.com/bimwright/rvt-mcp/security/advisories/new) (Security tab → Report a vulnerability). It does not have to be a security problem.
 
 Reports are handled confidentially. Enforcement follows the guidelines linked above.

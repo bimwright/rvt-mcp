@@ -47,10 +47,10 @@ namespace RvtMcp.Tests
         [Fact]
         public async Task Suggest_view_name_corrections_sends_profile()
         {
-            var sent = await Capture.Send(() => LintTools.SuggestViewNameCorrections("kei"));
+            var sent = await Capture.Send(() => LintTools.SuggestViewNameCorrections("acme"));
 
             Assert.Equal("suggest_view_name_corrections", sent.Command);
-            Assert.Equal("kei", sent.Json().Value<string>("profile"));
+            Assert.Equal("acme", sent.Json().Value<string>("profile"));
         }
 
         [Fact]
