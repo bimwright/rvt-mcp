@@ -214,14 +214,14 @@ internal static class RecentActivityVisualTests
                 throw new Exception("A stationary pointer exposed recent activity.");
 
             cursor = new Point(20, 10); Raise(window, Mouse.MouseEnterEvent);
-            Pump(40);
+            Pump(40, DispatcherPriority.Send);
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
             Pump(250);
             if (row.Visibility != Visibility.Collapsed)
                 throw new Exception("A quick pointer pass flashed recent activity.");
 
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
-            Pump(80);
+            Pump(80, DispatcherPriority.Send);
             if (row.Height != 0)
                 throw new Exception("Recent activity did not wait for the intent delay.");
             var openHeight = new List<double>();
@@ -244,7 +244,7 @@ internal static class RecentActivityVisualTests
                 throw new Exception("Reading the detail panel invoked the card dismiss action.");
 
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-            Pump(40);
+            Pump(40, DispatcherPriority.Send);
             if (Math.Abs(row.Height - expanded) > .1)
                 throw new Exception("Leaving must allow a short boundary-crossing grace period.");
             var closeHeight = new List<double>();
@@ -284,7 +284,7 @@ internal static class RecentActivityVisualTests
             var entries = panel.Entries;
 
             // Re-enter during the grace period: keep the same preview without animation.
-            cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(40);
+            cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(40, DispatcherPriority.Send);
             cursor = new Point(22, 10); Raise(window, Mouse.MouseEnterEvent); Pump(160);
             if (row.HasAnimatedProperties || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Boundary re-entry restarted or replaced the preview.");
@@ -612,10 +612,14 @@ internal static class RecentActivityVisualTests
         .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
     private static void Raise(McpToastWindow window, RoutedEvent kind) => window.RaiseEvent(
         new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = kind });
-    private static void Pump(int milliseconds)
+    /// <summary>
+    /// Pass Send for a wait that must end inside the card's hover delays (120 and 140 ms, Input priority): on a busy
+    /// machine both timers can be overdue at once, and Send is handled first.
+    /// </summary>
+    private static void Pump(int milliseconds, DispatcherPriority priority = DispatcherPriority.Background)
     {
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        var timer = new DispatcherTimer(priority) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
         timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
         timer.Start(); Dispatcher.PushFrame(frame);
     }
