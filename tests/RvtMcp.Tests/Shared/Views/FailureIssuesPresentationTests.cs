@@ -245,10 +245,10 @@ namespace RvtMcp.Tests
         }
 
         [Theory]
-        [InlineData("Cao Bằng Farm", "cao bang", 1.0)]
-        [InlineData("Đồng Nai - Nhà máy", "DONG NAI", 1.0)]
-        [InlineData("KEI-CaoBang-2026.rvt", "caobang", 1.0)]
-        [InlineData("Cao Bang Farm", "caobagn", 6.0 / 7.0)]
+        [InlineData("Cây Xanh Farm", "cay xanh", 1.0)]
+        [InlineData("Đường Ống - Nhà máy", "DUONG ONG", 1.0)]
+        [InlineData("ABC-CayXanh-2026.rvt", "cayxanh", 1.0)]
+        [InlineData("Cay Xanh Farm", "cayxahn", 6.0 / 7.0)]
         [InlineData("Alpha", "alpah", 0.8)]
         [InlineData("Alpha", "alphx", 0.8)]
         [InlineData("Alpha", "alphax", 5.0 / 6.0)]
@@ -257,8 +257,8 @@ namespace RvtMcp.Tests
         [InlineData("Alpha", "axphz", 0.6)]
         [InlineData("", "alpha", 0.0)]
         [InlineData(null, "alpha", 0.0)]
-        [InlineData("Cao Bang", "", 1.0)]
-        [InlineData("Cao Bang", "  -  ", 1.0)]
+        [InlineData("Cay Xanh", "", 1.0)]
+        [InlineData("Cay Xanh", "  -  ", 1.0)]
         public void Model_search_scores_partial_names_accents_and_typing_errors(string title, string query, double expected)
         {
             Assert.Equal(expected, FailureIssuesPresentation.ModelNameSearchScore(title, query), 8);

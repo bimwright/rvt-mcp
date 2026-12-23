@@ -37,8 +37,8 @@ internal static class FailureModelPickerDiagnostics
             return Activator.CreateInstance(rowType, BindingFlags.Instance | BindingFlags.NonPublic, null,
                 new object[] { model, context, open }, null);
         }
-        var rows = new[] { Row("farm", "Cao Bằng Farm", 2026, 12), Row("pump", "Pump", 2026, 3),
-            Row("farm", "Cao Bằng Farm - old year", 2027, 5), Row("closed", "Closed model", 2026, 1) };
+        var rows = new[] { Row("farm", "Cây Xanh Farm", 2026, 12), Row("pump", "Pump", 2026, 3),
+            Row("farm", "Cây Xanh Farm - old year", 2027, 5), Row("closed", "Closed model", 2026, 1) };
         var picker = (ComboBox)Activator.CreateInstance(assembly.GetType("RvtMcp.Plugin.Views.FailureModelPicker", true), true);
         picker.Height = 28; picker.MaxDropDownHeight = 180; picker.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var searchBox = (TextBox)picker.GetType().GetProperty("SearchBox", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(picker);
