@@ -27,12 +27,13 @@ namespace RvtMcp.Plugin.Views.Toast
                 toolName = "unknown";
 
             var kind = ToolActivityClassifier.Classify(toolName);
+            // Parse once and share it: this runs on Revit's UI thread and a result can be hundreds of KB.
+            JObject result = null;
+            try { if (!string.IsNullOrEmpty(resultJson)) result = JObject.Parse(resultJson); } catch { }
             var content = success
-                ? BuildSuccessContent(toolName, paramsJson, resultJson, kind)
+                ? BuildSuccessContent(toolName, paramsJson, result, kind)
                 : BuildFailureContent(toolName, errorMessage, toolDescription);
-            JObject receipt = null;
-            try { receipt = JObject.Parse(resultJson ?? "{}"); } catch { }
-            var scriptLabel = RvtMcp.Scripting.ScriptPresentation.Label(receipt?["_script"] as JObject, receipt?["_operation"] as JObject, key => L.T(key));
+            var scriptLabel = RvtMcp.Scripting.ScriptPresentation.Label(result?["_script"] as JObject, result?["_operation"] as JObject, key => L.T(key));
 
             var title = success && toolName == ReportToolName ? L.T("toast.report.title") : ToolNameFormatter.Format(toolName);
 
@@ -50,11 +51,9 @@ namespace RvtMcp.Plugin.Views.Toast
             };
         }
 
-        private static ToastContent BuildSuccessContent(string toolName, string paramsJson, string resultJson, ToolActivityKind kind)
+        private static ToastContent BuildSuccessContent(string toolName, string paramsJson, JObject result, ToolActivityKind kind)
         {
-            JObject result = null;
             JObject parms = null;
-            try { if (!string.IsNullOrEmpty(resultJson)) result = JObject.Parse(resultJson); } catch { }
             try { if (!string.IsNullOrEmpty(paramsJson)) parms = JObject.Parse(paramsJson); } catch { }
 
             var category = CategoryFor(kind, toolName);
