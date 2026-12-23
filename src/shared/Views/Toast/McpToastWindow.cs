@@ -1378,13 +1378,14 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             if (_glassBody == null)
                 return;
-            var expanded = HasExpandedRows;
-            var outer = expanded ? McpToastTheme.ExpandedOuterCornerRadius : McpToastTheme.RestingOuterCornerRadius;
-            var inner = expanded ? McpToastTheme.ExpandedInnerCornerRadius : McpToastTheme.RestingInnerCornerRadius;
-            _root.CornerRadius = new CornerRadius(outer);
-            _shadowOuter.CornerRadius = new CornerRadius(outer + 2.5);
-            _shadowInner.CornerRadius = new CornerRadius(outer + 1.0);
-            _glassBody.CornerRadius = new CornerRadius(inner);
+            // The head of the card keeps its shape when the card opens; only the bottom corners tighten.
+            const double top = McpToastTheme.RestingOuterCornerRadius;
+            var bottom = HasExpandedRows ? McpToastTheme.ExpandedBottomCornerRadius : top;
+            CornerRadius Corners(double offset) => new CornerRadius(top + offset, top + offset, bottom + offset, bottom + offset);
+            _root.CornerRadius = Corners(0);
+            _shadowOuter.CornerRadius = Corners(2.5);
+            _shadowInner.CornerRadius = Corners(1.0);
+            _glassBody.CornerRadius = Corners(-McpToastTheme.RimThickness);
         }
 
         public void RefreshLocalization()

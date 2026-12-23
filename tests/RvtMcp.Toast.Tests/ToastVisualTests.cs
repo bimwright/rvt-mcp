@@ -730,8 +730,8 @@ internal static class ToastVisualTests
             WaitUntil(() => window.HasExpandedRows && !dockExpandRow.HasAnimatedProperties, 600);
             Pump(60);
             if (identityRow.Height < 15 || dockExpandRow.Height < 40 || miniPill.Opacity > 0.05
-                || root.CornerRadius != new CornerRadius(McpToastTheme.ExpandedOuterCornerRadius))
-                throw new Exception("Deliberate hover must expand the Dynamic Island (dock + r18 corners) and fade the mini pill.");
+                || root.CornerRadius != new CornerRadius(25, 25, 18, 18) || glassBody.CornerRadius != new CornerRadius(23.5, 23.5, 16.5, 16.5))
+                throw new Exception("Deliberate hover must expand the Dynamic Island (dock, resting top corners, r18 bottom corners) and fade the mini pill.");
             AssertNoShaderEffects(window, "hover expanded card");
 
             // While expanded: dock lens slides with elastic stretch, GlassSwap rises cleanly without blur,
