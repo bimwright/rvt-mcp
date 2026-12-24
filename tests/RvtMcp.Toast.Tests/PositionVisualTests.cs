@@ -736,6 +736,8 @@ internal static class PositionVisualTests
             var headerBeforeDrag = HeaderTop(window);
             window.BeginHeaderDrag(new Point(500, 500));
             window.ContinueHeaderDrag(new Point(512, 500));
+            // What Windows sends when the real pointer rests on the card. It must not take part in the check.
+            PostMessage(new System.Windows.Interop.WindowInteropHelper(window).Handle, WmMouseMove, IntPtr.Zero, new IntPtr(30 << 16 | 60));
             Pump(20);
             // Collapsing the open rows must keep the header under the pointer (no vertical jump).
             if (Math.Abs(HeaderTop(window) - headerBeforeDrag) > 2.0)
@@ -928,5 +930,7 @@ internal static class PositionVisualTests
         timer.Tick += (_, __) => { timer.Stop(); frame.Continue = false; };
         timer.Start(); Dispatcher.PushFrame(frame);
     }
+    private const int WmMouseMove = 0x0200;
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 }

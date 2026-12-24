@@ -48,6 +48,8 @@ dotnet run --project tests/RvtMcp.Toast.Tests -c Release -- --live-motion
 
 The full run requires an unlocked interactive Windows desktop for native mouse capture. `--position-layout` runs the positioning geometry and motion checks separately when input is unavailable; it does not exercise drag/click and does not replace the full run. The same harness can target .NET Framework 4.8 with `-p:TargetFramework=net48 -p:LangVersion=latest` after restoring that target; restore the default target before returning to .NET 10.
 
+The checks raise their own mouse events and pass in the pointer position. The real pointer is kept out of every run except `--demo`, so it does not matter where it rests.
+
 Motion assertions sample `CompositionTarget.Rendering`, retaining intermediate-frame, endpoint and monotonicity checks. `--live-motion` repeats the incoming-result/collapse-reversal scenario 20 times and observes actual animation phases before injecting results. These are WPF checks, not live Revit or GPU/RDP cadence certification.
 
 ```powershell
