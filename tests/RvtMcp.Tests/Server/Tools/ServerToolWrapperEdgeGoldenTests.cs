@@ -95,7 +95,7 @@ namespace RvtMcp.Tests
             yield return ReadOnly("revit_set_structural_load", ("action", "create"));
 
             // Long-run timeout validation.
-            foreach (var tool in new[] { "revit_export_ifc", "revit_load_family_from_path", "revit_link_revit_model", "revit_reload_link", "revit_open_model" })
+            foreach (var tool in new[] { "revit_export_ifc", "revit_export_pdf", "revit_batch_export_sheets", "revit_load_family_from_path", "revit_link_revit_model", "revit_reload_link", "revit_open_model" })
             {
                 yield return Timeout(tool, 0);
                 yield return Timeout(tool, 901);

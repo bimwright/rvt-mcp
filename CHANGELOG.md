@@ -75,6 +75,7 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 - `z_mm` of `revit_create_structural_column` now moves the base up or down from its level. Revit ignored it before. It is an offset, so a call that passes the elevation of the level itself now raises the column.
 - Report a successful dry run as `outcome=not_started` with `mutationApplied=false`, also for a batch that holds only dry runs. It was reported as `committed`.
 - Return the planned value (`planned_value`, `planned_display`) beside the current one in a dry run of `revit_set_material_identity`, `revit_set_structural_load` and `revit_set_titleblock_parameters`.
+- Fix `revit_export_pdf` (separate PDFs) and `revit_batch_export_sheets` (PDF) overwriting files: Revit's default name leaves out the sheet number, so sheets that share a name wrote one file and the reply still said `exported: true`. Each view is now exported under its own name (`A101 - Plan`, `FloorPlan - Level 1`, the id added if two would still match), checked on disk, and listed in `failed` with the reason when it was not written; when an older file of that name is still there, the error says so and whether it is open in another program or read-only. `file_name` also works for separate PDFs (in front of each name). Both tools take `timeout_seconds` (1-900, default 600), as `revit_export_ifc` does: a set of 55 sheets ran past the 60 s wait.
 
 ## v2.6.1 - 2026-12-19
 

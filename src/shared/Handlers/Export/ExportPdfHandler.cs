@@ -23,8 +23,8 @@ namespace RvtMcp.Plugin.Handlers
   ""properties"":{
     ""output_folder"":{""type"":""string"",""description"":""Absolute folder path. Must exist.""},
     ""view_ids"":{""type"":""array"",""items"":{""type"":""integer""},""description"":""Sheet/view ElementIds to export. If omitted, exports the active view.""},
-    ""combine"":{""type"":""boolean"",""default"":false,""description"":""If true, combine all into one PDF; else one PDF per view.""},
-    ""file_name"":{""type"":""string"",""description"":""Base file name (used for combined PDF, or as prefix). Optional.""}
+    ""combine"":{""type"":""boolean"",""default"":false,""description"":""If true, combine all into one PDF; else one PDF per view, named sheet number - sheet name.""},
+    ""file_name"":{""type"":""string"",""description"":""File name of the combined PDF or of a single view's PDF; with several separate PDFs it goes in front of each name. Optional.""}
   }
 }";
 
@@ -94,6 +94,27 @@ namespace RvtMcp.Plugin.Handlers
                 viewIds.Add(active.Id);
             }
 
+            viewIds = viewIds.GroupBy(id => RevitCompat.GetId(id)).Select(g => g.First()).ToList();
+            if (!string.IsNullOrWhiteSpace(fileName)) fileName = PdfFileNames.StripPdf(fileName.Trim());
+
+            if (!combine)
+            {
+                var separate = PdfPerViewExport.Run(doc, outputFolder, viewIds, fileName);
+                if (separate.Files.Count == 0)
+                    return CommandResult.Fail("PDF export failed: " + separate.FirstError);
+                return CommandResult.Ok(new
+                {
+                    exported = true,
+                    output_folder = outputFolder,
+                    view_count = viewIds.Count,
+                    file_count = separate.Files.Count,
+                    files = separate.Files,
+                    failed = separate.Failed,
+                    note = separate.Failed.Count == 0 ? null : separate.Failed.Count + " of " + viewIds.Count + " PDFs were not written; see failed.",
+                    error = (string)null
+                });
+            }
+
             var beforeStamps = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
             try
             {
@@ -107,9 +128,9 @@ namespace RvtMcp.Plugin.Handlers
             try
             {
                 var opts = new PDFExportOptions();
-                opts.Combine = combine;
+                opts.Combine = true;
 
-                if (combine && !string.IsNullOrWhiteSpace(fileName))
+                if (!string.IsNullOrWhiteSpace(fileName))
                     opts.FileName = fileName;
 
                 doc.Export(outputFolder, viewIds, opts);
@@ -131,7 +152,7 @@ namespace RvtMcp.Plugin.Handlers
                         producedFiles.Add(f);
                 }
 
-                if (combine && !string.IsNullOrWhiteSpace(fileName))
+                if (!string.IsNullOrWhiteSpace(fileName))
                 {
                     var expectedCombinedFile = Path.Combine(outputFolder, fileName + ".pdf");
                     if (File.Exists(expectedCombinedFile) &&
@@ -152,6 +173,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 exported = true,
                 output_folder = outputFolder,
+                view_count = viewIds.Count,
                 file_count = producedFiles.Count,
                 files = producedFiles,
                 note = producedFiles.Count == 0 ? "export completed but no output file was detected" : null,

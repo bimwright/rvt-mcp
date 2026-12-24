@@ -113,6 +113,18 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Sheet_exports_wait_longer_than_the_default_call()
+        {
+            var pdf = await Capture.Send(() => ExportTools.ExportPdf(@"C:\out"));
+            Assert.Equal(600, pdf.TimeoutSeconds);
+            Assert.Null(pdf.Json()["timeout_seconds"]);
+
+            var batch = await Capture.Send(() => ExportTools.BatchExportSheets(@"C:\out", "pdf", timeout_seconds: 120));
+            Assert.Equal(120, batch.TimeoutSeconds);
+            Assert.Null(batch.Json()["timeout_seconds"]);
+        }
+
+        [Fact]
         public async Task Export_ifc_sends_version()
         {
             var sent = await Capture.Send(() => ExportTools.ExportIfc(@"C:\out", "model", "IFC4"));
