@@ -4,11 +4,26 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using RvtMcp.Plugin.Views.Toast;
 
 internal static class Program
 {
+    /// <summary>
+    /// The checks raise their own mouse events and pass in the pointer position. Windows also reports the real pointer
+    /// to a card that opens or moves under it, even when nobody touches the mouse. Without a pressed button that ends
+    /// the drag of a check, and a pointer that rests on the card opens it. Keep the real pointer out, so that a run
+    /// does not depend on where it is.
+    /// </summary>
+    private static void IgnoreRealPointer()
+    {
+        const int wmMouseFirst = 0x0200, wmMouseLast = 0x020E;
+        UIElement.IsHitTestVisibleProperty.OverrideMetadata(typeof(McpToastWindow), new UIPropertyMetadata(false));
+        ComponentDispatcher.ThreadFilterMessage += (ref MSG message, ref bool handled) =>
+            handled |= message.message >= wmMouseFirst && message.message <= wmMouseLast;
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -16,6 +31,7 @@ internal static class Program
         {
             var en = RvtMcp.Plugin.Localization.EmbeddedCatalog.Load(typeof(Program).Assembly, "en");
             RvtMcp.Plugin.Localization.L.InitializeForTests(RvtMcp.Plugin.Localization.StringTable.Build("en", en, null, null));
+            if (args.Length != 1 || args[0] != "--demo") IgnoreRealPointer();
             if (args.Length == 1 && args[0] == "--card-state-only")
             {
                 ToastCardStateChecks.Run();
