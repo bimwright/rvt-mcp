@@ -179,7 +179,7 @@ Every code except `TARGET_INTERRUPTED` means the command was **not** sent:
 | `TARGET_REBIND_REQUIRED` | `auto`/year would replace an existing binding, or leaving a live confirmed target without `rebind=true` | Review binding and use explicit `pid:<n>` (plus `rebind=true` if leaving a live confirmed target) |
 | `TARGET_INTERRUPTED` | Command was sent but connection closed before response (`sent:true`, `outcome:unknown`) | Inspect model state before repeating any write |
 | `INVALID_TARGET_SELECTOR` | Malformed selector or legacy R-code | Use `auto`, a 4-digit year, `pid:<n>`, or `id:<target_id>` |
-| `DOCUMENT_UNCONFIRMED` / `DOCUMENT_CHANGED` | Add-in refused write before execution because active document is unconfirmed or changed | Check `_target`, review active document, and confirm via `revit_switch_target(verify=true)` |
+| `DOCUMENT_UNCONFIRMED` / `DOCUMENT_CHANGED` | Add-in refused write before execution because active document is unconfirmed or changed | Check `_target` and review the active document. First confirmation: `revit_switch_target(version="pid:<n>", verify=true)`. After a change, add `expectedDocumentId="<_target.document_id>"`; `verify=true` alone still checks the document confirmed before and is refused |
 | `PAIRING_REQUIRED` | Gateway and add-in protocol versions do not match | Update gateway and add-ins from the same release, restart Revit, and reconnect client |
 
 ## Session Health (evit_health)
