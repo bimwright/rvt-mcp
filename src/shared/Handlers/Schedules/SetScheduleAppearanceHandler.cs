@@ -30,7 +30,7 @@ namespace RvtMcp.Plugin.Handlers
     ""bodyTextSizeMm"": { ""type"": ""number"" },
     ""headerTextSizeMm"": { ""type"": ""number"" },
     ""titleTextSizeMm"": { ""type"": ""number"" },
-    ""columnWidths"": { ""type"": ""object"", ""description"": ""Field name to width in mm, e.g. {""Mark"":74}."" }
+    ""columnWidths"": { ""type"": ""object"", ""description"": ""Field name to width in mm, e.g. {\""Mark\"":74}."" }
   }
 }";
 
