@@ -467,7 +467,7 @@
         {
           "command": "batch_export_sheets",
           "params": "{\"output_folder\":\"probe\",\"format\":\"probe\",\"sheet_ids\":null,\"sheet_number_filter\":\"\"}",
-          "timeout": null
+          "timeout": 600
         }
       ],
       "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
@@ -477,7 +477,7 @@
         {
           "command": "batch_export_sheets",
           "params": "{\"output_folder\":\"probe\",\"format\":\"probe\",\"sheet_ids\":null,\"sheet_number_filter\":\"\"}",
-          "timeout": null
+          "timeout": 600
         }
       ],
       "result": "Error: golden probe failure"
@@ -2095,7 +2095,7 @@
         {
           "command": "export_pdf",
           "params": "{\"output_folder\":\"probe\",\"view_ids\":null,\"combine\":false,\"file_name\":\"\"}",
-          "timeout": null
+          "timeout": 600
         }
       ],
       "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
@@ -2105,7 +2105,7 @@
         {
           "command": "export_pdf",
           "params": "{\"output_folder\":\"probe\",\"view_ids\":null,\"combine\":false,\"file_name\":\"\"}",
-          "timeout": null
+          "timeout": 600
         }
       ],
       "result": "Error: golden probe failure"

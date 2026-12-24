@@ -25,7 +25,7 @@ namespace RvtMcp.Plugin.Handlers
             "Export many sheets at once to PDF or DWG. Provide an absolute output_folder that exists " +
             "and a format ('pdf' or 'dwg'). If sheet_ids is omitted, ALL sheets in the project are " +
             "exported; sheet_number_filter optionally narrows that set by a case-insensitive " +
-            "substring match on the sheet number.";
+            "substring match on the sheet number. PDFs are named sheet number - sheet name.";
 
         public string ParametersSchema => @"{
   ""type"": ""object"",
@@ -72,7 +72,7 @@ namespace RvtMcp.Plugin.Handlers
                 return BuildErrorDto(null, outputFolder,
                     "format must be 'pdf' or 'dwg' (got '" + formatRaw + "').");
 
-            var extension = format == "pdf" ? "*.pdf" : "*.dwg";
+            const string extension = "*.dwg";
 
             // Resolve the sheets to export.
             var sheetIds = new List<ElementId>();
@@ -157,6 +157,25 @@ namespace RvtMcp.Plugin.Handlers
                         ? "No sheets were found to export."
                         : "No sheets matched sheet_number_filter '" + sheetNumberFilter + "'.");
 
+            if (format == "pdf")
+            {
+                var pdf = PdfPerViewExport.Run(doc, outputFolder, sheetIds, null);
+                if (pdf.Files.Count == 0)
+                    return BuildErrorDto(format, outputFolder, "PDF export failed: " + pdf.FirstError);
+                return CommandResult.Ok(new
+                {
+                    exported = true,
+                    format,
+                    output_folder = outputFolder,
+                    sheet_count = sheetIds.Count,
+                    file_count = pdf.Files.Count,
+                    files = pdf.Files,
+                    failed = pdf.Failed,
+                    note = pdf.Failed.Count == 0 ? null : pdf.Failed.Count + " of " + sheetIds.Count + " PDFs were not written; see failed.",
+                    error = (string)null
+                });
+            }
+
             var beforeStamps = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
             try
             {
@@ -170,17 +189,8 @@ namespace RvtMcp.Plugin.Handlers
             // Export.
             try
             {
-                if (format == "pdf")
-                {
-                    var opts = new PDFExportOptions();
-                    opts.Combine = false;
-                    doc.Export(outputFolder, sheetIds, opts);
-                }
-                else
-                {
-                    var opts = new DWGExportOptions();
-                    doc.Export(outputFolder, string.Empty, sheetIds, opts);
-                }
+                var opts = new DWGExportOptions();
+                doc.Export(outputFolder, string.Empty, sheetIds, opts);
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException revitEx)
             {
@@ -222,7 +232,9 @@ namespace RvtMcp.Plugin.Handlers
                 sheet_count = sheetIds.Count,
                 file_count = files.Count,
                 files,
-                note = files.Count == 0 ? "export completed but no output file was detected" : null,
+                note = files.Count == 0 ? "export completed but no output file was detected"
+                    : files.Count < sheetIds.Count ? "Only " + files.Count + " files were written for " + sheetIds.Count + " sheets; check which are missing."
+                    : null,
                 error = (string)null
             });
         }

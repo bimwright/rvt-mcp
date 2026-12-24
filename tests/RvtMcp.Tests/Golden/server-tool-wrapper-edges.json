@@ -223,6 +223,42 @@
     ],
     "result": "{\r\n  \"golden_probe\": true\r\n}"
   },
+  "revit_export_pdf:timeout_0": {
+    "calls": [],
+    "result": "Error: timeout_seconds must be between 1 and 900 seconds (got 0). The default is 600 and the unit is seconds, not milliseconds."
+  },
+  "revit_export_pdf:timeout_901": {
+    "calls": [],
+    "result": "Error: timeout_seconds must be between 1 and 900 seconds (got 901). The default is 600 and the unit is seconds, not milliseconds."
+  },
+  "revit_export_pdf:timeout_900": {
+    "calls": [
+      {
+        "command": "export_pdf",
+        "params": "{\"output_folder\":\"probe\",\"view_ids\":null,\"combine\":false,\"file_name\":\"\"}",
+        "timeout": 900
+      }
+    ],
+    "result": "{\r\n  \"golden_probe\": true\r\n}"
+  },
+  "revit_batch_export_sheets:timeout_0": {
+    "calls": [],
+    "result": "Error: timeout_seconds must be between 1 and 900 seconds (got 0). The default is 600 and the unit is seconds, not milliseconds."
+  },
+  "revit_batch_export_sheets:timeout_901": {
+    "calls": [],
+    "result": "Error: timeout_seconds must be between 1 and 900 seconds (got 901). The default is 600 and the unit is seconds, not milliseconds."
+  },
+  "revit_batch_export_sheets:timeout_900": {
+    "calls": [
+      {
+        "command": "batch_export_sheets",
+        "params": "{\"output_folder\":\"probe\",\"format\":\"probe\",\"sheet_ids\":null,\"sheet_number_filter\":\"\"}",
+        "timeout": 900
+      }
+    ],
+    "result": "{\r\n  \"golden_probe\": true\r\n}"
+  },
   "revit_load_family_from_path:timeout_0": {
     "calls": [],
     "result": "Error: timeout_seconds must be between 1 and 900 seconds (got 0). The default is 600 and the unit is seconds, not milliseconds."

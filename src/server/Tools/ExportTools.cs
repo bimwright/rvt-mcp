@@ -11,10 +11,15 @@ namespace RvtMcp.Server
         public static async Task<string> ExportRoomData(string output = "inline")
             => await ToolGateway.CallAsync("export_room_data", new { output });
 
-        [McpServerTool(Name = "revit_export_pdf", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export sheets or views to PDF. outputFolder must be an existing absolute path. viewIds defaults to the active view. combine=true produces one combined PDF. Do not retry on 60s timeout; Revit may still be running the command." +
+        [McpServerTool(Name = "revit_export_pdf", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export sheets or views to PDF. outputFolder must be an existing absolute path. viewIds defaults to the active view. combine=true produces one combined PDF; otherwise each view gets its own, named sheet number - sheet name. fileName names the combined or only PDF, and goes in front of each name when there are several. Check failed for any not written. timeout_seconds: plugin wait 1-900s, default 600; a large sheet set can exceed 60s. Do not retry after a timeout; Revit may still be running the command." +
             " May overwrite existing output files. Revit Undo cannot restore them; back up the destination first.")]
-        public static async Task<string> ExportPdf(string outputFolder, long[] viewIds = null, bool combine = false, string fileName = "")
-            => await ToolGateway.CallAsync("export_pdf", new { output_folder = outputFolder, view_ids = viewIds, combine, file_name = fileName });
+        public static async Task<string> ExportPdf(string outputFolder, long[] viewIds = null, bool combine = false, string fileName = "", int timeout_seconds = 600)
+        {
+            var timeoutError = ToolGateway.ValidateTimeoutSeconds(timeout_seconds);
+            if (timeoutError != null) return timeoutError;
+
+            return await ToolGateway.CallAsync("export_pdf", new { output_folder = outputFolder, view_ids = viewIds, combine, file_name = fileName }, timeout_seconds);
+        }
 
         [McpServerTool(Name = "revit_export_dwg", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export sheets or views to AutoCAD DWG. outputFolder must be an existing absolute path. viewIds defaults to the active view. settingsName optionally selects a saved ExportDWGSettings. Do not retry on 60s timeout; Revit may still be running the command." +
             " May overwrite existing output files. Revit Undo cannot restore them; back up the destination first.")]
@@ -77,10 +82,15 @@ namespace RvtMcp.Server
         public static async Task<string> ExportElementsData(string category, string outputPath, string[] parameterNames = null, string format = "json")
             => await ToolGateway.CallAsync("export_elements_data", new { category, output_path = outputPath, parameter_names = parameterNames, format });
 
-        [McpServerTool(Name = "revit_batch_export_sheets", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export many sheets at once to PDF or DWG. outputFolder must be an existing absolute path. format: pdf|dwg. sheetIds defaults to ALL sheets; sheetNumberFilter narrows by sheet-number substring. Do not retry on 60s timeout; Revit may still be running the command." +
+        [McpServerTool(Name = "revit_batch_export_sheets", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description("Export many sheets at once to PDF or DWG. outputFolder must be an existing absolute path. format: pdf|dwg. sheetIds defaults to ALL sheets; sheetNumberFilter narrows by sheet-number substring. PDFs are named sheet number - sheet name; check failed for any not written. timeout_seconds: plugin wait 1-900s, default 600; a large sheet set can exceed 60s. Do not retry after a timeout; Revit may still be running the command." +
             " May overwrite existing output files. Revit Undo cannot restore them; back up the destination first.")]
-        public static async Task<string> BatchExportSheets(string outputFolder, string format, long[] sheetIds = null, string sheetNumberFilter = "")
-            => await ToolGateway.CallAsync("batch_export_sheets", new { output_folder = outputFolder, format, sheet_ids = sheetIds, sheet_number_filter = sheetNumberFilter });
+        public static async Task<string> BatchExportSheets(string outputFolder, string format, long[] sheetIds = null, string sheetNumberFilter = "", int timeout_seconds = 600)
+        {
+            var timeoutError = ToolGateway.ValidateTimeoutSeconds(timeout_seconds);
+            if (timeoutError != null) return timeoutError;
+
+            return await ToolGateway.CallAsync("batch_export_sheets", new { output_folder = outputFolder, format, sheet_ids = sheetIds, sheet_number_filter = sheetNumberFilter }, timeout_seconds);
+        }
 
         [McpServerTool(Name = "revit_list_export_settings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), System.ComponentModel.Description("List bounded export settings. kindFilter: all|dwg|print|view_sheet_set; use startIndex + maxResults.")]
         public static async Task<string> ListExportSettings(string kindFilter = "all", int startIndex = 0, int maxResults = 50)

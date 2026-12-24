@@ -776,7 +776,7 @@
     },
     {
       "name": "revit_batch_export_sheets",
-      "description_hash": "sha256:ceacacf7f9bf73268a2849b710f6a94642c9bd9896566ba884d6421cb6116354",
+      "description_hash": "sha256:1d8e8169bc5577521c9a9f657ce37ee78a965573df59657bafb37650e7e2681a",
       "inputSchema": {
         "properties": {
           "format": {
@@ -794,6 +794,10 @@
           "sheetNumberFilter": {
             "description": "",
             "type": "String"
+          },
+          "timeout_seconds": {
+            "description": "",
+            "type": "Int32"
           }
         },
         "required": [
@@ -3829,7 +3833,7 @@
     },
     {
       "name": "revit_export_pdf",
-      "description_hash": "sha256:db436c5fe20b3396690fe232d72f7e3e78fadd6746ba4919b396e7b23bd111b0",
+      "description_hash": "sha256:3c36d8d1b184984a3e06b9f50bdb127832d91b63720dda2c83aea01aec128103",
       "inputSchema": {
         "properties": {
           "combine": {
@@ -3843,6 +3847,10 @@
           "outputFolder": {
             "description": "",
             "type": "String"
+          },
+          "timeout_seconds": {
+            "description": "",
+            "type": "Int32"
           },
           "viewIds": {
             "description": "",
