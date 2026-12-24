@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -515,21 +517,23 @@ internal static class PositionVisualTests
                 var window = Window(manager);
                 var slide = Field<TranslateTransform>(window, "_slideTransform");
                 var margin = Field<Border>(window, "_root").Margin.Top;
+                // The offset of every frame. A timer only runs between frames: under the first card of a new process it
+                // first ran when the slide was nearly over.
+                var offsets = new List<Vector>();
+                slide.Changed += (_, __) => offsets.Add(new Vector(slide.X, slide.Y));
 
                 // Every frame of a slide: only up or down, on the expected side, and never so far that the window edge cuts the card.
                 void Slides(bool up, string what, Func<bool> done)
                 {
-                    var furthest = 0.0;
                     var clock = System.Diagnostics.Stopwatch.StartNew();
-                    while (!done() && clock.ElapsedMilliseconds < 3000)
-                    {
-                        Pump(5);
-                        if (slide.X != 0 || (up ? slide.Y < 0 : slide.Y > 0) || Math.Abs(slide.Y) > margin + .01)
-                            throw new Exception($"A card that opens {(up ? "upward" : "downward")} must {what} {(up ? "below" : "above")} within {margin} DIP: ({slide.X:0.0}, {slide.Y:0.0}).");
-                        furthest = Math.Max(furthest, Math.Abs(slide.Y));
-                    }
+                    while (!done() && clock.ElapsedMilliseconds < 3000) Pump(5);
+                    foreach (var offset in offsets)
+                        if (offset.X != 0 || (up ? offset.Y < 0 : offset.Y > 0) || Math.Abs(offset.Y) > margin + .01)
+                            throw new Exception($"A card that opens {(up ? "upward" : "downward")} must {what} {(up ? "below" : "above")} within {margin} DIP: ({offset.X:0.0}, {offset.Y:0.0}).");
+                    var furthest = offsets.Select(offset => Math.Abs(offset.Y)).DefaultIfEmpty().Max();
                     if (!done() || furthest < 1)
                         throw new Exception($"The card must slide when it has to {what} {(up ? "below" : "above")}; it moved {furthest:0.0} DIP.");
+                    offsets.Clear();
                 }
                 Slides(startUp, "come from", () => window.Opacity == 1);
                 if (slide.Y != 0)
