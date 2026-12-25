@@ -4267,28 +4267,6 @@
       "result": "Error: golden probe failure"
     }
   },
-  "revit_save_document": {
-    "success": {
-      "calls": [
-        {
-          "command": "save_document",
-          "params": "{\"allow_format_upgrade\":false,\"save_as_path\":null}",
-          "timeout": 600
-        }
-      ],
-      "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
-    },
-    "failure": {
-      "calls": [
-        {
-          "command": "save_document",
-          "params": "{\"allow_format_upgrade\":false,\"save_as_path\":null}",
-          "timeout": 600
-        }
-      ],
-      "result": "Error: golden probe failure"
-    }
-  },
   "revit_save_selection": {
     "success": {
       "calls": [
@@ -4306,6 +4284,28 @@
           "command": "save_selection",
           "params": "{\"name\":\"probe\",\"elementIds\":null,\"replaceExisting\":false,\"useActiveSelectionIfIdsOmitted\":true,\"include_element_ids\":false,\"max_element_id_results\":100}",
           "timeout": null
+        }
+      ],
+      "result": "Error: golden probe failure"
+    }
+  },
+  "revit_save_sync": {
+    "success": {
+      "calls": [
+        {
+          "command": "save_sync",
+          "params": "{\"action\":\"save\",\"save_as_path\":null,\"comment\":null,\"relinquish_user_worksets\":false,\"allow_format_upgrade\":false}",
+          "timeout": 600
+        }
+      ],
+      "result": "{\r\n  \"golden_probe\": true,\r\n  \"items\": [\r\n    1,\r\n    2\r\n  ]\r\n}"
+    },
+    "failure": {
+      "calls": [
+        {
+          "command": "save_sync",
+          "params": "{\"action\":\"save\",\"save_as_path\":null,\"comment\":null,\"relinquish_user_worksets\":false,\"allow_format_upgrade\":false}",
+          "timeout": 600
         }
       ],
       "result": "Error: golden probe failure"

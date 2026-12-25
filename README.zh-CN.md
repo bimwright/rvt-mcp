@@ -148,7 +148,7 @@ Autodesk Revit .NET API (2022-2027)
 | `create` | 是 | 0 | 8 | `revit_create_level`, `revit_create_grid`, `revit_create_line_based_element` |
 | `view` | 是 | 3 | 11 | `revit_create_view`, `revit_capture_view_image`, `revit_set_view_crop` |
 | `meta` | 是 | 19 | 32 | `revit_health`, `revit_switch_target`, `revit_batch_execute`, `revit_send_code_to_revit` |
-| `documents` | 可选 | 0 | 3 | `revit_save_document`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
+| `documents` | 可选 | 0 | 3 | `revit_save_sync`, `revit_save_checkpoint`, `revit_manage_checkpoints` |
 | `modify` | 可选 | 0 | 9 | `revit_move_elements`, `revit_rotate_elements`, `revit_set_element_parameter_values` |
 | `delete` | 可选 | 0 | 1 | `revit_delete_element` |
 | `schedule` | 可选 | 6 | 11 | `revit_list_schedules`, `revit_get_schedule_data`, `revit_create_schedule` |

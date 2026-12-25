@@ -239,7 +239,7 @@ namespace RvtMcp.Tests
         [InlineData("run_baked_tool", true)]
         [InlineData("batch_execute", true)]
         [InlineData("open_model", true)]
-        [InlineData("save_document", true)]
+        [InlineData("save_sync", true)]
         [InlineData("create_level", false)]
         [InlineData("list_schedules", false)]
         public void BakedToolRuntimeSource_blocks_restricted_targets(string target, bool expectedBlocked)

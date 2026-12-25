@@ -250,7 +250,7 @@ namespace RvtMcp.Plugin.Handlers
             if (string.Equals(trimmed, "open_model", StringComparison.OrdinalIgnoreCase))
                 return "open_model cannot be invoked through batch_execute; open and confirm the document before starting a batch.";
 
-            if (string.Equals(trimmed, "save_document", StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(trimmed, "save_sync", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(trimmed, "save_checkpoint", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(trimmed, "manage_checkpoints", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(trimmed, "save_code_module", StringComparison.OrdinalIgnoreCase)

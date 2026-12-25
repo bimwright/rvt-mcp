@@ -4,7 +4,7 @@ namespace RvtMcp.Plugin.Documents
 {
     public static class DocumentSavePolicy
     {
-        // Null means proceed; "no_changes" is a successful no-op for save_document.
+        // Null means proceed; "no_changes" is a successful no-op for save_sync action=save.
         public static string Check(string mode, bool fileExists, string versionStatus, bool isModified,
             bool upgradeOnSave, bool allowFormatUpgrade, bool isReadOnly, bool checkpoint)
         {
@@ -16,7 +16,7 @@ namespace RvtMcp.Plugin.Documents
                 case "cloud": return "CLOUD_MODEL_UNSUPPORTED";
                 case "unsaved": return "DOCUMENT_NEVER_SAVED";
                 case "template": return "TEMPLATE_SAVE_AS_REQUIRED";
-                case "workshared_central": return "CENTRAL_OPEN_DIRECTLY";
+                case "workshared_central": return SaveSyncPolicy.CentralOpenDirectly;
                 case "local_file":
                 case "family":
                 case "workshared_local": break;

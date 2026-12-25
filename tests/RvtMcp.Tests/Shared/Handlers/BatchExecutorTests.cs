@@ -53,8 +53,8 @@ namespace RvtMcp.Tests
         }
 
         [Theory]
-        [InlineData("save_document", false)]
-        [InlineData("SAVE_DOCUMENT", true)]
+        [InlineData("save_sync", false)]
+        [InlineData("SAVE_SYNC", true)]
         [InlineData("save_checkpoint", false)]
         [InlineData("SAVE_CHECKPOINT", true)]
         [InlineData("manage_checkpoints", false)]

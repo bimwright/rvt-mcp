@@ -27,7 +27,7 @@ namespace RvtMcp.Plugin.ToolBaker
             "save_code_module",
             "delete_code_module",
             "open_model",
-            "save_document",
+            "save_sync",
             "save_checkpoint",
             "manage_checkpoints",
             "report_task_result",

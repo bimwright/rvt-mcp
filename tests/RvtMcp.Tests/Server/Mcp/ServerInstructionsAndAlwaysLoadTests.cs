@@ -297,7 +297,7 @@ public sealed class ServerInstructionsAndAlwaysLoadTests
         Assert.Contains("Subagents", byName["revit_switch_target"].Description!, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("unknown is not current", byName["revit_health"].Description!, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("update_guidance", byName["revit_health"].Description!, StringComparison.Ordinal);
-        Assert.Contains("revit_get_document_state", byName["revit_save_document"].Description!, StringComparison.Ordinal);
+        Assert.Contains("revit_get_document_state", byName["revit_save_sync"].Description!, StringComparison.Ordinal);
         Assert.Contains("revit_get_document_state", byName["revit_save_checkpoint"].Description!, StringComparison.Ordinal);
         Assert.Contains("revit_get_operation_status", byName["revit_batch_execute"].Description!, StringComparison.Ordinal);
         Assert.Contains("revit_get_operation_status", byName["revit_run_baked_tool"].Description!, StringComparison.Ordinal);

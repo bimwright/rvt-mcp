@@ -51,20 +51,25 @@ namespace RvtMcp.Plugin.Handlers
             internal bool RaisedNow;
             internal bool SavedAs;
             internal string SourceMode;
+            internal string PreviousPath;
             internal List<string> Warnings = new List<string>();
 
             internal object ToDto() => new
             {
+                action = SavedAs ? SaveSyncPolicy.SaveAs : SaveSyncPolicy.Save,
                 saved = Saved,
                 reason = Reason,
                 path = Path,
                 mode = Mode,
                 saved_as = SavedAs,
                 source_mode = SourceMode,
+                previous_path = PreviousPath,
                 number_of_saves = NumberOfSaves,
                 backups = new { count_on_disk = BackupCount, min_backups_ensured = MinBackupsEnsured, ensured_by = EnsuredBy, raised_now = RaisedNow },
                 warnings = Warnings,
-                note = Mode == "workshared_local" ? "Saved locally; changes have not been synchronized to central." : null
+                note = Mode == "workshared_local" ? "Saved locally; changes have not been synchronized to central."
+                    : PreviousPath != null ? "The document is now the new file. The previous file keeps its last saved state; changes made after that are only in the new file."
+                    : null
             };
         }
 
@@ -214,17 +219,17 @@ namespace RvtMcp.Plugin.Handlers
         }
 
         /// <summary>
-        /// First save of a document without its own project file (unsaved, or a .rte opened for editing)
-        /// to a new local .rvt path. Never overwrites a file; the new file starts with at least 20 backups.
+        /// Save a project, a template opened for editing or a family to a new local file, which the document
+        /// then continues as. Never overwrites a file; the new file starts with at least 20 backups.
         /// </summary>
         internal static SaveOutcome SaveAsNew(UIApplication app, Document doc, string target, out string error)
         {
             error = null;
             if (doc == null) { error = "NO_ACTIVE_DOCUMENT"; return null; }
             var context = Capture(doc);
-            error = context.ModeError ?? SaveAsPathPolicy.CheckMode(context.Mode);
+            error = context.ModeError ?? SaveAsPathPolicy.CheckMode(context.Mode, doc.IsWorkshared);
             if (error != null) return null;
-            var pathError = SaveAsPathPolicy.CheckPath(target);
+            var pathError = SaveAsPathPolicy.CheckPath(target, doc.IsFamilyDocument);
             if (pathError != null) { error = "SAVE_AS_PATH_INVALID: " + pathError; return null; }
 
             var path = System.IO.Path.GetFullPath(target);
@@ -255,7 +260,8 @@ namespace RvtMcp.Plugin.Handlers
 
             var result = new SaveOutcome
             {
-                Saved = true, SavedAs = true, SourceMode = context.Mode, Path = doc.PathName, Mode = Capture(doc).Mode,
+                Saved = true, SavedAs = true, SourceMode = context.Mode,
+                PreviousPath = string.IsNullOrWhiteSpace(context.Path) ? null : context.Path, Path = doc.PathName, Mode = Capture(doc).Mode,
                 MinBackupsEnsured = BackupLimitRegistry.MinimumBackups, EnsuredBy = "raised", RaisedNow = true
             };
             try

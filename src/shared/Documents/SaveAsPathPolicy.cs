@@ -4,29 +4,41 @@ using RvtMcp.Plugin.Handlers;
 namespace RvtMcp.Plugin.Documents
 {
     /// <summary>
-    /// Rules for revit_save_document(save_as_path): the first save of a document that has no project
-    /// file yet. No Revit types, so they are unit-tested without Revit. Path rules from PR #29.
+    /// Rules for revit_save_sync(action=save_as): a project or family saved to a new file. No Revit
+    /// types, so they are unit-tested without Revit. Path rules from PR #29.
     /// </summary>
     public static class SaveAsPathPolicy
     {
-        // The bare code gave no hint why a saved model was refused (live Revit 2022, 2026-12-10).
         public const string SaveAsNotAllowed =
-            "SAVE_AS_NOT_ALLOWED: save_as_path is only for a document with no project file yet (unsaved, or a template opened for editing). " +
-            "This document already has its file: save it without save_as_path, or keep a copy with revit_save_checkpoint.";
+            "SAVE_AS_NOT_ALLOWED: action=save_as is not available for a workshared model, including one detached from central: " +
+            "it would create another local copy or a new central. Save or sync the local copy instead, or ask the user to use Save As in Revit.";
 
         /// <summary>
-        /// Only a document without its own project file may be saved to a new path. A saved model
-        /// already has a working file; copies of it are checkpoints.
+        /// Null when the document may continue as a new file. A model detached with its worksets kept has
+        /// no path, so its mode is "unsaved"; <paramref name="isWorkshared"/> tells it apart.
         /// </summary>
-        public static string CheckMode(string mode)
-            => mode == "unsaved" || mode == "template" ? null : SaveAsNotAllowed;
+        public static string CheckMode(string mode, bool isWorkshared)
+        {
+            switch (mode)
+            {
+                case null: return "WORKSHARED_CENTRAL_UNKNOWN";
+                case "cloud": return "CLOUD_MODEL_UNSUPPORTED";
+                case "workshared_central": return SaveSyncPolicy.CentralOpenDirectly;
+                case "workshared_local": return SaveAsNotAllowed;
+                case "local_file":
+                case "family":
+                case "unsaved":
+                case "template": return isWorkshared ? SaveAsNotAllowed : null;
+                default: throw new ArgumentException("Unknown document mode.", nameof(mode));
+            }
+        }
 
         /// <summary>
-        /// Null when <paramref name="target"/> is an absolute .rvt path on a local drive; otherwise the
-        /// reason it is refused. Network paths are refused, including a mapped drive letter. Reasons
+        /// Null when <paramref name="target"/> is an absolute path on a local drive with the extension of
+        /// the document (.rfa for a family, .rvt otherwise); otherwise the reason it is refused. Network paths are refused, including a mapped drive letter. Reasons
         /// never quote the path, because error text is redacted before it reaches the client.
         /// </summary>
-        public static string CheckPath(string target)
+        public static string CheckPath(string target, bool isFamily)
         {
             if (string.IsNullOrWhiteSpace(target))
                 return "save_as_path is empty.";
@@ -36,7 +48,9 @@ namespace RvtMcp.Plugin.Documents
             // Revit process's current drive or folder.
             if (target.Length < 3 || !char.IsLetter(target[0]) || target[1] != ':' || (target[2] != '\\' && target[2] != '/'))
                 return "save_as_path must be a full local path that starts with a drive letter.";
-            if (!target.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
+            if (isFamily && !target.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
+                return "save_as_path must name a Revit family file (rfa extension), because the active document is a family.";
+            if (!isFamily && !target.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
                 return "save_as_path must name a Revit project file (rvt extension).";
             if (OpenModelLocalPolicy.NormalizePath(target).StartsWith(@"\\", StringComparison.Ordinal))
                 return "save_as_path is on a mapped network drive; network paths are not written.";

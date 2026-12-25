@@ -111,13 +111,13 @@ Target routing, health, document state, atomic batch execution, change tracking,
 
 ## documents (Optional) - 3 tools (0 read-only)
 
-Opt-in save and checkpoint management for local models and families; see [document-lifecycle.md](document-lifecycle.md).
+Opt-in save, sync with central and checkpoint management; see [document-lifecycle.md](document-lifecycle.md).
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `revit_manage_checkpoints` | No |  |
 | `revit_save_checkpoint` | No |  |
-| `revit_save_document` | No |  |
+| `revit_save_sync` | No |  |
 
 ## modify (Optional) - 9 tools (0 read-only)
 
