@@ -23,6 +23,13 @@ namespace RvtMcp.Failures
     // Execution completion is judged from native facts, never from a caller timeout.
     public static class FailureCompletion
     {
+        /// <summary>
+        /// True when a native action ran and failed, and its event could only give the generic code. A denied
+        /// or cancelled action, a policy stop and a storage failure keep their own code.
+        /// </summary>
+        public static bool IsUnexplainedNativeFailure(string errorCode, string nativeOutcome, bool cancelled) =>
+            errorCode == "REVIT_OPERATION_REQUIRES_USER" && nativeOutcome == "unknown" && !cancelled;
+
         public static void Apply(FailureOperation operation, FailureCompletionFacts facts)
         {
             if (operation == null) throw new ArgumentNullException(nameof(operation));

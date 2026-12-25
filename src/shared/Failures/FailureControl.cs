@@ -67,6 +67,13 @@ namespace RvtMcp.Plugin.Failures
             if (IsStopped) throw new InvalidOperationException(Active.ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK");
         }
 
+        /// <summary>Gives a native action that ran and failed the reason Revit reported to the handler.</summary>
+        public static void ExplainNativeFailure(string error)
+        {
+            if (IsStopped && FailureCompletion.IsUnexplainedNativeFailure(Active.ErrorCode, Active.NativeOutcome, Active.Cancelled))
+                Active.ErrorCode = error;
+        }
+
         public static void NotifyBatchRolledBack()
         {
             if (Active != null) { Active.AnyCommitted = Active.GroupStates.Count > 0 && Active.GroupStates.Peek(); Active.BatchRolledBack = !Active.AnyCommitted; }
