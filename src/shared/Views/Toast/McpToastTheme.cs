@@ -396,7 +396,7 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// Status colour for a counted result, taken from the palette's status dots so feedback matches the counters:
+        /// Status colour for a counted result, taken from the palette's status dots so feedback matches the result rows:
         /// success green, failure red, capture blue, report violet (Light and Dark variants come from the palette).
         /// </summary>
         internal static Color EventStatusColor(ToastPalette palette, ToastEventKind kind)

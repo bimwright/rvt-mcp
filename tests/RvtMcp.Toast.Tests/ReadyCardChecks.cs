@@ -47,7 +47,7 @@ internal static class ReadyCardChecks
         Console.WriteLine($"PASS: the ready card fits in all {LocaleResolver.SupportedLocales.Count} languages and follows a language change while open");
     }
 
-    private static void SetLanguage(string language)
+    internal static void SetLanguage(string language)
     {
         var assembly = typeof(ReadyCardChecks).Assembly;
         L.InitializeForTests(StringTable.Build(language, EmbeddedCatalog.Load(assembly, "en"), EmbeddedCatalog.Load(assembly, language), null));
