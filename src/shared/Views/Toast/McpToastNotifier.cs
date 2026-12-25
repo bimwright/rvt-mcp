@@ -188,9 +188,6 @@ namespace RvtMcp.Plugin.Views.Toast
             return saved;
         }
 
-        public void SetHostDispatcher(System.Windows.Threading.Dispatcher dispatcher) =>
-            _host.SetHostDispatcher(dispatcher);
-
         public void OnCompleted(
             string toolName,
             string paramsJson,

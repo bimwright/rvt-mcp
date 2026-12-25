@@ -1,10 +1,14 @@
 using System;
 using System.Threading;
-using System.Windows;
 using System.Windows.Threading;
 
 namespace RvtMcp.Plugin.Views.Toast
 {
+    /// <summary>
+    /// Runs the activity card on its own STA thread. Revit's UI thread stops for as long as Revit loads or
+    /// regenerates a model, and a card drawn there freezes with it and turns black. For the same reason the card has
+    /// no owner window: Windows joins the input queues of an owner and its window, also across threads.
+    /// </summary>
     public sealed class McpToastHost
     {
         /// <summary>
@@ -27,11 +31,9 @@ namespace RvtMcp.Plugin.Views.Toast
         private Thread _thread;
         private volatile Dispatcher _dispatcher;
         private volatile McpToastManager _manager;
-        private volatile Dispatcher _hostDispatcher;
         private IntPtr _ownerHandle;
-        private bool _shutdownRequested;
-        private bool _usesDedicatedThread;
-        private Application _toastApplication;
+        private bool _startFailed;
+        private volatile bool _shutdownRequested;
         private Func<bool> _frameUsable = () => true;
         private Action<string> _openReport = _ => { };
         private volatile Action _openSettings;
@@ -43,6 +45,9 @@ namespace RvtMcp.Plugin.Views.Toast
         private volatile string _agentName;
         private volatile Func<bool> _isPaused;
         private volatile Func<bool, bool> _setPaused;
+
+        /// <summary>Test hook: runs on the toast thread before it can draw. An exception stands for a failed start.</summary>
+        internal Action Starting { get; set; }
 
         /// <summary>Raised on the toast thread after a drag release was saved; the argument is the save result.</summary>
         public event Action<bool> PositionSaved;
@@ -175,13 +180,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _openSettings = handler;
         }
 
-        public void SetHostDispatcher(Dispatcher dispatcher)
-        {
-            if (dispatcher == null)
-                return;
-            _hostDispatcher = dispatcher;
-        }
-
+        /// <summary>Revit's main window: the card follows its place and state, but is not owned by it.</summary>
         public void SetOwnerHandle(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero)
@@ -190,102 +189,88 @@ namespace RvtMcp.Plugin.Views.Toast
             PostToManager(manager => manager.SetOwnerHandle(hwnd));
         }
 
+        /// <summary>
+        /// Starts the toast thread before the first card. A thread that cannot start turns toasts off for the
+        /// session: another try could hold Revit's UI thread again, and drawing there is what freezes the card.
+        /// </summary>
         public void EnsureStarted()
         {
             lock (_lock)
             {
-                if (_dispatcher != null || _shutdownRequested)
+                if (_dispatcher != null || _startFailed || _shutdownRequested)
                     return;
 
-                // Revit (and most WPF hosts) already own Application.Current in this AppDomain.
-                // Creating Window on a second STA thread in that case is unstable — use the host dispatcher.
-                var hostDispatcher = _hostDispatcher ?? Application.Current?.Dispatcher;
-                if (hostDispatcher != null)
-                {
-                    _dispatcher = hostDispatcher;
-                    _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _openReport(id), () => _showBranding, IdentityTitle,
-                        positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
-                        isPaused: () => _isPaused?.Invoke() ?? false,
-                        setPaused: paused => _setPaused?.Invoke(paused) ?? false,
-                        glassOpacity: () => _glassOpacity,
-                        darkTheme: ResolveDarkTheme,
-                        onOpenSettings: () => _openSettings?.Invoke(),
-                        log: message => App.DebugLog(message));
-                    if (_ownerHandle != IntPtr.Zero)
-                        _manager.SetOwnerHandle(_ownerHandle);
-                    _usesDedicatedThread = false;
-                    App.DebugLog("McpToastHost: using host WPF dispatcher");
-                    return;
-                }
-
-                var started = new ManualResetEventSlim(false);
-                Exception startupError = null;
-
-                _thread = new Thread(() =>
+                const int starting = 0, running = 1, abandoned = 2;
+                var state = starting;
+                Dispatcher dispatcher = null;
+                McpToastManager manager = null;
+                Exception error = null;
+                // Not disposed: a thread that starts too late still sets it.
+                var ready = new ManualResetEventSlim(false);
+                var thread = new Thread(() =>
                 {
                     try
                     {
-                        if (Application.Current == null)
+                        dispatcher = Dispatcher.CurrentDispatcher;
+                        // An error that leaves this thread would end Revit.
+                        dispatcher.UnhandledException += (_, e) =>
                         {
-                            _toastApplication = new Application
-                            {
-                                ShutdownMode = ShutdownMode.OnExplicitShutdown
-                            };
-                        }
-
-                        _dispatcher = Dispatcher.CurrentDispatcher;
-                        _manager = new McpToastManager(_dispatcher, Aggregator, () => _frameUsable(), id => _openReport(id), () => _showBranding, IdentityTitle,
-                        positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
-                        isPaused: () => _isPaused?.Invoke() ?? false,
-                        setPaused: paused => _setPaused?.Invoke(paused) ?? false,
-                        glassOpacity: () => _glassOpacity,
-                        darkTheme: ResolveDarkTheme,
-                        onOpenSettings: () => _openSettings?.Invoke(),
-                        log: message => App.DebugLog(message));
-                        if (_ownerHandle != IntPtr.Zero)
-                            _manager.SetOwnerHandle(_ownerHandle);
+                            App.DebugLog("McpToastHost toast thread error: " + e.Exception);
+                            e.Handled = true;
+                        };
+                        Starting?.Invoke();
+                        manager = CreateManager(dispatcher);
                     }
                     catch (Exception ex)
                     {
-                        startupError = ex;
-                        App.DebugLog("McpToastHost dedicated-thread startup failed: " + ex.Message);
-                    }
-                    finally
-                    {
-                        started.Set();
-                    }
-
-                    if (startupError != null)
+                        error = ex;
+                        ready.Set();
                         return;
+                    }
 
                     try
                     {
+                        if (Interlocked.CompareExchange(ref state, running, starting) != starting)
+                            return;
+                        ready.Set();
                         Dispatcher.Run();
                     }
-                    finally
-                    {
-                        if (_toastApplication != null)
-                        {
-                            try { _toastApplication.Shutdown(); }
-                            catch { }
-                            _toastApplication = null;
-                        }
-                    }
+                    finally { manager.Dispose(); }
                 })
                 {
                     IsBackground = true,
                     Name = "RvtMcp.Toast"
                 };
-                _thread.SetApartmentState(ApartmentState.STA);
-                _thread.Start();
-                started.Wait(TimeSpan.FromSeconds(5));
-                _usesDedicatedThread = startupError == null && _dispatcher != null;
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
 
-                if (startupError != null)
-                    _dispatcher = null;
-                else
-                    App.DebugLog("McpToastHost: using dedicated STA thread");
+                if (!ready.Wait(TimeSpan.FromSeconds(5)) && Interlocked.CompareExchange(ref state, abandoned, starting) == starting)
+                    error = new TimeoutException("the toast thread did not start in time");
+                if (error != null)
+                {
+                    _startFailed = true;
+                    App.DebugLog("McpToastHost: toasts are off for this session: " + error.Message);
+                    return;
+                }
+
+                _thread = thread;
+                _manager = manager;
+                _dispatcher = dispatcher;
             }
+        }
+
+        private McpToastManager CreateManager(Dispatcher dispatcher)
+        {
+            var manager = new McpToastManager(dispatcher, Aggregator, () => _frameUsable(), id => _openReport(id), () => _showBranding, IdentityTitle,
+                positionOptions: () => _positionOptions, positionChanged: SaveDraggedPosition,
+                isPaused: () => _isPaused?.Invoke() ?? false,
+                setPaused: paused => _setPaused?.Invoke(paused) ?? false,
+                glassOpacity: () => _glassOpacity,
+                darkTheme: ResolveDarkTheme,
+                onOpenSettings: () => _openSettings?.Invoke(),
+                log: message => App.DebugLog(message));
+            manager.SetOwnerHandle(_ownerHandle);
+            return manager;
         }
 
         internal void Post(Action<McpToastManager> action)
@@ -311,8 +296,7 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// Dismiss all toasts. Prefer synchronous invoke during shutdown so Topmost
-        /// windows are closed before Revit tears down the dispatcher.
+        /// Dismiss all toasts. Shutdown waits for it, so no topmost window is left behind.
         /// </summary>
         public void DismissAll(bool synchronous = false)
         {
@@ -349,51 +333,32 @@ namespace RvtMcp.Plugin.Views.Toast
             PostToManager(m => m.DismissAllImmediate());
         }
 
+        /// <summary>Closes the card and ends the toast thread. It holds the caller for at most about four seconds.</summary>
         public void Shutdown()
         {
-            // Close windows before flipping the shutdown flag so DismissAll can still run.
-            DismissAll(synchronous: true);
-
-            var manager = _manager;
-            if (manager != null)
-            {
-                try
-                {
-                    // Unsubscribing is thread-safe and must still happen if the
-                    // dispatcher has already started shutting down. Dispose stops
-                    // the timer only when called on its owning dispatcher.
-                    manager.Dispose();
-                }
-                catch (Exception ex)
-                {
-                    App.DebugLog("McpToastHost localization cleanup failed: " + ex.Message);
-                }
-            }
-
             lock (_lock)
             {
+                if (_shutdownRequested)
+                    return;
                 _shutdownRequested = true;
             }
 
-            if (!_usesDedicatedThread)
+            var dispatcher = _dispatcher;
+            if (dispatcher == null)
                 return;
 
-            var dedicatedDispatcher = _dispatcher;
-            if (dedicatedDispatcher == null || dedicatedDispatcher.HasShutdownStarted)
-                return;
-
+            DismissAll(synchronous: true);
             try
             {
-                dedicatedDispatcher.InvokeShutdown();
+                // InvokeShutdown would wait for the toast thread without a limit.
+                dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
+                if (!_thread.Join(TimeSpan.FromSeconds(2)))
+                    App.DebugLog("McpToastHost: the toast thread did not end in time");
             }
-            catch
+            catch (Exception ex)
             {
-                // Best-effort shutdown during Revit exit.
+                App.DebugLog("McpToastHost shutdown failed: " + ex.Message);
             }
-
-            var thread = _thread;
-            if (thread != null && thread.IsAlive)
-                thread.Join(TimeSpan.FromSeconds(2));
         }
 
         private void PostToManager(Action<McpToastManager> action)
@@ -405,6 +370,8 @@ namespace RvtMcp.Plugin.Views.Toast
 
             dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
+                if (_shutdownRequested)
+                    return;
                 try
                 {
                     action(manager);
