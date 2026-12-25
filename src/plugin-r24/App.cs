@@ -270,7 +270,6 @@ namespace RvtMcp.Plugin
             try
             {
                 _revitDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-                ToastNotifier?.SetHostDispatcher(_revitDispatcher);
             }
             catch { }
         }

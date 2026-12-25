@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Revit 2022-2024 run on .NET Framework: pass -p:HarnessFramework=net48 to run the checks there. -->
+    <HarnessFramework Condition="'$(HarnessFramework)' == ''">net10.0-windows</HarnessFramework>
+    <TargetFramework>$(HarnessFramework)</TargetFramework>
+    <LangVersion>latest</LangVersion>
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <!-- Real WPF windows on an STA dispatcher, independent of Revit. -->
@@ -23,6 +26,21 @@
     <Compile Include="../../src/shared/Views/Toast/ToastStatusMark.cs" Link="ToastStatusMark.cs" />
     <Compile Include="../../src/shared/Views/Toast/McpToastManager.cs" Link="McpToastManager.cs" />
     <Compile Include="../../src/shared/Views/Toast/McpToastTheme.cs" Link="McpToastTheme.cs" />
+    <Compile Include="../../src/shared/Views/Toast/McpToastHost.cs" Link="McpToastHost.cs" />
+    <Compile Include="../../src/shared/Views/Toast/McpToastNotifier.cs" Link="McpToastNotifier.cs" />
+    <Compile Include="../../src/shared/Views/Toast/AgentDisplayName.cs" Link="AgentDisplayName.cs" />
+    <Compile Include="../../src/shared/Views/Toast/DailyReadyNotice.cs" Link="DailyReadyNotice.cs" />
+    <Compile Include="../../src/shared/Views/Toast/ToastReportRoute.cs" Link="ToastReportRoute.cs" />
+    <Compile Include="../../src/shared/Views/Toast/ToastSnooze.cs" Link="ToastSnooze.cs" />
+    <Compile Include="../../src/shared/Views/Settings/SettingsModels.cs" Link="Settings/SettingsModels.cs" />
+    <Compile Include="../../src/shared/Infrastructure/CaptureOutputPath.cs" Link="CaptureOutputPath.cs" />
+    <Compile Include="../../src/shared/Config/RvtMcpConfig.cs" Link="RvtMcpConfig.cs" />
+    <Compile Include="../../src/shared/Config/ReportsWindowState.cs" Link="ReportsWindowState.cs" />
+    <Compile Include="../../src/shared/Failures/FailureContracts.cs" Link="FailureContracts.cs" />
+    <Compile Include="../../src/shared/Failures/FailureElementIndex.cs" Link="FailureElementIndex.cs" />
+    <Compile Include="../../src/shared/Logging/LogRetentionPolicy.cs" Link="LogRetentionPolicy.cs" />
+    <Compile Include="../../src/shared/Logging/PersistSendCodeTtl.cs" Link="PersistSendCodeTtl.cs" />
+    <Compile Include="../../src/shared/Security/ExportPathPolicy.cs" Link="ExportPathPolicy.cs" />
     <Compile Include="../../src/shared/Views/Toast/McpToastViewModel.cs" Link="McpToastViewModel.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastContentBuilder.cs" Link="ToastContentBuilder.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastThumbnailLoader.cs" Link="ToastThumbnailLoader.cs" />

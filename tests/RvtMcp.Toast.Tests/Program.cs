@@ -91,6 +91,11 @@ internal static class Program
                 ManagerEventTests.Run();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--own-thread")
+            {
+                ToastHostTests.Run();
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--activity")
             {
                 RecentActivityVisualTests.Run();
@@ -124,6 +129,8 @@ internal static class Program
             CheckPauseKeepsTheCard();
             CheckSettingsKeepsTheCard();
             ManagerEventTests.Run();
+            // Last: it needs a process without a WPF Application, and then creates one.
+            ToastHostTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
             return 0;
         }

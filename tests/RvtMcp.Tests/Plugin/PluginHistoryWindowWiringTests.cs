@@ -33,9 +33,9 @@ namespace RvtMcp.Tests
         {
             var source = File.ReadAllText(Path.Combine(GetRepoRoot(), "src", pluginFolder, "App.cs"));
 
-            Assert.Contains("_revitDispatcher", source);
+            // The toast has its own thread, so the click arrives there and needs the dispatcher captured on Revit's.
+            Assert.Contains("_revitDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;", source);
             Assert.Contains("public void ShowReportsFromToast(", source);
-            Assert.Contains("ToastNotifier?.SetHostDispatcher(_revitDispatcher)", source);
             Assert.Contains("dispatcher.BeginInvoke(new Action(() => Reports.Revit.ReportsModule.ShowReport(reportId))", source);
             // A toast click no longer opens History (owner decision 2026-12-10); History stays on the ribbon.
             Assert.DoesNotContain("ShowOrFocusHistoryWindowFromToast", source);
