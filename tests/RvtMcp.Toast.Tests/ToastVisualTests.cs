@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using RvtMcp.Plugin.Localization;
 using RvtMcp.Plugin.Views.Toast;
 
 internal static class ToastVisualTests
@@ -34,6 +35,7 @@ internal static class ToastVisualTests
         CheckReportWave();
         CheckGlassOpacityAndPreview();
         CheckAppLine();
+        CheckCountsShowOnlyInTheOpenCard();
         CheckRimLight();
         CheckRimLightFollowsTheIdleTime();
         CheckLightweightPerfInvariants();
@@ -808,7 +810,6 @@ internal static class ToastVisualTests
             var dockScale = Field<ScaleTransform>(window, "_dockSliderScale");
             var identityRow = Field<Border>(window, "_identityRow");
             var dockExpandRow = Field<Border>(window, "_dockExpandRow");
-            var miniPill = Field<Border>(window, "_miniPill");
             var toolText = Field<TextBlock>(window, "_toolText");
             var toolSwapTransform = Field<TranslateTransform>(window, "_toolSwapTransform");
             var mark = Field<ToastStatusMark>(window, "_mark");
@@ -860,9 +861,9 @@ internal static class ToastVisualTests
             RaisePointer(window, Mouse.MouseEnterEvent);
             WaitUntil(() => window.HasExpandedRows && !dockExpandRow.HasAnimatedProperties, 600);
             Pump(60);
-            if (identityRow.Height < 15 || dockExpandRow.Height < 40 || miniPill.Opacity > 0.05
+            if (identityRow.Height < 15 || dockExpandRow.Height < 40
                 || root.CornerRadius != new CornerRadius(25, 25, 18, 18) || glassBody.CornerRadius != new CornerRadius(23.5, 23.5, 16.5, 16.5))
-                throw new Exception("Deliberate hover must expand the Dynamic Island (dock, resting top corners, r18 bottom corners) and fade the mini pill.");
+                throw new Exception("Deliberate hover must expand the Dynamic Island (dock, resting top corners, r18 bottom corners).");
             AssertNoShaderEffects(window, "hover expanded card");
 
             // While expanded: dock lens slides with elastic stretch, GlassSwap rises cleanly without blur,
@@ -912,8 +913,6 @@ internal static class ToastVisualTests
             WaitUntil(() => !mark.IsPlaying, 1500);
             if (!ShowsOnly(mark, ToastPalette.Light, ToastEventKind.Success))
                 throw new Exception("A subsequent successful call must restore the emerald checkmark in the orb even when HasFailure is true.");
-            if (!ReferenceEquals(Field<TextBlock>(window, "_miniFailText").Foreground, ToastPalette.Light.Error))
-                throw new Exception("The mini pill failure count must stay crimson after a later success.");
             Pump(450);
             AssertLensMatchesColumn(2, "en capture col 2");
 
@@ -936,7 +935,7 @@ internal static class ToastVisualTests
             RaisePointer(window, Mouse.MouseLeaveEvent);
             WaitUntil(() => !window.HasExpandedRows && dockExpandRow.Visibility == Visibility.Collapsed, 600);
             Pump(40);
-            if (identityRow.Height < 15 || dockExpandRow.Height > 0.1 || miniPill.Opacity < 0.99
+            if (identityRow.Height < 15 || dockExpandRow.Height > 0.1
                 || root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
                 throw new Exception("Pointer leave must collapse the card back to its two resting lines.");
             if (sizeChanges > 4) // 1 expand + 1 deferred capture thumbnail open + 1 thumbnail close + 1 collapse
@@ -1075,9 +1074,7 @@ internal static class ToastVisualTests
             window.PlayEnterAnimation();
             Pump(40);
             var cells = Field<Grid[]>(window, "_dockCells");
-            var dots = Field<Border[]>(window, "_dockDots");
             var root = Field<Border>(window, "_root");
-            var miniReport = Field<StackPanel>(window, "_miniReportGroup");
             var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
             int Filter() => Field<int>(window, "_filterColumn");
             void ClickCard()
@@ -1103,12 +1100,11 @@ internal static class ToastVisualTests
                 return click.Handled;
             }
 
-            if (cells.Length != 4 || ((SolidColorBrush)dots[3].Background).Color != ToastPalette.Light.DotReport.Color
-                || ToastPalette.Light.DotReport.Color != Color.FromRgb(0x7C, 0x3A, 0xED)
+            if (cells.Length != 4 || ToastPalette.Light.DotReport.Color != Color.FromRgb(0x7C, 0x3A, 0xED)
                 || ToastPalette.Dark.DotReport.Color != Color.FromRgb(0xA7, 0x8B, 0xFA))
-                throw new Exception("The fourth dock counter must be the violet report counter (Light #7C3AED, Dark #A78BFA).");
-            if (miniReport.Visibility != Visibility.Collapsed || root.Cursor == Cursors.Hand)
-                throw new Exception("A card without a report shows no report count and no hand cursor.");
+                throw new Exception("The dock must have four counters, and reports must be violet (Light #7C3AED, Dark #A78BFA).");
+            if (root.Cursor == Cursors.Hand)
+                throw new Exception("A card without a report shows no hand cursor.");
             ClickCard();
             if (opened.Count != 0)
                 throw new Exception("A click on the card body must do nothing (History is no longer opened from the toast).");
@@ -1117,9 +1113,8 @@ internal static class ToastVisualTests
 
             list.Add(new ToastActivityEntry("Agent sent a report", "Moved 6 valves", true, reportId: firstReport));
             window.Update(Card(4, 1, 1, 1));
-            if (miniReport.Visibility != Visibility.Visible || Field<TextBlock>(window, "_miniReportText").Text != "1"
-                || Field<RollingToastNumber>(window, "_reportCount").Value != 1)
-                throw new Exception("A report must show its violet count in the resting pill and dock.");
+            if (Field<RollingToastNumber>(window, "_reportCount").Value != 1)
+                throw new Exception("A report must be counted in the dock.");
             ClickCard();
             if (opened.Count != 0 || root.Cursor == Cursors.Hand)
                 throw new Exception("The card body must take no click and show no hand cursor, even when the card holds a report.");
@@ -1187,8 +1182,7 @@ internal static class ToastVisualTests
                 throw new Exception("A click on a row that is not a report must open nothing.");
 
             window.SetDarkTheme(true);
-            if (((SolidColorBrush)dots[3].Background).Color != ToastPalette.Dark.DotReport.Color
-                || ((SolidColorBrush)Field<Border>(window, "_miniReportDot").Background).Color != ToastPalette.Dark.DotReport.Color)
+            if (!ReferenceEquals(Field<TextBlock>(window, "_reportLabel").Foreground, ToastPalette.Dark.TextSecondary))
                 throw new Exception("Dark theme must recolour the report counter from the Dark palette.");
             window.SetDarkTheme(false);
 
@@ -1669,7 +1663,6 @@ internal static class ToastVisualTests
                 window.UpdateLayout();
                 var line = Field<TextBlock>(window, "_titleText");
                 var tool = Field<TextBlock>(window, "_toolText");
-                var pill = Field<Border>(window, "_miniPill");
                 var resting = window.ActualHeight;
                 if (Program.PlainText(line) != identity || !line.IsVisible || line.ActualHeight < 10 || tool.Text != "List Sheets" || tool.Opacity < 0.99)
                     throw new Exception($"The app and the tool must both show from the first frame: '{Program.PlainText(line)}' / '{tool.Text}' ({tool.Opacity:0.##}).");
@@ -1679,8 +1672,7 @@ internal static class ToastVisualTests
 
                 cursor = new Point(30, 14);
                 RaisePointer(window, Mouse.MouseEnterEvent);
-                WaitUntil(() => window.HasExpandedRows && pill.Visibility == Visibility.Collapsed
-                    && !Field<Border>(window, "_dockExpandRow").HasAnimatedProperties, 1500);
+                WaitUntil(() => window.HasExpandedRows && !Field<Border>(window, "_dockExpandRow").HasAnimatedProperties, 1500);
                 window.UpdateLayout();
                 var moved = line.TranslatePoint(new Point(0, 0), window) - at;
                 if (!Program.PlainText(line).StartsWith(identity + " · PID ") || moved.Length > 0.1)
@@ -1690,7 +1682,7 @@ internal static class ToastVisualTests
                 cursor = new Point(200, 200);
                 RaisePointer(window, Mouse.MouseLeaveEvent);
                 WaitUntil(() => !window.HasExpandedRows && Program.PlainText(line) == identity && Math.Abs(window.ActualHeight - resting) < 0.5, 1500);
-                if (Program.PlainText(line) != identity || pill.Visibility != Visibility.Visible || Math.Abs(window.ActualHeight - resting) > 0.5)
+                if (Program.PlainText(line) != identity || Math.Abs(window.ActualHeight - resting) > 0.5)
                     throw new Exception("Leaving must bring back the resting card: " + Program.PlainText(line));
             }
             finally { window.CloseImmediate(); }
@@ -1706,15 +1698,101 @@ internal static class ToastVisualTests
         }
         finally { status.CloseImmediate(); }
         Console.WriteLine("PASS: the resting card names its app and agent in full, hovering adds the PID in place, status cards have no app line");
+    }
 
-        void AssertNotCut(TextBlock line, string state)
+    /// <summary>
+    /// The resting card is two lines and 300 DIP wide: the app and agent, then the tool with its full name. The numbers
+    /// need their words to be understood, so they show only in the open card, and there they stay readable in every language.
+    /// </summary>
+    private static void CheckCountsShowOnlyInTheOpenCard()
+    {
+        const string identity = "Revit 2027 · Antigravity", tool = "Workflow Naming Normalization";
+        const double fullSize = 11.5;
+        try
         {
-            var full = new TextBlock { FontFamily = line.FontFamily, FontSize = line.FontSize, FontWeight = line.FontWeight, Text = Program.PlainText(line) };
-            full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            var room = ((FrameworkElement)line.Parent).ActualWidth - line.Margin.Left - line.Margin.Right;
-            if (full.DesiredSize.Width > room + 0.5)
-                throw new Exception($"The {state} card cuts its app line '{full.Text}': needs {full.DesiredSize.Width:0.#}, has {room:0.#}.");
+            foreach (var locale in LocaleResolver.SupportedLocales)
+            {
+                ReadyCardChecks.SetLanguage(locale);
+                var cursor = new Point(10, 10);
+                var window = new McpToastWindow(new ActivitySnapshot(1, false, 128, 12, 24, tool, "Done", true, true, reports: 13),
+                    null, null, null, null, null, () => cursor, () => false, instanceIdentity: identity);
+                try
+                {
+                    window.CapturePointerBaseline(); window.SetPosition(50, 50); window.Show(); window.PlayEnterAnimation();
+                    Pump(40);
+                    window.UpdateLayout();
+                    var width = Field<Border>(window, "_root").ActualWidth;
+                    if (Math.Abs(width - 300) > 0.1)
+                        throw new Exception($"{locale}: the card must be 300 DIP wide, not {width:0.#}.");
+                    var shown = VisibleTexts(window);
+                    if (!shown.SequenceEqual(new[] { CloseGlyph, identity, tool }.OrderBy(t => t, StringComparer.Ordinal)))
+                        throw new Exception($"{locale}: the resting card must show the app line, the tool and the close button only: {string.Join(" | ", shown)}.");
+                    AssertNotCut(Field<TextBlock>(window, "_titleText"), "resting");
+                    AssertNotCut(Field<TextBlock>(window, "_toolText"), "resting");
+
+                    cursor = new Point(24, 12);
+                    RaisePointer(window, Mouse.MouseEnterEvent);
+                    WaitUntil(() => window.HasExpandedRows, 1500);
+                    window.UpdateLayout();
+                    shown = VisibleTexts(window);
+                    foreach (var word in new[] { "success", "failed", "capture", "report" }.Select(k => L.T("toast.activity." + k)))
+                        if (!shown.Contains(word))
+                            throw new Exception($"{locale}: the open card must name the counter '{word}': {string.Join(" | ", shown)}.");
+                    foreach (var (field, count) in new[] { ("_successCount", 128), ("_failedCount", 12), ("_captureCount", 24), ("_reportCount", 13) })
+                        if (!Field<RollingToastNumber>(window, field).IsVisible || Field<RollingToastNumber>(window, field).Value != count)
+                            throw new Exception($"{locale}: the open card must show {count} in {field}.");
+                    // It opened under the pointer, over the counters. The newest row below has the same text.
+                    if (Field<TextBlock>(window, "_toolText").ToolTip != null)
+                        throw new Exception($"{locale}: the tool name must have no tooltip: it covers the counters of the open card.");
+                    var dock = Field<Border>(window, "_counterDock");
+                    var size = fullSize * dock.TransformToAncestor(window).TransformBounds(new Rect(0, 0, 100, 10)).Width / 100;
+                    if (size < 10)
+                        throw new Exception($"{locale}: the counters shrink to {size:0.0} DIP; they must stay at 10 or more.");
+                    if (TreeChildren<Border>(dock).Any(b => b.Width == 6 && b.Height == 6))
+                        throw new Exception($"{locale}: a counter has its word and needs no dot.");
+                }
+                finally { window.CloseImmediate(); }
+            }
         }
+        finally { ReadyCardChecks.SetLanguage("en"); }
+
+        // LW-03 on what the user sees: a burst while the card rests must show its last counts when the card opens.
+        var activity = new ActivityAggregator(() => 60);
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, activity, motionEnabled: () => false, instanceIdentity: () => identity);
+        try
+        {
+            activity.RecordResult("Query", "ok", true, null, true);
+            manager.ScheduleRender();
+            for (var i = 1; i <= 50; i++)
+                if (activity.RecordResult("Burst tool " + i, "ok", i % 10 != 0, null, true)) manager.ScheduleRender();
+            var window = Field<McpToastWindow>(manager, "_window");
+            WaitUntil(() => Field<TextBlock>(window, "_toolText").Text == "Burst tool 50", 1500);
+            typeof(McpToastWindow).GetMethod("BeginDetailsReveal", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
+            window.UpdateLayout();
+            foreach (var (field, count) in new[] { ("_successCount", 46), ("_failedCount", 5) })
+            {
+                var number = Field<RollingToastNumber>(window, field);
+                if (!number.IsVisible || number.RollPosition != count)
+                    throw new Exception($"After a burst the open card must show {count} in {field}, not {number.RollPosition}.");
+            }
+        }
+        finally { manager.DismissAllImmediate(); manager.Dispose(); }
+        Console.WriteLine("PASS: the 300 DIP resting card shows only the app line and the full tool name; the open card names every count, readable in every language, also after a burst");
+
+        List<string> VisibleTexts(McpToastWindow window) => TreeChildren<TextBlock>(window)
+            .Where(t => t.IsVisible && t.ActualWidth > 0)
+            .Select(Program.PlainText).Where(t => !string.IsNullOrWhiteSpace(t)).OrderBy(t => t, StringComparer.Ordinal).ToList();
+    }
+
+    private const string CloseGlyph = "\uE711";
+
+    private static void AssertNotCut(TextBlock line, string state)
+    {
+        var full = new TextBlock { FontFamily = line.FontFamily, FontSize = line.FontSize, FontWeight = line.FontWeight, Text = Program.PlainText(line) };
+        full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var room = ((FrameworkElement)line.Parent).ActualWidth - line.Margin.Left - line.Margin.Right;
+        if (full.DesiredSize.Width > room + 0.5)
+            throw new Exception($"The {state} card cuts '{full.Text}': needs {full.DesiredSize.Width:0.#}, has {room:0.#}.");
     }
 
     /// <summary>
