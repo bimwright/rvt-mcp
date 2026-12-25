@@ -300,6 +300,10 @@ jobs:
       - name: Run WPF Toast regression harness
         run: dotnet run --project tests/RvtMcp.Toast.Tests/RvtMcp.Toast.Tests.csproj -c Release
 
+      # Revit 2022-2024 run on .NET Framework, where the toast thread has a trap of its own (SystemEvents).
+      - name: Run WPF Toast own-thread checks on .NET Framework 4.8
+        run: dotnet run --project tests/RvtMcp.Toast.Tests/RvtMcp.Toast.Tests.csproj -c Release -p:HarnessFramework=net48 -- --own-thread
+
       - name: Run WPF Settings regression harness
         run: dotnet run --project tests/RvtMcp.Settings.Tests/RvtMcp.Settings.Tests.csproj -c Release
 

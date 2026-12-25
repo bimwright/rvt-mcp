@@ -24,6 +24,7 @@ Activity toasts report completed tool calls without interrupting work with modal
 Each card shows the Revit year, latest agent name, latest tool, and `Success / Failed / Capture / Report` counts. A capture preview stays visible on the card for at least 5 seconds.
 
 - **Agent reports on the card:** a report the agent sends with `revit_report_task_result` adds a violet **Report** count (it also counts as a success) and a soft violet wave around the card. To read a report, hover the card and click its violet row in the timeline: the row opens that report in the **Reports** window.
+- **Works while Revit is busy:** the card has its own thread, so it does not freeze while Revit loads or regenerates a model. **Settings** and report rows open their window as soon as Revit is free.
 - **Latest result at a glance:** the mark on the left is a green tick for a success, a blue tick for a capture, a violet tick for an agent report and a red cross for anything that failed.
 - **Coming and going:** a new card slides in from above and leaves the same way. A card that opens upward, because there is no room below it, comes from below instead. Later results update the same card without sliding it.
 - **Time left:** a thin streak of light runs once around the card in the last 10 seconds of the idle time; the card closes when it is back at the middle of the left edge. A new result takes it away, because the card then stays longer. It is hidden while the pointer is on the card, and off when Windows animations are off or over Remote Desktop.

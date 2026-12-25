@@ -32,6 +32,7 @@ Exit code 0 requires all checks to pass:
 - Park the card while the owner frame is unusable, restore it when usable, and turn it off during a fade without leaving a topmost window behind.
 - Follow the owner window, and a work area that changes without a display event (a taskbar resized, hidden or docked). A display event from another thread clears the remembered positions on the toast thread only.
 - Log a redraw that fails at the end of a burst instead of passing it to the dispatcher, and keep drawing the next result.
+- Own thread, with the real notifier and host: while the thread that stands in for Revit's UI thread is blocked, results update the card, a new card opens, clicks reach the add-in and the card closes on time. The card is not owned by the host window, hides while that window is minimized or blocked by a dialog, neither creates nor replaces the process's WPF `Application`, logs its own errors, and ends with its thread at shutdown. On .NET Framework it does not own the `SystemEvents` window of the process.
 - Render a status card in the shared slot, exercise the × control, route a card click to the host callback, and dismiss the card after the callback.
 
 ## Interactive preview
@@ -44,9 +45,10 @@ dotnet run --project tests/RvtMcp.Toast.Tests -c Release -- --activity
 dotnet run --project tests/RvtMcp.Toast.Tests -c Release -- --hover-regression
 dotnet run --project tests/RvtMcp.Toast.Tests -c Release -- --thumbnail-motion
 dotnet run --project tests/RvtMcp.Toast.Tests -c Release -- --live-motion
+dotnet run --project tests/RvtMcp.Toast.Tests -c Release -- --own-thread
 ```
 
-The full run requires an unlocked interactive Windows desktop for native mouse capture. `--position-layout` runs the positioning geometry and motion checks separately when input is unavailable; it does not exercise drag/click and does not replace the full run. The same harness can target .NET Framework 4.8 with `-p:TargetFramework=net48 -p:LangVersion=latest` after restoring that target; restore the default target before returning to .NET 10.
+The full run requires an unlocked interactive Windows desktop for native mouse capture. `--position-layout` runs the positioning geometry and motion checks separately when input is unavailable; it does not exercise drag/click and does not replace the full run. Add `-p:HarnessFramework=net48` to run the same harness on .NET Framework 4.8, as Revit 2022-2024 do. CI runs the `--own-thread` group there too.
 
 The checks raise their own mouse events and pass in the pointer position. The real pointer is kept out of every run except `--demo`, so it does not matter where it rests.
 
