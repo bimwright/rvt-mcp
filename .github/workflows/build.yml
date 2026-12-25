@@ -57,14 +57,23 @@ jobs:
           ./tests/ci/plugin-newtonsoft-abi.Tests.ps1
 
   installer:
+    # Two suites side by side, each under both PowerShell editions. They share no state, and together they
+    # took twice as long as any other job.
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: installer-${{ matrix.shell }}
+    name: installer-${{ matrix.suite }}-${{ matrix.shell }}
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
+        suite: [scripts, packaging]
         shell: [powershell, pwsh]
+        include:
+          - suite: scripts # install.ps1 and the uninstallers
+            tests: upgrade uninstall InstallerContract
+          - suite: packaging # what a release ships
+            tests: pack-nupkg WindowsSetup
     steps:
       - uses: actions/checkout@v7
       - name: Test isolated installer and NuGet packaging
@@ -74,83 +83,16 @@ jobs:
           if ('${{ matrix.shell }}' -eq 'powershell') {
             Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
           }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/upgrade.Tests.ps1 -ResultPath artifacts/installer-upgrade-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/uninstall.Tests.ps1 -ResultPath artifacts/installer-uninstall-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/pack-nupkg.Tests.ps1 -ResultPath artifacts/installer-pack-nupkg-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Inno Setup 6 is part of the windows-latest image.
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/WindowsSetup.Tests.ps1 -ResultPath artifacts/installer-windows-setup-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Inno Setup 6 (WindowsSetup) is part of the windows-latest image.
+          foreach ($test in -split '${{ matrix.tests }}') {
+            & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "./tests/installer/$test.Tests.ps1" -ResultPath "artifacts/installer-$test-${{ matrix.shell }}.json"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: installer-upgrade-${{ matrix.shell }}
+          name: installer-${{ matrix.suite }}-${{ matrix.shell }}
           path: artifacts/installer-*.json
-
-  plugin:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    name: plugin-${{ matrix.revit }}
-    runs-on: windows-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - revit: R22
-            dir: plugin-r22
-            project: src/plugin-r22/RvtMcp.Plugin.R22.csproj
-            tfm: net48
-          - revit: R23
-            dir: plugin-r23
-            project: src/plugin-r23/RvtMcp.Plugin.R23.csproj
-            tfm: net48
-          - revit: R24
-            dir: plugin-r24
-            project: src/plugin-r24/RvtMcp.Plugin.R24.csproj
-            tfm: net48
-          - revit: R25
-            dir: plugin-r25
-            project: src/plugin-r25/RvtMcp.Plugin.R25.csproj
-            tfm: net8.0-windows7.0
-          - revit: R26
-            dir: plugin-r26
-            project: src/plugin-r26/RvtMcp.Plugin.R26.csproj
-            tfm: net8.0-windows7.0
-          - revit: R27
-            dir: plugin-r27
-            project: src/plugin-r27/RvtMcp.Plugin.R27.csproj
-            tfm: net10.0-windows7.0
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.404
-
-      - name: Restore
-        run: dotnet restore ${{ matrix.project }}
-
-      - name: Build
-        run: dotnet build ${{ matrix.project }} -c Release --no-restore /p:RvtMcpSkipDeploy=true
-
-      # Note (2026-12-09): block Newtonsoft.Json >= 13.0.4 pins and compiled JToken.ToString(Formatting)
-      # MemberRefs that throw MissingMethodException under Revit's preloaded Newtonsoft.Json (11.0.2 / 13.0.1).
-      - name: Verify host-compatible Newtonsoft.Json ABI
-        shell: pwsh
-        run: ./scripts/check-plugin-newtonsoft-abi.ps1 -ProjectPath ${{ matrix.project }} -AssemblyPath src/${{ matrix.dir }}/bin/Release/${{ matrix.tfm }}/RvtMcp.Plugin.dll
-
-      - name: Upload plugin artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: rvtmcp-plugin-${{ matrix.revit }}
-          path: src/${{ matrix.dir }}/bin/Release/${{ matrix.tfm }}/
-          retention-days: 14
 
   server:
     needs: changes
@@ -185,6 +127,8 @@ jobs:
             artifacts/*.nupkg.sha256
           retention-days: 14
 
+  # The only job that builds the plug-ins: package-client-setup.ps1 builds Revit 2022-2027 and fails on the first year
+  # that does not build.
   client-setup:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -210,6 +154,18 @@ jobs:
       - name: Build client setup ZIP
         shell: pwsh
         run: pwsh scripts/package-client-setup.ps1 -Config Release
+
+      # Note (2026-12-09): block Newtonsoft.Json >= 13.0.4 pins and compiled JToken.ToString(Formatting)
+      # MemberRefs that throw MissingMethodException under Revit's preloaded Newtonsoft.Json (11.0.2 / 13.0.1).
+      - name: Verify host-compatible Newtonsoft.Json ABI of every plug-in
+        shell: pwsh
+        run: |
+          foreach ($year in 22..27) {
+            $dll = @(Get-ChildItem "src/plugin-r$year/bin/Release/*/RvtMcp.Plugin.dll")
+            if ($dll.Count -ne 1) { throw "Expected one built plug-in for R$year, found $($dll.Count)" }
+            ./scripts/check-plugin-newtonsoft-abi.ps1 -ProjectPath "src/plugin-r$year/RvtMcp.Plugin.R$year.csproj" -AssemblyPath $dll[0].FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
 
       - name: Verify ZIP and sandboxed MCP server (no live Revit)
         shell: pwsh
@@ -311,7 +267,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, public-tree, installer, plugin, server, client-setup, tests, toast-wpf]
+    needs: [changes, public-tree, installer, server, client-setup, tests, toast-wpf]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
