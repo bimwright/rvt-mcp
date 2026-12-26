@@ -25,6 +25,7 @@ namespace RvtMcp.Plugin.Failures
             internal string LiveId = Guid.NewGuid().ToString("N");
             internal FailureModel Model;
             internal long Revision;
+            internal long ContentRevision;
             internal string Path;
             internal bool BaselineWarningsMeasured;
             internal readonly FailureElementIndex ElementIndex = new FailureElementIndex();
@@ -151,7 +152,8 @@ namespace RvtMcp.Plugin.Failures
                 PublishUiContext(state == null ? new FailureIssuesContext() : new FailureIssuesContext
                 {
                     IsAvailable = true, ModelScopeKey = state.Model.ModelScopeKey, ModelTitle = state.Model.Title,
-                    RevitYear = Year, DocumentRevision = Revision(state), RevitUser = _revitUser, HostInstanceId = HostInstanceId
+                    RevitYear = Year, DocumentRevision = Revision(state), SyncDocumentRevision = ContentRevision(state),
+                    RevitUser = _revitUser, HostInstanceId = HostInstanceId
                 }, open);
                 _ledgerIdentityRefreshPending = false;
             }
@@ -207,6 +209,7 @@ namespace RvtMcp.Plugin.Failures
         }
 
         private static string Revision(DocumentState state) { return state.LiveId + ":" + state.Revision; }
+        private static string ContentRevision(DocumentState state) { return state.LiveId + ":" + state.ContentRevision; }
 
         internal static FailureIssuesContext GetUiContext()
         {
@@ -215,6 +218,7 @@ namespace RvtMcp.Plugin.Failures
             {
                 IsAvailable = value.IsAvailable, ModelScopeKey = value.ModelScopeKey, ModelTitle = value.ModelTitle,
                 RevitYear = value.RevitYear, DocumentRevision = value.DocumentRevision,
+                SyncDocumentRevision = value.SyncDocumentRevision,
                 RevitUser = value.RevitUser, HostInstanceId = value.HostInstanceId
             };
         }
@@ -227,7 +231,8 @@ namespace RvtMcp.Plugin.Failures
             var live = Documents.Values.FirstOrDefault(d => d.Model?.ModelScopeKey == modelScopeKey);
             if (live != null) return new FailureIssuesContext {
                 IsAvailable = true, ModelScopeKey = modelScopeKey, ModelTitle = live.Model.Title,
-                RevitYear = Year, DocumentRevision = Revision(live), RevitUser = _revitUser, HostInstanceId = HostInstanceId
+                RevitYear = Year, DocumentRevision = Revision(live), SyncDocumentRevision = ContentRevision(live),
+                RevitUser = _revitUser, HostInstanceId = HostInstanceId
             };
             var pending = NativeRequests.Values.Where(i => i.NativeAction == "open" && i.ModelScopeKey == modelScopeKey
                 && i.CreatedUtc >= DateTimeOffset.UtcNow.AddMinutes(-5)).OrderByDescending(i => i.CreatedUtc).FirstOrDefault();
@@ -251,6 +256,478 @@ namespace RvtMcp.Plugin.Failures
             catch { return new FailureGate { Blocked = true, Reason = "FAILURE_STORAGE_FAILED" }; }
         }
 
+        internal sealed class SyncExecutionPermit
+        {
+            internal string ModelScopeKey;
+            internal string NativeContextHash;
+            internal string RequestHash;
+            internal string ContentRevision;
+            internal string ApprovalSource;
+            internal string PersistenceWarning;
+
+            internal bool Matches(string modelScopeKey, string nativeContextHash, string requestHash, string contentRevision) =>
+                string.Equals(ModelScopeKey, modelScopeKey, StringComparison.Ordinal)
+                && string.Equals(NativeContextHash, nativeContextHash, StringComparison.Ordinal)
+                && string.Equals(RequestHash, requestHash, StringComparison.Ordinal)
+                && string.Equals(ContentRevision, contentRevision, StringComparison.Ordinal);
+        }
+
+        private static SyncExecutionPermit _pendingSyncPermit;
+        private static string _pendingSyncSourceOverride;
+        private static string _pendingSyncWarningOverride;
+        internal static readonly RvtMcp.Plugin.Documents.PendingSyncPreflightStore SyncPreflights =
+            new RvtMcp.Plugin.Documents.PendingSyncPreflightStore();
+
+        internal static void ClearPendingSyncPermit()
+        {
+            _pendingSyncPermit = null;
+            _pendingSyncSourceOverride = null;
+            _pendingSyncWarningOverride = null;
+        }
+
+        internal static string ActiveSyncApprovalSource
+        {
+            get
+            {
+                if (Active == null) return null;
+                if (!string.IsNullOrEmpty(Active.SyncPermit?.ApprovalSource))
+                    return Active.SyncPermit.ApprovalSource;
+                if (!string.IsNullOrEmpty(Active.SyncApprovalSourceOverride))
+                    return Active.SyncApprovalSourceOverride;
+                if (Active.Incidents.Any(i => i.Source == "native" && i.NativeAction == "synchronize" && i.Action == "native_allowed"))
+                    return "revit_ui";
+                return null;
+            }
+        }
+
+        internal static string ActiveSyncApprovalWarning =>
+            Active?.SyncPermit?.PersistenceWarning ?? Active?.SyncApprovalWarningOverride;
+
+        internal sealed class SyncPreflightOutcome
+        {
+            internal bool Proceed;
+            internal bool AwaitingApproval;
+            internal JObject NativeApprovalPrompt;
+        }
+
+        /// <summary>
+        /// Checks persistent sync approval ("Always allow for this project" / "Always allow for all")
+        /// and performs clean preflight for elicitation-capable MCP clients BEFORE FailureControl.Begin
+        /// so normal sync prompts never create open Issues incidents or flash a failure toast.
+        /// </summary>
+        internal static SyncPreflightOutcome PrepareSyncRequest(UIApplication app, string paramsJson, bool elicitationCapable)
+        {
+            _pendingSyncPermit = null;
+            if (IsResetting || Store == null || Active != null)
+                return new SyncPreflightOutcome { Proceed = true };
+
+            JObject args;
+            try { args = JObject.Parse(string.IsNullOrWhiteSpace(paramsJson) ? "{}" : paramsJson); }
+            catch { return new SyncPreflightOutcome { Proceed = true }; }
+
+            var action = args.Value<string>("action") ?? RvtMcp.Plugin.Documents.SaveSyncPolicy.Save;
+            if (action != RvtMcp.Plugin.Documents.SaveSyncPolicy.Sync)
+                return new SyncPreflightOutcome { Proceed = true };
+
+            var saveAsPath = args.Value<string>("save_as_path");
+            var rawComment = args.Value<string>("comment");
+            var relinquishUserWorksets = args.Value<bool?>("relinquish_user_worksets") ?? false;
+            var allowUpgrade = args.Value<bool?>("allow_format_upgrade") ?? false;
+            if (RvtMcp.Plugin.Documents.SaveSyncPolicy.CheckArguments(action, saveAsPath, rawComment, relinquishUserWorksets, allowUpgrade) != null)
+                return new SyncPreflightOutcome { Proceed = true };
+
+            var doc = app?.ActiveUIDocument?.Document;
+            if (doc == null || !doc.IsValidObject)
+                return new SyncPreflightOutcome { Proceed = true };
+
+            var context = Handlers.DocumentLifecycleSupport.Capture(doc);
+            var modeError = context.ModeError ?? RvtMcp.Plugin.Documents.SaveSyncPolicy.CheckSyncMode(context.Mode);
+            if (modeError != null)
+                return new SyncPreflightOutcome { Proceed = true };
+
+            var exists = System.IO.File.Exists(context.Path);
+            var isReadOnly = exists && (System.IO.File.GetAttributes(context.Path) & System.IO.FileAttributes.ReadOnly) != 0;
+            Handlers.DocumentLifecycleSupport.Versions versions = null;
+            try
+            {
+                if (exists) versions = Handlers.DocumentLifecycleSupport.ReadVersions(doc, context.Path, Handlers.DocumentLifecycleSupport.HostYear(app));
+            }
+            catch { return new SyncPreflightOutcome { Proceed = true }; }
+
+            var centralExists = !string.IsNullOrWhiteSpace(context.CentralPath) && System.IO.File.Exists(context.CentralPath);
+            if (RvtMcp.Plugin.Documents.SaveSyncPolicy.CheckSyncFiles(exists, isReadOnly, versions?.Status, versions?.UpgradeOnSave, centralExists) != null)
+                return new SyncPreflightOutcome { Proceed = true };
+
+            try
+            {
+                PruneClosedDocuments();
+                var live = State(doc, refresh: true);
+                if (live?.Model == null)
+                    return new SyncPreflightOutcome { Proceed = true };
+
+                if (!TryReadCentralFile(context.CentralPath, out var centralVersion, out var centralPhysical, out var centralRevision))
+                    return new SyncPreflightOutcome { Proceed = true };
+
+                var comment = RvtMcp.Plugin.Documents.SaveSyncPolicy.SyncComment(rawComment);
+                var contentRev = ContentRevision(live);
+                var contextHash = ComputeSynchronizeContextHash(
+                    live.Model.ModelScopeKey, context.CentralPath, contentRev,
+                    centralPhysical, centralVersion, centralRevision,
+                    saveLocalBefore: true, saveLocalAfter: true, compact: false,
+                    relinquishBorrowed: true, relinquishFamily: true, relinquishStandard: true,
+                    relinquishUser: relinquishUserWorksets, relinquishView: true, comments: comment);
+                var requestHash = Hash("save_sync\n" + Scope.Canonical(paramsJson));
+
+                var persistentScope = new RvtMcp.Plugin.Documents.SyncApprovalStore().CheckAllowed(centralPhysical, live.Model.ModelScopeKey);
+                if (!string.IsNullOrEmpty(persistentScope))
+                {
+                    _pendingSyncPermit = new SyncExecutionPermit
+                    {
+                        ModelScopeKey = live.Model.ModelScopeKey,
+                        NativeContextHash = contextHash,
+                        RequestHash = requestHash,
+                        ContentRevision = contentRev,
+                        ApprovalSource = persistentScope
+                    };
+                    return new SyncPreflightOutcome { Proceed = true };
+                }
+
+                // Honor a pre-existing one-time grant from Revit History -> Issues without prompting again.
+                var existingGrant = FailurePolicy.MatchNativeGrant(
+                    Store.GetGrants(live.Model.ModelScopeKey), live.Model.ModelScopeKey, Year,
+                    "synchronize", contextHash, requestHash, contentRev);
+                if (existingGrant != null)
+                    return new SyncPreflightOutcome { Proceed = true };
+
+                if (!elicitationCapable)
+                    return new SyncPreflightOutcome { Proceed = true };
+
+                // Starting a fresh interactive prompt supersedes any older open fallback sync block for this model.
+                try { Store?.SupersedeOpenSyncApprovals(live.Model.ModelScopeKey); }
+                catch { }
+
+                var centralName = System.IO.Path.GetFileName(context.CentralPath);
+                var approvalId = SyncPreflights.Store(new RvtMcp.Plugin.Documents.PendingSyncPreflight
+                {
+                    ModelScopeKey = live.Model.ModelScopeKey,
+                    CentralPhysicalKey = centralPhysical,
+                    ModelTitle = FailureCapture.SafeText(live.Model.Title, 256),
+                    CentralFileName = string.IsNullOrEmpty(centralName) ? null : FailureCapture.SafeText(centralName, 256),
+                    ContentRevision = contentRev,
+                    NativeContextHash = contextHash,
+                    RequestHash = requestHash,
+                    RevitYear = Year
+                });
+
+                return new SyncPreflightOutcome
+                {
+                    AwaitingApproval = true,
+                    NativeApprovalPrompt = new JObject
+                    {
+                        ["action"] = "synchronize",
+                        ["approvalId"] = approvalId,
+                        ["modelScopeKey"] = live.Model.ModelScopeKey,
+                        ["modelTitle"] = FailureCapture.SafeText(live.Model.Title, 256),
+                        ["centralFileName"] = string.IsNullOrEmpty(centralName) ? null : FailureCapture.SafeText(centralName, 256)
+                    }
+                };
+            }
+            catch
+            {
+                return new SyncPreflightOutcome { Proceed = true };
+            }
+        }
+
+        internal sealed class ElicitationApprovalOutcome
+        {
+            internal bool Proceed;
+            internal bool Declined;
+            internal bool Stale;
+            internal bool TimedOut;
+            internal string Error;
+        }
+
+        /// <summary>
+        /// Applies a user's MCP elicitation response for <c>revit_save_sync(action="sync")</c> BEFORE
+        /// <c>FailureControl.Begin</c> runs. Supports both clean preflight (<c>approval_id</c>) and
+        /// legacy Issues-backed (<c>incident_id</c>) flows, plus persistent project/global allow.
+        /// </summary>
+        internal static ElicitationApprovalOutcome ApplyElicitationApproval(
+            UIApplication app, string commandName, string paramsJson, JObject nativeApproval)
+        {
+            ClearPendingSyncPermit();
+            const string stalePrefix = "APPROVAL_STALE: ";
+            if (IsResetting) return new ElicitationApprovalOutcome { Error = "FAILURE_RESET_BUSY" };
+            if (Store == null || Active != null) return new ElicitationApprovalOutcome { Error = "REVIT_BUSY" };
+            if (!string.Equals(commandName, "save_sync", StringComparison.Ordinal) || nativeApproval == null)
+                return new ElicitationApprovalOutcome { Stale = true, Error = stalePrefix + "Invalid native approval payload." };
+
+            var approvalId = nativeApproval.Value<string>("approval_id");
+            var incidentId = nativeApproval.Value<string>("incident_id");
+            var action = nativeApproval.Value<string>("decision");
+            var client = FailureCapture.SafeText(nativeApproval.Value<string>("client"), 128);
+            var clientSuffix = string.IsNullOrWhiteSpace(client) ? "" : " (" + client + ")";
+            var isAllow = action == "native_grant" || action == "allow_project" || action == "allow_all";
+            if ((string.IsNullOrWhiteSpace(approvalId) && string.IsNullOrWhiteSpace(incidentId)) || (!isAllow && action != "abandon"))
+                return new ElicitationApprovalOutcome { Stale = true, Error = stalePrefix + "Invalid native approval decision." };
+
+            // Clean preflight path: no open Issues incident was written on turn 1.
+            if (!string.IsNullOrWhiteSpace(approvalId))
+            {
+                if (!SyncPreflights.TryConsume(approvalId, out var preflight, out var expired) || preflight.RevitYear != Year)
+                {
+                    if (expired)
+                    {
+                        return new ElicitationApprovalOutcome
+                        {
+                            Declined = true,
+                            TimedOut = true,
+                            Error = "SYNC_DECLINED: Sync approval timed out after 10 minutes with no response. Treated as declined; central was not changed. Do not call revit_save_sync(action=\"sync\") again unless the user asks."
+                        };
+                    }
+                    if (action == "abandon")
+                    {
+                        return new ElicitationApprovalOutcome
+                        {
+                            Declined = true,
+                            Error = "SYNC_DECLINED: The user declined to synchronize with central. Do not call revit_save_sync(action=\"sync\") again unless the user asks."
+                        };
+                    }
+                    return new ElicitationApprovalOutcome { Stale = true, Error = stalePrefix + "This sync approval request has expired or was already used. Call revit_save_sync(action=\"sync\") again to ask again." };
+                }
+
+                if (action == "abandon")
+                {
+                    return new ElicitationApprovalOutcome
+                    {
+                        Declined = true,
+                        Error = "SYNC_DECLINED: The user declined to synchronize with central. Do not call revit_save_sync(action=\"sync\") again unless the user asks."
+                    };
+                }
+
+                var verify = VerifyLiveSyncFreshness(app, commandName, paramsJson,
+                    preflight.ModelScopeKey, preflight.ContentRevision, preflight.RequestHash, preflight.NativeContextHash, stalePrefix);
+                if (!verify.Ok)
+                    return new ElicitationApprovalOutcome { Stale = true, Error = verify.Error };
+
+                var persisted = PersistAlwaysAllowIfRequested(action, verify.CentralPhysical, verify.ModelScopeKey,
+                    verify.ModelTitle, verify.CentralFileName, client);
+
+                _pendingSyncPermit = new SyncExecutionPermit
+                {
+                    ModelScopeKey = verify.ModelScopeKey,
+                    NativeContextHash = verify.ContextHash,
+                    RequestHash = verify.RequestHash,
+                    ContentRevision = verify.ContentRevision,
+                    ApprovalSource = persisted ? (action == "native_grant" ? "allow_once" : action) : "allow_once",
+                    PersistenceWarning = persisted ? null : "SYNC_APPROVAL_PERSIST_FAILED"
+                };
+                return new ElicitationApprovalOutcome { Proceed = true };
+            }
+
+            // Legacy Issues-backed path (older servers or fallback incidents).
+            var incident = Store.GetIncident(incidentId);
+            if (incident == null || incident.Source != "native" || incident.NativeAction != "synchronize" || incident.RevitYear != Year)
+                return new ElicitationApprovalOutcome { Stale = true, Error = stalePrefix + "The pending sync approval was not found for this Revit session. Call revit_save_sync(action=\"sync\") again to ask again." };
+            if (incident.State != "open")
+                return new ElicitationApprovalOutcome { Stale = true, Error = stalePrefix + "This sync approval is no longer open. Call revit_save_sync(action=\"sync\") again if you still want to sync." };
+
+            if (action == "abandon")
+            {
+                var declineDecision = new FailureDecision
+                {
+                    IncidentId = incident.IncidentId,
+                    ModelScopeKey = incident.ModelScopeKey,
+                    Action = "abandon",
+                    Channel = FailureLedgerStore.ElicitationChannel,
+                    Reason = "Declined by user via MCP elicitation" + clientSuffix,
+                    WindowsUser = Environment.UserName,
+                    RevitUser = _revitUser,
+                    HostInstanceId = HostInstanceId,
+                    VerifiedModel = false
+                };
+                try
+                {
+                    var recorded = Store.ApplyDecision(declineDecision);
+                    if (!recorded.Recorded)
+                        return new ElicitationApprovalOutcome { Error = recorded.ErrorCode ?? "FAILURE_DECISION_REJECTED" };
+                }
+                catch (Exception ex)
+                {
+                    return new ElicitationApprovalOutcome { Stale = true, Error = stalePrefix + FailureCapture.SafeText(ex.Message, 256) };
+                }
+                return new ElicitationApprovalOutcome
+                {
+                    Declined = true,
+                    Error = "SYNC_DECLINED: The user declined to synchronize with central. Do not call revit_save_sync(action=\"sync\") again unless the user asks."
+                };
+            }
+
+            var legacyVerify = VerifyLiveSyncFreshness(app, commandName, paramsJson,
+                incident.ModelScopeKey, incident.DocumentRevision, incident.RequestHash, incident.NativeContextHash, stalePrefix);
+            if (!legacyVerify.Ok)
+            {
+                try { Store.ExpireOpenSyncIncident(incident.IncidentId); } catch { }
+                return new ElicitationApprovalOutcome { Stale = true, Error = legacyVerify.Error };
+            }
+
+            var legacyPersisted = PersistAlwaysAllowIfRequested(action, legacyVerify.CentralPhysical, legacyVerify.ModelScopeKey,
+                legacyVerify.ModelTitle, legacyVerify.CentralFileName, client);
+            _pendingSyncSourceOverride = legacyPersisted ? (action == "native_grant" ? "allow_once" : action) : "allow_once";
+            _pendingSyncWarningOverride = legacyPersisted ? null : "SYNC_APPROVAL_PERSIST_FAILED";
+
+            var grantDecision = new FailureDecision
+            {
+                IncidentId = incident.IncidentId,
+                ModelScopeKey = incident.ModelScopeKey,
+                Action = "native_grant",
+                Channel = FailureLedgerStore.ElicitationChannel,
+                Reason = (action == "allow_all" ? "Allowed for all projects" : action == "allow_project" ? "Allowed for this project" : "Allowed once")
+                    + " by user via MCP elicitation" + clientSuffix,
+                WindowsUser = Environment.UserName,
+                RevitUser = _revitUser,
+                HostInstanceId = HostInstanceId,
+                VerifiedModel = true,
+                DocumentRevision = incident.DocumentRevision,
+                Grant = new FailureGrant
+                {
+                    ModelScopeKey = incident.ModelScopeKey,
+                    RevitYear = incident.RevitYear,
+                    OperationContext = incident.OperationContext,
+                    NativeAction = incident.NativeAction,
+                    NativeContextHash = incident.NativeContextHash,
+                    RequestHash = incident.RequestHash,
+                    DocumentRevision = incident.DocumentRevision,
+                    ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5),
+                    Enabled = true
+                }
+            };
+            try
+            {
+                var recorded = Store.ApplyDecision(grantDecision);
+                if (!recorded.Recorded)
+                    return new ElicitationApprovalOutcome { Error = recorded.ErrorCode ?? "FAILURE_DECISION_REJECTED" };
+                UncertainModels.Remove(incident.ModelScopeKey);
+            }
+            catch (Exception ex)
+            {
+                return new ElicitationApprovalOutcome { Stale = true, Error = stalePrefix + FailureCapture.SafeText(ex.Message, 256) };
+            }
+
+            return new ElicitationApprovalOutcome { Proceed = true };
+        }
+
+        private sealed class LiveSyncVerification
+        {
+            internal bool Ok;
+            internal string Error;
+            internal string ModelScopeKey;
+            internal string ModelTitle;
+            internal string CentralPhysical;
+            internal string CentralFileName;
+            internal string ContentRevision;
+            internal string RequestHash;
+            internal string ContextHash;
+        }
+
+        private static LiveSyncVerification VerifyLiveSyncFreshness(
+            UIApplication app, string commandName, string paramsJson,
+            string expectedScopeKey, string expectedContentRevision, string expectedRequestHash,
+            string expectedContextHash, string stalePrefix)
+        {
+            var doc = app?.ActiveUIDocument?.Document;
+            if (doc == null || !doc.IsValidObject || !doc.IsWorkshared || doc.IsModelInCloud)
+                return new LiveSyncVerification { Error = stalePrefix + "The active model changed before sync approval could be applied. Call revit_save_sync(action=\"sync\") again to ask again." };
+
+            PruneClosedDocuments();
+            var live = State(doc);
+            var liveContentRev = live == null ? null : ContentRevision(live);
+            if (live?.Model == null || live.Model.ModelScopeKey != expectedScopeKey || liveContentRev != expectedContentRevision)
+                return new LiveSyncVerification { Error = stalePrefix + "The model changed while waiting for sync approval. Call revit_save_sync(action=\"sync\") again to ask again." };
+
+            var requestHash = Hash(commandName + "\n" + Scope.Canonical(paramsJson));
+            if (!string.Equals(requestHash, expectedRequestHash, StringComparison.Ordinal))
+                return new LiveSyncVerification { Error = stalePrefix + "The sync request arguments no longer match the approved attempt. Call revit_save_sync(action=\"sync\") again to ask again." };
+
+            try
+            {
+                var req = JObject.Parse(string.IsNullOrWhiteSpace(paramsJson) ? "{}" : paramsJson);
+                var syncAction = req.Value<string>("action") ?? RvtMcp.Plugin.Documents.SaveSyncPolicy.Save;
+                if (syncAction != RvtMcp.Plugin.Documents.SaveSyncPolicy.Sync)
+                    return new LiveSyncVerification { Error = stalePrefix + "Sync approval only applies to action=sync." };
+                var comment = RvtMcp.Plugin.Documents.SaveSyncPolicy.SyncComment(req.Value<string>("comment"));
+                var relinquishUserWorksets = req.Value<bool?>("relinquish_user_worksets") ?? false;
+                var centralModelPath = doc.GetWorksharingCentralModelPath();
+                var centralLocation = centralModelPath == null || centralModelPath.Empty
+                    ? null : ModelPathUtils.ConvertModelPathToUserVisiblePath(centralModelPath);
+                if (string.IsNullOrWhiteSpace(centralLocation) || !System.IO.File.Exists(centralLocation))
+                    return new LiveSyncVerification { Error = stalePrefix + "The central model could not be verified before applying sync approval. Call revit_save_sync(action=\"sync\") again." };
+
+                if (!TryReadCentralFile(centralLocation, out var centralVersion, out var centralPhysical, out var centralRevision))
+                    return new LiveSyncVerification { Error = stalePrefix + "The central model could not be verified before applying sync approval. Call revit_save_sync(action=\"sync\") again." };
+                var currentContextHash = ComputeSynchronizeContextHash(
+                    live.Model.ModelScopeKey, centralLocation, liveContentRev,
+                    centralPhysical, centralVersion, centralRevision,
+                    saveLocalBefore: true, saveLocalAfter: true, compact: false,
+                    relinquishBorrowed: true, relinquishFamily: true, relinquishStandard: true,
+                    relinquishUser: relinquishUserWorksets, relinquishView: true, comments: comment);
+                if (!string.Equals(currentContextHash, expectedContextHash, StringComparison.Ordinal))
+                    return new LiveSyncVerification { Error = stalePrefix + "The model or central changed while waiting for sync approval. Call revit_save_sync(action=\"sync\") again to ask again." };
+
+                return new LiveSyncVerification
+                {
+                    Ok = true,
+                    ModelScopeKey = live.Model.ModelScopeKey,
+                    ModelTitle = live.Model.Title,
+                    CentralPhysical = centralPhysical,
+                    CentralFileName = System.IO.Path.GetFileName(centralLocation),
+                    ContentRevision = liveContentRev,
+                    RequestHash = requestHash,
+                    ContextHash = currentContextHash
+                };
+            }
+            catch
+            {
+                return new LiveSyncVerification { Error = stalePrefix + "Could not verify the central model before applying sync approval. Call revit_save_sync(action=\"sync\") again." };
+            }
+        }
+
+        private static bool TryReadCentralFile(string centralPath, out string version, out string physical, out string revision)
+        {
+            version = null;
+            physical = null;
+            revision = null;
+            if (string.IsNullOrWhiteSpace(centralPath) || !System.IO.File.Exists(centralPath))
+                return false;
+            using (var header = BasicFileInfo.Extract(centralPath))
+            {
+                version = header.Format;
+                physical = HistoryFileIdentity.TryGet(centralPath);
+                revision = FileRevision(centralPath, physical, version);
+            }
+            return physical != null && revision != null;
+        }
+
+        private static bool PersistAlwaysAllowIfRequested(
+            string action, string centralPhysical, string modelScopeKey,
+            string modelTitle, string centralFileName, string client)
+        {
+            if (action != "allow_project" && action != "allow_all") return true;
+            try
+            {
+                var store = new RvtMcp.Plugin.Documents.SyncApprovalStore();
+                return action == "allow_all"
+                    ? store.GrantAll(client, Environment.UserName, _revitUser, DateTimeOffset.UtcNow)
+                    : store.GrantProject(centralPhysical, modelScopeKey, modelTitle, centralFileName,
+                        client, Environment.UserName, _revitUser, DateTimeOffset.UtcNow);
+            }
+            catch (Exception ex)
+            {
+                App.DebugLog("Failed to persist sync approval policy: " + ex.Message);
+                return false;
+            }
+        }
+
         internal static FailurePersistenceResult ApplyUiDecision(FailureDecision decision)
         {
             if (IsResetting) return new FailurePersistenceResult { Persistence = "failed", ErrorCode = "FAILURE_RESET_BUSY" };
@@ -271,7 +748,8 @@ namespace RvtMcp.Plugin.Failures
                     var live = Documents.Values.FirstOrDefault(d => d.Model?.ModelScopeKey == decision.ModelScopeKey);
                     // Closed-model decisions retain the recorded revision. The execution policy
                     // revalidates year, request, revision, native context and expiry before use.
-                    if (grant.NativeAction != "open" && grant.RevitYear == Year && live != null && Revision(live) != grant.DocumentRevision)
+                    var liveRev = live == null ? null : (grant.NativeAction == "synchronize" ? ContentRevision(live) : Revision(live));
+                    if (grant.NativeAction != "open" && grant.RevitYear == Year && live != null && liveRev != grant.DocumentRevision)
                         throw new InvalidOperationException("The model changed; inspect it and prepare a new attempt.");
                 }
                 var result = Store.ApplyDecision(decision);
@@ -344,7 +822,19 @@ namespace RvtMcp.Plugin.Failures
             try
             {
                 RefreshContext(app, !ToolReadPolicy.IsReadOnly(request.CommandName));
-                var scope = new Scope(app, request, warningPolicy, elementIndexLimit) { Activity = activity, ActivityFailed = activityFailed };
+                var isSaveSync = string.Equals(request.CommandName, "save_sync", StringComparison.Ordinal);
+                var syncPermit = isSaveSync ? _pendingSyncPermit : null;
+                var syncSourceOverride = isSaveSync ? _pendingSyncSourceOverride : null;
+                var syncWarningOverride = isSaveSync ? _pendingSyncWarningOverride : null;
+                ClearPendingSyncPermit();
+                var scope = new Scope(app, request, warningPolicy, elementIndexLimit)
+                {
+                    Activity = activity,
+                    ActivityFailed = activityFailed,
+                    SyncPermit = syncPermit,
+                    SyncApprovalSourceOverride = syncSourceOverride,
+                    SyncApprovalWarningOverride = syncWarningOverride
+                };
                 Active = scope;
                 scope.Window = BeginWindowTarget(scope);
                 scope.Start();
@@ -376,6 +866,10 @@ namespace RvtMcp.Plugin.Failures
             internal string FailureModelKey;
             internal string OpenPath;
             internal string NativeOutcome;
+            internal JObject NativeApprovalPrompt;
+            internal SyncExecutionPermit SyncPermit;
+            internal string SyncApprovalSourceOverride;
+            internal string SyncApprovalWarningOverride;
             internal readonly Stack<bool> GroupStates = new Stack<bool>();
             internal readonly CommittedTransactionLog CommittedLog = new CommittedTransactionLog();
             internal readonly HashSet<string> OpeningPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -405,7 +899,7 @@ namespace RvtMcp.Plugin.Failures
                 };
             }
 
-            private static string Canonical(string json)
+            internal static string Canonical(string json)
             {
                 try { return CanonicalToken(JToken.Parse(json)).ToString(Formatting.None); } catch { return json; }
             }
@@ -867,9 +1361,12 @@ namespace RvtMcp.Plugin.Failures
                             own.Any(i => i.Source != "dialog" && i.Source != "native" && (i.State == "accepted_by_rule" || i.State == "accepted_once" || i.State == "accepted_by_policy")),
                             own.Any(i => i.State == "accepted_by_policy") ? WarningPolicyModes.AcceptAndLog : WarningPolicyModes.Rollback,
                             own.Any(i => i.Source == "dialog" && (i.State == "accepted_by_rule" || i.State == "accepted_once")),
-                            failureElementIndex)
+                            failureElementIndex,
+                            own.Any(i => i.Source == "native" && (i.Action == "native_allowed" || i.State == "accepted_once")))
                     };
                     if (failureElementIndex != null) failureReceipt["elementIndex"] = failureElementIndex.ToReceipt();
+                    if (NativeApprovalPrompt != null && ErrorCode == "REVIT_OPERATION_REQUIRES_USER")
+                        failureReceipt["nativeApproval"] = NativeApprovalPrompt.DeepClone();
                     envelope["_failure"] = failureReceipt;
                 }
                 bool windowExtras = WindowsWithoutModel.Count > 0 || OmittedWindows > 0;

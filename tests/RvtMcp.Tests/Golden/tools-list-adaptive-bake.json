@@ -7459,7 +7459,7 @@
     },
     {
       "name": "revit_save_sync",
-      "description_hash": "sha256:d0d6c6dd3e5b5c0b9ce14048d686c94a15b200db1a5fa991b399e5c9e85d2ffd",
+      "description_hash": "sha256:2fe5ec7e9571f2d8f8b2bd2b34488b233b28ff3e877cd66b771209a40b409807",
       "inputSchema": {
         "properties": {
           "action": {

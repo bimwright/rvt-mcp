@@ -38,6 +38,39 @@ namespace RvtMcp.Tests
             Assert.Equal(expected, FailureCompletion.IsUnexplainedNativeFailure(code, nativeOutcome, guardCancelled));
         }
 
+        [Fact]
+        public void IsPendingIssuesApproval_only_matches_clean_guard_cancelled_native_blocks()
+        {
+            var openNativeBlock = new FailureIncident
+            {
+                Source = "native",
+                State = "open",
+                Action = "cancelled",
+                Complete = true
+            };
+            Assert.True(FailureCompletion.IsPendingIssuesApproval(
+                "REVIT_OPERATION_REQUIRES_USER: Allow once in History > Issues.",
+                guardCancelled: true, storageFailed: false, new[] { openNativeBlock }));
+
+            // OpenModelHandler cancellation / ObserveCancelledOrFailed have guardCancelled=false.
+            Assert.False(FailureCompletion.IsPendingIssuesApproval(
+                "REVIT_OPERATION_REQUIRES_USER: Revit cancelled opening the model.",
+                guardCancelled: false, storageFailed: false, new[] { openNativeBlock }));
+
+            // Storage failure or incomplete capture is not a clean Issues approval wait.
+            Assert.False(FailureCompletion.IsPendingIssuesApproval(
+                "REVIT_OPERATION_REQUIRES_USER",
+                guardCancelled: true, storageFailed: true, new[] { openNativeBlock }));
+            Assert.False(FailureCompletion.IsPendingIssuesApproval(
+                "REVIT_OPERATION_REQUIRES_USER",
+                guardCancelled: true, storageFailed: false,
+                new[] { new FailureIncident { Source = "native", State = "open", Action = "cancelled", Complete = false } }));
+            Assert.False(FailureCompletion.IsPendingIssuesApproval(
+                "REVIT_OPERATION_REQUIRES_USER",
+                guardCancelled: true, storageFailed: false,
+                new[] { new FailureIncident { Source = "native", State = "open", Action = "unknown", Complete = true } }));
+        }
+
         [Fact] public void RejectedBeforeExecutionDoesNotClaimRollbackOrMutation()
         {
             AssertOutcome(Complete(new FailureCompletionFacts { PolicyStopped = true }), "not_started", false, false);

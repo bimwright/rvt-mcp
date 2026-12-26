@@ -92,6 +92,7 @@ static Dictionary<string,DocumentState> Documents=new();
 static HashSet<string> UncertainModels=new();
 static void PruneClosedDocuments() {}
 static string Revision(DocumentState state)=>state.Revision;
+static string ContentRevision(DocumentState state)=>state.Revision;
 public static FailurePersistenceResult Run(FailureLedgerStore store,FailureDecision decision) { Store=store;return ApplyUiDecision(decision); }
 }
 """;

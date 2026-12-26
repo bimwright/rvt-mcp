@@ -134,6 +134,7 @@ private readonly DialogBuffer UserDialogs = new DialogBuffer();
 private void DescribeDialog(JObject group) { }
 private DocumentState _state;
 private string _storageError, _userDialogKey, ErrorCode, FailureModelKey;
+internal JObject NativeApprovalPrompt;
 private bool IsRead, _opensModel, Stopped, Persisted, StorageFailed, ExecutionStarted, _activeDocumentBeforeObserved, Indexed, ActivityFailed;
 private int OmittedWindows;
 private readonly List<JObject> WindowsWithoutModel = new List<JObject>();

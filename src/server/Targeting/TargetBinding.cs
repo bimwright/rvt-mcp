@@ -6,6 +6,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading;
 using Bimwright.Targeting;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using Newtonsoft.Json.Linq;
 
 namespace RvtMcp.Server
@@ -105,6 +107,11 @@ namespace RvtMcp.Server
         public long ConnectionDeadlineTicks;
         public string? ClientName;
         public bool ClientNameResolved;
+        public McpServer? McpServer;
+        public CallToolRequestParams? CallToolParams;
+        public JObject? NativeApproval;
+        public bool ElicitationCapable;
+        public InputRequiredException? PendingInputRequired;
 
         internal static TargetCallContext Begin()
         {

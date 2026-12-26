@@ -142,6 +142,7 @@ namespace RvtMcp.Plugin
         {
             StopTransport();
             var tcp = new TcpTransportServer();
+            tcp.ClientDisconnected += () => ToastNotifier?.OnClientDisconnected();
             tcp.Start((line, tcs) =>
             {
                 // Parse JSON and enqueue to McpEventHandler
@@ -174,6 +175,8 @@ namespace RvtMcp.Plugin
                     DocumentProtocol = request.Value<int?>("document_protocol") >= 1,
                     DialogAnswerContext = request.Value<long?>("dialog_answer_context"),
                     DialogAnswers = request["dialog_answers"] as Newtonsoft.Json.Linq.JArray,
+                    NativeApproval = request["native_approval"] as Newtonsoft.Json.Linq.JObject,
+                    ElicitationCapable = request.Value<bool?>("elicitation_capable") == true,
                     Tcs = tcs
                 };
 
