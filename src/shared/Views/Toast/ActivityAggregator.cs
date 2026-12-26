@@ -10,7 +10,8 @@ namespace RvtMcp.Plugin.Views.Toast
         public ActivitySnapshot(long cardId, bool isStatus, int succeeded, int failed, int images,
             string title, string body, bool latestSuccess, bool hasFailure,
             Func<ActivityStatusText> statusTextProvider = null, string imagePath = null,
-            IReadOnlyList<ToastActivityEntry> recentEntries = null, int reports = 0)
+            IReadOnlyList<ToastActivityEntry> recentEntries = null, int reports = 0,
+            ToastActivityOutcome? latestOutcome = null)
         {
             CardId = cardId;
             IsStatus = isStatus;
@@ -20,7 +21,8 @@ namespace RvtMcp.Plugin.Views.Toast
             Reports = reports;
             Title = title;
             Body = body;
-            LatestSuccess = latestSuccess;
+            LatestOutcome = latestOutcome ?? (latestSuccess ? ToastActivityOutcome.Success : ToastActivityOutcome.Error);
+            LatestSuccess = LatestOutcome == ToastActivityOutcome.Success;
             HasFailure = hasFailure;
             StatusTextProvider = statusTextProvider;
             ImagePath = imagePath;
@@ -40,6 +42,7 @@ namespace RvtMcp.Plugin.Views.Toast
         public string Title { get; }
         /// <summary>Activity card: the latest result's body. Status card: the status line.</summary>
         public string Body { get; }
+        public ToastActivityOutcome LatestOutcome { get; }
         public bool LatestSuccess { get; }
         /// <summary>Set by the card's first failure and kept until the card closes.</summary>
         public bool HasFailure { get; }
@@ -96,6 +99,8 @@ namespace RvtMcp.Plugin.Views.Toast
     public sealed class ActivityAggregator
     {
         public const int DefaultIdleSeconds = 20;
+        /// <summary>How long an approval wait notice stays visible before fading cleanly (60 s; server/add-in TTL stays 10 min).</summary>
+        public const int WaitingApprovalSeconds = 60;
         /// <summary>The end of the idle time that is shown on the card.</summary>
         private const int ClosingSeconds = 10;
         public const int ThumbnailHoldSeconds = 5;
@@ -114,6 +119,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private long _lastCardId;
         private bool _isStatus;
         private int _statusSeconds;
+        private int _waitingHoldSeconds;
         private int _succeeded;
         private int _failed;
         private int _images;
@@ -126,6 +132,7 @@ namespace RvtMcp.Plugin.Views.Toast
         // null to clear. Only the newest waiting change is kept.
         private bool _imageChangePending;
         private string _pendingImagePath;
+        private ToastActivityOutcome _latestOutcome;
         private bool _latestSuccess;
         private bool _hasFailure;
         private Func<ActivityStatusText> _statusTextProvider;
@@ -196,7 +203,9 @@ namespace RvtMcp.Plugin.Views.Toast
                 }
                 _title = entry.Title;
                 _body = entry.Body;
+                _latestOutcome = entry.Outcome;
                 _latestSuccess = success;
+                _waitingHoldSeconds = 0;
                 _recentEntries.Add(entry);
 
                 // A result can arrive after the owner became minimized/disabled but
@@ -206,6 +215,50 @@ namespace RvtMcp.Plugin.Views.Toast
                     _phase = Phase.Pending;
 
                 SetImage(success && !string.IsNullOrEmpty(imagePath) ? imagePath : null);
+                if (_phase == Phase.Visible)
+                    Rearm();
+                return RequestRender();
+            }
+        }
+
+        /// <summary>
+        /// Records a non-counting approval/status notice (<see cref="ToastActivityOutcome.Waiting"/> or
+        /// <see cref="ToastActivityOutcome.Cancelled"/>) on the activity card without incrementing Success/Failed
+        /// or setting sticky <c>HasFailure</c>. Updates an already-open activity card in place.
+        /// </summary>
+        public bool RecordNotice(
+            string title,
+            string body,
+            ToastActivityOutcome outcome,
+            bool frameUsable,
+            long? durationMs = null,
+            int? holdSeconds = null)
+        {
+            if (outcome != ToastActivityOutcome.Waiting && outcome != ToastActivityOutcome.Cancelled)
+                throw new ArgumentOutOfRangeException(nameof(outcome), "RecordNotice only accepts Waiting or Cancelled.");
+
+            var entry = new ToastActivityEntry(title, body, success: false, durationMs: durationMs,
+                completedAt: _wallClock(), outcome: outcome);
+            lock (_gate)
+            {
+                var activityOpen = !_isStatus && (_phase == Phase.Visible || _phase == Phase.Pending);
+                if (!activityOpen)
+                    StartCard(isStatus: false, frameUsable ? Phase.Visible : Phase.Pending);
+                else if (_phase == Phase.Pending && frameUsable)
+                    _phase = Phase.Visible;
+
+                _title = entry.Title;
+                _body = entry.Body;
+                _latestOutcome = outcome;
+                _latestSuccess = false;
+                _waitingHoldSeconds = outcome == ToastActivityOutcome.Waiting
+                    ? (holdSeconds.HasValue && holdSeconds.Value > 0 ? holdSeconds.Value : WaitingApprovalSeconds)
+                    : 0;
+                _recentEntries.Add(entry);
+
+                if (!_isStatus && !frameUsable && _phase == Phase.Visible)
+                    _phase = Phase.Pending;
+
                 if (_phase == Phase.Visible)
                     Rearm();
                 return RequestRender();
@@ -226,6 +279,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 _title = title;
                 _body = body;
                 _statusTextProvider = statusTextProvider;
+                _latestOutcome = ToastActivityOutcome.Success;
                 _latestSuccess = true;
                 Rearm();
                 return RequestRender();
@@ -244,6 +298,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 _title = title;
                 _body = body;
                 _statusTextProvider = statusTextProvider;
+                _latestOutcome = ToastActivityOutcome.Success;
                 _latestSuccess = true;
                 Rearm();
                 return RequestRender();
@@ -270,6 +325,31 @@ namespace RvtMcp.Plugin.Views.Toast
                     return false;
                 _phase = Phase.None;
                 ClearRecentContent();
+                return RequestRender();
+            }
+        }
+
+        /// <summary>
+        /// Clears a hanging <see cref="ToastActivityOutcome.Waiting"/> state immediately when the MCP
+        /// client disconnects so the waiting spinner never lingers on Revit after a client restart or abort.
+        /// Non-waiting cards are left untouched.
+        /// </summary>
+        public bool CancelWaitingIfActive()
+        {
+            lock (_gate)
+            {
+                if (_isStatus || _latestOutcome != ToastActivityOutcome.Waiting)
+                    return false;
+                if (_phase == Phase.Pending)
+                {
+                    _phase = Phase.None;
+                    ClearRecentContent();
+                    return RequestRender();
+                }
+                if (_phase != Phase.Visible)
+                    return false;
+                _waitingHoldSeconds = 0;
+                _phase = Phase.Closing;
                 return RequestRender();
             }
         }
@@ -409,6 +489,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _cardId = ++_lastCardId;
             _phase = phase;
             _isStatus = isStatus;
+            _waitingHoldSeconds = 0;
             _succeeded = 0;
             _failed = 0;
             _images = 0;
@@ -419,6 +500,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _imagePath = null;
             _imageChangePending = false;
             _pendingImagePath = null;
+            _latestOutcome = ToastActivityOutcome.Error;
             _latestSuccess = false;
             _hasFailure = false;
             _statusTextProvider = null;
@@ -430,6 +512,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _recentEntries.Clear();
             _title = null;
             _body = null;
+            _waitingHoldSeconds = 0;
         }
 
         private void Rearm()
@@ -439,6 +522,8 @@ namespace RvtMcp.Plugin.Views.Toast
             int seconds;
             if (_isStatus)
                 seconds = _statusSeconds;
+            else if (_latestOutcome == ToastActivityOutcome.Waiting && _waitingHoldSeconds > 0)
+                seconds = _waitingHoldSeconds;
             else
             {
                 seconds = _idleSeconds();
@@ -502,6 +587,6 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private ActivitySnapshot Snapshot() => new ActivitySnapshot(
             _cardId, _isStatus, _succeeded, _failed, _images, _title, _body, _latestSuccess, _hasFailure,
-            _statusTextProvider, _imagePath, _recentEntries.Snapshot(), _reports);
+            _statusTextProvider, _imagePath, _recentEntries.Snapshot(), _reports, _latestOutcome);
     }
 }

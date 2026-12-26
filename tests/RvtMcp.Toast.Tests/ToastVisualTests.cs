@@ -30,6 +30,7 @@ internal static class ToastVisualTests
         CheckOpticalGlassAndWowEffects();
         CheckEventWave();
         CheckStatusMark();
+        CheckWaitingAndCancelledStates();
         CheckShadowAndWaveFitWindow();
         CheckReportCounterClickAndFilter();
         CheckReportWave();
@@ -1470,6 +1471,114 @@ internal static class ToastVisualTests
             finally { manager.DismissAllImmediate(); manager.Dispose(); }
         }
         Console.WriteLine("PASS: the status mark is green, blue for a capture, violet for a report and red for any failure, is written stroke by stroke after the card has faded in, keeps its tick while the light passes, is complete at once in a burst or with reduced motion, and rests without a clock");
+    }
+
+    private static void CheckWaitingAndCancelledStates()
+    {
+        // All 6 ToastEventKind values must resolve Light/Dark ripple brushes and status marks cleanly.
+        foreach (var dark in new[] { false, true })
+        {
+            var palette = ToastPalette.For(dark);
+            foreach (ToastEventKind kind in Enum.GetValues(typeof(ToastEventKind)))
+            {
+                if (McpToastTheme.OrbRippleBrush(palette, kind) == null || ToastStatusMark.Ink(palette, kind) == null)
+                    throw new Exception($"Missing palette/ripple brush for dark={dark}, kind={kind}.");
+                var probe = new ToastStatusMark();
+                probe.SetDarkTheme(dark);
+                probe.Show(kind);
+                probe.Measure(new Size(100, 100));
+                probe.Arrange(new Rect(0, 0, 28, 28));
+                if (probe.IsPlaying || probe.IsWaitingSpinning)
+                    throw new Exception($"Static Show({kind}) must not retain clocks.");
+            }
+        }
+
+        // Animated card: Waiting spins smoothly (amber arc + floating dots), keeps Failed == 0,
+        // does not pollute the Failed dock filter, and stops spinning immediately on Cancelled / Success / Close.
+        var activity = new ActivityAggregator(() => 60);
+        activity.RecordResult("List Rooms", "12 rooms", true, null, true);
+        activity.RecordNotice("Waiting for sync approval", "Respond in Antigravity to continue",
+            ToastActivityOutcome.Waiting, true, 4);
+        var cursor = new Point(10, 10);
+        var window = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null, () => cursor, () => true);
+        try
+        {
+            window.CapturePointerBaseline();
+            window.SetPosition(50, 50);
+            window.Show();
+            window.PlayEnterAnimation();
+            Pump(60);
+            var mark = Field<ToastStatusMark>(window, "_mark");
+            var tool = Field<TextBlock>(window, "_toolText");
+            var failedCount = Field<RollingToastNumber>(window, "_failedCount");
+            var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
+            var cells = Field<Grid[]>(window, "_dockCells");
+
+            if (tool.Text != "Waiting for sync approval" || failedCount.Value != 0)
+                throw new Exception($"Waiting card must show approval copy with Failed=0 (got '{tool.Text}', failed={failedCount.Value}).");
+            if (mark.Kind != ToastEventKind.Waiting || !mark.IsWaitingSpinning || !mark.IsPlaying)
+                throw new Exception("Animated waiting state must run the spinning ring + floating dots clock.");
+            AssertNoShaderEffects(window, "waiting amber spinner");
+
+            // Corner/position animation settles effects mid-move, then resumes the waiting spinner on completion.
+            window.MoveTo(120, 120);
+            WaitUntil(() => !window.IsPositionAnimating, 600);
+            Pump(40);
+            if (!mark.IsWaitingSpinning || !mark.IsPlaying)
+                throw new Exception("MoveTo completion must resume the amber waiting spinner instead of freezing it.");
+
+            // Interrupting MoveTo via SetPosition must also resume the waiting spinner.
+            window.MoveTo(60, 60);
+            window.SetPosition(50, 50);
+            Pump(40);
+            if (!mark.IsWaitingSpinning || !mark.IsPlaying)
+                throw new Exception("Interrupting MoveTo with SetPosition must resume the amber waiting spinner.");
+
+            // Hover open: timeline has 2 entries (Success + Waiting); Failed filter button is empty and stays disabled.
+            cursor = new Point(24, 12);
+            RaisePointer(window, Mouse.MouseEnterEvent);
+            WaitUntil(() => window.HasExpandedRows, 500);
+            Pump(60);
+            if (panel.Entries.Count != 2 || cells[1].Cursor == Cursors.Hand)
+                throw new Exception($"Waiting notice must appear in unfiltered timeline without enabling Failed filter (rows={panel.Entries.Count}).");
+
+            // Transition Waiting -> Cancelled stops spinner immediately and keeps Failed=0.
+            activity.RecordNotice("Sync declined", "No changes synced to central", ToastActivityOutcome.Cancelled, true, 2);
+            window.Update(activity.TakeRender().Card);
+            WaitUntil(() => !mark.IsPlaying, 1500);
+            if (mark.Kind != ToastEventKind.Cancelled || mark.IsWaitingSpinning || mark.IsPlaying || failedCount.Value != 0)
+                throw new Exception("Cancelled transition must stop waiting spinner, show neutral dash, and keep Failed=0.");
+
+            // Transition Cancelled -> Waiting -> CloseImmediate must clear all clocks cleanly.
+            activity.RecordNotice("Waiting for sync approval", "Respond in Antigravity to continue",
+                ToastActivityOutcome.Waiting, true, 3);
+            window.Update(activity.TakeRender().Card);
+            Pump(40);
+            if (!mark.IsWaitingSpinning)
+                throw new Exception("Re-entering Waiting must restart the spinner.");
+            window.CloseImmediate();
+            if (mark.IsWaitingSpinning || mark.IsPlaying)
+                throw new Exception("CloseImmediate during active Waiting spin must leave zero clocks.");
+        }
+        finally { window.CloseImmediate(); }
+
+        // Reduced motion: Waiting renders static arc + 3 dots with zero clocks.
+        var reducedActivity = new ActivityAggregator(() => 60);
+        reducedActivity.RecordNotice("Waiting for sync approval", "Respond in Antigravity to continue",
+            ToastActivityOutcome.Waiting, true, 3);
+        var reduced = new McpToastWindow(reducedActivity.TakeRender().Card, null, null, null, null, null,
+            () => new Point(-999, -999), () => false);
+        try
+        {
+            reduced.SetPosition(50, 50);
+            reduced.Show();
+            reduced.PlayEnterAnimation();
+            var mark = Field<ToastStatusMark>(reduced, "_mark");
+            if (mark.Kind != ToastEventKind.Waiting || mark.IsWaitingSpinning || mark.IsPlaying)
+                throw new Exception("Reduced motion waiting state must render static dots/arc with zero clocks.");
+        }
+        finally { reduced.CloseImmediate(); }
+        Console.WriteLine("PASS: Waiting amber spinner + floating dots, Cancelled neutral dash, 6-kind Light/Dark palette, Failed filter isolation, reduced motion and zero leaked clocks");
     }
 
     /// <summary>

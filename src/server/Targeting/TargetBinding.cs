@@ -110,6 +110,7 @@ namespace RvtMcp.Server
         public McpServer? McpServer;
         public CallToolRequestParams? CallToolParams;
         public JObject? NativeApproval;
+        public bool ElicitationCapable;
         public InputRequiredException? PendingInputRequired;
 
         internal static TargetCallContext Begin()

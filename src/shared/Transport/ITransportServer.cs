@@ -11,5 +11,6 @@ namespace RvtMcp.Plugin
         string ConnectionInfo { get; }
         bool IsClientConnected { get; }
         DateTime? LastCommandTime { get; }
+        event Action ClientDisconnected;
     }
 }

@@ -814,6 +814,13 @@ namespace RvtMcp.Server
                                 requestObject["native_approval"] = nativeApproval;
                                 request = requestObject.ToString(Formatting.None);
                             }
+                            if (callCtx?.ElicitationCapable == true
+                                && string.Equals(command, "save_sync", StringComparison.Ordinal)
+                                && conn.NativeApprovalProtocol)
+                            {
+                                requestObject["elicitation_capable"] = true;
+                                request = requestObject.ToString(Formatting.None);
+                            }
                             if (script != null)
                             {
                                 if (!conn.ScriptProtocol)

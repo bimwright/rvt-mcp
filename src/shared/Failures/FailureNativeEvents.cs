@@ -58,7 +58,15 @@ namespace RvtMcp.Plugin.Failures
             {
                 _ledgerResetGeneration = Store.RefreshResetState();
                 Store.Initialize();
-                Store.RecoverPending();
+                try
+                {
+                    Store.RecoverPending();
+                }
+                catch (Exception recoverEx)
+                {
+                    _storageError = "FAILURE_STORAGE_FAILED";
+                    App.DebugLog("Failure ledger pending recovery failed: " + recoverEx.GetType().Name + ": " + recoverEx.Message);
+                }
                 var live = new HashSet<string>(StringComparer.Ordinal) { HostInstanceId };
                 bool hostEvidenceComplete = true;
                 foreach (var process in Process.GetProcessesByName("Revit"))
@@ -69,7 +77,11 @@ namespace RvtMcp.Plugin.Failures
                         live.Add(identity);
                     }
                 // Inaccessible process metadata is not evidence that another host has stopped.
-                if (hostEvidenceComplete) Store.MarkInterruptedHosts(live);
+                if (hostEvidenceComplete)
+                {
+                    Store.MarkInterruptedHosts(live);
+                    Store.ExpireStaleSyncApprovalIncidents(live);
+                }
             }
             catch (Exception ex)
             {
@@ -183,13 +195,14 @@ namespace RvtMcp.Plugin.Failures
             }
         }
 
-        private static void Invalidate(DocumentState state)
+        private static void Invalidate(DocumentState state, bool contentChanged = true)
         {
             if (state?.Model == null) return;
             state.Revision++;
+            if (contentChanged) state.ContentRevision++;
             try
             {
-                if (!Store.InvalidateGrants(state.Model.ModelScopeKey).Recorded)
+                if (!Store.InvalidateGrants(state.Model.ModelScopeKey, keepSynchronizeGrants: !contentChanged).Recorded)
                 {
                     UncertainModels.Add(state.Model.ModelScopeKey);
                     Active?.StorageFailure();
@@ -264,8 +277,9 @@ namespace RvtMcp.Plugin.Failures
                 ObserveDialogDocument(args.CurrentActiveView?.Document);
                 var previous = args.PreviousActiveView?.Document;
                 var current = args.CurrentActiveView?.Document;
-                if (previous != null && previous.IsValidObject) Invalidate(State(previous));
-                if (current != null && current.IsValidObject && current != previous) Invalidate(State(current));
+                // Switching views/tabs does not change model content; preserve synchronize grants and content revision.
+                if (previous != null && previous.IsValidObject) Invalidate(State(previous), contentChanged: false);
+                if (current != null && current.IsValidObject && current != previous) Invalidate(State(current), contentChanged: false);
                 // A pending unopened-file approval is also tied to its prepared UI context.
                 foreach (var request in NativeRequests.Values.ToList())
                     if (request.NativeAction == "open") Store.InvalidateGrants(request.ModelScopeKey);
@@ -439,18 +453,10 @@ namespace RvtMcp.Plugin.Failures
             {
                 state = State(args.Document);
                 var options = args.Options;
-                string centralVersion = null, centralPhysical = null, centralRevision = null;
-                if (File.Exists(args.Location))
-                {
-                    using (var header = BasicFileInfo.Extract(args.Location))
-                    {
-                        centralVersion = header.Format;
-                        centralPhysical = HistoryFileIdentity.TryGet(args.Location);
-                        centralRevision = FileRevision(args.Location, centralPhysical, centralVersion);
-                    }
-                }
+                var complete = TryReadCentralFile(args.Location, out var centralVersion, out var centralPhysical, out var centralRevision);
                 var centralName = string.IsNullOrWhiteSpace(args.Location) ? null : Path.GetFileName(args.Location);
-                var context = ComputeSynchronizeContextHash(state.Model.ModelScopeKey, args.Location, Revision(state),
+                var contentRevision = ContentRevision(state);
+                var context = ComputeSynchronizeContextHash(state.Model.ModelScopeKey, args.Location, contentRevision,
                     centralPhysical, centralVersion, centralRevision,
                     options.SaveLocalBefore, options.SaveLocalAfter, options.Compact,
                     options.RelinquishBorrowedElements, options.RelinquishFamilyWorksets,
@@ -463,8 +469,17 @@ namespace RvtMcp.Plugin.Failures
                     + options.RelinquishProjectStandardWorksets + "/" + options.RelinquishUserCreatedWorksets + "/" + options.RelinquishViewWorksets
                     + "; central format=" + (centralVersion ?? "unverified")
                     + ". Central identity, header, comment fingerprint and native options are bound to this attempt.";
-                var complete = centralPhysical != null && centralRevision != null;
-                if (Guard(args, state, state.Model, "synchronize", context, Revision(state), description, true, complete))
+                if (!Active.Stopped && complete && !args.IsCancelled()
+                    && Active.SyncPermit != null
+                    && Active.SyncPermit.Matches(state.Model.ModelScopeKey, context, Active.Operation.RequestHash, contentRevision))
+                {
+                    Active.ClaimModel(state.Model);
+                    try { Store?.SupersedeOpenSyncApprovals(state.Model.ModelScopeKey); }
+                    catch { }
+                    SyncAuthorities[args.Document] = Active.Operation.OperationId;
+                    return;
+                }
+                if (Guard(args, state, state.Model, "synchronize", context, contentRevision, description, true, complete))
                 {
                     SyncAuthorities[args.Document] = Active.Operation.OperationId;
                 }
@@ -473,6 +488,9 @@ namespace RvtMcp.Plugin.Failures
                     var blockedIncident = Active.Incidents.LastOrDefault(i => i.Source == "native" && i.NativeAction == "synchronize" && i.State == "open");
                     if (blockedIncident != null)
                     {
+                        // Keep at most one open synchronize approval block per model in Issues.
+                        try { Store?.SupersedeOpenSyncApprovals(state.Model.ModelScopeKey, blockedIncident.IncidentId); }
+                        catch { }
                         // Basename only (never a full path) so the server can format the elicitation question in 0 extra round-trips.
                         Active.NativeApprovalPrompt = new JObject
                         {
@@ -560,6 +578,15 @@ namespace RvtMcp.Plugin.Failures
         {
             if (args.Document != null) SyncAuthorities.Remove(args.Document);
             OnSaved(args.Status, args.Document, "synchronize", false);
+            if (args.Status == RevitAPIEventStatus.Succeeded && args.Document != null)
+            {
+                try
+                {
+                    var state = State(args.Document);
+                    if (state?.Model != null) Store?.SupersedeOpenSyncApprovals(state.Model.ModelScopeKey);
+                }
+                catch { }
+            }
         }
 
         private static void OnSaved(RevitAPIEventStatus status, Document document, string action, bool newIdentity)

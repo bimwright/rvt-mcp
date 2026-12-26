@@ -278,15 +278,22 @@ namespace RvtMcp.Server
             else
             {
                 var error = response.Value<string>("error") ?? "Unknown error from Revit";
-                if (response["_failure"] != null || response["_operation"] != null || response["_target"] != null || response["_task"] != null || response["_script"] != null || response["_report_capture"] != null)
+                if (response["_failure"] != null || response["_operation"] != null || response["_target"] != null || response["_task"] != null || response["_script"] != null || response["_report_capture"] != null
+                    || response.Value<bool?>("awaiting_approval") == true || response["nativeApproval"] != null
+                    || response.Value<bool?>("declined") == true || response.Value<bool?>("stale") == true || response.Value<bool?>("timed_out") == true)
                 {
-                    // A failed request can still have committed partial effects.
-                    // Retain its structured readback instead of discarding it.
+                    // A failed request can still have committed partial effects or carry structured
+                    // sync approval / decline / staleness metadata for the MCP elicitation layer.
                     var data = response["data"] is JObject details ? (JObject)details.DeepClone() : new JObject();
                     data.Remove("_report_capture");
                     data.Remove("_report_captures");
                     data["success"] = false;
                     data["error"] = error;
+                    if (response["awaiting_approval"] != null) data["awaiting_approval"] = response["awaiting_approval"].DeepClone();
+                    if (response["nativeApproval"] != null) data["nativeApproval"] = response["nativeApproval"].DeepClone();
+                    if (response["declined"] != null) data["declined"] = response["declined"].DeepClone();
+                    if (response["stale"] != null) data["stale"] = response["stale"].DeepClone();
+                    if (response["timed_out"] != null) data["timed_out"] = response["timed_out"].DeepClone();
                     if (changes != null) data["_changes"] = changes;
                     SafetyResponseMetadata.Attach(data, response);
                     return data;

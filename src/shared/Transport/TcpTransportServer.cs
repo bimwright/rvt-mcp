@@ -38,6 +38,7 @@ namespace RvtMcp.Plugin
         public bool IsClientConnected => _clientConnected;
         public DateTime? LastCommandTime { get; private set; }
         public string ConnectionInfo => $"TCP:{_port}";
+        public event Action ClientDisconnected;
 
         public void Start(Action<string, TaskCompletionSource<string>> onRequest)
         {
@@ -153,7 +154,10 @@ namespace RvtMcp.Plugin
                     hadClient = hadClient || _clientConnected;
                     try { client?.Close(); } catch { }
                     if (hadClient)
+                    {
                         Log("Client disconnected");
+                        try { ClientDisconnected?.Invoke(); } catch { }
+                    }
                     _clientConnected = false;
                 }
             }

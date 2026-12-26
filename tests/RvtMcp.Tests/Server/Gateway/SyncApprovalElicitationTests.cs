@@ -35,16 +35,17 @@ namespace RvtMcp.Tests
                 "Level 2 doors",
                 relinquishUserWorksets: false);
 
-            Assert.Contains("Tower_Local_UserA", msgKeep);
+            Assert.Contains("Sync \"Tower_Local_UserA\"", msgKeep);
             Assert.Contains("Tower_Central.rvt", msgKeep);
             Assert.DoesNotContain("fileserver", msgKeep);
             Assert.DoesNotContain("SecretClient", msgKeep);
             Assert.Contains("whole team", msgKeep);
             Assert.Contains("cannot be undone", msgKeep);
             Assert.Contains("Level 2 doors", msgKeep);
-            Assert.Contains("Releases borrowed elements.", msgKeep);
-            Assert.Contains("Keeps your worksets.", msgKeep);
-            Assert.True(msgKeep.Length < 4000);
+            Assert.Contains("Releases borrowed elements", msgKeep);
+            Assert.Contains("keeps your worksets", msgKeep);
+            Assert.Contains("10m", msgKeep);
+            Assert.True(msgKeep.Length < 400);
 
             var msgRelease = SyncApprovalSession.BuildPromptMessage(
                 "Tower_Local_UserA",
@@ -52,11 +53,11 @@ namespace RvtMcp.Tests
                 comment: null,
                 relinquishUserWorksets: true);
             Assert.Contains("sync with agents", msgRelease);
-            Assert.Contains("Also releases your user-created worksets.", msgRelease);
+            Assert.Contains("also releases your user-created worksets", msgRelease);
         }
 
         [Fact]
-        public void BuildElicitRequest_uses_untitled_single_select_enum_with_no_default()
+        public void BuildElicitRequest_uses_untitled_single_select_enum_with_four_choices_and_no_default()
         {
             var req = SyncApprovalSession.BuildElicitRequest("Synchronize model?");
             Assert.Equal("form", req.Mode);
@@ -67,8 +68,15 @@ namespace RvtMcp.Tests
 
             var field = Assert.IsType<ElicitRequestParams.UntitledSingleSelectEnumSchema>(
                 req.RequestedSchema.Properties[SyncApprovalSession.DecisionField]);
+            Assert.Equal("Sync permission", field.Title);
             Assert.Equal(
-                new[] { SyncApprovalSession.AllowChoice, SyncApprovalSession.DeclineChoice },
+                new[]
+                {
+                    SyncApprovalSession.AllowChoice,
+                    SyncApprovalSession.AllowProjectChoice,
+                    SyncApprovalSession.AllowAllChoice,
+                    SyncApprovalSession.DeclineChoice
+                },
                 field.Enum);
             Assert.Null(field.Default);
         }
@@ -130,10 +138,18 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public void TryExtractBlockedSync_accepts_only_blocked_synchronize_incidents()
+        public void TryExtractBlockedSync_accepts_preflight_and_legacy_blocked_synchronize_responses()
         {
+            Assert.True(SyncApprovalSession.TryExtractBlockedSync(PreflightSyncEnvelope(), out var preflight));
+            Assert.Equal("appr_sync_01", preflight.ApprovalId);
+            Assert.Null(preflight.IncidentId);
+            Assert.Equal("msk_tower", preflight.ModelScopeKey);
+            Assert.Equal("Tower_Local", preflight.ModelTitle);
+            Assert.Equal("Tower_Central.rvt", preflight.CentralFileName);
+
             Assert.True(SyncApprovalSession.TryExtractBlockedSync(BlockedSyncEnvelope(), out var prompt));
             Assert.Equal("inc_sync_01", prompt.IncidentId);
+            Assert.Null(prompt.ApprovalId);
             Assert.Equal("msk_tower", prompt.ModelScopeKey);
             Assert.Equal("Tower_Local", prompt.ModelTitle);
             Assert.Equal("Tower_Central.rvt", prompt.CentralFileName);
@@ -146,6 +162,95 @@ namespace RvtMcp.Tests
             // Success response is ignored.
             Assert.False(SyncApprovalSession.TryExtractBlockedSync(
                 new JObject { ["success"] = true }.ToString(), out _));
+        }
+
+        [Theory]
+        [InlineData(SyncApprovalSession.AllowChoice, "native_grant")]
+        [InlineData(SyncApprovalSession.AllowProjectChoice, "allow_project")]
+        [InlineData(SyncApprovalSession.AllowAllChoice, "allow_all")]
+        public async Task Mrtr_preflight_allow_choices_set_elicitation_capable_and_forward_approval_id(string choice, string expectedDecision)
+        {
+            var calls = new List<(bool ElicitationCapable, JObject NativeApproval, string Client)>();
+
+            await RunWithMcpClientAsync(
+                clientName: "antigravity-client",
+                capabilities: FormCapabilities(),
+                elicitHandler: (req, ct) => ValueTask.FromResult(new ElicitResult
+                {
+                    Action = "accept",
+                    Content = new Dictionary<string, JsonElement>
+                    {
+                        [SyncApprovalSession.DecisionField] = JsonSerializer.SerializeToElement(choice)
+                    }
+                }),
+                addInSupportsNativeApproval: true,
+                targetId: "revit-2027-59128",
+                sendHandler: (cmd, args) =>
+                {
+                    var ctx = TargetCallContext.Current;
+                    calls.Add((ctx?.ElicitationCapable == true, ctx?.NativeApproval?.DeepClone() as JObject, ctx?.ClientName));
+                    if (calls.Count == 1)
+                        return JObject.Parse(PreflightSyncEnvelope());
+                    return new JObject
+                    {
+                        ["success"] = true,
+                        ["data"] = new JObject { ["action"] = "sync", ["synced"] = true }
+                    };
+                },
+                run: async (client, ct) =>
+                {
+                    var result = await client.CallToolAsync(
+                        "revit_save_sync",
+                        new Dictionary<string, object> { ["action"] = "sync", ["comment"] = "Level 2 doors" },
+                        cancellationToken: ct);
+
+                    Assert.Equal(2, calls.Count);
+                    Assert.True(calls[0].ElicitationCapable);
+                    Assert.Null(calls[0].NativeApproval);
+                    Assert.False(calls[1].ElicitationCapable);
+                    Assert.NotNull(calls[1].NativeApproval);
+                    Assert.Equal("appr_sync_01", calls[1].NativeApproval.Value<string>("approval_id"));
+                    Assert.Null(calls[1].NativeApproval["incident_id"]);
+                    Assert.Equal(expectedDecision, calls[1].NativeApproval.Value<string>("decision"));
+                    Assert.Equal("antigravity-client", calls[1].NativeApproval.Value<string>("client"));
+                    Assert.Contains("\"synced\": true", ExtractText(result));
+                });
+        }
+
+        [Fact]
+        public async Task Mrtr_preflight_cancel_falls_back_to_revit_issues_without_elicitation_capable()
+        {
+            var calls = new List<(bool ElicitationCapable, JObject NativeApproval)>();
+
+            await RunWithMcpClientAsync(
+                clientName: "claude-code",
+                capabilities: FormCapabilities(),
+                elicitHandler: (req, ct) => ValueTask.FromResult(new ElicitResult { Action = "cancel" }),
+                addInSupportsNativeApproval: true,
+                targetId: "revit-2027-59128",
+                sendHandler: (cmd, args) =>
+                {
+                    var ctx = TargetCallContext.Current;
+                    calls.Add((ctx?.ElicitationCapable == true, ctx?.NativeApproval?.DeepClone() as JObject));
+                    return calls.Count == 1
+                        ? JObject.Parse(PreflightSyncEnvelope())
+                        : JObject.Parse(BlockedSyncEnvelope());
+                },
+                run: async (client, ct) =>
+                {
+                    var result = await client.CallToolAsync(
+                        "revit_save_sync",
+                        new Dictionary<string, object> { ["action"] = "sync" },
+                        cancellationToken: ct);
+
+                    Assert.Equal(2, calls.Count);
+                    Assert.True(calls[0].ElicitationCapable);
+                    Assert.False(calls[1].ElicitationCapable);
+                    Assert.Null(calls[1].NativeApproval);
+                    var text = ExtractText(result);
+                    Assert.Contains("REVIT_OPERATION_REQUIRES_USER", text);
+                    Assert.Contains("inc_sync_01", text);
+                });
         }
 
         [Fact]
@@ -420,8 +525,10 @@ namespace RvtMcp.Tests
                 });
         }
 
-        [Fact]
-        public async Task Legacy_protocol_2025_11_25_with_form_elicitation_translates_and_completes_sync()
+        [Theory]
+        [InlineData("2025-11-25")]
+        [InlineData("2025-06-18")]
+        public async Task Legacy_2025_protocol_with_form_elicitation_translates_and_completes_sync(string protocolVersion)
         {
             var originalSend = ToolGateway.SendOverride;
             var originalConfig = ServerState.Config;
@@ -472,13 +579,13 @@ namespace RvtMcp.Tests
                     method = "initialize",
                     @params = new
                     {
-                        protocolVersion = "2025-11-25",
+                        protocolVersion,
                         capabilities = new { elicitation = new { form = new { } } },
                         clientInfo = new { name = "legacy-2025-client", version = "1.0" }
                     }
                 }));
                 var initLine = await reader.ReadLineAsync(cts.Token);
-                Assert.Contains("2025-11-25", initLine);
+                Assert.Contains(protocolVersion, initLine);
                 await writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
 
                 await writer.WriteLineAsync(JsonSerializer.Serialize(new
@@ -563,6 +670,105 @@ namespace RvtMcp.Tests
                 });
         }
 
+        [Fact]
+        public async Task Changed_arguments_on_mrtr_retry_return_approval_stale_without_calling_revit()
+        {
+            var callCount = 0;
+
+            await RunWithMcpClientAsync(
+                clientName: "antigravity-client",
+                capabilities: FormCapabilities(),
+                elicitHandler: (req, ct) => ValueTask.FromResult(new ElicitResult { Action = "cancel" }),
+                addInSupportsNativeApproval: true,
+                targetId: "revit-2027-59128",
+                sendHandler: (cmd, args) =>
+                {
+                    callCount++;
+                    return JObject.Parse(PreflightSyncEnvelope());
+                },
+                run: async (client, ct) =>
+                {
+                    var stateToken = SyncApprovalSession.Shared.Store(new SyncApprovalSession.PendingSyncApproval
+                    {
+                        SessionId = "stdio",
+                        TargetId = "revit-2027-59128",
+                        ApprovalId = "appr_sync_01",
+                        ModelScopeKey = "msk_tower",
+                        Action = "sync",
+                        Comment = "Original comment",
+                        RelinquishUserWorksets = false,
+                        AllowFormatUpgrade = false,
+                        OriginalErrorResponse = PreflightSyncEnvelope()
+                    });
+                    var result = await client.CallToolAsync(
+                        new CallToolRequestParams
+                        {
+                            Name = "revit_save_sync",
+                            Arguments = new Dictionary<string, JsonElement>
+                            {
+                                ["action"] = JsonSerializer.SerializeToElement("sync"),
+                                ["comment"] = JsonSerializer.SerializeToElement("Tampered comment")
+                            },
+                            RequestState = stateToken
+                        },
+                        ct);
+
+                    Assert.Equal(0, callCount);
+                    var text = ExtractText(result);
+                    Assert.Contains("APPROVAL_STALE", text);
+                    Assert.Contains("arguments changed", text);
+                });
+        }
+
+        [Theory]
+        [InlineData(true, "revit-2027-99999")]
+        [InlineData(false, "revit-2027-59128")]
+        public async Task Declined_after_target_switch_or_downgrade_returns_sync_declined_without_calling_revit_or_leaking_preflight(
+            bool targetSupportsNative,
+            string targetIdOnTurn2)
+        {
+            var calls = 0;
+
+            await RunWithMcpClientAsync(
+                clientName: "antigravity-client",
+                capabilities: FormCapabilities(),
+                elicitHandler: (req, ct) =>
+                {
+                    ToolGateway.NativeApprovalCapabilityOverrideForTests = targetSupportsNative;
+                    ToolGateway.NativeApprovalTargetIdOverrideForTests = targetIdOnTurn2;
+                    return ValueTask.FromResult(new ElicitResult
+                    {
+                        Action = "accept",
+                        Content = new Dictionary<string, JsonElement>
+                        {
+                            [SyncApprovalSession.DecisionField] = JsonSerializer.SerializeToElement(SyncApprovalSession.DeclineChoice)
+                        }
+                    });
+                },
+                addInSupportsNativeApproval: true,
+                targetId: "revit-2027-59128",
+                sendHandler: (cmd, args) =>
+                {
+                    calls++;
+                    return JObject.Parse(PreflightSyncEnvelope());
+                },
+                run: async (client, ct) =>
+                {
+                    var result = await client.CallToolAsync(
+                        "revit_save_sync",
+                        new Dictionary<string, object> { ["action"] = "sync" },
+                        cancellationToken: ct);
+
+                    Assert.Equal(1, calls);
+                    var text = ExtractText(result);
+                    Assert.Contains("SYNC_DECLINED", text);
+                    Assert.DoesNotContain("awaiting_approval", text);
+                    Assert.DoesNotContain("SYNC_APPROVAL_REQUIRED", text);
+                    var parsed = JObject.Parse(text);
+                    Assert.True(parsed.Value<bool>("declined"));
+                });
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -638,6 +844,7 @@ namespace RvtMcp.Tests
                 Assert.Equal($"revit-2024-{Environment.ProcessId}", boundId);
 
                 var ctx = TargetCallContext.Begin();
+                ctx.ElicitationCapable = true;
                 ctx.NativeApproval = new JObject
                 {
                     ["incident_id"] = "inc_wire_01",
@@ -651,6 +858,7 @@ namespace RvtMcp.Tests
                     {
                         Assert.True(response.Value<bool>("ok"), response.ToString());
                         var saveReq = requests.Last(r => r.Value<string>("command") == "save_sync");
+                        Assert.True(saveReq.Value<bool?>("elicitation_capable") == true);
                         Assert.Equal("inc_wire_01", saveReq["native_approval"]?.Value<string>("incident_id"));
                         Assert.Equal("native_grant", saveReq["native_approval"]?.Value<string>("decision"));
                         Assert.Equal("claude-code", saveReq["native_approval"]?.Value<string>("client"));
@@ -681,6 +889,78 @@ namespace RvtMcp.Tests
             }
         }
 
+        [Fact]
+        public void Session_distinguishes_10_minute_timeout_from_unknown_token_and_treats_timeout_as_declined()
+        {
+            var now = new DateTimeOffset(2026, 12, 26, 5, 0, 0, TimeSpan.Zero);
+            var session = new SyncApprovalSession(() => now);
+            var token = session.Store(new SyncApprovalSession.PendingSyncApproval
+            {
+                SessionId = "s1",
+                ApprovalId = "appr_timeout_1",
+                Action = "sync"
+            });
+
+            // Before TTL expires: consumes normally.
+            var fresh = session.Store(new SyncApprovalSession.PendingSyncApproval
+            {
+                SessionId = "s1",
+                ApprovalId = "appr_fresh_1",
+                Action = "sync"
+            });
+            Assert.True(session.TryConsume(fresh, "s1", out _, out var expired));
+            Assert.False(expired);
+            // Replaying an already-consumed token is stale, NOT timed out.
+            Assert.False(session.TryConsume(fresh, "s1", out _, out expired));
+            Assert.False(expired);
+
+            // After 10 minutes: TryConsume reports expired == true so server treats it as SYNC_DECLINED (timed out).
+            now = now.AddMinutes(10).AddSeconds(1);
+            Assert.False(session.TryConsume(token, "s1", out _, out expired));
+            Assert.True(expired);
+
+            var response = JObject.Parse(SyncApprovalSession.ApprovalTimedOutResponse());
+            Assert.False(response.Value<bool>("success"));
+            Assert.True(response.Value<bool>("declined"));
+            Assert.True(response.Value<bool>("timed_out"));
+            Assert.Contains("SYNC_DECLINED", response.Value<string>("error"));
+            Assert.Contains("10 minutes", response.Value<string>("error"));
+
+            var prompt = SyncApprovalSession.BuildPromptMessage("Tower_Local", "Tower_Central.rvt", null, false);
+            Assert.Contains("10m", prompt);
+            Assert.Contains("declined", prompt);
+        }
+
+        [Fact]
+        public void ToolGateway_InterpretResponse_preserves_preflight_and_decline_sync_metadata()
+        {
+            var rawPreflight = JObject.Parse(PreflightSyncEnvelope());
+            rawPreflight["_target"] = new JObject { ["target_id"] = "revit-2027-1234" };
+            var interpreted = ToolGateway.InterpretResponse(rawPreflight);
+
+            Assert.True(interpreted.Value<bool?>("awaiting_approval") == true);
+            Assert.NotNull(interpreted["nativeApproval"]);
+            Assert.True(SyncApprovalSession.TryExtractBlockedSync(interpreted.ToString(), out var prompt));
+            Assert.Equal("appr_sync_01", prompt.ApprovalId);
+            Assert.Equal("msk_tower", prompt.ModelScopeKey);
+            Assert.Equal("Tower_Local", prompt.ModelTitle);
+            Assert.Equal("Tower_Central.rvt", prompt.CentralFileName);
+
+            var rawDecline = new JObject
+            {
+                ["success"] = false,
+                ["error"] = "SYNC_DECLINED: Sync approval timed out after 10 minutes.",
+                ["declined"] = true,
+                ["stale"] = false,
+                ["timed_out"] = true,
+                ["_target"] = new JObject { ["target_id"] = "revit-2027-1234" }
+            };
+            var interpretedDecline = ToolGateway.InterpretResponse(rawDecline);
+            Assert.True(interpretedDecline.Value<bool?>("declined") == true);
+            Assert.True(interpretedDecline.Value<bool?>("timed_out") == true);
+            Assert.False(interpretedDecline.Value<bool?>("stale") == true);
+        }
+
         private sealed class StaticProcessProbe : IProcessProbe
         {
             private readonly int _pid;
@@ -697,6 +977,22 @@ namespace RvtMcp.Tests
             {
                 Elicitation = new ElicitationCapability { Form = new FormElicitationCapability() }
             };
+
+        private static string PreflightSyncEnvelope() =>
+            new JObject
+            {
+                ["success"] = false,
+                ["awaiting_approval"] = true,
+                ["error"] = "SYNC_APPROVAL_REQUIRED: Waiting for user sync approval in MCP client.",
+                ["nativeApproval"] = new JObject
+                {
+                    ["action"] = "synchronize",
+                    ["approvalId"] = "appr_sync_01",
+                    ["modelScopeKey"] = "msk_tower",
+                    ["modelTitle"] = "Tower_Local",
+                    ["centralFileName"] = "Tower_Central.rvt"
+                }
+            }.ToString();
 
         private static string BlockedSyncEnvelope() =>
             new JObject

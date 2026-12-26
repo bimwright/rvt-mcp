@@ -458,5 +458,27 @@ namespace RvtMcp.Tests
             Assert.True(vm.Success);
             Assert.Equal("Checked 12 levels", vm.Summary);
         }
+
+        [Fact]
+        public void BuildCompleted_save_sync_formats_sync_save_save_as_and_no_changes()
+        {
+            var synced = ToastContentBuilder.BuildCompleted(
+                "save_sync", "{\"action\":\"sync\"}", "{\"action\":\"sync\",\"synced\":true}", true, null, 120, null);
+            Assert.True(synced.Success);
+            Assert.Equal("Synced with central", synced.Summary);
+
+            var saved = ToastContentBuilder.BuildCompleted(
+                "save_sync", "{\"action\":\"save\"}", "{\"action\":\"save\",\"saved\":true}", true, null, 45, null);
+            Assert.Equal("Saved local copy", saved.Summary);
+
+            var noChanges = ToastContentBuilder.BuildCompleted(
+                "save_sync", "{\"action\":\"save\"}", "{\"action\":\"save\",\"saved\":false,\"reason\":\"no_changes\"}", true, null, 10, null);
+            Assert.Equal("No unsaved changes", noChanges.Summary);
+
+            var saveAs = ToastContentBuilder.BuildCompleted(
+                "save_sync", "{\"action\":\"save_as\",\"save_as_path\":\"C:\\\\Projects\\\\OptionB.rvt\"}",
+                "{\"action\":\"save_as\",\"saved\":true,\"path\":\"<local_path>\"}", true, null, 80, null);
+            Assert.Equal("Saved as OptionB.rvt", saveAs.Summary);
+        }
     }
 }

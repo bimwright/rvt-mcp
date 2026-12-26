@@ -20,11 +20,17 @@ namespace RvtMcp.Plugin.Views.Toast
         public SolidColorBrush Success { get; }
         public SolidColorBrush Error { get; }
         public SolidColorBrush Capture { get; }
+        public SolidColorBrush Waiting { get; }
+        public SolidColorBrush Neutral { get; }
         public SolidColorBrush DotSuccess { get; }
         public SolidColorBrush DotError { get; }
         public SolidColorBrush DotCapture { get; }
         /// <summary>Agent report: violet, the one hue the success, failure and capture dots do not use.</summary>
         public SolidColorBrush DotReport { get; }
+        /// <summary>Awaiting user approval: warm amber.</summary>
+        public SolidColorBrush DotWaiting { get; }
+        /// <summary>User declined or timed out: cool neutral slate.</summary>
+        public SolidColorBrush DotNeutral { get; }
         public SolidColorBrush ActivityBorder { get; }
         public SolidColorBrush ActivityCardBackground { get; }
         public SolidColorBrush MutedAccent { get; }
@@ -69,10 +75,14 @@ namespace RvtMcp.Plugin.Views.Toast
             SolidColorBrush success,
             SolidColorBrush error,
             SolidColorBrush capture,
+            SolidColorBrush waiting,
+            SolidColorBrush neutral,
             SolidColorBrush dotSuccess,
             SolidColorBrush dotError,
             SolidColorBrush dotCapture,
             SolidColorBrush dotReport,
+            SolidColorBrush dotWaiting,
+            SolidColorBrush dotNeutral,
             SolidColorBrush activityBorder,
             SolidColorBrush activityCardBackground,
             SolidColorBrush mutedAccent,
@@ -111,10 +121,14 @@ namespace RvtMcp.Plugin.Views.Toast
             Success = success;
             Error = error;
             Capture = capture;
+            Waiting = waiting;
+            Neutral = neutral;
             DotSuccess = dotSuccess;
             DotError = dotError;
             DotCapture = dotCapture;
             DotReport = dotReport;
+            DotWaiting = dotWaiting;
+            DotNeutral = dotNeutral;
             ActivityBorder = activityBorder;
             ActivityCardBackground = activityCardBackground;
             MutedAccent = mutedAccent;
@@ -178,10 +192,14 @@ namespace RvtMcp.Plugin.Views.Toast
                 success: Brush("#15803D"),
                 error: Brush("#DC2626"),
                 capture: Brush("#0284C7"),
+                waiting: Brush("#D97706"),
+                neutral: Brush("#64748B"),
                 dotSuccess: Brush("#16A34A"),
                 dotError: Brush("#DC2626"),
                 dotCapture: Brush("#0284C7"),
                 dotReport: Brush("#7C3AED"),
+                dotWaiting: Brush("#D97706"),
+                dotNeutral: Brush("#64748B"),
                 activityBorder: Brush("#D8DEE8"),
                 activityCardBackground: Brush("#D8FFFFFF"),
                 mutedAccent: Brush("#94A3B8"),
@@ -245,10 +263,14 @@ namespace RvtMcp.Plugin.Views.Toast
                 success: Brush("#4ADE80"),
                 error: Brush("#F87171"),
                 capture: Brush("#38BDF8"),
+                waiting: Brush("#FBBF24"),
+                neutral: Brush("#94A3B8"),
                 dotSuccess: Brush("#4ADE80"),
                 dotError: Brush("#F87171"),
                 dotCapture: Brush("#38BDF8"),
                 dotReport: Brush("#A78BFA"),
+                dotWaiting: Brush("#FBBF24"),
+                dotNeutral: Brush("#94A3B8"),
                 activityBorder: Brush("#1EFFFFFF"),
                 activityCardBackground: Brush("#12FFFFFF"),
                 mutedAccent: Brush("#64748B"),
@@ -311,8 +333,8 @@ namespace RvtMcp.Plugin.Views.Toast
         }
     }
 
-    /// <summary>What a counted result was, for its status wave colour. Matches the dock columns (success, failed, capture, report).</summary>
-    internal enum ToastEventKind { Success, Error, Capture, Report }
+    /// <summary>Visual status kind for the toast orb and ripple. First four match the dock columns; Waiting and Cancelled are non-counting notices.</summary>
+    internal enum ToastEventKind { Success, Error, Capture, Report, Waiting, Cancelled }
 
     /// <summary>
     /// Neutral Pure WPF Optical Glass palette — supports both Sculpted Light Glass and
@@ -396,12 +418,14 @@ namespace RvtMcp.Plugin.Views.Toast
         }
 
         /// <summary>
-        /// Status colour for a counted result, taken from the palette's status dots so feedback matches the result rows:
-        /// success green, failure red, capture blue, report violet (Light and Dark variants come from the palette).
+        /// Status colour for an event, taken from the palette's status dots so feedback matches the result rows:
+        /// success green, failure red, capture blue, report violet, waiting amber, cancelled slate.
         /// </summary>
         internal static Color EventStatusColor(ToastPalette palette, ToastEventKind kind)
         {
             var brush = kind == ToastEventKind.Error ? palette.DotError
+                : kind == ToastEventKind.Waiting ? palette.DotWaiting
+                : kind == ToastEventKind.Cancelled ? palette.DotNeutral
                 : kind == ToastEventKind.Report ? palette.DotReport
                 : kind == ToastEventKind.Capture ? palette.DotCapture
                 : palette.DotSuccess;
@@ -428,19 +452,20 @@ namespace RvtMcp.Plugin.Views.Toast
 
         private static SolidColorBrush[,] BuildOrbRippleCache()
         {
-            var cache = new SolidColorBrush[2, 4];
+            var kindCount = Enum.GetValues(typeof(ToastEventKind)).Length;
+            var cache = new SolidColorBrush[2, kindCount];
             for (var theme = 0; theme < 2; theme++)
             {
                 var palette = ToastPalette.For(theme == 1);
                 var alpha = palette.IsDark ? (byte)0x88 : (byte)0x6C;
                 var blend = palette.IsDark ? 0.24 : 0.18;
-                for (var k = 0; k < 4; k++)
+                for (var k = 0; k < kindCount; k++)
                     cache[theme, k] = EventWaveBrush(palette, (ToastEventKind)k, alpha, blend);
             }
             return cache;
         }
 
-        /// <summary>4-colour cached frozen soft pastel ripple brush for the status orb pulse ring.</summary>
+        /// <summary>Cached frozen soft pastel ripple brush for the status orb pulse ring.</summary>
         internal static SolidColorBrush OrbRippleBrush(ToastPalette palette, ToastEventKind kind)
             => OrbRippleCache[palette.IsDark ? 1 : 0, (int)kind];
 

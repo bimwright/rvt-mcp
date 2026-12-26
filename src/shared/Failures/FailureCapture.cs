@@ -143,7 +143,7 @@ namespace RvtMcp.Failures
 
         // Written for the agent: it cannot act in Revit UI, but it can read, resurvey and revise its plan.
         public static string NextStep(string errorCode, bool reviewRequired, bool acceptedWarnings, string warningPolicy = WarningPolicyModes.Rollback,
-            bool acceptedDialogs = false, FailureElementIndexStatus elementIndex = null)
+            bool acceptedDialogs = false, FailureElementIndexStatus elementIndex = null, bool acceptedNative = false)
         {
             const string records = "Read the incidents with revit_get_failure_records (includeDetails=true)";
             const string review = "The user can review it in Revit (History > Issues); revit_show_issue opens it on an incident.";
@@ -186,6 +186,8 @@ namespace RvtMcp.Failures
                 return "Committed with warnings the user accepted by rule or one-use grant (see the incident). The warnings remain in the model; this does not certify design quality.";
             if (acceptedDialogs)
                 return "Committed after a user rule or one-use grant answered a Revit dialog (see _failure.groups[].answer and the incident). This does not certify the model is correct.";
+            if (acceptedNative)
+                return "Authorized native action completed.";
             return "Revit reported conditions during this operation. " + records + " before relying on the result.";
         }
 

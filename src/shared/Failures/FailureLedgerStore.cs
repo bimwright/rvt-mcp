@@ -919,19 +919,132 @@ AND ($e IS NULL OR EXISTS(SELECT 1 FROM failure_elements f WHERE f.incident_id=i
                 || !g.Enabled || (native && (string.IsNullOrEmpty(i.NativeAction) || g.NativeAction != i.NativeAction || g.NativeContextHash != i.NativeContextHash || string.IsNullOrEmpty(i.NativeContextHash)))
                 || (!native && !string.IsNullOrEmpty(g.NativeAction))) throw new ArgumentException("Grant does not match this exact attempt.");
         }
-        public FailurePersistenceResult InvalidateGrants(string scope)
+        public FailurePersistenceResult InvalidateGrants(string scope, bool keepSynchronizeGrants = false)
         {
             FailureCapture.RequireKey(scope, "model scope key"); Writer();
             if (!File.Exists(DatabasePath)) return Recorded();
-            return Persist("invalidate_grants", new { ModelScopeKey = scope }, new[] { scope }, (c, tx) => WriteInvalidateGrants(c, tx, scope));
+            return Persist("invalidate_grants", new { ModelScopeKey = scope, KeepSynchronizeGrants = keepSynchronizeGrants },
+                new[] { scope }, (c, tx) => WriteInvalidateGrants(c, tx, scope, keepSynchronizeGrants));
         }
-        private static void WriteInvalidateGrants(SqliteConnection c, SqliteTransaction tx, string scope)
+        private static void WriteInvalidateGrants(SqliteConnection c, SqliteTransaction tx, string scope, bool keepSynchronizeGrants = false)
         {
             var grants = new List<FailureGrant>();
             using (var cmd = Command(c, tx, "SELECT payload FROM grants WHERE scope=$s AND enabled=1;", "$s", scope))
             using (var r = cmd.ExecuteReader()) while (r.Read()) grants.Add(FailureJson.Deserialize<FailureGrant>(r.GetString(0)));
-            foreach (var g in grants) { g.Enabled = false; Execute(c, tx, "UPDATE grants SET enabled=0,payload=$p WHERE id=$i;", "$p", FailureJson.Serialize(g), "$i", g.GrantId); }
-            Execute(c, tx, "UPDATE models SET revision=revision+1 WHERE scope=$s;", "$s", scope);
+            var changed = false;
+            foreach (var g in grants)
+            {
+                if (keepSynchronizeGrants && string.Equals(g.NativeAction, "synchronize", StringComparison.Ordinal))
+                    continue;
+                g.Enabled = false;
+                Execute(c, tx, "UPDATE grants SET enabled=0,payload=$p WHERE id=$i;", "$p", FailureJson.Serialize(g), "$i", g.GrantId);
+                changed = true;
+            }
+            if (changed || !keepSynchronizeGrants)
+                Execute(c, tx, "UPDATE models SET revision=revision+1 WHERE scope=$s;", "$s", scope);
+        }
+
+        private static string CleanSyncApprovalPredicate(string alias = null)
+        {
+            var p = string.IsNullOrEmpty(alias) ? "" : alias + ".";
+            return p + "state='open'"
+                + " AND json_extract(" + p + "payload,'$.source')='native'"
+                + " AND json_extract(" + p + "payload,'$.nativeAction')='synchronize'"
+                + " AND json_extract(" + p + "payload,'$.action')='cancelled'"
+                + " AND json_extract(" + p + "payload,'$.complete')=1";
+        }
+
+        /// <summary>
+        /// Closes clean pre-event synchronize approval blocks from Revit sessions that are no longer running.
+        /// Genuine failures, partial/unknown outcomes, and incomplete captures are never touched.
+        /// </summary>
+        public int ExpireStaleSyncApprovalIncidents(ISet<string> liveHostIds)
+        {
+            Writer(); if (liveHostIds == null) throw new ArgumentNullException(nameof(liveHostIds));
+            if (!File.Exists(DatabasePath)) return 0;
+            var count = 0;
+            using (var c = Open(true)) using (var tx = c.BeginTransaction())
+            {
+                var stale = new List<KeyValuePair<FailureIncident, string>>();
+                using (var cmd = Command(c, tx, "SELECT i.payload, i.scope, o.host FROM incidents i JOIN operations o ON o.id=i.operation_id WHERE "
+                    + CleanSyncApprovalPredicate("i") + ";"))
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        var host = r.IsDBNull(2) ? "" : r.GetString(2);
+                        if (!liveHostIds.Contains(host))
+                            stale.Add(new KeyValuePair<FailureIncident, string>(FailureJson.Deserialize<FailureIncident>(r.GetString(0)), r.GetString(1)));
+                    }
+                }
+                var touchedScopes = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var entry in stale)
+                {
+                    entry.Key.State = "resolved_abandoned";
+                    Execute(c, tx, "UPDATE incidents SET state='resolved_abandoned',payload=$p WHERE id=$i;",
+                        "$p", FailureJson.Serialize(entry.Key), "$i", entry.Key.IncidentId);
+                    touchedScopes.Add(entry.Value);
+                    count++;
+                }
+                foreach (var scope in touchedScopes)
+                    Execute(c, tx, "UPDATE models SET revision=revision+1 WHERE scope=$s;", "$s", scope);
+                tx.Commit();
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// Closes older clean pre-event synchronize approval blocks on <paramref name="scope"/>
+        /// when superseded by a newer sync attempt or after a sync succeeds.
+        /// </summary>
+        public int SupersedeOpenSyncApprovals(string scope, string keepIncidentId = null)
+        {
+            FailureCapture.RequireKey(scope, "model scope key"); Writer();
+            if (!File.Exists(DatabasePath)) return 0;
+            var count = 0;
+            using (var c = Open(true)) using (var tx = c.BeginTransaction())
+            {
+                var older = new List<FailureIncident>();
+                using (var cmd = Command(c, tx, "SELECT payload FROM incidents WHERE scope=$s AND " + CleanSyncApprovalPredicate()
+                    + " AND ($k IS NULL OR id!=$k);", "$s", scope, "$k", keepIncidentId))
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read()) older.Add(FailureJson.Deserialize<FailureIncident>(r.GetString(0)));
+                foreach (var incident in older)
+                {
+                    incident.State = "resolved_abandoned";
+                    Execute(c, tx, "UPDATE incidents SET state='resolved_abandoned',payload=$p WHERE id=$i;",
+                        "$p", FailureJson.Serialize(incident), "$i", incident.IncidentId);
+                    count++;
+                }
+                if (count > 0)
+                    Execute(c, tx, "UPDATE models SET revision=revision+1 WHERE scope=$s;", "$s", scope);
+                tx.Commit();
+            }
+            return count;
+        }
+
+        /// <summary>Closes one clean pre-event synchronize approval block that became stale.</summary>
+        public bool ExpireOpenSyncIncident(string incidentId)
+        {
+            if (string.IsNullOrWhiteSpace(incidentId)) return false;
+            Writer();
+            if (!File.Exists(DatabasePath)) return false;
+            using (var c = Open(true)) using (var tx = c.BeginTransaction())
+            {
+                string payload = null;
+                string scope = null;
+                using (var cmd = Command(c, tx, "SELECT payload, scope FROM incidents WHERE id=$i AND " + CleanSyncApprovalPredicate() + ";", "$i", incidentId))
+                using (var r = cmd.ExecuteReader())
+                    if (r.Read()) { payload = r.GetString(0); scope = r.GetString(1); }
+                if (payload == null) return false;
+                var incident = FailureJson.Deserialize<FailureIncident>(payload);
+                incident.State = "resolved_abandoned";
+                Execute(c, tx, "UPDATE incidents SET state='resolved_abandoned',payload=$p WHERE id=$i;",
+                    "$p", FailureJson.Serialize(incident), "$i", incident.IncidentId);
+                Execute(c, tx, "UPDATE models SET revision=revision+1 WHERE scope=$s;", "$s", scope);
+                tx.Commit();
+                return true;
+            }
         }
         public int MarkInterruptedHosts(ISet<string> liveHostIds)
         {
@@ -1018,7 +1131,8 @@ AND ($e IS NULL OR EXISTS(SELECT 1 FROM failure_elements f WHERE f.incident_id=i
                         if (entry.Envelope.Value<string>("kind") == "physical_alias")
                             WritePhysicalAlias(c, tx, entry.Envelope["payload"].Value<string>("modelScopeKey"), entry.Envelope["payload"].Value<string>("physicalKey"));
                         else if (entry.Envelope.Value<string>("kind") == "invalidate_grants")
-                            WriteInvalidateGrants(c, tx, entry.Envelope["payload"].Value<string>("modelScopeKey"));
+                            WriteInvalidateGrants(c, tx, entry.Envelope["payload"].Value<string>("modelScopeKey"),
+                                entry.Envelope["payload"].Value<bool?>("keepSynchronizeGrants") == true);
                         else if (entry.Envelope.Value<string>("kind") == "operation")
                         {
                             var op = entry.Envelope["payload"].ToObject<FailureOperation>();

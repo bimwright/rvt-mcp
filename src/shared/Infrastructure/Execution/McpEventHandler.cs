@@ -28,6 +28,7 @@ namespace RvtMcp.Plugin
         public long? DialogAnswerContext { get; set; }
         public JArray DialogAnswers { get; set; }
         public JObject NativeApproval { get; set; }
+        public bool ElicitationCapable { get; set; }
         public TaskCompletionSource<string> Tcs { get; set; }
     }
 
@@ -92,21 +93,18 @@ namespace RvtMcp.Plugin
                     if (request.CommandName == "send_code_to_revit" && request.ScriptMetadata != null)
                         request.ScriptState = new ScriptExecutionState(request.ScriptMetadata, request.ParamsJson);
                     actualTarget = DocumentTargetGuard.Capture(app);
-                    if (request.FromMcp && request.NativeApproval != null
-                        && string.Equals(request.NativeApproval.Value<string>("decision"), "abandon", StringComparison.Ordinal))
+                    runtimeConfig = RvtMcpConfig.LoadReadOnly().WithRuntimeOptions(request.RuntimeOptions);
+                    var isApprovalAbandon = request.FromMcp && request.NativeApproval != null
+                        && string.Equals(request.NativeApproval.Value<string>("decision"), "abandon", StringComparison.Ordinal);
+                    if (isApprovalAbandon)
                     {
+                        var abandonPolicyRejection = ToolReadPolicy.Rejection(request.CommandName, runtimeConfig.ReadOnlyOrDefault,
+                            runtimeConfig.EnableSendCodeOrDefault, runtimeConfig.EnableToolbakerOrDefault,
+                            runtimeConfig.EnableAdaptiveBakeOrDefault, runtimeConfig.IsConfigCorrupt);
+                        if (abandonPolicyRejection != null) throw new InvalidOperationException(abandonPolicyRejection);
+
                         var declineOutcome = Failures.FailureControl.ApplyElicitationApproval(app, request.CommandName, request.ParamsJson, request.NativeApproval);
-                        sw.Stop();
-                        var declineResponse = JsonConvert.SerializeObject(new
-                        {
-                            id = request.Id,
-                            success = false,
-                            error = declineOutcome.Error,
-                            declined = declineOutcome.Declined,
-                            stale = declineOutcome.Stale,
-                            _target = actualTarget
-                        });
-                        request.Tcs.TrySetResult(declineResponse);
+                        CompleteApprovalRejection(request, sw, declineOutcome, actualTarget, null);
                         break;
                     }
                     if (request.FromMcp)
@@ -120,7 +118,6 @@ namespace RvtMcp.Plugin
                             request.ExpectedDocumentId, actualTarget.Value<string>("document_id"), request.DocumentProtocol);
                         if (documentRejection != null) throw new InvalidOperationException(documentRejection);
                     }
-                    runtimeConfig = RvtMcpConfig.LoadReadOnly().WithRuntimeOptions(request.RuntimeOptions);
                     var rejection = ToolReadPolicy.Rejection(request.CommandName, runtimeConfig.ReadOnlyOrDefault,
                         runtimeConfig.EnableSendCodeOrDefault, runtimeConfig.EnableToolbakerOrDefault,
                         runtimeConfig.EnableAdaptiveBakeOrDefault, runtimeConfig.IsConfigCorrupt);
@@ -221,17 +218,37 @@ namespace RvtMcp.Plugin
                         var approvalOutcome = Failures.FailureControl.ApplyElicitationApproval(app, request.CommandName, request.ParamsJson, request.NativeApproval);
                         if (!approvalOutcome.Proceed)
                         {
+                            CompleteApprovalRejection(request, sw, approvalOutcome, actualTarget, command.Description);
+                            break;
+                        }
+                    }
+                    else if (request.FromMcp && string.Equals(request.CommandName, "save_sync", StringComparison.Ordinal))
+                    {
+                        var preflightOutcome = Failures.FailureControl.PrepareSyncRequest(app, request.ParamsJson, request.ElicitationCapable);
+                        if (preflightOutcome.AwaitingApproval)
+                        {
                             sw.Stop();
-                            var approvalResponse = JsonConvert.SerializeObject(new
+                            var preflightResponse = JsonConvert.SerializeObject(new
                             {
                                 id = request.Id,
                                 success = false,
-                                error = approvalOutcome.Error,
-                                declined = approvalOutcome.Declined,
-                                stale = approvalOutcome.Stale,
+                                awaiting_approval = true,
+                                error = "SYNC_APPROVAL_REQUIRED: Waiting for user sync approval in MCP client.",
+                                nativeApproval = preflightOutcome.NativeApprovalPrompt,
                                 _target = actualTarget
                             });
-                            request.Tcs.TrySetResult(approvalResponse);
+                            try
+                            {
+                                _toastNotifier?.OnApprovalWaiting(
+                                    request.CommandName,
+                                    fromClient: true,
+                                    durationMs: sw.ElapsedMilliseconds);
+                            }
+                            catch (Exception toastEx)
+                            {
+                                App.DebugLog("McpToastNotifier.OnApprovalWaiting failed: " + toastEx.Message);
+                            }
+                            request.Tcs.TrySetResult(preflightResponse);
                             break;
                         }
                     }
@@ -468,22 +485,40 @@ namespace RvtMcp.Plugin
                                                              sessionResult, outcome.Success, outcome.Error)
                     });
 
-                    request.Tcs.TrySetResult(response);
-                    try
+                    var awaitingIssuesApproval = !outcome.Success && IsWaitingForIssuesApproval(failureScope, outcome.Error);
+                    if (awaitingIssuesApproval)
                     {
-                        // Use redacted payload (same policy as session log) — never raw result.Data.
-                        _toastNotifier?.OnCompleted(
-                            request.CommandName,
-                            request.ParamsJson,
-                            UiResult(responseResultJson, preGuard),
-                            outcome.Success,
-                            outcome.Error,
-                            sw.ElapsedMilliseconds,
-                            command.Description);
+                        try
+                        {
+                            _toastNotifier?.OnApprovalWaiting(
+                                request.CommandName,
+                                fromClient: false,
+                                durationMs: sw.ElapsedMilliseconds);
+                        }
+                        catch (Exception toastEx)
+                        {
+                            App.DebugLog("McpToastNotifier.OnApprovalWaiting failed (issues path): " + toastEx.Message);
+                        }
                     }
-                    catch (Exception toastEx)
+                    request.Tcs.TrySetResult(response);
+                    if (!awaitingIssuesApproval)
                     {
-                        App.DebugLog("McpToastNotifier.OnCompleted failed (success path): " + toastEx.Message);
+                        try
+                        {
+                            // Use redacted payload (same policy as session log) — never raw result.Data.
+                            _toastNotifier?.OnCompleted(
+                                request.CommandName,
+                                request.ParamsJson,
+                                UiResult(responseResultJson, preGuard),
+                                outcome.Success,
+                                outcome.Error,
+                                sw.ElapsedMilliseconds,
+                                command.Description);
+                        }
+                        catch (Exception toastEx)
+                        {
+                            App.DebugLog("McpToastNotifier.OnCompleted failed (success path): " + toastEx.Message);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -549,25 +584,44 @@ namespace RvtMcp.Plugin
                         Script = errorEnvelope["_script"] as JObject, Task = errorEnvelope["_task"] as JObject,
                         Operation = errorEnvelope["_operation"] as JObject,
                         Summary = SummaryGenerator.Generate(request.CommandName, request.ParamsJson, null, false, exError) });
-                    request.Tcs.TrySetResult(errorEnvelope.ToString(Formatting.None));
-                    try
+                    var awaitingIssuesApprovalEx = IsWaitingForIssuesApproval(failureScope, exError);
+                    if (awaitingIssuesApprovalEx)
                     {
-                        _toastNotifier?.OnCompleted(
-                            request.CommandName,
-                            request.ParamsJson,
-                            UiResult(null, errorEnvelope),
-                            false,
-                            exError,
-                            sw.ElapsedMilliseconds,
-                            null);
+                        try
+                        {
+                            _toastNotifier?.OnApprovalWaiting(
+                                request.CommandName,
+                                fromClient: false,
+                                durationMs: sw.ElapsedMilliseconds);
+                        }
+                        catch (Exception toastEx)
+                        {
+                            App.DebugLog("McpToastNotifier.OnApprovalWaiting failed (exception path): " + toastEx.Message);
+                        }
                     }
-                    catch (Exception toastEx)
+                    request.Tcs.TrySetResult(errorEnvelope.ToString(Formatting.None));
+                    if (!awaitingIssuesApprovalEx)
                     {
-                        App.DebugLog("McpToastNotifier.OnCompleted failed (exception path): " + toastEx.Message);
+                        try
+                        {
+                            _toastNotifier?.OnCompleted(
+                                request.CommandName,
+                                request.ParamsJson,
+                                UiResult(null, errorEnvelope),
+                                false,
+                                exError,
+                                sw.ElapsedMilliseconds,
+                                null);
+                        }
+                        catch (Exception toastEx)
+                        {
+                            App.DebugLog("McpToastNotifier.OnCompleted failed (exception path): " + toastEx.Message);
+                        }
                     }
                 }
                 finally
                 {
+                    Failures.FailureControl.ClearPendingSyncPermit();
                     failureScope?.Dispose();
                 }
 
@@ -592,6 +646,58 @@ namespace RvtMcp.Plugin
         }
 
         public string GetName() => "RvtMcp.McpEventHandler";
+
+        private void CompleteApprovalRejection(
+            PendingRequest request,
+            Stopwatch sw,
+            Failures.FailureControl.ElicitationApprovalOutcome outcome,
+            JObject actualTarget,
+            string commandDescription)
+        {
+            sw.Stop();
+            var approvalResponse = JsonConvert.SerializeObject(new
+            {
+                id = request.Id,
+                success = false,
+                error = outcome.Error,
+                declined = outcome.Declined,
+                stale = outcome.Stale,
+                timed_out = outcome.TimedOut,
+                _target = actualTarget
+            });
+            try
+            {
+                if (outcome.Declined || outcome.Stale)
+                {
+                    _toastNotifier?.OnApprovalCancelled(
+                        request.CommandName,
+                        stale: outcome.Stale,
+                        timedOut: outcome.TimedOut,
+                        durationMs: sw.ElapsedMilliseconds);
+                }
+                else
+                {
+                    _toastNotifier?.OnCompleted(
+                        request.CommandName,
+                        request.ParamsJson,
+                        null,
+                        false,
+                        outcome.Error,
+                        sw.ElapsedMilliseconds,
+                        commandDescription);
+                }
+            }
+            catch (Exception toastEx)
+            {
+                App.DebugLog("McpToastNotifier approval notice failed: " + toastEx.Message);
+            }
+            request.Tcs.TrySetResult(approvalResponse);
+        }
+
+        private static bool IsWaitingForIssuesApproval(Failures.FailureControl.Scope failureScope, string error) =>
+            failureScope != null
+            && RvtMcp.Failures.FailureCompletion.IsPendingIssuesApproval(
+                error, failureScope.GuardCancelled, failureScope.StorageFailed, failureScope.Incidents);
 
         private static string UiResult(string result, JObject envelope)
         {

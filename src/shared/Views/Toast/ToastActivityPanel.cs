@@ -37,7 +37,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private readonly TextBlock _heading;
         private readonly Func<bool> _motionEnabled;
         private ToastPalette _palette;
-        private readonly string[] _outcomeLabels = new string[4];
+        private readonly string[] _outcomeLabels = new string[6];
         private ScrollViewer _scrollViewer;
         private ScrollBar _verticalBar;
         private DispatcherTimer _scrollFadeTimer;
@@ -113,11 +113,17 @@ namespace RvtMcp.Plugin.Views.Toast
             _outcomeLabels[1] = L.T("toast.activity.failed");
             _outcomeLabels[2] = L.T("toast.activity.capture");
             _outcomeLabels[3] = L.T("toast.activity.report");
+            _outcomeLabels[4] = L.T("toast.activity.waiting");
+            _outcomeLabels[5] = L.T("toast.activity.cancelled");
         }
 
         internal string GetOutcomeLabel(ToastActivityEntry entry)
         {
-            var idx = !entry.Success ? 1 : entry.IsReport ? 3 : entry.IsCapture ? 2 : 0;
+            var idx = entry.IsError ? 1
+                : entry.IsWaiting ? 4
+                : entry.IsCancelled ? 5
+                : entry.IsReport ? 3
+                : entry.IsCapture ? 2 : 0;
             return _outcomeLabels[idx];
         }
 
@@ -767,9 +773,11 @@ namespace RvtMcp.Plugin.Views.Toast
                 AutomationProperties.SetName(_card, entry.Title);
                 AutomationProperties.SetHelpText(_card, entry.Body);
 
-                var radius = entry.Success ? SuccessDotRadius : FailureDotRadius;
+                var radius = entry.IsError ? FailureDotRadius : SuccessDotRadius;
                 if (Dot.CornerRadius != radius) Dot.CornerRadius = radius;
-                var dotBrush = !entry.Success ? p.DotError
+                var dotBrush = entry.IsError ? p.DotError
+                    : entry.IsWaiting ? p.DotWaiting
+                    : entry.IsCancelled ? p.DotNeutral
                     : entry.IsReport ? p.DotReport
                     : entry.IsCapture ? p.DotCapture
                     : p.DotSuccess;
@@ -833,7 +841,9 @@ namespace RvtMcp.Plugin.Views.Toast
             }
 
             private static string FallbackLabel(ToastActivityEntry entry) =>
-                !entry.Success ? L.T("toast.activity.failed")
+                entry.IsError ? L.T("toast.activity.failed")
+                : entry.IsWaiting ? L.T("toast.activity.waiting")
+                : entry.IsCancelled ? L.T("toast.activity.cancelled")
                 : entry.IsReport ? L.T("toast.activity.report")
                 : entry.IsCapture ? L.T("toast.activity.capture")
                 : L.T("toast.activity.success");
