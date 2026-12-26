@@ -64,10 +64,10 @@ Reload Latest from Revit's UI can advance a workshared local's memory save count
 1. Ask the user first. Say which central model, which comment, and what will be relinquished.
 2. Unless the user already granted persistent sync approval for this project or all projects, the first call pauses before central is touched:
    - **On MCP clients that support form elicitation** (such as Claude Code, Codex, and Antigravity), the add-in runs an in-memory preflight check (creating no `open` Issues entry) and the client shows an approval prompt explaining the permission request, model name, central file name, comment, and ownership release, with four choices and no pre-selected default:
-     - **Allow this sync once** — runs only this sync right away (verifying that the pinned Revit target, model content revision, arguments, and central file have not changed in between; switching Revit views does not invalidate approval, while model edits or another user's sync return `APPROVAL_STALE`).
-     - **Always allow for this project** — runs this sync and remembers permission for this central project (`%LOCALAPPDATA%\Bimwright\rvt-mcp\documents\sync-approvals.json`, never applies to `revit_send_code_to_revit`).
-     - **Always allow for all** — runs this sync and remembers permission for `revit_save_sync(action="sync")` across all workshared projects in the same file.
-     - **Do not sync** — cancels cleanly and returns `SYNC_DECLINED` without touching central or leaving an `open` issue.
+     - **Allow this sync once**: runs only this sync right away (verifying that the pinned Revit target, model content revision, arguments, and central file have not changed in between; switching Revit views does not invalidate approval, while model edits or another user's sync return `APPROVAL_STALE`).
+     - **Always allow for this project**: runs this sync and remembers permission for this central project (`%LOCALAPPDATA%\Bimwright\rvt-mcp\documents\sync-approvals.json`, never applies to `revit_send_code_to_revit`).
+     - **Always allow for all**: runs this sync and remembers permission for `revit_save_sync(action="sync")` across all workshared projects in the same file.
+     - **Do not sync**: cancels cleanly and returns `SYNC_DECLINED` without touching central or leaving an `open` issue.
      - Approval prompts expire after **10 minutes** with no response and are treated as declined (`SYNC_DECLINED`, `timed_out=true`). Dismissing or cancelling the prompt falls back to Revit's History → Issues (`REVIT_OPERATION_REQUIRES_USER`).
    - **On clients without form elicitation** (or older add-ins), the call falls back to Revit's native-action guard and returns `REVIT_OPERATION_REQUIRES_USER`. The user allows it once in Revit, in History → Issues, and within 5 minutes repeats **exactly the same call**.
 
