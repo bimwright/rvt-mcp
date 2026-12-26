@@ -24,6 +24,21 @@ namespace RvtMcp.Tests
             else Assert.StartsWith(error + ":", rejection);
         }
 
+        // verify=true alone checks the document confirmed before and is refused after a change (FC_DOC_04).
+        [Fact]
+        public void Document_changed_names_the_call_that_confirms_the_active_document()
+        {
+            var changed = ToolReadPolicy.DocumentRejection("create_level", "doc-a", "doc-b");
+            Assert.Contains("active document (doc-b) differs from the confirmed document (doc-a)", changed);
+            Assert.Contains("verify=true, expectedDocumentId=\"doc-b\")", changed);
+            Assert.DoesNotContain("(verify=true)", changed);
+
+            var closed = ToolReadPolicy.DocumentRejection("create_level", "doc-a", null);
+            Assert.Contains("no document is active", closed);
+            Assert.Contains("expectedDocumentId=<_target.document_id from the open result>", closed);
+            Assert.DoesNotContain("(verify=true)", closed);
+        }
+
         [Theory]
         [InlineData("create_level", null, "doc-a", false, "PAIRING_REQUIRED")]
         [InlineData("send_code_to_revit", null, "doc-a", false, "PAIRING_REQUIRED")]
