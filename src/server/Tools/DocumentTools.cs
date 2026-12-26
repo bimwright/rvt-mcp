@@ -1,6 +1,10 @@
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Newtonsoft.Json.Linq;
 
 namespace RvtMcp.Server
 {
@@ -11,8 +15,9 @@ namespace RvtMcp.Server
             "Save the confirmed active project or family, save it to a new file, or synchronize a workshared local copy with its central model. Follow the revit_get_document_state policy. " +
             "action=save (default) overwrites the working file and Revit keeps a backup; on a workshared local copy it saves only the local file. Older formats require explicit user approval and allow_format_upgrade=true. " +
             "action=save_as writes a new local file the user named (.rvt project, .rfa family), never overwrites one, and the document continues as the new file. " +
-            "action=sync saves the local copy, sends its changes to central for the whole team and relinquishes ownership; it cannot be undone, so ask the user first. The user must also allow each sync once in Revit (History > Issues): " +
-            "the first call returns REVIT_OPERATION_REQUIRES_USER; within 5 minutes after the user allows it, repeat exactly the same call. If someone else synchronized in between, it must be allowed again. " +
+            "action=sync saves the local copy, sends its changes to central for the whole team and relinquishes ownership; it cannot be undone, so ask the user first. The user must also allow each sync once — " +
+            "directly in the MCP client when it supports elicitation, or in Revit (History > Issues): " +
+            "if no client prompt is available or it is dismissed, the call returns REVIT_OPERATION_REQUIRES_USER; within 5 minutes after the user allows it in Revit, repeat exactly the same call. If someone else synchronized in between, it must be allowed again. " +
             "A central model opened directly is always refused. A timeout may leave the operation running; inspect its status before retrying. " +
             "Examples: revit_save_sync(); revit_save_sync(action=\"save_as\", save_as_path=\"C:\\Projects\\Office-optionB.rvt\"); revit_save_sync(action=\"sync\", comment=\"Level 2 doors\").")]
         public static async Task<string> SaveSync(
@@ -27,7 +32,90 @@ namespace RvtMcp.Server
             if (blocked != null) return blocked;
             var timeoutError = ToolGateway.ValidateTimeoutSeconds(timeout_seconds);
             if (timeoutError != null) return timeoutError;
-            return await ToolGateway.CallAsync("save_sync", new { action, save_as_path, comment, relinquish_user_worksets, allow_format_upgrade }, timeout_seconds);
+
+            var payload = new { action, save_as_path, comment, relinquish_user_worksets, allow_format_upgrade };
+            var targetCtx = TargetCallContext.Current;
+            var callParams = targetCtx?.CallToolParams;
+            var mcpServer = targetCtx?.McpServer;
+            var sessionId = mcpServer?.SessionId ?? "stdio";
+
+            // MRTR retry turn: client is returning the user's elicitation choice alongside the opaque requestState key.
+            if (!string.IsNullOrEmpty(callParams?.RequestState))
+            {
+                if (!SyncApprovalSession.Shared.TryConsume(callParams.RequestState, sessionId, out var pending))
+                    return SyncApprovalSession.ApprovalStaleResponse("This sync approval request has expired or was already used. Call revit_save_sync(action=\"sync\") again to ask again.");
+
+                if (!SyncApprovalSession.ArgumentsMatch(pending, action, save_as_path, comment, relinquish_user_worksets, allow_format_upgrade))
+                    return SyncApprovalSession.ApprovalStaleResponse("The sync arguments changed after the approval prompt was shown. Call revit_save_sync(action=\"sync\") again to ask again.");
+
+                var outcome = SyncApprovalSession.ClassifyResponse(callParams);
+                if (outcome == SyncApprovalSession.ElicitationOutcomeKind.FallbackToIssues)
+                    return pending.OriginalErrorResponse;
+
+                var supportsNative = ToolGateway.CurrentTargetSupportsNativeApproval(out var currentTargetId);
+                if (outcome == SyncApprovalSession.ElicitationOutcomeKind.AllowOnce)
+                {
+                    if (!supportsNative || !string.Equals(currentTargetId, pending.TargetId, StringComparison.Ordinal))
+                        return SyncApprovalSession.ApprovalStaleResponse("The pinned Revit target changed while waiting for sync approval. Call revit_save_sync(action=\"sync\") again to ask again.");
+                }
+                else if (!supportsNative)
+                {
+                    return pending.OriginalErrorResponse;
+                }
+
+                var decision = outcome == SyncApprovalSession.ElicitationOutcomeKind.AllowOnce ? "native_grant" : "abandon";
+                targetCtx.NativeApproval = new JObject
+                {
+                    ["incident_id"] = pending.IncidentId,
+                    ["decision"] = decision,
+                    ["client"] = targetCtx.ClientName
+                };
+                try
+                {
+                    return await ToolGateway.CallAsync("save_sync", payload, timeout_seconds);
+                }
+                finally
+                {
+                    targetCtx.NativeApproval = null;
+                }
+            }
+
+            // First turn: run the normal add-in call; on a blocked synchronize attempt with MRTR + Form elicitation
+            // + add-in native_approval_v1, suspend via InputRequiredException outside ToolGateway.CallAsync.
+            var firstResponse = await ToolGateway.CallAsync("save_sync", payload, timeout_seconds);
+            if (!string.Equals(action, "sync", StringComparison.OrdinalIgnoreCase))
+                return firstResponse;
+
+            var addInSupports = ToolGateway.CurrentTargetSupportsNativeApproval(out var boundTargetId);
+            if (!SyncApprovalSession.CanElicit(mcpServer, addInSupports))
+                return firstResponse;
+
+            if (!SyncApprovalSession.TryExtractBlockedSync(firstResponse, out var prompt))
+                return firstResponse;
+
+            var stateToken = SyncApprovalSession.Shared.Store(new SyncApprovalSession.PendingSyncApproval
+            {
+                SessionId = sessionId,
+                TargetId = boundTargetId,
+                IncidentId = prompt.IncidentId,
+                ModelScopeKey = prompt.ModelScopeKey,
+                Action = action,
+                SaveAsPath = save_as_path,
+                Comment = comment,
+                RelinquishUserWorksets = relinquish_user_worksets,
+                AllowFormatUpgrade = allow_format_upgrade,
+                OriginalErrorResponse = firstResponse
+            });
+
+            var message = SyncApprovalSession.BuildPromptMessage(prompt.ModelTitle, prompt.CentralFileName, comment, relinquish_user_worksets);
+            var elicitParams = SyncApprovalSession.BuildElicitRequest(message);
+            targetCtx.PendingInputRequired = new InputRequiredException(
+                new Dictionary<string, InputRequest>(StringComparer.Ordinal)
+                {
+                    [SyncApprovalSession.InputKey] = InputRequest.ForElicitation(elicitParams)
+                },
+                stateToken);
+            return firstResponse;
         }
 
         [McpServerTool(Name = "revit_save_checkpoint", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), Description(

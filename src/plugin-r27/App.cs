@@ -173,6 +173,7 @@ namespace RvtMcp.Plugin
                     DocumentProtocol = request.Value<int?>("document_protocol") >= 1,
                     DialogAnswerContext = request.Value<long?>("dialog_answer_context"),
                     DialogAnswers = request["dialog_answers"] as Newtonsoft.Json.Linq.JArray,
+                    NativeApproval = request["native_approval"] as Newtonsoft.Json.Linq.JObject,
                     Tcs = tcs
                 };
 

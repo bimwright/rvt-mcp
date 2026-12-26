@@ -289,6 +289,7 @@ int _capturedMessages, _capturedReferences, _capturedBytes, _cycle, OmittedWindo
 readonly List<JObject> WindowsWithoutModel = new List<JObject>();
 bool Stopped, StorageFailed, Persisted, IsRead, AnyCommitted, BatchRolledBack;
 string OpenPath, ErrorCode, FailureModelKey, _userDialogKey, NativeOutcome;
+internal JObject NativeApprovalPrompt;
 
 static DocumentState State(Document doc) => Documents.TryGetValue(doc, out var s) ? s : null;
 static string Revision(DocumentState s) => s.Revision.ToString();

@@ -765,6 +765,20 @@ AND ($e IS NULL OR EXISTS(SELECT 1 FROM failure_elements f WHERE f.incident_id=i
             return page;
         }
 
+        public const string ElicitationChannel = "mcp_elicitation";
+
+        public FailureIncident GetIncident(string incidentId)
+        {
+            if (string.IsNullOrWhiteSpace(incidentId)) return null;
+            try
+            {
+                EnsureInitialized();
+                using (var c = Open(false))
+                    return ReadPayload<FailureIncident>(c, null, "incidents", incidentId);
+            }
+            catch { return null; }
+        }
+
         private static void ValidateState(string state)
         {
             if (state != null && !new[] { "observed", "open", "resolved_rework", "resolved_abandoned", "accepted_once", "accepted_by_rule", "accepted_by_policy", "answered_by_agent" }.Contains(state))
@@ -784,6 +798,8 @@ AND ($e IS NULL OR EXISTS(SELECT 1 FROM failure_elements f WHERE f.incident_id=i
                     var incident = decision.Action == "revoke_rule" ? new FailureIncident { ModelScopeKey = decision.ModelScopeKey }
                         : ReadPayload<FailureIncident>(c, tx, "incidents", decision.IncidentId);
                     if (incident == null || incident.ModelScopeKey != decision.ModelScopeKey) throw new ArgumentException("Incident does not belong to this model.");
+                    if (decision.Channel == ElicitationChannel && (incident.Source != "native" || incident.NativeAction != "synchronize"))
+                        throw new ArgumentException("MCP elicitation only applies to synchronize incidents.");
                     if (decision.Action != "revoke_rule" && incident.State != "open"
                         && !(decision.Action == "create_rule" && incident.State == "observed" && IsSupportedDialog(incident)))
                         throw new ArgumentException("This incident is no longer open.");
@@ -859,8 +875,12 @@ AND ($e IS NULL OR EXISTS(SELECT 1 FROM failure_elements f WHERE f.incident_id=i
             if (d == null) throw new ArgumentNullException(nameof(d));
             FailureCapture.RequireKey(d.DecisionId, "decision ID"); FailureCapture.RequireKey(d.ModelScopeKey, "model scope key");
             if (d.Action != "revoke_rule") FailureCapture.RequireKey(d.IncidentId, "incident ID");
-            if (d.Channel != "revit_ui" || string.IsNullOrWhiteSpace(d.WindowsUser)
-                || !new[] { "rework", "abandon", "accept_once", "create_rule", "revoke_rule", "native_grant" }.Contains(d.Action))
+            var isUi = d.Channel == "revit_ui";
+            var isElicitation = d.Channel == ElicitationChannel;
+            var validAction = isUi
+                ? new[] { "rework", "abandon", "accept_once", "create_rule", "revoke_rule", "native_grant" }.Contains(d.Action)
+                : isElicitation && (d.Action == "native_grant" || d.Action == "abandon");
+            if ((!isUi && !isElicitation) || string.IsNullOrWhiteSpace(d.WindowsUser) || !validAction)
                 throw new ArgumentException("A valid action and Revit UI actor are required.");
             d.Reason = FailureCapture.SafeText(FailureDecision.NormalizeReason(d.Reason)); d.WindowsUser = FailureCapture.SafeText(d.WindowsUser, 256); d.RevitUser = FailureCapture.SafeText(d.RevitUser, 256);
             if ((d.Action == "rework" || d.Action == "abandon") && (d.Rule != null || d.Grant != null || d.Rules.Count != 0 || d.Grants.Count != 0))

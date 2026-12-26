@@ -417,6 +417,20 @@ namespace RvtMcp.Plugin.Failures
             catch { DenyIncomplete(args, state, "save_as", "Save As target or native options could not be verified; perform this action manually in Revit."); }
         }
 
+        internal static string ComputeSynchronizeContextHash(string modelScopeKey, string centralLocation, string revision,
+            string centralPhysical, string centralVersion, string centralRevision,
+            bool saveLocalBefore, bool saveLocalAfter, bool compact,
+            bool relinquishBorrowed, bool relinquishFamily, bool relinquishStandard, bool relinquishUser, bool relinquishView,
+            string comments)
+        {
+            return Hash("synchronize|" + modelScopeKey + "|" + centralLocation + "|" + revision
+                + "|central=" + centralPhysical + "|format=" + centralVersion + "|fileRevision=" + centralRevision
+                + "|" + saveLocalBefore + "|" + saveLocalAfter + "|" + compact
+                + "|" + relinquishBorrowed + "|" + relinquishFamily
+                + "|" + relinquishStandard + "|" + relinquishUser
+                + "|" + relinquishView + "|cloud_option=not_exposed|" + Hash(comments));
+        }
+
         private static void OnSynchronizing(object sender, DocumentSynchronizingWithCentralEventArgs args)
         {
             if (!Scoped()) return;
@@ -435,20 +449,41 @@ namespace RvtMcp.Plugin.Failures
                         centralRevision = FileRevision(args.Location, centralPhysical, centralVersion);
                     }
                 }
-                var context = Hash("synchronize|" + state.Model.ModelScopeKey + "|" + args.Location + "|" + Revision(state)
-                    + "|central=" + centralPhysical + "|format=" + centralVersion + "|fileRevision=" + centralRevision
-                    + "|" + options.SaveLocalBefore + "|" + options.SaveLocalAfter + "|" + options.Compact
-                    + "|" + options.RelinquishBorrowedElements + "|" + options.RelinquishFamilyWorksets
-                    + "|" + options.RelinquishProjectStandardWorksets + "|" + options.RelinquishUserCreatedWorksets
-                    + "|" + options.RelinquishViewWorksets + "|cloud_option=not_exposed|" + Hash(args.Comments));
-                var description = "Synchronize with central; save local before=" + options.SaveLocalBefore + "; save local after=" + options.SaveLocalAfter
+                var centralName = string.IsNullOrWhiteSpace(args.Location) ? null : Path.GetFileName(args.Location);
+                var context = ComputeSynchronizeContextHash(state.Model.ModelScopeKey, args.Location, Revision(state),
+                    centralPhysical, centralVersion, centralRevision,
+                    options.SaveLocalBefore, options.SaveLocalAfter, options.Compact,
+                    options.RelinquishBorrowedElements, options.RelinquishFamilyWorksets,
+                    options.RelinquishProjectStandardWorksets, options.RelinquishUserCreatedWorksets,
+                    options.RelinquishViewWorksets, args.Comments);
+                var description = "Synchronize with central" + (string.IsNullOrEmpty(centralName) ? "" : " (" + centralName + ")")
+                    + "; save local before=" + options.SaveLocalBefore + "; save local after=" + options.SaveLocalAfter
                     + "; compact=" + options.Compact + "; relinquish borrowed elements=" + options.RelinquishBorrowedElements
                     + "; relinquish family/standard/user/view worksets=" + options.RelinquishFamilyWorksets + "/"
                     + options.RelinquishProjectStandardWorksets + "/" + options.RelinquishUserCreatedWorksets + "/" + options.RelinquishViewWorksets
                     + "; central format=" + (centralVersion ?? "unverified")
                     + ". Central identity, header, comment fingerprint and native options are bound to this attempt.";
-                if (Guard(args, state, state.Model, "synchronize", context, Revision(state), description, true,
-                    centralPhysical != null && centralRevision != null)) SyncAuthorities[args.Document] = Active.Operation.OperationId;
+                var complete = centralPhysical != null && centralRevision != null;
+                if (Guard(args, state, state.Model, "synchronize", context, Revision(state), description, true, complete))
+                {
+                    SyncAuthorities[args.Document] = Active.Operation.OperationId;
+                }
+                else if (complete && Active.ErrorCode == "REVIT_OPERATION_REQUIRES_USER" && !Active.StorageFailed)
+                {
+                    var blockedIncident = Active.Incidents.LastOrDefault(i => i.Source == "native" && i.NativeAction == "synchronize" && i.State == "open");
+                    if (blockedIncident != null)
+                    {
+                        // Basename only (never a full path) so the server can format the elicitation question in 0 extra round-trips.
+                        Active.NativeApprovalPrompt = new JObject
+                        {
+                            ["action"] = "synchronize",
+                            ["incidentId"] = blockedIncident.IncidentId,
+                            ["modelScopeKey"] = state.Model.ModelScopeKey,
+                            ["modelTitle"] = FailureCapture.SafeText(state.Model.Title, 256),
+                            ["centralFileName"] = string.IsNullOrEmpty(centralName) ? null : FailureCapture.SafeText(centralName, 256)
+                        };
+                    }
+                }
             }
             catch { DenyIncomplete(args, state, "synchronize", "Synchronization native options could not be verified; synchronize manually in Revit."); }
         }

@@ -62,10 +62,11 @@ Reload Latest from Revit's UI can advance a workshared local's memory save count
 `revit_save_sync(action="sync")` runs Revit's Synchronize with Central on a workshared local copy: it saves the local file, loads the changes of other users, writes yours to central, relinquishes ownership and saves the local file again. **It changes the central model for the whole team and cannot be undone.**
 
 1. Ask the user first. Say which central model, which comment, and what will be relinquished.
-2. The first call is stopped before central is touched and returns `REVIT_OPERATION_REQUIRES_USER`. The user allows it once in Revit, in History → Issues.
-3. Within 5 minutes, send **exactly the same call** again.
+2. The first call is stopped before central is touched:
+   - **On MCP clients that support form elicitation** (such as Claude Code, Codex, and Antigravity), the client shows an approval prompt directly with the model name, central file name, comment, workset ownership note, and two choices with no pre-selected default: **Allow this sync once** or **Do not sync**. Choosing **Allow this sync once** runs the sync right away (and still verifies that the pinned Revit target, model, revision, and central file have not changed in between; if anything changed, `APPROVAL_STALE` is returned). Choosing **Do not sync** closes the pending request and returns `SYNC_DECLINED`. Dismissing or cancelling the prompt leaves the request open and falls back to Revit's History → Issues.
+   - **On clients without form elicitation** (or older add-ins), the call returns `REVIT_OPERATION_REQUIRES_USER`. The user allows it once in Revit, in History → Issues, and within 5 minutes repeats **exactly the same call**.
 
-The permission is bound to the state of the central file. If someone else synchronizes in between, the repeated call is stopped again and the user has to allow it again; this is expected.
+The permission is bound to the state of the central file. If someone else synchronizes in between, the sync is refused (`APPROVAL_STALE` or `REVIT_OPERATION_REQUIRES_USER`) and the user has to allow it again; this is expected. Every approval or decline is recorded in History → Issues (`mcp_elicitation` when answered in the client, `revit_ui` when answered in Revit).
 
 - `comment` is shown in Revit's Show History, up to 1,000 characters. Without it the comment is `sync with agents`.
 - Borrowed elements and the view, family and project-standards worksets are always relinquished. User-created worksets stay with the user, as in Revit's own dialog; `relinquish_user_worksets=true` relinquishes them too. `relinquish_requested` in the response is what was asked for: Revit does not report what it relinquished.
@@ -127,6 +128,8 @@ The following errors are in addition to ordinary argument validation and the sha
 | `CENTRAL_LOCKED` | Another user is using the central model; the sync did not wait. |
 | `CENTRAL_UNREACHABLE` | The central file cannot be reached, or it is on Revit Server. |
 | `CENTRAL_ACCESS_DENIED` | Access to the central model was denied. |
+| `SYNC_DECLINED` | The user chose **Do not sync** in the client approval prompt. The pending incident was closed; do not retry unless the user asks again. |
+| `APPROVAL_STALE` | The approval prompt expired, was already used, or the pinned Revit target, model, revision, arguments, or central file changed before the sync ran. Call `revit_save_sync(action="sync")` again to ask again. |
 | `SYNC_REFUSED` | Revit did not synchronize for another reason, which the message gives. |
 | `FILE_MISSING_ON_DISK` | The working file is no longer present. |
 | `FILE_CHANGED_ON_DISK` | Disk and memory save counts differ. If this followed UI Reload on a workshared local, ask the user to review and Save local in Revit, then re-read state before retrying. Otherwise inspect possible external replacement; do not overwrite automatically. |

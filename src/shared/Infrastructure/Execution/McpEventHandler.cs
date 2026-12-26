@@ -27,6 +27,7 @@ namespace RvtMcp.Plugin
         public bool DocumentProtocol { get; set; }
         public long? DialogAnswerContext { get; set; }
         public JArray DialogAnswers { get; set; }
+        public JObject NativeApproval { get; set; }
         public TaskCompletionSource<string> Tcs { get; set; }
     }
 
@@ -91,6 +92,23 @@ namespace RvtMcp.Plugin
                     if (request.CommandName == "send_code_to_revit" && request.ScriptMetadata != null)
                         request.ScriptState = new ScriptExecutionState(request.ScriptMetadata, request.ParamsJson);
                     actualTarget = DocumentTargetGuard.Capture(app);
+                    if (request.FromMcp && request.NativeApproval != null
+                        && string.Equals(request.NativeApproval.Value<string>("decision"), "abandon", StringComparison.Ordinal))
+                    {
+                        var declineOutcome = Failures.FailureControl.ApplyElicitationApproval(app, request.CommandName, request.ParamsJson, request.NativeApproval);
+                        sw.Stop();
+                        var declineResponse = JsonConvert.SerializeObject(new
+                        {
+                            id = request.Id,
+                            success = false,
+                            error = declineOutcome.Error,
+                            declined = declineOutcome.Declined,
+                            stale = declineOutcome.Stale,
+                            _target = actualTarget
+                        });
+                        request.Tcs.TrySetResult(declineResponse);
+                        break;
+                    }
                     if (request.FromMcp)
                     {
                         if (request.DialogAnswers != null)
@@ -196,6 +214,26 @@ namespace RvtMcp.Plugin
                             App.DebugLog("McpToastNotifier.OnCompleted failed (validation): " + toastEx.Message);
                         }
                         break;
+                    }
+
+                    if (request.FromMcp && request.NativeApproval != null)
+                    {
+                        var approvalOutcome = Failures.FailureControl.ApplyElicitationApproval(app, request.CommandName, request.ParamsJson, request.NativeApproval);
+                        if (!approvalOutcome.Proceed)
+                        {
+                            sw.Stop();
+                            var approvalResponse = JsonConvert.SerializeObject(new
+                            {
+                                id = request.Id,
+                                success = false,
+                                error = approvalOutcome.Error,
+                                declined = approvalOutcome.Declined,
+                                stale = approvalOutcome.Stale,
+                                _target = actualTarget
+                            });
+                            request.Tcs.TrySetResult(approvalResponse);
+                            break;
+                        }
                     }
 
                     CommandResult result;
