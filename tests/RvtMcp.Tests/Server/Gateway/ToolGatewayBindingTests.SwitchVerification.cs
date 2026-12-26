@@ -477,6 +477,7 @@ namespace RvtMcp.Tests
 
             Assert.True(refused.IsError, refused.Text);
             Assert.StartsWith("DOCUMENT_CHANGED:", refused.Data.Value<string>("error"));
+            Assert.Contains("expectedDocumentId=\"" + DocB + "\"", refused.Data.Value<string>("error"));
             Assert.Equal("not_started", refused.Data["_operation"].Value<string>("outcome"));
             Assert.Equal("create_level", hostA.Requests.Last().Value<string>("command"));
             Assert.Equal(DocA, hostA.Requests.Last().Value<string>("expected_document_id"));

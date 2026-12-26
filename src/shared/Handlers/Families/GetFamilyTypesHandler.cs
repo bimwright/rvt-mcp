@@ -47,13 +47,20 @@ namespace RvtMcp.Plugin.Handlers
                 .OfClass(typeof(FamilySymbol))
                 .WhereElementIsElementType();
 
-            var familyTypes = collector
-                .Cast<FamilySymbol>()
-                .Where(fs => !IsInPlaceSymbol(fs)
-                             && (string.IsNullOrEmpty(categoryFilter)
-                                 || (fs.Category != null
-                                     && !string.IsNullOrEmpty(fs.Category.Name)
-                                     && fs.Category.Name.IndexOf(categoryFilter, StringComparison.OrdinalIgnoreCase) >= 0)))
+            var symbols = collector.Cast<FamilySymbol>().Where(fs => !IsInPlaceSymbol(fs)).ToList();
+
+            // An exact category name wins over a substring, so "Columns" does not also list Structural Columns.
+            string matchedBy = null;
+            HashSet<string> selectedCategories = null;
+            if (!string.IsNullOrEmpty(categoryFilter))
+            {
+                var names = symbols.Select(fs => fs.Category?.Name).Where(n => !string.IsNullOrEmpty(n));
+                selectedCategories = new HashSet<string>(CategoryFilterRules.Select(categoryFilter, names, out matchedBy), StringComparer.Ordinal);
+            }
+
+            var familyTypes = symbols
+                .Where(fs => selectedCategories == null
+                             || (fs.Category != null && fs.Category.Name != null && selectedCategories.Contains(fs.Category.Name)))
                 .GroupBy(fs => fs.Category?.Name ?? "Uncategorized")
                 .Select(g => new
                 {
@@ -77,6 +84,7 @@ namespace RvtMcp.Plugin.Handlers
                     totalCategories = familyTypes.Length,
                     totalTypes = familyTypes.Sum(g => g.count),
                     categories = familyTypes,
+                    categoryMatchedBy = matchedBy,
                     note = systemNote
                 });
             }
@@ -85,7 +93,8 @@ namespace RvtMcp.Plugin.Handlers
             {
                 totalCategories = familyTypes.Length,
                 totalTypes = familyTypes.Sum(g => g.count),
-                categories = familyTypes
+                categories = familyTypes,
+                categoryMatchedBy = matchedBy
             });
         }
 

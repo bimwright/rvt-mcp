@@ -141,8 +141,14 @@ namespace RvtMcp.Plugin
                 return null;
             if (string.IsNullOrWhiteSpace(expectedDocumentId))
                 return "DOCUMENT_UNCONFIRMED: the command was not started. Confirm the active document with revit_switch_target(verify=true) before writing.";
+            // verify=true alone checks the document confirmed before, so it is refused here too: name the one to confirm.
+            if (string.IsNullOrEmpty(activeDocumentId))
+                return "DOCUMENT_CHANGED: no document is active, so the confirmed document cannot be written to. The command was not started. " +
+                    "Open the model, then confirm it with revit_switch_target(version=\"pid:<n>\", verify=true, expectedDocumentId=<_target.document_id from the open result>).";
             if (!string.Equals(expectedDocumentId, activeDocumentId, StringComparison.Ordinal))
-                return "DOCUMENT_CHANGED: the active document differs from the confirmed document. The command was not started. Review the document and confirm it with revit_switch_target(verify=true).";
+                return "DOCUMENT_CHANGED: the active document (" + activeDocumentId + ") differs from the confirmed document (" + expectedDocumentId + "). The command was not started. " +
+                    "Review the active document; if it is the one to write to, confirm it with revit_switch_target(version=\"pid:<n>\", verify=true, expectedDocumentId=\"" + activeDocumentId + "\"). " +
+                    "Otherwise make the confirmed document active again.";
             return null;
         }
 

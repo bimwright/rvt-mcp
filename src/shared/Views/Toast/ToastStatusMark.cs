@@ -247,7 +247,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 IsTick = kind != ToastEventKind.Error;
                 var palette = ToastPalette.For(isDark);
                 var ink = Ink(palette, kind).Color;
-                // The same colours as the dots of the counters and of the result rows.
+                // The same colours as the dots of the result rows.
                 var tint = (kind == ToastEventKind.Error ? palette.DotError
                     : kind == ToastEventKind.Report ? palette.DotReport
                     : kind == ToastEventKind.Capture ? palette.DotCapture : palette.DotSuccess).Color;

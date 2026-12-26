@@ -22,7 +22,7 @@ namespace RvtMcp.Plugin.Views.Toast
 {
     internal sealed class McpToastWindow : Window
     {
-        private const double CardWidth = 324;
+        private const double CardWidth = 300;
         // 12 DIP transparent margin around the card keeps the lightweight 0-shader elevation layers
         // inside the layered HWND with zero edge clipping while cutting layered surface pixels by ~30%.
         private const double CardShadowMargin = 12;
@@ -141,18 +141,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private bool _glassSwapRunning;
         private long _glassSwapLastRequest;
         private string _lastRenderedTitle;
-        private readonly Border _miniPill;
-        private readonly Border _miniSuccessDot;
-        private readonly TextBlock _miniSuccessText;
-        private readonly StackPanel _miniFailGroup;
-        private readonly Border _miniFailDot;
-        private readonly TextBlock _miniFailText;
-        private readonly StackPanel _miniCaptureGroup;
-        private readonly Border _miniCaptureDot;
-        private readonly TextBlock _miniCaptureText;
-        private readonly StackPanel _miniReportGroup;
-        private readonly Border _miniReportDot;
-        private readonly TextBlock _miniReportText;
         private readonly Border _miniStatusPill;
         private readonly TextBlock _bodyText;
         private readonly Border _dockExpandRow;
@@ -164,7 +152,6 @@ namespace RvtMcp.Plugin.Views.Toast
         private const int ReportDockColumn = 3;
         private const double DockFilterDimOpacity = 0.45;
         private readonly Grid[] _dockCells = new Grid[DockColumnCount];
-        private readonly Border[] _dockDots = new Border[DockColumnCount];
         private readonly MouseButtonEventHandler[] _dockCellUpHandlers = new MouseButtonEventHandler[DockColumnCount];
         private readonly MouseButtonEventHandler _dockUpHandler;
         private readonly Action<string> _reportOpenedHandler;
@@ -396,7 +383,7 @@ namespace RvtMcp.Plugin.Views.Toast
             };
 
             var content = new Grid { Margin = new Thickness(11, 8.5, 11, 8.5) };
-            // Row 0: 1-row resting Dynamic Island capsule (orb + title + mini live count pill + close).
+            // Row 0: 1-row resting Dynamic Island capsule (orb + app line + tool + close).
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             // Row 1: hover-expanded 3-column recessed counter dock (Height = 0 at rest while staying laid out).
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -508,75 +495,10 @@ namespace RvtMcp.Plugin.Views.Toast
             DockPanel.SetDock(closeHost, Dock.Right);
             header.Children.Add(closeHost);
 
-            // Resting compact 3-dot count chip (green / red / blue) with explicit radius <= height/2
-            // so WPF draws a flat-edged stadium pill rather than an ellipse.
-            _miniSuccessDot = CreateMiniDot(_palette.DotSuccess);
-            _miniSuccessText = CreateMiniCountText(_palette.Text);
-            _miniFailDot = CreateMiniDot(_palette.DotError);
-            _miniFailText = CreateMiniCountText(_palette.TextSecondary);
-            _miniFailGroup = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _miniFailGroup.Children.Add(_miniFailDot);
-            _miniFailGroup.Children.Add(_miniFailText);
-
-            _miniCaptureDot = CreateMiniDot(_palette.DotCapture);
-            _miniCaptureText = CreateMiniCountText(_palette.TextSecondary);
-            _miniCaptureGroup = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _miniCaptureGroup.Children.Add(_miniCaptureDot);
-            _miniCaptureGroup.Children.Add(_miniCaptureText);
-
-            // The report count joins the resting chip only once the card holds a report.
-            _miniReportDot = CreateMiniDot(_palette.DotReport);
-            _miniReportText = CreateMiniCountText(_palette.Text);
-            _miniReportGroup = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed
-            };
-            _miniReportGroup.Children.Add(_miniReportDot);
-            _miniReportGroup.Children.Add(_miniReportText);
-
-            var miniCounts = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            miniCounts.Children.Add(_miniSuccessDot);
-            miniCounts.Children.Add(_miniSuccessText);
-            miniCounts.Children.Add(_miniFailGroup);
-            miniCounts.Children.Add(_miniCaptureGroup);
-            miniCounts.Children.Add(_miniReportGroup);
-
-            _miniPill = new Border
-            {
-                Height = 20,
-                Margin = new Thickness(6, 0, 5, 0),
-                Padding = new Thickness(7, 0, 7, 0),
-                CornerRadius = new CornerRadius(McpToastTheme.MiniPillCornerRadius),
-                Background = _palette.MiniPillBackground,
-                BorderBrush = _palette.MiniPillBorder,
-                BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = miniCounts
-            };
-            DockPanel.SetDock(_miniPill, Dock.Right);
-            header.Children.Add(_miniPill);
-
             // Status summary pill sits on Row 0 for status capsules (e.g. "Glass opacity · 80%").
             _bodyText = new TextBlock
             {
-                FontSize = 11.5,
+                FontSize = 10.5,
                 FontWeight = FontWeights.Medium,
                 Foreground = _palette.TextSecondary,
                 TextWrapping = TextWrapping.NoWrap,
@@ -588,8 +510,8 @@ namespace RvtMcp.Plugin.Views.Toast
             _miniStatusPill = new Border
             {
                 Height = 20,
-                Margin = new Thickness(6, 0, 5, 0),
-                Padding = new Thickness(8, 0, 8, 0),
+                Margin = new Thickness(4, 0, 3, 0),
+                Padding = new Thickness(7, 0, 7, 0),
                 CornerRadius = new CornerRadius(McpToastTheme.MiniPillCornerRadius),
                 Background = _palette.MiniPillBackground,
                 BorderBrush = _palette.MiniPillBorder,
@@ -671,10 +593,10 @@ namespace RvtMcp.Plugin.Views.Toast
             _dockGrid.Children.Add(_dockSlider);
             _dockGrid.SizeChanged += OnDockLayoutSizeChanged;
 
-            _successLabel = AddDockCounter(_dockGrid, 0, _palette.DotSuccess, _successCount, out _dockCells[0], out _dockDots[0]);
-            _failedLabel = AddDockCounter(_dockGrid, 1, _palette.DotError, _failedCount, out _dockCells[1], out _dockDots[1]);
-            _captureLabel = AddDockCounter(_dockGrid, 2, _palette.DotCapture, _captureCount, out _dockCells[2], out _dockDots[2]);
-            _reportLabel = AddDockCounter(_dockGrid, ReportDockColumn, _palette.DotReport, _reportCount, out _dockCells[3], out _dockDots[3]);
+            _successLabel = AddDockCounter(_dockGrid, 0, _successCount, out _dockCells[0]);
+            _failedLabel = AddDockCounter(_dockGrid, 1, _failedCount, out _dockCells[1]);
+            _captureLabel = AddDockCounter(_dockGrid, 2, _captureCount, out _dockCells[2]);
+            _reportLabel = AddDockCounter(_dockGrid, ReportDockColumn, _reportCount, out _dockCells[3]);
             for (var i = 0; i < DockColumnCount; i++)
             {
                 var column = i;
@@ -1368,16 +1290,6 @@ namespace RvtMcp.Plugin.Views.Toast
             _toolText.Foreground = p.Text;
             _bodyText.Foreground = p.TextSecondary;
 
-            _miniPill.Background = p.MiniPillBackground;
-            _miniPill.BorderBrush = p.MiniPillBorder;
-            _miniSuccessDot.Background = p.DotSuccess;
-            _miniSuccessText.Foreground = _card.Succeeded > 0 ? p.Text : p.TextSecondary;
-            _miniFailDot.Background = p.DotError;
-            _miniFailText.Foreground = _card.Failed > 0 ? p.Error : p.TextSecondary;
-            _miniCaptureDot.Background = p.DotCapture;
-            _miniCaptureText.Foreground = _card.Images > 0 ? p.Text : p.TextSecondary;
-            _miniReportDot.Background = p.DotReport;
-            _miniReportText.Foreground = p.Text;
             _miniStatusPill.Background = p.MiniPillBackground;
             _miniStatusPill.BorderBrush = p.MiniPillBorder;
 
@@ -1396,10 +1308,6 @@ namespace RvtMcp.Plugin.Views.Toast
             _counterDock.BorderBrush = p.DockTrackBorder;
             _dockSlider.Background = p.DockLensBrush;
             _dockSlider.BorderBrush = p.DockLensBorder;
-            _dockDots[0].Background = p.DotSuccess;
-            _dockDots[1].Background = p.DotError;
-            _dockDots[2].Background = p.DotCapture;
-            _dockDots[3].Background = p.DotReport;
             _successLabel.Foreground = p.TextSecondary;
             _failedLabel.Foreground = p.TextSecondary;
             _captureLabel.Foreground = p.TextSecondary;
@@ -2006,13 +1914,6 @@ namespace RvtMcp.Plugin.Views.Toast
             _dockExpandRow.BeginAnimation(HeightProperty, openDock);
             _dockExpandRow.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(_dockExpandRow.Opacity, 1, duration) { EasingFunction = EaseOutCubic });
-            var hidePill = new DoubleAnimation(_miniPill.Opacity, 0, TimeSpan.FromMilliseconds(120)) { EasingFunction = EaseOutCubic };
-            hidePill.Completed += (_, __) =>
-            {
-                // Its room goes to the app line, which now also shows the PID.
-                if (generation == _detailsGeneration && !_closedCallbackRaised) _miniPill.Visibility = Visibility.Collapsed;
-            };
-            _miniPill.BeginAnimation(OpacityProperty, hidePill);
 
             if (hasRecent)
             {
@@ -2036,11 +1937,8 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             _dockExpandRow.BeginAnimation(HeightProperty, null);
             _dockExpandRow.BeginAnimation(OpacityProperty, null);
-            _miniPill.BeginAnimation(OpacityProperty, null);
             _dockExpandRow.Height = DockExpandRowHeight;
             _dockExpandRow.Opacity = 1;
-            _miniPill.Opacity = 0;
-            _miniPill.Visibility = Visibility.Collapsed;
 
             _detailsRow.BeginAnimation(HeightProperty, null);
             _detailsPanel.BeginAnimation(OpacityProperty, null);
@@ -2115,9 +2013,6 @@ namespace RvtMcp.Plugin.Views.Toast
             _dockExpandRow.BeginAnimation(HeightProperty, closeDock);
             _dockExpandRow.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(_dockExpandRow.Opacity, 0, fadeDuration) { EasingFunction = EaseInQuad });
-            _miniPill.Visibility = Visibility.Visible;
-            _miniPill.BeginAnimation(OpacityProperty,
-                new DoubleAnimation(_miniPill.Opacity, 1, duration) { EasingFunction = EaseOutCubic });
 
             if (_detailsRevealed)
             {
@@ -2141,12 +2036,9 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             _dockExpandRow.BeginAnimation(HeightProperty, null);
             _dockExpandRow.BeginAnimation(OpacityProperty, null);
-            _miniPill.BeginAnimation(OpacityProperty, null);
             _dockExpandRow.Height = 0;
             _dockExpandRow.Visibility = Visibility.Collapsed;
             _dockExpandRow.Opacity = 1;
-            _miniPill.Opacity = 1;
-            _miniPill.Visibility = _card.ShowCounters ? Visibility.Visible : Visibility.Collapsed;
 
             _detailsRow.BeginAnimation(HeightProperty, null);
             _detailsPanel.BeginAnimation(OpacityProperty, null);
@@ -2294,51 +2186,15 @@ namespace RvtMcp.Plugin.Views.Toast
             _brandRevealTimer = null;
         }
 
-        private static Border CreateMiniDot(Brush brush)
-        {
-            return new Border
-            {
-                Width = 6,
-                Height = 6,
-                CornerRadius = new CornerRadius(3),
-                Background = brush,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 4, 0)
-            };
-        }
-
-        private static TextBlock CreateMiniCountText(Brush brush)
-        {
-            var tb = new TextBlock
-            {
-                FontSize = 11,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = brush,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Typography.SetNumeralAlignment(tb, FontNumeralAlignment.Tabular);
-            return tb;
-        }
-
-        private TextBlock AddDockCounter(Grid dockGrid, int column, Brush dotBrush, RollingToastNumber number, out Grid cell, out Border dot)
+        private TextBlock AddDockCounter(Grid dockGrid, int column, RollingToastNumber number, out Grid cell)
         {
             var group = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(5, 1, 5, 1)
+                Margin = new Thickness(3, 1, 3, 1)
             };
-            dot = new Border
-            {
-                Width = 6,
-                Height = 6,
-                CornerRadius = new CornerRadius(3),
-                Background = dotBrush,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 5, 0)
-            };
-            group.Children.Add(dot);
             group.Children.Add(number);
             var label = new TextBlock
             {
@@ -2736,7 +2592,6 @@ namespace RvtMcp.Plugin.Views.Toast
             Bind(_bodyText, TextBlock.TextProperty, nameof(ToastCardViewModel.Body));
             Bind(_iconText, TextBlock.TextProperty, nameof(ToastCardViewModel.Icon));
             _counterRow.Visibility = _card.ShowCounters ? Visibility.Visible : Visibility.Collapsed;
-            _miniPill.Visibility = _card.ShowCounters ? Visibility.Visible : Visibility.Collapsed;
             _miniStatusPill.Visibility = _card.IsStatus ? Visibility.Visible : Visibility.Collapsed;
             _bodyText.Visibility = _card.IsStatus ? Visibility.Visible : Visibility.Collapsed;
             ApplyLocalizedChrome();
@@ -2773,8 +2628,10 @@ namespace RvtMcp.Plugin.Views.Toast
             var reportsIncreased = isLiveUpdate && _card.Reports > _lastReports;
             var titleChanged = isLiveUpdate && !string.Equals(_card.Title, _lastRenderedTitle, StringComparison.Ordinal);
 
-            if (!ReferenceEquals(_toolText.ToolTip, _card.ToolTip))
-                _toolText.ToolTip = _card.ToolTip;
+            // On an activity card it would cover the counters below, and the newest row has the same text.
+            var toolTip = _card.IsStatus ? _card.ToolTip : null;
+            if (!ReferenceEquals(_toolText.ToolTip, toolTip))
+                _toolText.ToolTip = toolTip;
 
             if (_card.IsStatus)
             {
@@ -2793,27 +2650,6 @@ namespace RvtMcp.Plugin.Views.Toast
             }
             else
             {
-                if (!_hasRenderedSnapshot || _card.Succeeded != _lastSucceeded)
-                {
-                    _miniSuccessText.Text = _card.Succeeded.ToString();
-                    _miniSuccessText.Foreground = _card.Succeeded > 0 ? _palette.Text : _palette.TextSecondary;
-                }
-                if (!_hasRenderedSnapshot || _card.Failed != _lastFailed)
-                {
-                    _miniFailText.Text = _card.Failed.ToString();
-                    _miniFailText.Foreground = _card.Failed > 0 ? _palette.Error : _palette.TextSecondary;
-                }
-                if (!_hasRenderedSnapshot || _card.Images != _lastImages)
-                {
-                    _miniCaptureText.Text = _card.Images.ToString();
-                    _miniCaptureText.Foreground = _card.Images > 0 ? _palette.Text : _palette.TextSecondary;
-                }
-                if (!_hasRenderedSnapshot || _card.Reports != _lastReports)
-                {
-                    _miniReportText.Text = _card.Reports.ToString();
-                    _miniReportGroup.Visibility = _card.Reports > 0 ? Visibility.Visible : Visibility.Collapsed;
-                }
-
                 if (!_hasRenderedSnapshot)
                     _eventDockColumn = _card.Failed > 0 ? 1 : _card.Reports > 0 ? ReportDockColumn
                         : (_card.Images > 0 && _card.Succeeded == 0 ? 2 : 0);
@@ -3285,7 +3121,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _openSettings = null;
             HideDetails(immediate: true);
             _detailsPanel.SetEntries(Array.AsReadOnly(new ToastActivityEntry[0]));
-            foreach (var element in new FrameworkElement[] { _titleText, _toolText, _bodyText, _iconText, _successLabel, _failedLabel, _captureLabel, _reportLabel, _counterRow, _miniPill, _miniStatusPill, _thumbnailHost })
+            foreach (var element in new FrameworkElement[] { _titleText, _toolText, _bodyText, _iconText, _successLabel, _failedLabel, _captureLabel, _reportLabel, _counterRow, _miniStatusPill, _thumbnailHost })
                 BindingOperations.ClearAllBindings(element);
             DataContext = null;
             _card.Dispose();

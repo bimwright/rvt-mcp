@@ -211,26 +211,17 @@ internal static class Program
                 var toolBlock = (TextBlock)typeof(McpToastWindow).GetField("_toolText", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var identityRow = (Border)typeof(McpToastWindow).GetField("_identityRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var dockExpandRow = (Border)typeof(McpToastWindow).GetField("_dockExpandRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                var miniPill = (Border)typeof(McpToastWindow).GetField("_miniPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var miniStatusPill = (Border)typeof(McpToastWindow).GetField("_miniStatusPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var counterRow = (Viewbox)typeof(McpToastWindow).GetField("_counterRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (PlainText(titleBlock) != "Revit" || (string)titleBlock.ToolTip != "Revit · PID " + processId)
                     throw new Exception("The resting card must name the app, with the owning process PID in the tooltip: " + PlainText(titleBlock));
                 if (toolBlock.Text != "List Rooms")
                     throw new Exception("The primary line must name the latest tool.");
-                if (identityRow.Height != 16 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
-                    throw new Exception("The resting card must show the app line, the tool line and the mini count badge only.");
-                if (miniPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
-                    || miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
-                    || miniPill.CornerRadius.TopLeft > miniPill.Height / 2.0 + 0.01)
-                    throw new Exception("Mini count pills must use radius <= height/2 (flat-edged stadium pill, never CornerRadius 999 oval).");
-                var miniFailGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniFailGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                var miniCaptureGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniCaptureGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                if (miniFailGroup.Visibility != Visibility.Visible || miniCaptureGroup.Visibility != Visibility.Visible)
-                    throw new Exception("Compact mini count pill must show all three green/red/blue status dots together.");
-                var miniReportGroup = (StackPanel)typeof(McpToastWindow).GetField("_miniReportGroup", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                if (miniReportGroup.Visibility != Visibility.Collapsed)
-                    throw new Exception("The violet report count must stay out of the resting pill until the card holds a report.");
+                if (identityRow.Height != 16 || dockExpandRow.Height != 0 || miniStatusPill.Visibility != Visibility.Collapsed)
+                    throw new Exception("The resting card must show the app line and the tool line only.");
+                if (miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
+                    || miniStatusPill.CornerRadius.TopLeft > miniStatusPill.Height / 2.0 + 0.01)
+                    throw new Exception("The status label must use radius <= height/2 (flat-edged stadium pill, never CornerRadius 999 oval).");
                 if (counterRow.Visibility != Visibility.Visible || counterRow.ToolTip != null)
                     throw new Exception("Activity counter dock must stay laid out for hover expansion without tooltips.");
                 var thumbnail = (Border)grid.Children[3];
