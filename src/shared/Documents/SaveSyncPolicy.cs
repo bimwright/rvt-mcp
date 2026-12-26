@@ -103,5 +103,24 @@ namespace RvtMcp.Plugin.Documents
             if (!centralExists) return CentralUnreachable;
             return null;
         }
+
+        /// <summary>
+        /// Note returned by action=save / save_as. A workshared local copy only claims "not synchronized to central"
+        /// when a save actually wrote local changes, or when no_changes still has unsynced local saves on disk.
+        /// </summary>
+        public static string SaveNote(string mode, bool saved, bool? allLocalChangesInCentral, string previousPath)
+        {
+            if (previousPath != null)
+                return "The document is now the new file. The previous file keeps its last saved state; changes made after that are only in the new file.";
+            if (mode != "workshared_local")
+                return null;
+            if (saved)
+                return "Saved locally; changes have not been synchronized to central.";
+            if (allLocalChangesInCentral == true)
+                return "No unsaved changes; local copy is already synchronized with central.";
+            if (allLocalChangesInCentral == false)
+                return "No unsaved changes in memory; earlier local saves have not been synchronized to central.";
+            return null;
+        }
     }
 }

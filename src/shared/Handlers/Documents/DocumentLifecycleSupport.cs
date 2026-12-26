@@ -29,6 +29,7 @@ namespace RvtMcp.Plugin.Handlers
             internal string Status;
             internal string SavedInVersion;
             internal bool? UpgradeOnSave;
+            internal bool? AllLocalChangesInCentral;
         }
 
         internal sealed class Preparation
@@ -52,6 +53,7 @@ namespace RvtMcp.Plugin.Handlers
             internal bool SavedAs;
             internal string SourceMode;
             internal string PreviousPath;
+            internal bool? AllLocalChangesInCentral;
             internal List<string> Warnings = new List<string>();
 
             internal object ToDto() => new
@@ -67,9 +69,7 @@ namespace RvtMcp.Plugin.Handlers
                 number_of_saves = NumberOfSaves,
                 backups = new { count_on_disk = BackupCount, min_backups_ensured = MinBackupsEnsured, ensured_by = EnsuredBy, raised_now = RaisedNow },
                 warnings = Warnings,
-                note = Mode == "workshared_local" ? "Saved locally; changes have not been synchronized to central."
-                    : PreviousPath != null ? "The document is now the new file. The previous file keeps its last saved state; changes made after that are only in the new file."
-                    : null
+                note = SaveSyncPolicy.SaveNote(Mode, Saved, AllLocalChangesInCentral, PreviousPath)
             };
         }
 
@@ -107,6 +107,12 @@ namespace RvtMcp.Plugin.Handlers
             {
                 var disk = header.GetDocumentVersion();
                 var format = header.Format;
+                bool? inCentral = null;
+                if (doc.IsWorkshared)
+                {
+                    try { inCentral = header.AllLocalChangesSavedToCentral; }
+                    catch { inCentral = null; }
+                }
                 return new Versions
                 {
                     MemorySaves = memory.NumberOfSaves,
@@ -115,7 +121,8 @@ namespace RvtMcp.Plugin.Handlers
                     DiskGuid = disk.VersionGUID,
                     Status = FileVersionStatus.Compare(memory.NumberOfSaves, memory.VersionGUID, disk.NumberOfSaves, disk.VersionGUID),
                     SavedInVersion = format,
-                    UpgradeOnSave = DocumentFormatPolicy.RequiresUpgrade(format, hostYear)
+                    UpgradeOnSave = DocumentFormatPolicy.RequiresUpgrade(format, hostYear),
+                    AllLocalChangesInCentral = inCentral
                 };
             }
         }
@@ -144,7 +151,13 @@ namespace RvtMcp.Plugin.Handlers
         internal static SaveOutcome Save(UIApplication app, Preparation prep)
         {
             var context = prep.Context;
-            var result = new SaveOutcome { Path = context.Path, Mode = context.Mode, NumberOfSaves = prep.Versions.MemorySaves };
+            var result = new SaveOutcome
+            {
+                Path = context.Path,
+                Mode = context.Mode,
+                NumberOfSaves = prep.Versions.MemorySaves,
+                AllLocalChangesInCentral = prep.Versions.AllLocalChangesInCentral
+            };
             if (prep.Error == "no_changes")
             {
                 result.Reason = "no_changes";

@@ -134,5 +134,22 @@ namespace RvtMcp.Tests.Shared.Documents
             })
                 Assert.Equal(message, McpResponsePrivacy.RedactErrorForResponse(message));
         }
+
+        [Fact]
+        public void Workshared_local_save_note_reflects_actual_sync_state()
+        {
+            Assert.Equal("Saved locally; changes have not been synchronized to central.",
+                SaveSyncPolicy.SaveNote("workshared_local", saved: true, allLocalChangesInCentral: false, previousPath: null));
+            Assert.Equal("Saved locally; changes have not been synchronized to central.",
+                SaveSyncPolicy.SaveNote("workshared_local", saved: true, allLocalChangesInCentral: true, previousPath: null));
+            Assert.Equal("No unsaved changes; local copy is already synchronized with central.",
+                SaveSyncPolicy.SaveNote("workshared_local", saved: false, allLocalChangesInCentral: true, previousPath: null));
+            Assert.Equal("No unsaved changes in memory; earlier local saves have not been synchronized to central.",
+                SaveSyncPolicy.SaveNote("workshared_local", saved: false, allLocalChangesInCentral: false, previousPath: null));
+            Assert.Null(SaveSyncPolicy.SaveNote("workshared_local", saved: false, allLocalChangesInCentral: null, previousPath: null));
+            Assert.Null(SaveSyncPolicy.SaveNote("local_file", saved: true, allLocalChangesInCentral: null, previousPath: null));
+            Assert.Contains("new file",
+                SaveSyncPolicy.SaveNote("local_file", saved: true, allLocalChangesInCentral: null, previousPath: @"C:\a.rvt"));
+        }
     }
 }
