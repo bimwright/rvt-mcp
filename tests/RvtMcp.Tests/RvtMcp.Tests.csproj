@@ -55,6 +55,7 @@
     <Compile Include="../../src/shared/Handlers/Geometry/NearestFace.cs" Link="Shared/Handlers/Geometry/NearestFace.cs" />
     <Compile Include="../../src/shared/Infrastructure/Responses/CreatedElementId.cs" Link="Shared/Infrastructure/Responses/CreatedElementId.cs" />
     <Compile Include="../../src/shared/Handlers/Export/PdfFileNames.cs" Link="Shared/Handlers/Export/PdfFileNames.cs" />
+    <Compile Include="../../src/shared/Handlers/Families/CategoryFilterRules.cs" Link="Shared/Handlers/Families/CategoryFilterRules.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastActivityLog.cs" Link="Shared/Views/Toast/ToastActivityLog.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastPlacement.cs" Link="Shared/Views/Toast/ToastPlacement.cs" />
     <Compile Include="../../src/shared/Views/Toast/AgentDisplayName.cs" Link="Shared/Views/Toast/AgentDisplayName.cs" />
