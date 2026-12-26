@@ -70,7 +70,7 @@ namespace RvtMcp.Plugin.Failures
         /// <summary>Gives a native action that ran and failed the reason Revit reported to the handler.</summary>
         public static void ExplainNativeFailure(string error)
         {
-            if (IsStopped && FailureCompletion.IsUnexplainedNativeFailure(Active.ErrorCode, Active.NativeOutcome, Active.Cancelled))
+            if (IsStopped && FailureCompletion.IsUnexplainedNativeFailure(Active.ErrorCode, Active.NativeOutcome, Active.GuardCancelled))
                 Active.ErrorCode = error;
         }
 
@@ -371,7 +371,7 @@ namespace RvtMcp.Plugin.Failures
             private readonly Dictionary<string, WarningBaseline> _warningBaselines = new Dictionary<string, WarningBaseline>(StringComparer.Ordinal);
             internal readonly bool IsRead;
             private readonly bool _opensModel;
-            internal bool Stopped, Cancelled, BatchRolledBack, AnyCommitted, NativeCommitted, StorageFailed, Persisted, ExecutionStarted;
+            internal bool Stopped, Cancelled, GuardCancelled, BatchRolledBack, AnyCommitted, NativeCommitted, StorageFailed, Persisted, ExecutionStarted;
             internal string ErrorCode;
             internal string FailureModelKey;
             internal string OpenPath;
@@ -864,7 +864,7 @@ namespace RvtMcp.Plugin.Failures
                         ["captureErrors"] = new JArray(own.Where(i => i.Action == "capture_failed").Take(10).Select(i => new JObject
                         { ["incidentId"] = i.IncidentId, ["description"] = FailureCapture.SafeText(i.NativeContextDescription, 512) })),
                         ["nextStep"] = FailureCapture.NextStep(Stopped ? ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK" : null, needsReview,
-                            own.Any(i => i.Source != "dialog" && (i.State == "accepted_by_rule" || i.State == "accepted_once" || i.State == "accepted_by_policy")),
+                            own.Any(i => i.Source != "dialog" && i.Source != "native" && (i.State == "accepted_by_rule" || i.State == "accepted_once" || i.State == "accepted_by_policy")),
                             own.Any(i => i.State == "accepted_by_policy") ? WarningPolicyModes.AcceptAndLog : WarningPolicyModes.Rollback,
                             own.Any(i => i.Source == "dialog" && (i.State == "accepted_by_rule" || i.State == "accepted_once")),
                             failureElementIndex)
