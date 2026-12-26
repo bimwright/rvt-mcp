@@ -22,6 +22,22 @@ namespace RvtMcp.Tests
             Assert.Equal(requiresReview, operation.RequiresReview);
         }
 
+        [Theory]
+        [InlineData("REVIT_OPERATION_REQUIRES_USER", "unknown", false, true)]
+        // Revit reports some post-grant sync rejections (e.g. read-only central) with Status=Cancelled.
+        [InlineData("REVIT_OPERATION_REQUIRES_USER", "cancelled", false, true)]
+        // Denied by the pre-event guard: the generic code is the right one.
+        [InlineData("REVIT_OPERATION_REQUIRES_USER", "cancelled", true, false)]
+        [InlineData("REVIT_OPERATION_REQUIRES_USER", "unknown", true, false)]
+        [InlineData("REVIT_OPERATION_REQUIRES_USER", "committed", false, false)]
+        [InlineData("REVIT_FAILURE_ROLLED_BACK", "unknown", false, false)]
+        [InlineData("FAILURE_STORAGE_FAILED", "unknown", false, false)]
+        [InlineData(null, "unknown", false, false)]
+        public void Only_a_native_action_that_ran_and_failed_takes_the_reason_from_Revit(string code, string nativeOutcome, bool guardCancelled, bool expected)
+        {
+            Assert.Equal(expected, FailureCompletion.IsUnexplainedNativeFailure(code, nativeOutcome, guardCancelled));
+        }
+
         [Fact] public void RejectedBeforeExecutionDoesNotClaimRollbackOrMutation()
         {
             AssertOutcome(Complete(new FailureCompletionFacts { PolicyStopped = true }), "not_started", false, false);

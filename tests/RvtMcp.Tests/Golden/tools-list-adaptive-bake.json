@@ -7376,34 +7376,6 @@
       }
     },
     {
-      "name": "revit_save_document",
-      "description_hash": "sha256:980e6e54c1a3c201ec5af8c75fdf6f29294712713dc27f1e9c980acdc480276a",
-      "inputSchema": {
-        "properties": {
-          "allow_format_upgrade": {
-            "description": "Allow saving in the host's newer Revit format only after explicit user approval (default false).",
-            "type": "Boolean"
-          },
-          "save_as_path": {
-            "description": "First save only: absolute local .rvt path the user gave, for an unsaved document or an opened .rte template. Omit for a normal save.",
-            "type": "String"
-          },
-          "timeout_seconds": {
-            "description": "Seconds to wait, 1-900 (default 600); inspect operation status after a timeout before retrying.",
-            "type": "Int32"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      }
-    },
-    {
       "name": "revit_save_selection",
       "description_hash": "sha256:e04ce129a43e3b70536f2a2a7b8e3126ff58eee37bc40353c600b5c6b729d75d",
       "inputSchema": {
@@ -7476,6 +7448,46 @@
           "description",
           "content"
         ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "revit_save_sync",
+      "description_hash": "sha256:d0d6c6dd3e5b5c0b9ce14048d686c94a15b200db1a5fa991b399e5c9e85d2ffd",
+      "inputSchema": {
+        "properties": {
+          "action": {
+            "description": "save (default), save_as, or sync.",
+            "type": "String"
+          },
+          "allow_format_upgrade": {
+            "description": "action=save only: allow saving in the host's newer Revit format, after explicit user approval (default false).",
+            "type": "Boolean"
+          },
+          "comment": {
+            "description": "action=sync only: note shown in the central model's history, up to 1000 characters (default \"sync with agents\").",
+            "type": "String"
+          },
+          "relinquish_user_worksets": {
+            "description": "action=sync only: also relinquish the user-created worksets this user owns (default false keeps them).",
+            "type": "Boolean"
+          },
+          "save_as_path": {
+            "description": "action=save_as only: absolute path of a new local file the user gave, .rvt for a project or .rfa for a family.",
+            "type": "String"
+          },
+          "timeout_seconds": {
+            "description": "Seconds to wait, 1-900 (default 600); inspect operation status after a timeout before retrying.",
+            "type": "Int32"
+          }
+        },
+        "required": [],
         "type": "object"
       },
       "annotations": {

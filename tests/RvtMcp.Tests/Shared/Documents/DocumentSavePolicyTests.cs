@@ -10,7 +10,7 @@ namespace RvtMcp.Tests.Shared.Documents
         [InlineData("unsaved", false, "DOCUMENT_NEVER_SAVED")]
         [InlineData("template", false, "TEMPLATE_SAVE_AS_REQUIRED")]
         [InlineData("template", true, "TEMPLATE_SAVE_AS_REQUIRED")]
-        [InlineData("workshared_central", false, "CENTRAL_OPEN_DIRECTLY")]
+        [InlineData("workshared_central", false, SaveSyncPolicy.CentralOpenDirectly)]
         [InlineData("workshared_local", true, "CHECKPOINT_WORKSHARED_UNSUPPORTED")]
         [InlineData("workshared_central", true, "CHECKPOINT_WORKSHARED_UNSUPPORTED")]
         public void Mode_is_checked_before_disk_or_save_state(string mode, bool checkpoint, string expected)

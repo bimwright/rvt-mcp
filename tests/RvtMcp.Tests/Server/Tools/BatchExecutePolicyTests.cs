@@ -156,7 +156,7 @@ namespace RvtMcp.Tests
         [InlineData("batch_execute")]
         [InlineData("run_baked_tool")]
         [InlineData("open_model")]
-        [InlineData("save_document")]
+        [InlineData("save_sync")]
         [InlineData("save_checkpoint")]
         [InlineData("manage_checkpoints")]
         [InlineData("report_task_result")]

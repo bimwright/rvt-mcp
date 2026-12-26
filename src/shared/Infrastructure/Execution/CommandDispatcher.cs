@@ -65,7 +65,7 @@ namespace RvtMcp.Plugin
             Register(new Handlers.OpenModelHandler());
             Register(new Handlers.ListRecentModelsHandler());
             Register(new Handlers.GetDocumentStateHandler());
-            Register(new Handlers.SaveDocumentHandler());
+            Register(new Handlers.SaveSyncHandler());
             Register(new Handlers.SaveCheckpointHandler());
             Register(new Handlers.ManageCheckpointsHandler());
             // Phase 7: Views & Sheets

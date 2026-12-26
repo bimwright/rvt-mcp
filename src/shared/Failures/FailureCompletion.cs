@@ -23,6 +23,17 @@ namespace RvtMcp.Failures
     // Execution completion is judged from native facts, never from a caller timeout.
     public static class FailureCompletion
     {
+        /// <summary>
+        /// True when a native action ran (was not cancelled by our pre-event guard) and stopped with the generic
+        /// post-event code. Revit reports Failed as "unknown" and some sync rejections (such as a read-only central)
+        /// as "cancelled" even after the guard allowed the call; a guard denial, policy stop or storage failure keeps
+        /// its own code.
+        /// </summary>
+        public static bool IsUnexplainedNativeFailure(string errorCode, string nativeOutcome, bool guardCancelled) =>
+            errorCode == "REVIT_OPERATION_REQUIRES_USER"
+            && (nativeOutcome == "unknown" || nativeOutcome == "cancelled")
+            && !guardCancelled;
+
         public static void Apply(FailureOperation operation, FailureCompletionFacts facts)
         {
             if (operation == null) throw new ArgumentNullException(nameof(operation));

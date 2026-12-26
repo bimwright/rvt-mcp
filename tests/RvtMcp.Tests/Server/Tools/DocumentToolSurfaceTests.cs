@@ -12,7 +12,7 @@ namespace RvtMcp.Tests
 {
     public class DocumentToolSurfaceTests
     {
-        private static readonly string[] Writes = { "revit_save_document", "revit_save_checkpoint", "revit_manage_checkpoints" };
+        private static readonly string[] Writes = { "revit_save_sync", "revit_save_checkpoint", "revit_manage_checkpoints" };
 
         private static ModelContextProtocol.Server.McpServerTool[] Tools(RvtMcpConfig config) =>
             Program.CreateRegisteredTools(ToolsetFilter.Resolve(config), config);
@@ -57,7 +57,8 @@ namespace RvtMcp.Tests
                 Assert.False(ToolReadPolicy.IsReadOnly(name.Substring("revit_".Length)));
                 Assert.Equal(ToolActivityKind.Write, ToolActivityClassifier.Classify(name.Substring("revit_".Length)));
             }
-            Assert.Contains("backup", Assert.Single(tools, t => t.Name == "revit_save_document").Description, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("backup", Assert.Single(tools, t => t.Name == "revit_save_sync").Description, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("cannot be undone", Assert.Single(tools, t => t.Name == "revit_save_sync").Description, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("cannot be undone", Assert.Single(tools, t => t.Name == "revit_manage_checkpoints").Description, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -65,12 +66,12 @@ namespace RvtMcp.Tests
         public void Instructions_index_documents_and_tool_descriptions_carry_document_policy()
         {
             var text = (string)typeof(Program).GetField("ServerInstructionsText", BindingFlags.NonPublic | BindingFlags.Static).GetRawConstantValue();
-            Assert.Contains("documents (save_document, save_checkpoint)", text);
+            Assert.Contains("documents (save_sync, save_checkpoint)", text);
             Assert.Contains("get_document_state", text);
             Assert.True(Encoding.UTF8.GetByteCount(text) <= 2048);
 
             var tools = Tools(new RvtMcpConfig { Toolsets = new List<string> { "all" } }).Select(t => t.ProtocolTool).ToArray();
-            Assert.Contains("revit_get_document_state", Assert.Single(tools, t => t.Name == "revit_save_document").Description);
+            Assert.Contains("revit_get_document_state", Assert.Single(tools, t => t.Name == "revit_save_sync").Description);
             Assert.Contains("revit_get_document_state", Assert.Single(tools, t => t.Name == "revit_save_checkpoint").Description);
         }
     }

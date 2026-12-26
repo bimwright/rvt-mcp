@@ -29,6 +29,7 @@ namespace RvtMcp.Plugin.Handlers
             internal string Status;
             internal string SavedInVersion;
             internal bool? UpgradeOnSave;
+            internal bool? AllLocalChangesInCentral;
         }
 
         internal sealed class Preparation
@@ -51,20 +52,24 @@ namespace RvtMcp.Plugin.Handlers
             internal bool RaisedNow;
             internal bool SavedAs;
             internal string SourceMode;
+            internal string PreviousPath;
+            internal bool? AllLocalChangesInCentral;
             internal List<string> Warnings = new List<string>();
 
             internal object ToDto() => new
             {
+                action = SavedAs ? SaveSyncPolicy.SaveAs : SaveSyncPolicy.Save,
                 saved = Saved,
                 reason = Reason,
                 path = Path,
                 mode = Mode,
                 saved_as = SavedAs,
                 source_mode = SourceMode,
+                previous_path = PreviousPath,
                 number_of_saves = NumberOfSaves,
                 backups = new { count_on_disk = BackupCount, min_backups_ensured = MinBackupsEnsured, ensured_by = EnsuredBy, raised_now = RaisedNow },
                 warnings = Warnings,
-                note = Mode == "workshared_local" ? "Saved locally; changes have not been synchronized to central." : null
+                note = SaveSyncPolicy.SaveNote(Mode, Saved, AllLocalChangesInCentral, PreviousPath)
             };
         }
 
@@ -102,6 +107,12 @@ namespace RvtMcp.Plugin.Handlers
             {
                 var disk = header.GetDocumentVersion();
                 var format = header.Format;
+                bool? inCentral = null;
+                if (doc.IsWorkshared)
+                {
+                    try { inCentral = header.AllLocalChangesSavedToCentral; }
+                    catch { inCentral = null; }
+                }
                 return new Versions
                 {
                     MemorySaves = memory.NumberOfSaves,
@@ -110,7 +121,8 @@ namespace RvtMcp.Plugin.Handlers
                     DiskGuid = disk.VersionGUID,
                     Status = FileVersionStatus.Compare(memory.NumberOfSaves, memory.VersionGUID, disk.NumberOfSaves, disk.VersionGUID),
                     SavedInVersion = format,
-                    UpgradeOnSave = DocumentFormatPolicy.RequiresUpgrade(format, hostYear)
+                    UpgradeOnSave = DocumentFormatPolicy.RequiresUpgrade(format, hostYear),
+                    AllLocalChangesInCentral = inCentral
                 };
             }
         }
@@ -139,7 +151,13 @@ namespace RvtMcp.Plugin.Handlers
         internal static SaveOutcome Save(UIApplication app, Preparation prep)
         {
             var context = prep.Context;
-            var result = new SaveOutcome { Path = context.Path, Mode = context.Mode, NumberOfSaves = prep.Versions.MemorySaves };
+            var result = new SaveOutcome
+            {
+                Path = context.Path,
+                Mode = context.Mode,
+                NumberOfSaves = prep.Versions.MemorySaves,
+                AllLocalChangesInCentral = prep.Versions.AllLocalChangesInCentral
+            };
             if (prep.Error == "no_changes")
             {
                 result.Reason = "no_changes";
@@ -214,17 +232,17 @@ namespace RvtMcp.Plugin.Handlers
         }
 
         /// <summary>
-        /// First save of a document without its own project file (unsaved, or a .rte opened for editing)
-        /// to a new local .rvt path. Never overwrites a file; the new file starts with at least 20 backups.
+        /// Save a project, a template opened for editing or a family to a new local file, which the document
+        /// then continues as. Never overwrites a file; the new file starts with at least 20 backups.
         /// </summary>
         internal static SaveOutcome SaveAsNew(UIApplication app, Document doc, string target, out string error)
         {
             error = null;
             if (doc == null) { error = "NO_ACTIVE_DOCUMENT"; return null; }
             var context = Capture(doc);
-            error = context.ModeError ?? SaveAsPathPolicy.CheckMode(context.Mode);
+            error = context.ModeError ?? SaveAsPathPolicy.CheckMode(context.Mode, doc.IsWorkshared);
             if (error != null) return null;
-            var pathError = SaveAsPathPolicy.CheckPath(target);
+            var pathError = SaveAsPathPolicy.CheckPath(target, doc.IsFamilyDocument);
             if (pathError != null) { error = "SAVE_AS_PATH_INVALID: " + pathError; return null; }
 
             var path = System.IO.Path.GetFullPath(target);
@@ -255,7 +273,8 @@ namespace RvtMcp.Plugin.Handlers
 
             var result = new SaveOutcome
             {
-                Saved = true, SavedAs = true, SourceMode = context.Mode, Path = doc.PathName, Mode = Capture(doc).Mode,
+                Saved = true, SavedAs = true, SourceMode = context.Mode,
+                PreviousPath = string.IsNullOrWhiteSpace(context.Path) ? null : context.Path, Path = doc.PathName, Mode = Capture(doc).Mode,
                 MinBackupsEnsured = BackupLimitRegistry.MinimumBackups, EnsuredBy = "raised", RaisedNow = true
             };
             try

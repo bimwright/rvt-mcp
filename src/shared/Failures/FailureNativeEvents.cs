@@ -637,6 +637,7 @@ namespace RvtMcp.Plugin.Failures
             try { if (args.Cancellable && !args.IsCancelled()) args.Cancel(); cancelled = args.IsCancelled(); }
             catch { }
             Active.Cancelled |= cancelled;
+            Active.GuardCancelled |= cancelled;
             Active.NativeOutcome = cancelled ? "cancelled" : "unknown";
             if (!cancelled) Active.Operation.Complete = false;
             if (action == "save" || action == "save_as" || action == "synchronize")

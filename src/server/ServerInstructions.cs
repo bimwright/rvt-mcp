@@ -28,7 +28,7 @@ namespace RvtMcp.Server
 
         internal const string ToolIndex =
             "Toolsets (defaults query,create,view,meta; --toolsets all for rest):\n"
-            + "- core: query (ai_element_filter), create, modify, delete, view, documents (save_document, save_checkpoint)\n"
+            + "- core: query (ai_element_filter), create, modify, delete, view, documents (save_sync, save_checkpoint)\n"
             + "- model: sheets (get_viewport_geometry), schedule, families, annotation, graphics, organization, parameters, materials, rooms, links\n"
             + "- eng/meta: mep, structural, geometry, export, workflows, lint, toolbaker (run_baked_tool), meta (get_document_state, open_model, set_dialog_answers)";
 

@@ -21,21 +21,43 @@ namespace RvtMcp.Tests
         [Fact]
         public async Task Save_forwards_upgrade_consent_and_timeout_separately()
         {
-            var sent = await Capture.Send(() => DocumentTools.SaveDocument(true, 900));
-            Assert.Equal("save_document", sent.Command);
+            var sent = await Capture.Send(() => DocumentTools.SaveSync(allow_format_upgrade: true, timeout_seconds: 900));
+            Assert.Equal("save_sync", sent.Command);
+            Assert.Equal("save", sent.Json().Value<string>("action"));
             Assert.True(sent.Json().Value<bool>("allow_format_upgrade"));
             Assert.Null(sent.Json()["timeout_seconds"]);
             Assert.Equal(900, sent.TimeoutSeconds);
         }
 
         [Fact]
-        public async Task Save_forwards_save_as_path_only_when_given()
+        public async Task Save_is_the_default_and_sends_nothing_of_the_other_actions()
         {
-            var plain = await Capture.Send(() => DocumentTools.SaveDocument());
-            // The gateway drops null arguments, so a normal save sends no save_as_path at all.
+            var plain = await Capture.Send(() => DocumentTools.SaveSync());
+            Assert.Equal("save", plain.Json().Value<string>("action"));
+            // The gateway drops null arguments, so a normal save sends no path and no comment at all.
             Assert.Null(plain.Json()["save_as_path"]);
-            var saveAs = await Capture.Send(() => DocumentTools.SaveDocument(save_as_path: @"C:\Projects\Office.rvt"));
-            Assert.Equal(@"C:\Projects\Office.rvt", saveAs.Json().Value<string>("save_as_path"));
+            Assert.Null(plain.Json()["comment"]);
+            Assert.False(plain.Json().Value<bool>("relinquish_user_worksets"));
+        }
+
+        [Fact]
+        public async Task Save_as_forwards_the_path()
+        {
+            var sent = await Capture.Send(() => DocumentTools.SaveSync("save_as", @"C:\Projects\Office.rvt"));
+            Assert.Equal("save_sync", sent.Command);
+            Assert.Equal("save_as", sent.Json().Value<string>("action"));
+            Assert.Equal(@"C:\Projects\Office.rvt", sent.Json().Value<string>("save_as_path"));
+        }
+
+        [Fact]
+        public async Task Sync_forwards_the_comment_and_the_relinquish_choice()
+        {
+            var sent = await Capture.Send(() => DocumentTools.SaveSync("sync", comment: "Level 2 doors", relinquish_user_worksets: true));
+            Assert.Equal("save_sync", sent.Command);
+            Assert.Equal("sync", sent.Json().Value<string>("action"));
+            Assert.Equal("Level 2 doors", sent.Json().Value<string>("comment"));
+            Assert.True(sent.Json().Value<bool>("relinquish_user_worksets"));
+            Assert.Equal(600, sent.TimeoutSeconds);
         }
 
         [Fact]
@@ -76,7 +98,7 @@ namespace RvtMcp.Tests
             var calls = 0;
             await Capture.WithSendOverride((_, __, ___) => { calls++; return Task.FromResult(new JObject()); }, async () =>
             {
-                Assert.StartsWith("Error:", await DocumentTools.SaveDocument(false, timeout));
+                Assert.StartsWith("Error:", await DocumentTools.SaveSync(timeout_seconds: timeout));
                 Assert.StartsWith("Error:", await DocumentTools.SaveCheckpoint("test", timeout_seconds: timeout));
                 Assert.StartsWith("Error:", await DocumentTools.ManageCheckpoints("restore", checkpoint_id: "x", timeout_seconds: timeout));
                 Assert.Equal(0, calls);
@@ -93,7 +115,7 @@ namespace RvtMcp.Tests
                 var calls = 0;
                 await Capture.WithSendOverride((_, __, ___) => { calls++; return Task.FromResult(new JObject()); }, async () =>
                 {
-                    Assert.Equal("read_only_mode", JObject.Parse(await DocumentTools.SaveDocument()).Value<string>("error"));
+                    Assert.Equal("read_only_mode", JObject.Parse(await DocumentTools.SaveSync()).Value<string>("error"));
                     Assert.Equal("read_only_mode", JObject.Parse(await DocumentTools.SaveCheckpoint("test")).Value<string>("error"));
                     Assert.Equal("read_only_mode", JObject.Parse(await DocumentTools.ManageCheckpoints("list")).Value<string>("error"));
                     Assert.Equal(0, calls);
