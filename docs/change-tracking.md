@@ -78,7 +78,7 @@ independent history. Later decisions can change these logical links without dele
 calls. Cycles and separating paths proven to identify the same file are rejected.
 Groups are limited to 64 keys; a query suggests at most 20 lineage candidates.
 
-Private model identities/paths stay local. The plugin transfers a separate private
+Private model identities/paths stay local. Local SQLite databases under `%LOCALAPPDATA%\Bimwright\rvt-mcp\projects` also record your Windows username (`Environment.UserName`), computer name (`Environment.MachineName`), and model paths/file fingerprints strictly on your own machine (see [PRIVACY.md](../PRIVACY.md)). The plugin transfers a separate private
 capture to the server; only the server writes SQLite (WAL and a busy timeout).
 Every tracked ID is stored independently of the public 200-ID summary. The existing
 50,000-element/eight-document bounds and incomplete-capture rules still apply.

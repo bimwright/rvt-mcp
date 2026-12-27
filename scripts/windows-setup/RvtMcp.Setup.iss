@@ -68,7 +68,7 @@ Type: dirifempty; Name: "{app}\.."
 
 [Messages]
 WelcomeLabel1=Connect your AI app to Revit
-WelcomeLabel2=This installs [name/ver] for your Windows account. It needs no administrator rights.%n%nSave your work and close Revit before you continue. AI apps can stay open; restart them afterwards.%n%nNext, Setup checks which Revit versions and AI apps this PC has. Nothing changes until you click Install.
+WelcomeLabel2=This installs [name/ver] for your Windows account. It needs no administrator rights.%n%nSave your work and close Revit before you continue. AI apps can stay open; restart them afterwards.%n%nNext, Setup checks which Revit versions and AI apps this PC has. Nothing changes until you click Install.%n%nPrivacy: rvt-mcp runs locally with no telemetry. It checks GitHub for updates unless disabled (BIMWRIGHT_DISABLE_UPDATE_CHECK=1 or disableUpdateCheck in rvtmcp.config.json). Model data shared with AI depends on the AI app you connect.
 ReadyLabel1=Check the plan below. Nothing has changed on this PC yet.
 ConfirmUninstall=Remove %1?%n%nThis removes the add-in from every Revit version, the server, and the rvt-mcp entry in your AI apps. Close Revit first.
 ; Also shown after "Leave them and finish", so it does not claim that everything is gone.
@@ -431,6 +431,7 @@ begin
       AddLink('Finish connecting ' + Fact('clients', 'name' + IntToStr(I)), Link, Top);
   end;
   AddLink('How to connect an AI app', '{#Repo}/blob/master/docs/mcp-client-wiring.md', Top);
+  AddLink('Privacy and local data notice', '{#Repo}/blob/master/PRIVACY.md', Top);
   if DesktopFound then
     AddLink('Claude Desktop extension (.mcpb) for this version', '{#Repo}/releases/tag/v{#Version}', Top);
 end;

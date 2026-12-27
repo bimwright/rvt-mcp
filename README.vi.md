@@ -193,6 +193,7 @@ Khởi chạy trần bật **68** công cụ (39 chỉ đọc). `install.ps1` c�
 | [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 266 công cụ MCP có sẵn trên 24 toolset |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, file JSON, ngân sách phản hồi, lưu giữ nhật ký |
 | [docs/safety.md](docs/safety.md) | Ghim target/mô hình, danh sách 107 công cụ chỉ đọc, phân quyền, C# scripting, health |
+| [PRIVACY.md](PRIVACY.md) | Không telemetry, cách tắt kiểm tra cập nhật GitHub, dữ liệu lưu cục bộ, ranh giới AI client |
 | [docs/host-ui.md](docs/host-ui.md) | Ribbon, activity toast, History, Issues, cửa sổ Reports, 15 ngôn ngữ giao diện |
 | [docs/workflows.md](docs/workflows.md) | MCP prompt tích hợp, quy trình sửa đổi an toàn, hướng dẫn chuyên sâu và smoke test |
 | [docs/controlled-failures.md](docs/controlled-failures.md) | Chính sách cảnh báo, Issues tham khảo, quyết định hộp thoại và khôi phục tác vụ |
