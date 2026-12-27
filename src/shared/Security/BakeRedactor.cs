@@ -411,6 +411,15 @@ namespace RvtMcp.Plugin
                     continue;
                 }
 
+                if (IsExtensionWithoutName(input, dot))
+                {
+                    // "a .rvt file", "(.rvt)", "*.rvt": the file type, not a file name. A later file name
+                    // is not scanned back across it either.
+                    scanFloor = Math.Max(scanFloor, end);
+                    searchFrom = end;
+                    continue;
+                }
+
                 var start = FindStandaloneFileStart(input, dot);
                 if (start < appendFrom)
                     start = appendFrom;
@@ -491,6 +500,15 @@ namespace RvtMcp.Plugin
                 default:
                     return false;
             }
+        }
+
+        private static bool IsExtensionWithoutName(string input, int dotIndex)
+        {
+            if (dotIndex == 0)
+                return true;
+
+            var before = input[dotIndex - 1];
+            return char.IsWhiteSpace(before) || "(*/<[{,;'\"".IndexOf(before) >= 0;
         }
 
         private static bool IsExtensionBoundary(string input, int end)
