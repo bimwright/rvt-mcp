@@ -70,8 +70,13 @@ namespace RvtMcp.Server
                     ["message"] = corruptConfig.ConfigLoadError,
                 };
             var plugin = connected ? health["setup_plugin"] as JObject : null;
-            health["update"] = checkUpdates ? await updates.CheckAsync(gateway, plugin, ct)
-                : ReleaseUpdateCheck.NotChecked(gateway, plugin);
+            var updateCheckDisabled = RvtMcp.Plugin.Update.UpdateChecker.IsDisabled(
+                ServerState.Config ?? new RvtMcp.Plugin.RvtMcpConfig());
+            health["update"] = updateCheckDisabled
+                ? ReleaseUpdateCheck.Disabled(gateway, plugin)
+                : checkUpdates
+                    ? await updates.CheckAsync(gateway, plugin, ct)
+                    : ReleaseUpdateCheck.NotChecked(gateway, plugin);
             health["update_guidance"] = HealthRuntimeInfo.UpdateGuidance((JObject)health["update"]);
             var result = new CallToolResult { IsError = health.Value<bool?>("ok") != true };
             result.Content.Add(new TextContentBlock { Text = health.ToString(Formatting.None) });

@@ -51,6 +51,7 @@ namespace RvtMcp.Tests
         [InlineData("{\\\"refresh_token\\\":\\\"abc123def456\\\"}", "{\\\"refresh_token\\\":\\\"[REDACTED]\\\"}")]
         [InlineData("{\\\"secret\\\":\\\"abc123def456\\\"}", "{\\\"secret\\\":\\\"[REDACTED]\\\"}")]
         [InlineData("{\\\"client_secret\\\":\\\"abc123def456\\\"}", "{\\\"client_secret\\\":\\\"[REDACTED]\\\"}")]
+        [InlineData("{\\\"password\\\":\\\"abc123def456\\\"}", "{\\\"password\\\":\\\"[REDACTED]\\\"}")]
         public void Mask_masks_escaped_json_token_and_secret_fields(string input, string expected)
         {
             var masked = SecretMasker.Mask(input);
@@ -89,6 +90,11 @@ namespace RvtMcp.Tests
         [InlineData("client_secret: abc123def456", "client_secret: [REDACTED]")]
         [InlineData("api_key=abc123def456", "api_key=[REDACTED]")]
         [InlineData("API_KEY: abc123def456", "API_KEY: [REDACTED]")]
+        [InlineData("password=synthetic-pass-123", "password=[REDACTED]")]
+        [InlineData("password: synthetic-pass-123", "password: [REDACTED]")]
+        [InlineData("PASSWORD=p@ss!word", "PASSWORD=[REDACTED]")]
+        [InlineData("https://example.test/v1?password=synthetic123&format=json",
+            "https://example.test/v1?password=[REDACTED]&format=json")]
         [InlineData("https://example.test/v1?auth_token=abc123def456&format=json",
             "https://example.test/v1?auth_token=[REDACTED]&format=json")]
         [InlineData("[auth_token=abc123def456]", "[auth_token=[REDACTED]]")]
@@ -113,10 +119,61 @@ namespace RvtMcp.Tests
         [InlineData("if (auth_token == expected) return;")]
         [InlineData("var api_key = Environment.GetEnvironmentVariable(\"K\");")]
         [InlineData("string auth_token = request.Headers[\"X\"];")]
+        [InlineData("var password = GetPassword();")]
+        [InlineData("if (password == expected) return;")]
         [InlineData("")]
         public void Mask_leaves_ordinary_code_prose_and_unrelated_fields_unchanged(string input)
         {
             Assert.Equal(input, SecretMasker.Mask(input));
+        }
+
+        [Theory]
+        [InlineData("PRIVATE KEY")]
+        [InlineData("RSA PRIVATE KEY")]
+        [InlineData("EC PRIVATE KEY")]
+        [InlineData("OPENSSH PRIVATE KEY")]
+        [InlineData("ENCRYPTED PRIVATE KEY")]
+        public void Mask_masks_entire_multiline_pem_private_key_block(string label)
+        {
+            var input =
+                $"prefix\n-----BEGIN {label}-----\n" +
+                "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7synthetic1\n" +
+                "SecondBase64BodyLineOfPrivateKeyData+/==\n" +
+                $"-----END {label}-----\nsuffix";
+
+            var masked = SecretMasker.Mask(input);
+
+            Assert.Equal("prefix\n[REDACTED]\nsuffix", masked);
+            Assert.DoesNotContain("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7synthetic1", masked);
+            Assert.DoesNotContain("SecondBase64BodyLineOfPrivateKeyData", masked);
+            Assert.DoesNotContain("END " + label, masked);
+            Assert.Equal(masked, SecretMasker.Mask(masked));
+        }
+
+        [Fact]
+        public void Mask_masks_escaped_json_and_truncated_pem_private_key_blocks()
+        {
+            var jsonPem = JsonConvert.SerializeObject(new
+            {
+                key = "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA0Z3VS5synthetic\n-----END RSA PRIVATE KEY-----",
+                ok = true
+            });
+            var maskedJson = SecretMasker.Mask(jsonPem);
+            Assert.DoesNotContain("MIIEpAIBAAKCAQEA0Z3VS5synthetic", maskedJson);
+            var parsed = JObject.Parse(maskedJson);
+            Assert.Equal("[REDACTED]", parsed.Value<string>("key"));
+            Assert.True(parsed.Value<bool>("ok"));
+
+            var truncated =
+                "Error reading key:\n-----BEGIN RSA PRIVATE KEY-----\n" +
+                "Proc-Type: 4,ENCRYPTED\n" +
+                "MIIEpAIBAAKCAQEA0Z3VS5syntheticLine1\n" +
+                "SecondSyntheticBase64Line+/==\n" +
+                "Next normal diagnostic line";
+            var maskedTruncated = SecretMasker.Mask(truncated);
+            Assert.DoesNotContain("MIIEpAIBAAKCAQEA0Z3VS5syntheticLine1", maskedTruncated);
+            Assert.DoesNotContain("SecondSyntheticBase64Line", maskedTruncated);
+            Assert.Contains("Error reading key:\n[REDACTED]\nNext normal diagnostic line", maskedTruncated);
         }
 
         [Fact]

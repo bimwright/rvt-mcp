@@ -116,6 +116,46 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void Disable_update_check_defaults_false_and_follows_cli_env_json_precedence()
+        {
+            Assert.False(new RvtMcpConfig().DisableUpdateCheckOrDefault);
+
+            var path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, "{\"disableUpdateCheck\": true}");
+                var fromJson = RvtMcpConfig.Load(null, path, EnvLookup(new Dictionary<string, string>()));
+                Assert.True(fromJson.DisableUpdateCheckOrDefault);
+
+                var envOverride = RvtMcpConfig.Load(null, path, EnvLookup(new Dictionary<string, string>
+                {
+                    [RvtMcpConfig.EnvDisableUpdateCheck] = "0",
+                }));
+                Assert.False(envOverride.DisableUpdateCheckOrDefault);
+
+                var cliOverride = RvtMcpConfig.Load(new[] { "--disable-update-check" }, path, EnvLookup(new Dictionary<string, string>
+                {
+                    [RvtMcpConfig.EnvDisableUpdateCheck] = "0",
+                }));
+                Assert.True(cliOverride.DisableUpdateCheckOrDefault);
+
+                var cliEnable = RvtMcpConfig.Load(new[] { "--enable-update-check" }, path, EnvLookup(new Dictionary<string, string>
+                {
+                    [RvtMcpConfig.EnvDisableUpdateCheck] = "1",
+                }));
+                Assert.False(cliEnable.DisableUpdateCheckOrDefault);
+
+                // Non-boolean disableUpdateCheck fails closed (corrupt config also disables update checks)
+                File.WriteAllText(path, "{\"disableUpdateCheck\": \"true\"}");
+                var corrupt = RvtMcpConfig.LoadFromJsonFile(path);
+                Assert.NotNull(corrupt);
+                Assert.True(corrupt.IsConfigCorrupt);
+                Assert.True(corrupt.DisableUpdateCheckOrDefault);
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
         public void ApplyCliArgs_DisableToolbakerSetsFalse()
         {
             var config = new RvtMcpConfig();

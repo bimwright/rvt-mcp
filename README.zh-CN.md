@@ -193,6 +193,7 @@ Autodesk Revit .NET API (2022-2027)
 | [docs/tools.md](docs/tools.md) | 24 个工具集全部 266 个内置 MCP 工具参考 |
 | [docs/configuration.md](docs/configuration.md) | CLI 参数、环境变量、JSON 配置、响应预算与日志保留 |
 | [docs/safety.md](docs/safety.md) | 目标/文档绑定、107 个只读白名单、权限、C# 脚本与健康检查 |
+| [PRIVACY.md](PRIVACY.md) | 无遥测说明、关闭 GitHub 更新检查、本地数据清单与 AI 客户端边界 |
 | [docs/host-ui.md](docs/host-ui.md) | 功能区按钮、活动通知卡片、History、Issues、Reports 窗口与 15 种语言 |
 | [docs/workflows.md](docs/workflows.md) | 内置 MCP 提示词、安全修改流程、专业指南与冒烟检查 |
 | [docs/controlled-failures.md](docs/controlled-failures.md) | 警告策略、参考 Issues、原生对话框决策与挂起操作恢复 |

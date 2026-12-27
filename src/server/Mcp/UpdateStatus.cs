@@ -1,4 +1,5 @@
 using System;
+using RvtMcp.Plugin;
 using RvtMcp.Plugin.Update;
 
 namespace RvtMcp.Server
@@ -25,7 +26,7 @@ namespace RvtMcp.Server
                 {
                     try
                     {
-                        var info = UpdateChecker.IsDisabledByEnvironment()
+                        var info = UpdateChecker.IsDisabled(ServerState.Config ?? new RvtMcpConfig())
                             ? null
                             : UpdateChecker.FromCache(Program.ServerVersion, StatePath);
                         _cached = info != null && !info.IsSkipped ? info : null;
