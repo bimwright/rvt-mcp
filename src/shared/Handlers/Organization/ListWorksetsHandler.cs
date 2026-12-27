@@ -49,11 +49,12 @@ namespace RvtMcp.Plugin.Handlers
             var worksetTable = doc.GetWorksetTable();
             var activeWorksetId = GetActiveWorksetId(worksetTable);
             var activeWorksetName = GetActiveWorksetName(worksetTable, activeWorksetId);
-            var ownerByWorksetId = GetOwnerByWorksetId(doc);
+            // One pass over the model, not one collector per workset (each view and family has its own workset).
+            var countByWorksetId = includeElementCounts ? CountElementsByWorkset(doc) : null;
 
             var worksets = new FilteredWorksetCollector(doc)
                 .ToWorksets()
-                .Select(workset => BuildWorksetInfo(doc, workset, ownerByWorksetId, includeElementCounts))
+                .Select(workset => BuildWorksetInfo(workset, countByWorksetId))
                 .OrderBy(workset => workset.Kind)
                 .ThenBy(workset => workset.Name)
                 .ThenBy(workset => workset.Id)
@@ -70,14 +71,11 @@ namespace RvtMcp.Plugin.Handlers
             });
         }
 
-        private static WorksetInfo BuildWorksetInfo(
-            Document doc,
-            Workset workset,
-            IDictionary<long, string> ownerByWorksetId,
-            bool includeElementCounts)
+        private static WorksetInfo BuildWorksetInfo(Workset workset, IDictionary<long, int> countByWorksetId)
         {
             var id = ToValidWorksetId(workset.Id);
-            ownerByWorksetId.TryGetValue(id, out var owner);
+            var count = 0;
+            countByWorksetId?.TryGetValue(id, out count);
 
             return new WorksetInfo
             {
@@ -86,8 +84,10 @@ namespace RvtMcp.Plugin.Handlers
                 Kind = workset.Kind.ToString(),
                 IsOpen = workset.IsOpen,
                 IsEditable = workset.IsEditable,
-                Owner = string.IsNullOrWhiteSpace(owner) ? null : owner,
-                ElementCount = includeElementCounts ? CountElementsOnWorkset(doc, workset.Id) : (int?)null
+                // As the open model knows it. WorksharingUtils.GetUserWorksetInfo would ask the central model, which
+                // blocks Revit until the server answers and covers user worksets only.
+                Owner = string.IsNullOrWhiteSpace(workset.Owner) ? null : workset.Owner,
+                ElementCount = countByWorksetId == null ? (int?)null : count
             };
         }
 
@@ -119,43 +119,21 @@ namespace RvtMcp.Plugin.Handlers
             }
         }
 
-        private static IDictionary<long, string> GetOwnerByWorksetId(Document doc)
+        private static IDictionary<long, int> CountElementsByWorkset(Document doc)
         {
-            var owners = new Dictionary<long, string>();
-
-            try
+            var counts = new Dictionary<long, int>();
+            foreach (var element in new FilteredElementCollector(doc).WhereElementIsNotElementType())
             {
-                var centralPath = doc.GetWorksharingCentralModelPath();
-                if (centralPath == null)
-                    return owners;
+                // 0 is a real workset: the default "Workset1" can have it. Only a negative id means none.
+                var id = element.WorksetId?.IntegerValue ?? -1;
+                if (id < 0)
+                    continue;
 
-                foreach (WorksetPreview preview in WorksharingUtils.GetUserWorksetInfo(centralPath))
-                {
-                    var id = ToValidWorksetId(preview.Id);
-                    if (id <= 0 || string.IsNullOrWhiteSpace(preview.Owner))
-                        continue;
-
-                    owners[id] = preview.Owner;
-                }
-            }
-            catch
-            {
-                return owners;
+                counts.TryGetValue(id, out var count);
+                counts[id] = count + 1;
             }
 
-            return owners;
-        }
-
-        private static int CountElementsOnWorkset(Document doc, WorksetId worksetId)
-        {
-            var provider = new ParameterValueProvider(new ElementId(BuiltInParameter.ELEM_PARTITION_PARAM));
-            var rule = new FilterIntegerRule(provider, new FilterNumericEquals(), worksetId.IntegerValue);
-            var filter = new ElementParameterFilter(rule);
-
-            return new FilteredElementCollector(doc)
-                .WhereElementIsNotElementType()
-                .WherePasses(filter)
-                .GetElementCount();
+            return counts;
         }
 
         private static long ToValidWorksetId(WorksetId worksetId)
