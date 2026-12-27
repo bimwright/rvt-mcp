@@ -135,15 +135,18 @@ namespace RvtMcp.Tests
                     @"{""code"":""return doc.PathName;""}",
                     success: false,
                     durationMs: 5,
-                    errorMsg: @"Could not open C:\Users\Admin\Documents\Project A&B.rvt from https://example.com/client?token=sk-testsecret12345");
+                    errorMsg: @"Could not open C:\Users\Admin\Documents\Project A&B.rvt with C:\Users\Admin\Documents\settings.json from https://example.com/client?token=sk-testsecret12345");
 
                 var line = File.ReadAllText(Path.Combine(root, "Bimwright", "rvt-mcp", "mcp-calls.jsonl"));
 
                 Assert.DoesNotContain("Project A&B", line);
                 Assert.DoesNotContain(@"C:\Users\Admin\Documents", line);
+                Assert.DoesNotContain("settings.json", line);
                 Assert.DoesNotContain("https://example.com", line);
                 Assert.DoesNotContain("sk-testsecret12345", line);
+                Assert.Contains("<project_file>", line);
                 Assert.Contains("<local_path>", line);
+                Assert.Contains(" from <url>", line);
             }
             finally
             {
