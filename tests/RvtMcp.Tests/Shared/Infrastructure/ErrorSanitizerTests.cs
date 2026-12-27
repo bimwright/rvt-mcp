@@ -60,5 +60,25 @@ namespace RvtMcp.Tests
             var actual = ErrorSanitizer.Sanitize(input);
             Assert.Equal(input, actual);
         }
+
+        // BW-REDACT-001 FC-RED-01: spaced Windows, UNC, forward-slash and quoted paths drop every folder segment.
+        [Theory]
+        [InlineData(
+            @"Failed to open C:\Users\alice\Client Acme\Tower East.rvt for reading.",
+            "Failed to open Tower East.rvt for reading.")]
+        [InlineData(
+            @"Access denied on \\fileserver\Shared Folder\Client Acme\Tower East.rvt for sync.",
+            "Access denied on Tower East.rvt for sync.")]
+        [InlineData(
+            @"Could not open 'C:\Jobs\O'Brien\Tower East.rvt' is in use.",
+            "Could not open 'Tower East.rvt' is in use.")]
+        [InlineData(
+            @"Failed to read D:/Projects/Client Acme/Tower East.rvt from disk.",
+            "Failed to read Tower East.rvt from disk.")]
+        public void Sanitize_SpacedAndQuotedPaths_StripsEveryFolderSegment(string input, string expected)
+        {
+            var actual = ErrorSanitizer.Sanitize(input);
+            Assert.Equal(expected, actual);
+        }
     }
 }

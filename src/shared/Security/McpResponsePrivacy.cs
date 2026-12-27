@@ -30,7 +30,10 @@ namespace RvtMcp.Plugin
             if (string.IsNullOrEmpty(error))
                 return error;
 
-            return BakeRedactor.RedactForBake(ErrorSanitizer.Sanitize(error));
+            // Run BakeRedactor first so full paths (including spaced folder names and filenames with spaces
+            // before the extension) collapse directly to <project_file>/<family_file>/<local_path>, then
+            // let ErrorSanitizer catch any remaining Unix paths (BW-REDACT-001 FC-RED-01/02).
+            return ErrorSanitizer.Sanitize(BakeRedactor.RedactForBake(error));
         }
     }
 }
