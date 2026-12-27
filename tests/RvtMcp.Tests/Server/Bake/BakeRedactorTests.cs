@@ -321,5 +321,31 @@ namespace RvtMcp.Tests
             Assert.Contains("<project_file>", serialized);
             Assert.Contains("<family_file>", serialized);
         }
+
+        // Refusals of revit_open_model, revit_link_revit_model, revit_export_family_to_path and revit_save_sync.
+        [Theory]
+        [InlineData("path parameter is required: an absolute path to a .rvt, .rte or .rfa on the machine Revit runs on.")]
+        [InlineData("'.txt' is not a Revit file. Expected .rvt (project), .rte (template) or .rfa (family).")]
+        [InlineData("Unsupported file extension '.rfa'. Only .rvt is supported.")]
+        [InlineData("The family is in-place and cannot be exported to an .rfa file.")]
+        [InlineData("Save it only to a new local path the user gave (.rvt, or .rfa for a family).")]
+        public void RedactForBake_KeepsAnExtensionWithoutAFileName(string message)
+        {
+            Assert.Equal(message, BakeRedactor.RedactForBake(message));
+            Assert.Equal(message, McpResponsePrivacy.RedactErrorForResponse(message));
+        }
+
+        [Fact]
+        public void RedactForBake_StillRedactsFileNamesNextToAnExtensionWithoutAName()
+        {
+            var redacted = BakeRedactor.RedactForBake("No .rvt file named Tower East.rvt; give a .rvt path, not Door A.rfa.");
+
+            Assert.DoesNotContain("Tower East", redacted);
+            Assert.DoesNotContain("Door A", redacted);
+            Assert.StartsWith("No .rvt ", redacted);
+            Assert.Contains("; give a .rvt path", redacted);
+            Assert.Contains("<project_file>", redacted);
+            Assert.Contains("<family_file>", redacted);
+        }
     }
 }
