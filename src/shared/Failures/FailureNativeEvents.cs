@@ -230,10 +230,13 @@ namespace RvtMcp.Plugin.Failures
                         Active.RecordElementIndexStatus(state.Model.ModelScopeKey, activeBefore != null
                             ? activeBefore.Status : state.ElementIndex.CaptureStatus(Active.ElementIndexLimit));
                 }
+                var priorContent = state.ContentRevision;
                 Invalidate(state);
+                bool changed = added.Count != 0 || deleted.Count != 0 || modified.Count != 0;
+                Active?.SyncPermit?.ObserveChange(state.LiveId + ":" + priorContent, ContentRevision(state),
+                    args.Operation == UndoOperation.TransactionCommitted, changed, args.GetTransactionNames);
                 if (!Scoped()) return;
                 Active.Attach(state);
-                bool changed = added.Count != 0 || deleted.Count != 0 || modified.Count != 0;
                 if (Active.OpenPath == null && changed)
                 {
                     _lastOpened = null;
@@ -456,12 +459,13 @@ namespace RvtMcp.Plugin.Failures
                 var complete = TryReadCentralFile(args.Location, out var centralVersion, out var centralPhysical, out var centralRevision);
                 var centralName = string.IsNullOrWhiteSpace(args.Location) ? null : Path.GetFileName(args.Location);
                 var contentRevision = ContentRevision(state);
-                var context = ComputeSynchronizeContextHash(state.Model.ModelScopeKey, args.Location, contentRevision,
+                string ContextFor(string revision) => ComputeSynchronizeContextHash(state.Model.ModelScopeKey, args.Location, revision,
                     centralPhysical, centralVersion, centralRevision,
                     options.SaveLocalBefore, options.SaveLocalAfter, options.Compact,
                     options.RelinquishBorrowedElements, options.RelinquishFamilyWorksets,
                     options.RelinquishProjectStandardWorksets, options.RelinquishUserCreatedWorksets,
                     options.RelinquishViewWorksets, args.Comments);
+                var context = ContextFor(contentRevision);
                 var description = "Synchronize with central" + (string.IsNullOrEmpty(centralName) ? "" : " (" + centralName + ")")
                     + "; save local before=" + options.SaveLocalBefore + "; save local after=" + options.SaveLocalAfter
                     + "; compact=" + options.Compact + "; relinquish borrowed elements=" + options.RelinquishBorrowedElements
@@ -471,7 +475,8 @@ namespace RvtMcp.Plugin.Failures
                     + ". Central identity, header, comment fingerprint and native options are bound to this attempt.";
                 if (!Active.Stopped && complete && !args.IsCancelled()
                     && Active.SyncPermit != null
-                    && Active.SyncPermit.Matches(state.Model.ModelScopeKey, context, Active.Operation.RequestHash, contentRevision))
+                    && Active.SyncPermit.TryAuthorize(state.Model.ModelScopeKey, Active.Operation.RequestHash,
+                        contentRevision, context, ContextFor))
                 {
                     Active.ClaimModel(state.Model);
                     try { Store?.SupersedeOpenSyncApprovals(state.Model.ModelScopeKey); }

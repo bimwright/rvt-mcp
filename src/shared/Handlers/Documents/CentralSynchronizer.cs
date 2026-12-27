@@ -41,6 +41,8 @@ namespace RvtMcp.Plugin.Handlers
             {
                 transact.SetLockCallback(new GiveUpWhenLocked());
                 options.SetRelinquishOptions(relinquish);
+                var permit = FailureControl.Active?.SyncPermit;
+                permit?.BeginSync();
                 try { doc.SynchronizeWithCentral(transact, options); }
                 catch (Autodesk.Revit.Exceptions.ApplicationException ex)
                 {
@@ -49,6 +51,7 @@ namespace RvtMcp.Plugin.Handlers
                     FailureControl.ExplainNativeFailure(error);
                     return CommandResult.Fail(error);
                 }
+                finally { permit?.EndSync(); }
             }
             // Native pre-events may cancel even if the API returns normally.
             FailureControl.ThrowIfStopped();

@@ -12,6 +12,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RvtMcp.Failures;
 using RvtMcp.Plugin.Views;
+using SyncExecutionPermit = RvtMcp.Plugin.Documents.SyncExecutionPermit;
 using FailureMessage = RvtMcp.Failures.FailureMessage;
 
 namespace RvtMcp.Plugin.Failures
@@ -254,22 +255,6 @@ namespace RvtMcp.Plugin.Failures
                 return gate;
             }
             catch { return new FailureGate { Blocked = true, Reason = "FAILURE_STORAGE_FAILED" }; }
-        }
-
-        internal sealed class SyncExecutionPermit
-        {
-            internal string ModelScopeKey;
-            internal string NativeContextHash;
-            internal string RequestHash;
-            internal string ContentRevision;
-            internal string ApprovalSource;
-            internal string PersistenceWarning;
-
-            internal bool Matches(string modelScopeKey, string nativeContextHash, string requestHash, string contentRevision) =>
-                string.Equals(ModelScopeKey, modelScopeKey, StringComparison.Ordinal)
-                && string.Equals(NativeContextHash, nativeContextHash, StringComparison.Ordinal)
-                && string.Equals(RequestHash, requestHash, StringComparison.Ordinal)
-                && string.Equals(ContentRevision, contentRevision, StringComparison.Ordinal);
         }
 
         private static SyncExecutionPermit _pendingSyncPermit;

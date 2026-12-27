@@ -157,6 +157,19 @@ public class FailureElementIndexTests : IDisposable
         Assert.Equal("accepted_by_policy", result[6]);
     }
 
+    [Theory]
+    [InlineData("Store dependencies", false, true)]
+    [InlineData("Store dependencies", true, false)]
+    [InlineData("Other metadata", false, false)]
+    public void SyncApproval_document_changed_preserves_revision_and_only_allows_bookkeeping(
+        string transaction, bool edit, bool expected)
+    {
+        var result = (object[])ProbeType.Value.GetMethod("RunSyncChange")!
+            .Invoke(null, new object[] { transaction, edit })!;
+        Assert.Equal("probe:2", result[0]);
+        Assert.Equal(expected, result[1]);
+    }
+
     private static Type CompileProbe([CallerFilePath] string file = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "..", ".."));
@@ -164,7 +177,7 @@ public class FailureElementIndexTests : IDisposable
         {
             "IndexAndBaseline", "AttachExistingOpenIndexes", "TryGetBeforeIndex", "RecordElementIndexStatus",
             "Process", "CaptureIds", "Rollback", "NewIncident", "Record", "SaveOperation", "StorageFailure",
-            "Stop", "Enrich", "Bounded"
+            "Stop", "Enrich", "Bounded", "ContentRevision"
         };
         var controlMethods = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "src/shared/Failures/FailureControl.cs")))
             .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
@@ -183,7 +196,9 @@ public class FailureElementIndexTests : IDisposable
             .Distinct()
             .Select(p => MetadataReference.CreateFromFile(p));
         var compilation = CSharpCompilation.Create("ElemIndexProbe_" + Guid.NewGuid().ToString("N"),
-            new[] { CSharpSyntaxTree.ParseText(text) }, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new[] { CSharpSyntaxTree.ParseText(text), CSharpSyntaxTree.ParseText(File.ReadAllText(
+                Path.Combine(root, "src/shared/Documents/SyncExecutionPermit.cs"))) }, references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var output = new MemoryStream();
         var emit = compilation.Emit(output);
         Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
@@ -252,12 +267,15 @@ public class DocumentChangedEventArgs {
     public ICollection<ElementId> GetAddedElementIds() => Added;
     public ICollection<ElementId> GetDeletedElementIds() => Deleted;
     public ICollection<ElementId> GetModifiedElementIds() => Modified;
-    public IList<string> GetTransactionNames() => new List<string> { "Tx" };
+    public string TransactionName = "Tx";
+    public IList<string> GetTransactionNames() => new List<string> { TransactionName };
 }
 public class DocumentState {
     public Document Document;
     public FailureModel Model;
     public long Revision = 1;
+    public long ContentRevision;
+    public string LiveId = "probe";
     public bool BaselineWarningsMeasured;
     public readonly FailureElementIndex ElementIndex = new FailureElementIndex();
 }
@@ -268,6 +286,7 @@ class CommittedLogStub { public int Count => 0; public void Committed(IList<stri
 
 static Dictionary<Document, DocumentState> Documents = new Dictionary<Document, DocumentState>();
 static Probe Active;
+RvtMcp.Plugin.Documents.SyncExecutionPermit SyncPermit;
 static object _lastOpened;
 static FailureLedgerStore Store;
 static readonly HashSet<string> UncertainModels = new HashSet<string>();
@@ -294,7 +313,7 @@ internal JObject NativeApprovalPrompt;
 static DocumentState State(Document doc) => Documents.TryGetValue(doc, out var s) ? s : null;
 static string Revision(DocumentState s) => s.Revision.ToString();
 static bool Scoped() => Active != null;
-static void Invalidate(DocumentState s) { s.Revision++; }
+static void Invalidate(DocumentState s) { s.Revision++; s.ContentRevision++; }
 void Attach(DocumentState s) { if (s != null && !Operation.ModelScopeKeys.Contains(s.Model.ModelScopeKey)) Operation.ModelScopeKeys.Add(s.Model.ModelScopeKey); }
 void DescribeDialog(JObject group) {}
 
@@ -354,6 +373,27 @@ public static object[] RunLimitAndRecovery(FailureLedgerStore store, FailureMode
         res2.ToString(), s2.Incidents.Last().State, acc2.Deleted, env2.ToString(), baselineCount,
         res3.ToString(), s3b.Incidents.Last().State
     };
+}
+
+public static object[] RunSyncChange(string transaction, bool edit) {
+    var doc = new Document();
+    var state = new DocumentState { Document = doc, Model = new FailureModel { ModelScopeKey = "model" }, ContentRevision = 1 };
+    Documents[doc] = state;
+    var permit = new RvtMcp.Plugin.Documents.SyncExecutionPermit {
+        ModelScopeKey = "model", RequestHash = "request", ContentRevision = ContentRevision(state),
+        NativeContextHash = "context:probe:1"
+    };
+    Active = new Probe { SyncPermit = permit };
+    Active.Operation.Tool = "save_sync";
+    try {
+        permit.BeginSync();
+        var change = new DocumentChangedEventArgs { Doc = doc, TransactionName = transaction };
+        if (edit) change.Modified.Add(new ElementId(1));
+        OnDocumentChanged(null, change);
+        var current = ContentRevision(state);
+        return new object[] { current, permit.TryAuthorize("model", "request", current, "context:" + current, rev => "context:" + rev) };
+    }
+    finally { Active = null; Documents.Remove(doc); }
 }
 
 public static object[] RunDeltaAndSecondary(FailureLedgerStore store, FailureModel hostModel, FailureModel secModel) {
