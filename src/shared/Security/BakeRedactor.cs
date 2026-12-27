@@ -57,38 +57,62 @@ namespace RvtMcp.Plugin
             "project"
         };
 
+        private const string PathFileName =
+            @"(?:(?:[^\s\\/""'<>|?*:;,()\[\]{}.`]+ +){1,8}[^\s\\/""'<>|?*:;,()\[\]{}`]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])|[^\s\\/""'<>|?*:;,()\[\]{}`]+)";
+
+        private const string BackslashDirSeg =
+            @"(?:[^:\\/\r\n""'<>|?*;\[\]{}`]*[^:\\/\r\n""'<>|?*;\[\]{}`\s]\\(?!\\))";
+
+        private const string EscapedBackslashDirSeg =
+            @"(?:[^:\\/\r\n""'<>|?*;\[\]{}`]*[^:\\/\r\n""'<>|?*;\[\]{}`\s]\\\\)";
+
+        private const string ForwardSlashDirSeg =
+            @"(?:[^:/\\\r\n""'<>|?*;\[\]{}`]*[^:/\\\r\n""'<>|?*;\[\]{}`\s]/(?!/))";
+
         private static readonly Regex Url = new Regex(
             @"https?://[^\s""'<>]+",
             RegexOptions.Compiled | RegexOptions.IgnoreCase,
             RegexTimeout);
 
+        private static readonly Regex QuotedWindowsOrUncPath = new Regex(
+            @"""(?<path>(?:[A-Za-z]:(?:\\\\|\\|/)|\\\\\\\\[^\\/:*?""<>|\r\n]+\\\\|\\\\[^\\/:*?""<>|\r\n]+\\)[^""\r\n]+)""|'(?<path>(?:[A-Za-z]:(?:\\\\|\\|/)|\\\\\\\\[^\\/:*?""<>|\r\n]+\\\\|\\\\[^\\/:*?""<>|\r\n]+\\)[^'\r\n]+)'",
+            RegexOptions.Compiled,
+            RegexTimeout);
+
         private static readonly Regex WindowsPath = new Regex(
-            @"(?i)\b[A-Z]:\\(?:[^\\/:*?""<>|\r\n]+\\)*[^\\/:*?""<>|\r\n]+",
+            @"(?i)(?<![A-Za-z0-9_])[A-Z]:\\(?:" + BackslashDirSeg + @"+" + PathFileName + @"?|" + PathFileName + @")",
+            RegexOptions.Compiled,
+            RegexTimeout);
+
+        private static readonly Regex WindowsForwardPath = new Regex(
+            @"(?i)(?<![A-Za-z0-9_])[A-Z]:/(?:" + ForwardSlashDirSeg + @"+" + PathFileName + @"?|" + PathFileName + @")",
             RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex JsonEscapedWindowsPath = new Regex(
-            @"(?i)\b[A-Z]:(?:\\\\[^\\/:*?""<>|\r\n]+)+",
+            @"(?i)(?<![A-Za-z0-9_])[A-Z]:\\\\(?:" + EscapedBackslashDirSeg + @"+" + PathFileName + @"?|" + PathFileName + @")",
             RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex UncPath = new Regex(
-            @"(?i)\\\\[^\\/:*?""<>|\r\n]+(?:\\[^\\/:*?""<>|\r\n]+)+",
+            @"(?i)(?<!\\)\\\\[^\\/:*?""<>|\r\n\s]+\\(?:" + BackslashDirSeg + @"+" + PathFileName + @"?|" + PathFileName + @")",
             RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex JsonEscapedUncPath = new Regex(
-            @"(?i)\\\\\\\\[^\\/:*?""<>|\r\n]+(?:\\\\[^\\/:*?""<>|\r\n]+)+",
+            @"(?i)\\\\\\\\[^\\/:*?""<>|\r\n\s]+\\\\(?:" + EscapedBackslashDirSeg + @"+" + PathFileName + @"?|" + PathFileName + @")",
             RegexOptions.Compiled,
             RegexTimeout);
 
+        // Quoted filenames must have a real name character immediately before the extension so JSON or
+        // quoted refusals ending in a bare extension ("Path must end with .rvt", '.rfa') stay intact (FC-RED-03).
         private static readonly Regex QuotedProjectFile = new Regex(
-            @"(?i)(?<quote>[""'])(?<name>[^""'\\/:*?<>|\r\n]+\.rvt)(\k<quote>)",
+            @"(?i)(?<quote>[""'])(?<name>[^""'\\/:*?<>|\r\n]*[^\s(*/<\[{,;'\""`\\/:*?<>|\r\n]\.rvt)(\k<quote>)",
             RegexOptions.Compiled,
             RegexTimeout);
 
         private static readonly Regex QuotedFamilyFile = new Regex(
-            @"(?i)(?<quote>[""'])(?<name>[^""'\\/:*?<>|\r\n]+\.rfa)(\k<quote>)",
+            @"(?i)(?<quote>[""'])(?<name>[^""'\\/:*?<>|\r\n]*[^\s(*/<\[{,;'\""`\\/:*?<>|\r\n]\.rfa)(\k<quote>)",
             RegexOptions.Compiled,
             RegexTimeout);
 
@@ -147,12 +171,14 @@ namespace RvtMcp.Plugin
             result = SecretMasker.Mask(result);
             result = RedactJsonNameFields(result, redactResultFields);
             result = Url.Replace(result, "<url>");
+            result = QuotedWindowsOrUncPath.Replace(result, RedactQuotedWindowsPath);
             result = JsonEscapedUncPath.Replace(result, RedactWindowsPath);
             result = JsonEscapedWindowsPath.Replace(result, RedactWindowsPath);
             result = UncPath.Replace(result, RedactWindowsPath);
             result = WindowsPath.Replace(result, RedactWindowsPath);
-            result = QuotedProjectFile.Replace(result, m => m.Groups["quote"].Value + "<project_file>" + m.Groups["quote"].Value);
-            result = QuotedFamilyFile.Replace(result, m => m.Groups["quote"].Value + "<family_file>" + m.Groups["quote"].Value);
+            result = WindowsForwardPath.Replace(result, RedactWindowsPath);
+            result = QuotedProjectFile.Replace(result, m => m.Groups["quote"].Value + RedactStandaloneFileName(m.Groups["name"].Value, "<project_file>") + m.Groups["quote"].Value);
+            result = QuotedFamilyFile.Replace(result, m => m.Groups["quote"].Value + RedactStandaloneFileName(m.Groups["name"].Value, "<family_file>") + m.Groups["quote"].Value);
             result = RedactStandaloneRevitFiles(result, ".rvt", "<project_file>");
             result = RedactStandaloneRevitFiles(result, ".rfa", "<family_file>");
             return result;
@@ -299,9 +325,9 @@ namespace RvtMcp.Plugin
         {
             if (string.IsNullOrEmpty(value) || IsPlaceholder(value))
                 return value;
-            if (value.IndexOf(".rvt", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (HasNamedExtension(value, ".rvt"))
                 return "<project_file>";
-            if (value.IndexOf(".rfa", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (HasNamedExtension(value, ".rfa"))
                 return "<family_file>";
 
             if (!replacements.TryGetValue(stem, out var byValue))
@@ -372,14 +398,44 @@ namespace RvtMcp.Plugin
             }
         }
 
+        private static string RedactQuotedWindowsPath(Match match)
+        {
+            var quote = match.Value[0];
+            var inner = match.Groups["path"].Value;
+            return quote + MapPathPlaceholder(inner) + quote;
+        }
+
         private static string RedactWindowsPath(Match match)
         {
-            var value = match.Value;
-            if (value.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
-                return "<project_file>";
-            if (value.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
-                return "<family_file>";
-            return "<local_path>";
+            return MapPathPlaceholder(match.Value);
+        }
+
+        private static string MapPathPlaceholder(string value)
+        {
+            var trimmed = value.TrimEnd('.', ',', ';');
+            var trailing = value.Substring(trimmed.Length);
+            if (trimmed.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
+                return "<project_file>" + trailing;
+            if (trimmed.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
+                return "<family_file>" + trailing;
+            return "<local_path>" + trailing;
+        }
+
+        private static bool HasNamedExtension(string value, string extension)
+        {
+            var searchFrom = 0;
+            while (searchFrom < value.Length)
+            {
+                var dot = value.IndexOf(extension, searchFrom, StringComparison.OrdinalIgnoreCase);
+                if (dot < 0)
+                    return false;
+                var end = dot + extension.Length;
+                if (IsExtensionBoundary(value, end) && !IsExtensionWithoutName(value, dot))
+                    return true;
+                searchFrom = end;
+            }
+
+            return false;
         }
 
         private static string ToLowerHex(byte[] bytes)
@@ -508,7 +564,7 @@ namespace RvtMcp.Plugin
                 return true;
 
             var before = input[dotIndex - 1];
-            return char.IsWhiteSpace(before) || "(*/<[{,;'\"".IndexOf(before) >= 0;
+            return char.IsWhiteSpace(before) || "(*/<[{,;'\"`\\:".IndexOf(before) >= 0;
         }
 
         private static bool IsExtensionBoundary(string input, int end)
