@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -6,6 +7,7 @@ using System.Threading.Tasks;
 using ModelContextProtocol.Protocol;
 using Newtonsoft.Json.Linq;
 using RvtMcp.Plugin;
+using RvtMcp.Plugin.Update;
 using RvtMcp.Server;
 using Xunit;
 
@@ -15,6 +17,13 @@ namespace RvtMcp.Tests;
 public sealed class HealthToolsTests : IDisposable
 {
     private readonly Func<string, object, int?, Task<JObject>> _originalSend = ToolGateway.SendOverride;
+    private readonly RvtMcpConfig _originalConfig = ServerState.Config;
+    private readonly string _originalDisableEnv = Environment.GetEnvironmentVariable(UpdateChecker.DisableEnvVar);
+
+    public HealthToolsTests()
+    {
+        ServerState.Config = new RvtMcpConfig { DisableUpdateCheck = false };
+    }
     private static JObject Identity(string revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") => new()
     {
         ["assembly_informational_version"] = "1.1.0+" + revision,
@@ -117,5 +126,100 @@ public sealed class HealthToolsTests : IDisposable
             HealthTools.Probe(true, cancellation.Token, new ReleaseUpdateCheck(http), Identity()));
     }
 
-    public void Dispose() => ToolGateway.SendOverride = _originalSend;
+    [Fact]
+    public async Task Disabled_update_check_in_config_skips_http_even_when_check_updates_is_true()
+    {
+        ServerState.Config = new RvtMcpConfig { DisableUpdateCheck = true };
+        ToolGateway.SendOverride = (_, _, _) => Task.FromResult(new JObject
+        {
+            ["ok"] = true,
+            ["setup_plugin"] = Identity()
+        });
+        var handler = new ReleaseUpdateCheckTests.Handler();
+        using var http = new HttpClient(handler);
+        var result = await HealthTools.Probe(true, default, new ReleaseUpdateCheck(http), Identity());
+        var health = Data(result);
+        Assert.False(result.IsError);
+        Assert.Equal(0, handler.Calls);
+        Assert.Equal("not_checked", health["update"].Value<string>("status"));
+        Assert.Equal("disabled_by_config", health["update"].Value<string>("reason"));
+        Assert.Null(health["update"].Value<bool?>("update_available"));
+        Assert.Equal("disabled_by_config", health["update"]["components"]["server"].Value<string>("comparison_reason"));
+        Assert.Equal("disabled_by_config", health["update"]["components"]["plugin"].Value<string>("comparison_reason"));
+        Assert.Equal("disabled", health["update_guidance"].Value<string>("mode"));
+        Assert.False(health["update_guidance"].Value<bool>("requires_user_authorization"));
+    }
+
+    [Fact]
+    public async Task Disabled_update_check_env_var_skips_http_and_cli_enable_overrides_it()
+    {
+        ToolGateway.SendOverride = (_, _, _) => Task.FromResult(new JObject
+        {
+            ["ok"] = true,
+            ["setup_plugin"] = Identity()
+        });
+        Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, "1");
+        ServerState.Config = new RvtMcpConfig();
+
+        var disabledHandler = new ReleaseUpdateCheckTests.Handler();
+        using (var http = new HttpClient(disabledHandler))
+        {
+            var result = await HealthTools.Probe(true, default, new ReleaseUpdateCheck(http), Identity());
+            var health = Data(result);
+            Assert.Equal(0, disabledHandler.Calls);
+            Assert.Equal("disabled_by_config", health["update"].Value<string>("reason"));
+            Assert.Equal("disabled", health["update_guidance"].Value<string>("mode"));
+        }
+
+        // Explicit CLI --enable-update-check sets DisableUpdateCheck = false and overrides env
+        ServerState.Config = new RvtMcpConfig { DisableUpdateCheck = false };
+        var enabledHandler = new ReleaseUpdateCheckTests.Handler();
+        using (var http = new HttpClient(enabledHandler))
+        {
+            var result = await HealthTools.Probe(true, default, new ReleaseUpdateCheck(http), Identity());
+            var health = Data(result);
+            Assert.Equal(2, enabledHandler.Calls);
+            Assert.Equal("checked", health["update"].Value<string>("status"));
+        }
+    }
+
+    [Fact]
+    public void UpdateStatus_stays_silent_when_disabled_in_config()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rvtmcp-status-" + Guid.NewGuid().ToString("N"));
+        var prevStatePath = UpdateStatus.StatePath;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var statePath = Path.Combine(dir, "update-check.json");
+            new UpdateCheckState
+            {
+                LastCheckedUtc = DateTime.UtcNow,
+                LatestTag = "v99.0.0",
+                LatestUrl = "https://github.com/bimwright/rvt-mcp/releases/tag/v99.0.0"
+            }.Save(statePath);
+            UpdateStatus.StatePath = statePath;
+
+            ServerState.Config = new RvtMcpConfig { DisableUpdateCheck = true };
+            UpdateStatus.ResetForTests();
+            Assert.Null(UpdateStatus.Current());
+
+            ServerState.Config = new RvtMcpConfig { DisableUpdateCheck = false };
+            UpdateStatus.ResetForTests();
+            Assert.NotNull(UpdateStatus.Current());
+        }
+        finally
+        {
+            UpdateStatus.StatePath = prevStatePath;
+            UpdateStatus.ResetForTests();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    public void Dispose()
+    {
+        ToolGateway.SendOverride = _originalSend;
+        ServerState.Config = _originalConfig;
+        Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, _originalDisableEnv);
+    }
 }

@@ -56,7 +56,10 @@ internal static class HealthRuntimeInfo
     {
         var notification = update["notification"] as JObject;
         var proposalAllowed = notification?.Value<bool?>("bundle_update_proposal_allowed") == true;
-        var mode = update.Value<string>("status") == "not_checked" ? "check_only"
+        var disabled = update.Value<string>("status") == "not_checked"
+            && update.Value<string>("reason") == "disabled_by_config";
+        var mode = disabled ? "disabled"
+            : update.Value<string>("status") == "not_checked" ? "check_only"
             : update.Value<string>("status") == "unknown" ? "retry_check"
             : proposalAllowed ? "prepare_update" : notification is not null ? "review" : "none";
         JArray steps;
@@ -66,6 +69,10 @@ internal static class HealthRuntimeInfo
                 "Preview install.ps1 -WhatIf and obtain or reuse user authorization. Close every Revit instance manually; never save, close documents or kill processes automatically to enable an update.",
                 "Run the installer with rollback protection and preserve client configuration and personal data. Restart Revit and reconnect/restart the MCP client; record a new initialize serverInfo and fresh tools/list on the same connection.",
                 "Call revit_health on that connection and compare client_verification.expected_server_info/expected_runtime with the fresh handshake and catalog, including schema and annotations. Verify the loaded plugin; unavailable client evidence remains unverified.");
+        else if (mode == "disabled")
+            steps = new JArray(
+                "Release update checks are disabled by configuration (BIMWRIGHT_DISABLE_UPDATE_CHECK, --disable-update-check, or disableUpdateCheck). No network request was made.",
+                "Report the current runtime observations without claiming the release is current. Do not retry check_updates=true or propose an installation.");
         else if (mode == "check_only")
             steps = new JArray(
                 "The release check was not requested. Report the current runtime observations without claiming the release is current.",

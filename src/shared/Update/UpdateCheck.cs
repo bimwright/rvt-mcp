@@ -139,15 +139,34 @@ namespace RvtMcp.Plugin.Update
     {
         public const string LatestReleaseApiUrl = "https://api.github.com/repos/bimwright/rvt-mcp/releases/latest";
         public const string ReleasesLatestUrl = "https://github.com/bimwright/rvt-mcp/releases/latest";
-        public const string DisableEnvVar = "BIMWRIGHT_DISABLE_UPDATE_CHECK";
+        public const string DisableEnvVar = RvtMcpConfig.EnvDisableUpdateCheck;
         public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
-        public static readonly TimeSpan InteractiveCheckInterval = TimeSpan.FromMinutes(30);
+        public static readonly TimeSpan InteractiveCheckInterval = TimeSpan.FromHours(4);
         public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
 
         public static bool IsDisabledByEnvironment()
         {
-            var v = Environment.GetEnvironmentVariable(DisableEnvVar);
-            return v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
+            return RvtMcpConfig.ParseBool(Environment.GetEnvironmentVariable(DisableEnvVar)) == true;
+        }
+
+        /// <summary>
+        /// True when update checks are disabled via <c>rvtmcp.config.json</c> (<c>disableUpdateCheck</c>)
+        /// or <see cref="DisableEnvVar"/> (env overrides JSON).
+        /// </summary>
+        public static bool IsDisabled()
+        {
+            return RvtMcpConfig.LoadReadOnly().DisableUpdateCheckOrDefault;
+        }
+
+        /// <summary>
+        /// True when update checks are disabled in a loaded <see cref="RvtMcpConfig"/>
+        /// (CLI &gt; env &gt; JSON), falling back to <see cref="IsDisabledByEnvironment"/> when unset.
+        /// </summary>
+        public static bool IsDisabled(RvtMcpConfig config)
+        {
+            if (config != null && config.DisableUpdateCheck.HasValue)
+                return config.DisableUpdateCheck.Value;
+            return IsDisabledByEnvironment();
         }
 
         /// <summary>Clean semver of an assembly's InformationalVersion ("0.8.2+sha" → "0.8.2").</summary>

@@ -4,11 +4,13 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using RvtMcp.Plugin;
 using RvtMcp.Plugin.Update;
 using Xunit;
 
 namespace RvtMcp.Tests
 {
+    [Collection("ServerStateConfig")]
     public class UpdateCheckTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "rvtmcp-update-" + Guid.NewGuid().ToString("N"));
@@ -122,8 +124,9 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
-        public async Task Interactive_check_interval_refreshes_sooner_than_daily_interval()
+        public async Task Interactive_check_interval_is_4_hours_and_refreshes_sooner_than_daily_interval()
         {
+            Assert.Equal(TimeSpan.FromHours(4), UpdateChecker.InteractiveCheckInterval);
             var calls = 0;
             var latest = "v2.5.1";
             Func<CancellationToken, Task<string>> fetch = _ => { calls++; return Task.FromResult(Release(latest)); };
@@ -133,15 +136,51 @@ namespace RvtMcp.Tests
             Assert.Equal(1, calls);
 
             latest = "v2.5.2";
-            // Within 30 minutes: still cached
-            Assert.Null(await UpdateChecker.CheckAsync("2.5.1", StatePath, fetch, now.AddMinutes(10), UpdateChecker.InteractiveCheckInterval));
+            // Within 4 hours: still cached
+            Assert.Null(await UpdateChecker.CheckAsync("2.5.1", StatePath, fetch, now.AddHours(3).AddMinutes(59), UpdateChecker.InteractiveCheckInterval));
             Assert.Equal(1, calls);
 
-            // After 31 minutes: interactive trigger refreshes and detects v2.5.2
-            var info = await UpdateChecker.CheckAsync("2.5.1", StatePath, fetch, now.AddMinutes(31), UpdateChecker.InteractiveCheckInterval);
+            // After 4 hours: interactive trigger refreshes and detects v2.5.2
+            var info = await UpdateChecker.CheckAsync("2.5.1", StatePath, fetch, now.AddHours(4).AddMinutes(1), UpdateChecker.InteractiveCheckInterval);
             Assert.Equal(2, calls);
             Assert.NotNull(info);
             Assert.Equal("v2.5.2", info.LatestVersion);
+        }
+
+        [Fact]
+        public void IsDisabled_honors_config_file_and_environment_precedence()
+        {
+            var prevEnv = Environment.GetEnvironmentVariable(UpdateChecker.DisableEnvVar);
+            var prevConfigPath = RvtMcpConfig.ConfigFilePathOverride;
+            Directory.CreateDirectory(_dir);
+            var configPath = Path.Combine(_dir, "rvtmcp.config.json");
+            try
+            {
+                RvtMcpConfig.ConfigFilePathOverride = configPath;
+                Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, null);
+                Assert.False(UpdateChecker.IsDisabled());
+
+                File.WriteAllText(configPath, "{\"disableUpdateCheck\": true}");
+                Assert.True(UpdateChecker.IsDisabled());
+
+                // Env explicitly overrides JSON
+                Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, "0");
+                Assert.False(UpdateChecker.IsDisabled());
+
+                File.WriteAllText(configPath, "{\"disableUpdateCheck\": false}");
+                Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, "yes");
+                Assert.True(UpdateChecker.IsDisabled());
+
+                // Loaded config explicit value overrides process env (e.g. CLI --enable-update-check)
+                Assert.False(UpdateChecker.IsDisabled(new RvtMcpConfig { DisableUpdateCheck = false }));
+                Assert.True(UpdateChecker.IsDisabled(new RvtMcpConfig { DisableUpdateCheck = true }));
+                Assert.True(UpdateChecker.IsDisabled(new RvtMcpConfig()));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, prevEnv);
+                RvtMcpConfig.ConfigFilePathOverride = prevConfigPath;
+            }
         }
 
         [Fact]
