@@ -4,6 +4,7 @@
 
 | Version | Date | Available as |
 |---|---|---|
+| v2.6.2 | 2026-12-28 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.6.2): Setup ZIP, Windows Setup (.exe), Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.6.1 | 2026-12-19 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.6.1): Setup ZIP, Windows Setup (.exe), Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.6.0 | 2026-12-17 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.6.0): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
 | v2.5.3 | 2026-12-06 | [GitHub Release](https://github.com/bimwright/rvt-mcp/releases/tag/v2.5.3): Setup, Claude Desktop MCPB and server-only NuGet package, each with a checksum |
@@ -34,6 +35,13 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
+## v2.6.2 - 2026-12-28
+
+Document save/sync with MCP elicitation approval (`revit_save_sync` replacing `revit_save_document`), privacy documentation and unified update-check opt-out, Reports window performance and activity logging (`revit_get_report_activity`), own-thread compact activity toast, parameter write verification and dry runs, culture-invariant number handling, structural column and PDF export fixes, and non-blocking workset queries.
+
+- Add [PRIVACY.md](PRIVACY.md) documenting local data storage, redaction and outbound requests, linked from all READMEs, `SECURITY.md`, `docs/safety.md`, `docs/configuration.md` and `docs/change-tracking.md`, and add a privacy notice to the Windows Setup wizard.
+- Unify update-check opt-out across the server and Revit add-in via `--disable-update-check` / `--enable-update-check`, `disableUpdateCheck` in `rvtmcp.config.json`, or `BIMWRIGHT_DISABLE_UPDATE_CHECK=1`, and raise the interactive update-check interval to 4 hours.
+- Harden secret and path redaction in `SecretMasker` and `DiagnosticLog` to redact complete or truncated PEM private key blocks, escaped and unquoted `password` values, and local file paths in log lines.
 - **Tool renamed:** `revit_save_document` is now `revit_save_sync`, for projects and families. The old name is gone: update prompts, saved skills and client permission lists that use it. `save_as_path` now needs `action="save_as"`.
   - `action="save"` (default) works as before.
   - `action="save_as"` also continues an ordinary project or a family as a new file, and saves a new family (`.rfa`) for the first time. It never overwrites a file, and refuses workshared models.
