@@ -147,7 +147,8 @@ namespace RvtMcp.Plugin.Handlers
                 return new WorksetInfo();
             }
 
-            if (worksetId == null || worksetId.IntegerValue <= 0)
+            // 0 is a real workset: the default "Workset1" can have it. A model without worksharing has none.
+            if (worksetId == null || worksetId.IntegerValue < 0 || !doc.IsWorkshared)
                 return new WorksetInfo();
 
             string worksetName = null;
