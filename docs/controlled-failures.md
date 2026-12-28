@@ -14,6 +14,8 @@ The receipt's `modelScopeKey` identifies an explicit affected model or the singl
 
 Rollback applies to the current supported transaction. A policy stop also prevents subsequent supported commits in the same call. `batch_execute` stops and rolls back its outer group even with `continueOnError=true`. Arbitrary code that already committed an earlier transaction can leave changes behind; such an outcome can be `partial` or `unknown`. External side effects are not undone by Revit rollback.
 
+On a workshared model Revit does not bring back a view, view template or family that a rolled-back transaction group deleted, although it reports the rollback as done. `batch_execute` therefore refuses such a delete before it commits (`WORKSHARED_DELETE_IN_BATCH`; run it on its own). If deleted elements are still missing after a group rollback, the outcome is not reported as `rolled_back`, it requires review, and `batch_execute` answers `MODEL_MAY_HAVE_CHANGED` with `still_deleted_ids`.
+
 ## Warning policy
 
 In **Settings → General → Safety → Warning policy**, choose:

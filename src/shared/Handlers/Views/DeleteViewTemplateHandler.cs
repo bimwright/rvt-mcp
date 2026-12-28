@@ -84,6 +84,9 @@ namespace RvtMcp.Plugin.Handlers
 
             if (!dryRun && wouldDelete)
             {
+                var batchRefusal = WorksharedBatchDelete.Refusal(doc, new[] { template });
+                if (batchRefusal != null) return CommandResult.Fail(batchRefusal);
+
                 using (var tx = new Transaction(doc, "RvtMcp: delete view template"))
                 {
                     tx.Start();

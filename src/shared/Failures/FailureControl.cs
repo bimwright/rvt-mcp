@@ -78,8 +78,18 @@ namespace RvtMcp.Plugin.Failures
 
         public static void NotifyBatchRolledBack()
         {
-            if (Active != null) { Active.AnyCommitted = Active.GroupStates.Count > 0 && Active.GroupStates.Peek(); Active.BatchRolledBack = !Active.AnyCommitted; }
+            if (Active == null) return;
+            // Revit said the group rolled back, but elements it deleted are gone: never report rolled_back.
+            if (Active.CheckRolledBackDeletions()) { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; return; }
+            Active.AnyCommitted = Active.GroupStates.Count > 0 && Active.GroupStates.Peek();
+            Active.BatchRolledBack = !Active.AnyCommitted;
         }
+
+        /// <summary>
+        /// Elements that a rolled-back group of this call deleted and Revit did not bring back (workshared models only; empty when
+        /// everything came back). Read after <see cref="NotifyBatchRolledBack"/>.
+        /// </summary>
+        public static IReadOnlyList<long> DeletedDespiteRollback { get { return Active?.DeletedDespiteRollback ?? (IReadOnlyList<long>)new long[0]; } }
 
         // Dynamic code that failed to compile never ran, so the operation did not start.
         public static void NotifyCompileFailed()
@@ -92,8 +102,8 @@ namespace RvtMcp.Plugin.Failures
         private sealed class BatchMarker : IDisposable
         {
             private readonly Scope _scope;
-            internal BatchMarker(Scope scope) { _scope = scope; scope?.GroupStates.Push(scope.AnyCommitted); }
-            public void Dispose() { if (_scope != null) _scope.GroupStates.Pop(); }
+            internal BatchMarker(Scope scope) { _scope = scope; if (scope != null) { scope.GroupStates.Push(scope.AnyCommitted); scope.GroupMarks.Push(scope.GroupDeletions.Mark); } }
+            public void Dispose() { if (_scope != null) { _scope.GroupStates.Pop(); _scope.GroupMarks.Pop(); } }
         }
 
         private static DocumentState State(Document doc, bool refresh = false)
@@ -856,6 +866,10 @@ namespace RvtMcp.Plugin.Failures
             internal string SyncApprovalSourceOverride;
             internal string SyncApprovalWarningOverride;
             internal readonly Stack<bool> GroupStates = new Stack<bool>();
+            internal readonly Stack<int> GroupMarks = new Stack<int>();
+            internal readonly GroupDeletionLog GroupDeletions = new GroupDeletionLog();
+            internal readonly List<long> DeletedDespiteRollback = new List<long>();
+            private Document _groupDocument;
             internal readonly CommittedTransactionLog CommittedLog = new CommittedTransactionLog();
             internal readonly HashSet<string> OpeningPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // One entry per occurrence a rule or agent answered: the same dialog can appear again in this operation and be closed by the user.
@@ -1240,6 +1254,24 @@ namespace RvtMcp.Plugin.Failures
                 return FailureProcessingResult.ProceedWithRollBack;
             }
 
+            /// <summary>A commit inside a group on a workshared model: remember what it deleted.</summary>
+            internal void RecordGroupDeletions(Document doc, IEnumerable<long> added, IEnumerable<long> deleted)
+            {
+                if (GroupMarks.Count == 0 || !doc.IsWorkshared || (_groupDocument != null && !_groupDocument.Equals(doc))) return;
+                _groupDocument = doc;
+                GroupDeletions.Committed(added, deleted);
+            }
+
+            /// <summary>After the innermost group rolled back: true when elements it deleted are still missing.</summary>
+            internal bool CheckRolledBackDeletions()
+            {
+                if (GroupMarks.Count == 0 || _groupDocument == null || !_groupDocument.IsValidObject) return false;
+                var doc = _groupDocument;
+                var missing = GroupDeletions.RolledBack(GroupMarks.Peek(), id => doc.GetElement(RevitCompat.ToElementId(id)) != null);
+                foreach (var id in missing) if (!DeletedDespiteRollback.Contains(id)) DeletedDespiteRollback.Add(id);
+                return missing.Count > 0;
+            }
+
             internal void Complete(CommandResult result)
             {
                 if (_finished) return;
@@ -1279,7 +1311,12 @@ namespace RvtMcp.Plugin.Failures
                         try { Record(incident); } catch { StorageFailure(); }
                     }
                 }
-                if (Stopped && result != null) { result.Success = false; result.Error = ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK"; }
+                if (Stopped && result != null)
+                {
+                    result.Success = false;
+                    // The batch's own error says which elements the rollback left deleted; the stop code would claim a clean rollback.
+                    if (DeletedDespiteRollback.Count == 0 || result.Error == null) result.Error = ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK";
+                }
             }
 
             private static bool IsDryRunData(object data)

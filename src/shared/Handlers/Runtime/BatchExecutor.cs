@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace RvtMcp.Plugin.Handlers
@@ -26,6 +28,13 @@ namespace RvtMcp.Plugin.Handlers
 
         public static string TooManyCommandsMessage(int count) =>
             $"batch_execute supports at most {MaxCommands} commands (got {count}). Split the batch.";
+
+        /// <summary>A failed batch on a workshared model whose rollback left deleted elements deleted, though Revit reported it as done.</summary>
+        public static string StillDeletedMessage(IReadOnlyCollection<long> ids) =>
+            "MODEL_MAY_HAVE_CHANGED: a command failed and the batch was rolled back, but Revit did not bring back " + ids.Count.ToString(CultureInfo.InvariantCulture)
+            + " deleted element(s) of this workshared model, e.g. " + string.Join(", ", ids.Take(20)) + ". Changes of the batch's earlier commands may still be in the model"
+            + " too. Check it, and tell the user what is missing (still_deleted_ids): Revit Undo may restore it, and closing without saving or"
+            + " synchronizing keeps the central model as it was.";
 
         /// <param name="commandsArr">The <c>commands</c> JArray from the request params.</param>
         /// <param name="continueOnError">If false, stops at first failure.</param>

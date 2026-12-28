@@ -143,6 +143,10 @@ namespace RvtMcp.Plugin.Handlers
                     WorkflowSupport.Rollback("Transaction", false, dryRun ? "Dry-run; no transaction opened." : "No delete candidates selected.")));
             }
 
+            var batchRefusal = WorksharedBatchDelete.Refusal(doc, proposedDeletes.Select(d => d.Value<long>("element_id"))
+                .Where(RevitCompat.CanRepresentElementId).Select(id => doc.GetElement(RevitCompat.ToElementId(id))).Where(e => e != null));
+            if (batchRefusal != null) return CommandResult.Fail(batchRefusal);
+
             using (var tx = new Transaction(doc, "RvtMcp: workflow view cleanup"))
             {
                 tx.Start();

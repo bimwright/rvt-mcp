@@ -241,7 +241,10 @@ namespace RvtMcp.Plugin.Failures
                 {
                     _lastOpened = null;
                     if (args.Operation == UndoOperation.TransactionCommitted || args.Operation == UndoOperation.TransactionRedone)
-                    { Active.AnyCommitted = true; Active.BatchRolledBack = false; Active.CommittedLog.Committed(args.GetTransactionNames()); }
+                    {
+                        Active.AnyCommitted = true; Active.BatchRolledBack = false; Active.CommittedLog.Committed(args.GetTransactionNames());
+                        Active.RecordGroupDeletions(document, added.Select(RevitCompat.GetId), deleted.Select(RevitCompat.GetId));
+                    }
                     else if (args.Operation == UndoOperation.TransactionUndone
                         || (args.Operation == UndoOperation.TransactionGroupRolledBack && Active.GroupStates.Count == 0))
                     { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; }

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -74,6 +75,14 @@ namespace RvtMcp.Plugin.Handlers
                     if (rollbackStatus != TransactionStatus.RolledBack)
                         return CommandResult.Fail("Batch rollback was not confirmed (status: " + rollbackStatus + ").");
                     FailureControl.NotifyBatchRolledBack();
+                    var stillDeleted = FailureControl.DeletedDespiteRollback;
+                    if (stillDeleted.Count > 0)
+                        return new CommandResult
+                        {
+                            Success = false,
+                            Error = BatchExecutor.StillDeletedMessage(stillDeleted),
+                            Data = new { results = outcome.Results, rolledBack = false, still_deleted_count = stillDeleted.Count, still_deleted_ids = stillDeleted.Take(200).ToList() }
+                        };
                     rolledBack = true;
                 }
                 else
