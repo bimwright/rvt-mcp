@@ -1,6 +1,6 @@
 # Document lifecycle: save, sync and checkpoints
 
-This guide describes the current development source. `revit_save_sync` replaces `revit_save_document`, which releases up to v2.6.1 have; that tool could not synchronize.
+This guide describes **v2.6.2**. `revit_save_sync` replaces `revit_save_document`, which releases up to v2.6.1 have; that tool could not synchronize.
 
 Use `revit_get_document_state` before saving and follow the returned `policy`. A save overwrites the working file; create a checkpoint only before risky work, with the user's approval, or at handover. Ask the user before pruning or restoring a checkpoint. At the end of the work, report any changes that remain unsaved or, for a workshared local file, unsynchronized.
 
