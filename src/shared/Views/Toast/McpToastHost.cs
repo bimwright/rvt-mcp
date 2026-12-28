@@ -145,6 +145,8 @@ namespace RvtMcp.Plugin.Views.Toast
         /// Agent of the latest MCP call ("Claude"), or null when the gateway did not name one. The open card's title
         /// follows it on the next render.
         /// </summary>
+        public string CurrentAgentName => _agentName;
+
         public void SetAgentName(string agent)
         {
             _agentName = string.IsNullOrWhiteSpace(agent) ? null : agent;

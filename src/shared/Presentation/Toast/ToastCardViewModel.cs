@@ -37,8 +37,11 @@ namespace RvtMcp.Plugin.Presentation.Toast
         public string Title => _title;
         public string Body => _body;
         public bool HasFailure => _snapshot?.HasFailure == true;
+        public ToastActivityOutcome LatestOutcome => _snapshot?.LatestOutcome ?? ToastActivityOutcome.Success;
         public bool LatestSuccess => _snapshot?.LatestSuccess != false;
-        public string Icon => LatestSuccess ? "\uE73E" : "\uE783";
+        public string Icon => LatestOutcome == ToastActivityOutcome.Waiting ? "\uE823"
+            : LatestOutcome == ToastActivityOutcome.Cancelled ? "\uE738"
+            : LatestOutcome == ToastActivityOutcome.Error ? "\uE783" : "\uE73E";
         public int Succeeded => _snapshot?.Succeeded ?? 0;
         public int Failed => _snapshot?.Failed ?? 0;
         public int Images => _snapshot?.Images ?? 0;
@@ -68,7 +71,7 @@ namespace RvtMcp.Plugin.Presentation.Toast
             var payload = Payload ?? (Payload = new McpToastViewModel { Kind = ToolActivityKind.Read });
             payload.Title = snapshot.Title;
             payload.Summary = snapshot.Body;
-            payload.Success = snapshot.LatestSuccess && !snapshot.HasFailure;
+            payload.Success = snapshot.LatestOutcome != ToastActivityOutcome.Error && !snapshot.HasFailure;
             UpdateSnapshotProjection(forceAutomation: false);
             OnPropertyChanged(string.Empty);
         }

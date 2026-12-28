@@ -756,6 +756,259 @@ namespace RvtMcp.Tests
             Assert.True(store.GetGate(unknown.ModelScopeKey).Blocked);
             Assert.Equal("REVIT_BUSY", store.ReserveOperation(new FailureOperation { ModelScopeKeys = new List<string> { unknown.ModelScopeKey } }).ErrorCode);
         }
+
+        [Fact]
+        public void Elicitation_channel_allows_only_synchronize_native_grant_and_abandon()
+        {
+            var store = Store();
+            var model = Model(store, "sync_elicit_model", "path_sync_elicit");
+
+            FailureIncident RecordNative(string nativeAction)
+            {
+                var op = new FailureOperation { Tool = "save_sync", ModelScopeKeys = new List<string> { model.ModelScopeKey }, RequestHash = "req_" + nativeAction, Execution = "completed", Outcome = "rolled_back" };
+                var inc = new FailureIncident
+                {
+                    OperationId = op.OperationId,
+                    ModelScopeKey = model.ModelScopeKey,
+                    RevitYear = 2024,
+                    Source = "native",
+                    NativeAction = nativeAction,
+                    NativeContextHash = "ctx_" + nativeAction,
+                    OperationContext = nativeAction,
+                    RequestHash = op.RequestHash,
+                    DocumentRevision = "rev_1",
+                    State = "open",
+                    Complete = true
+                };
+                Assert.True(store.SaveOperation(op).Recorded);
+                Assert.True(store.RecordIncident(inc).Recorded);
+                return inc;
+            }
+
+            // 1. GetIncident returns persisted record and null for unknown ID.
+            var syncAllow = RecordNative("synchronize");
+            var fetched = store.GetIncident(syncAllow.IncidentId);
+            Assert.NotNull(fetched);
+            Assert.Equal(syncAllow.IncidentId, fetched.IncidentId);
+            Assert.Null(store.GetIncident("inc_does_not_exist"));
+
+            // 2. mcp_elicitation accepts native_grant on synchronize and records channel = mcp_elicitation.
+            var grantDecision = new FailureDecision
+            {
+                IncidentId = syncAllow.IncidentId,
+                ModelScopeKey = model.ModelScopeKey,
+                Action = "native_grant",
+                Channel = FailureLedgerStore.ElicitationChannel,
+                Reason = "Allowed once by user via MCP elicitation (claude-code)",
+                WindowsUser = "alice",
+                VerifiedModel = true,
+                DocumentRevision = "rev_1",
+                Grant = new FailureGrant
+                {
+                    ModelScopeKey = model.ModelScopeKey,
+                    RevitYear = 2024,
+                    OperationContext = "synchronize",
+                    NativeAction = "synchronize",
+                    NativeContextHash = syncAllow.NativeContextHash,
+                    RequestHash = syncAllow.RequestHash,
+                    DocumentRevision = "rev_1",
+                    ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5),
+                    Enabled = true
+                }
+            };
+            Assert.True(store.ApplyDecision(grantDecision).Recorded);
+            Assert.Equal("accepted_once", store.GetIncident(syncAllow.IncidentId).State);
+            var matchedGrant = FailurePolicy.MatchNativeGrant(store.GetGrants(model.ModelScopeKey), model.ModelScopeKey, 2024,
+                "synchronize", syncAllow.NativeContextHash, syncAllow.RequestHash, "rev_1");
+            Assert.NotNull(matchedGrant);
+
+            // 3. mcp_elicitation accepts abandon on synchronize and marks incident resolved_abandoned.
+            var syncDecline = RecordNative("synchronize");
+            var abandonDecision = new FailureDecision
+            {
+                IncidentId = syncDecline.IncidentId,
+                ModelScopeKey = model.ModelScopeKey,
+                Action = "abandon",
+                Channel = FailureLedgerStore.ElicitationChannel,
+                Reason = "Declined by user via MCP elicitation (codex-mcp-client)",
+                WindowsUser = "alice",
+                VerifiedModel = false
+            };
+            Assert.True(store.ApplyDecision(abandonDecision).Recorded);
+            Assert.Equal("resolved_abandoned", store.GetIncident(syncDecline.IncidentId).State);
+
+            // 4. mcp_elicitation rejects non-allowed actions (create_rule, accept_once, rework, revoke_rule).
+            var syncOther = RecordNative("synchronize");
+            foreach (var forbiddenAction in new[] { "create_rule", "accept_once", "rework", "revoke_rule" })
+            {
+                Assert.Throws<ArgumentException>(() => store.ApplyDecision(new FailureDecision
+                {
+                    IncidentId = syncOther.IncidentId,
+                    ModelScopeKey = model.ModelScopeKey,
+                    Action = forbiddenAction,
+                    Channel = FailureLedgerStore.ElicitationChannel,
+                    Reason = "Attempt",
+                    WindowsUser = "alice"
+                }));
+            }
+
+            // 5. mcp_elicitation rejects non-synchronize native incidents (e.g., open) and warning incidents.
+            var openIncident = RecordNative("open");
+            Assert.Throws<ArgumentException>(() => store.ApplyDecision(new FailureDecision
+            {
+                IncidentId = openIncident.IncidentId,
+                ModelScopeKey = model.ModelScopeKey,
+                Action = "abandon",
+                Channel = FailureLedgerStore.ElicitationChannel,
+                Reason = "Attempt on open",
+                WindowsUser = "alice"
+            }));
+
+            var warnOp = new FailureOperation { Tool = "create_wall", ModelScopeKeys = new List<string> { model.ModelScopeKey }, RequestHash = "req_warn", Execution = "completed", Outcome = "rolled_back" };
+            var warnInc = new FailureIncident
+            {
+                OperationId = warnOp.OperationId,
+                ModelScopeKey = model.ModelScopeKey,
+                RevitYear = 2024,
+                Source = "warning",
+                State = "open",
+                Complete = true
+            };
+            Assert.True(store.SaveOperation(warnOp).Recorded);
+            Assert.True(store.RecordIncident(warnInc).Recorded);
+            Assert.Throws<ArgumentException>(() => store.ApplyDecision(new FailureDecision
+            {
+                IncidentId = warnInc.IncidentId,
+                ModelScopeKey = model.ModelScopeKey,
+                Action = "abandon",
+                Channel = FailureLedgerStore.ElicitationChannel,
+                Reason = "Attempt on warning",
+                WindowsUser = "alice"
+            }));
+
+            // 6. Plain "mcp" channel is STILL rejected even on synchronize.
+            Assert.Throws<ArgumentException>(() => store.ApplyDecision(new FailureDecision
+            {
+                IncidentId = syncOther.IncidentId,
+                ModelScopeKey = model.ModelScopeKey,
+                Action = "abandon",
+                Channel = "mcp",
+                Reason = "Attempt via mcp",
+                WindowsUser = "alice"
+            }));
+        }
+
+        [Fact]
+        public void InvalidateGrants_can_preserve_synchronize_grants_during_view_switches()
+        {
+            var store = Store();
+            var m = Model(store, "view_switch_model", "path_view_switch");
+            var opSync = Operation(store, m.ModelScopeKey, "cancelled");
+            var syncInc = new FailureIncident
+            {
+                OperationId = opSync.OperationId, ModelScopeKey = m.ModelScopeKey, RevitYear = 2027,
+                Source = "native", NativeAction = "synchronize", NativeContextHash = "ctx_sync",
+                OperationContext = "synchronize", RequestHash = opSync.RequestHash, DocumentRevision = "live:1",
+                State = "open", Action = "cancelled", Complete = true
+            };
+            Assert.True(store.RecordIncident(syncInc).Recorded);
+            Assert.True(store.ApplyDecision(new FailureDecision
+            {
+                IncidentId = syncInc.IncidentId, ModelScopeKey = m.ModelScopeKey, Action = "native_grant",
+                Channel = "revit_ui", WindowsUser = "alice", VerifiedModel = true, DocumentRevision = "live:1",
+                Grant = new FailureGrant
+                {
+                    ModelScopeKey = m.ModelScopeKey, RevitYear = 2027, OperationContext = "synchronize",
+                    NativeAction = "synchronize", NativeContextHash = "ctx_sync", RequestHash = opSync.RequestHash,
+                    DocumentRevision = "live:1", ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5), Enabled = true
+                }
+            }).Recorded);
+
+            var opWarn = Operation(store, m.ModelScopeKey, "rolled_back");
+            var warnInc = Incident(store, m.ModelScopeKey, opWarn, action: "rolled_back");
+            Assert.True(store.ApplyDecision(new FailureDecision
+            {
+                IncidentId = warnInc.IncidentId, ModelScopeKey = m.ModelScopeKey, Action = "accept_once",
+                Channel = "revit_ui", WindowsUser = "alice", VerifiedModel = true, DocumentRevision = opWarn.DocumentRevision,
+                Grant = new FailureGrant
+                {
+                    ModelScopeKey = m.ModelScopeKey, DefinitionId = "warning_a", RevitYear = 2024, MaxCount = 1,
+                    ExistingElementIds = new List<long> { 10 }, RequestHash = opWarn.RequestHash,
+                    DocumentRevision = opWarn.DocumentRevision, ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5), Enabled = true
+                }
+            }).Recorded);
+
+            // View switch invalidates warning grants but keeps synchronize grants alive.
+            Assert.True(store.InvalidateGrants(m.ModelScopeKey, keepSynchronizeGrants: true).Recorded);
+            Assert.NotNull(FailurePolicy.MatchNativeGrant(store.GetGrants(m.ModelScopeKey), m.ModelScopeKey, 2027,
+                "synchronize", "ctx_sync", opSync.RequestHash, "live:1"));
+            Assert.False(store.GetGrants(m.ModelScopeKey).Single(g => string.IsNullOrEmpty(g.NativeAction)).Enabled);
+
+            // Real document change invalidates synchronize grants too.
+            Assert.True(store.InvalidateGrants(m.ModelScopeKey, keepSynchronizeGrants: false).Recorded);
+            Assert.Null(FailurePolicy.MatchNativeGrant(store.GetGrants(m.ModelScopeKey), m.ModelScopeKey, 2027,
+                "synchronize", "ctx_sync", opSync.RequestHash, "live:1"));
+        }
+
+        [Fact]
+        public void Stale_and_superseded_sync_approvals_close_without_touching_genuine_failures()
+        {
+            var store = Store();
+            var m = Model(store, "non_sticky_sync", "path_non_sticky");
+
+            FailureIncident MakeSync(string host, string action = "cancelled", bool complete = true)
+            {
+                var op = new FailureOperation
+                {
+                    HostInstanceId = host, Tool = "save_sync", ModelScopeKeys = new List<string> { m.ModelScopeKey },
+                    RequestHash = Guid.NewGuid().ToString("N"), Execution = "completed",
+                    Outcome = complete ? "cancelled" : "unknown", Complete = complete, RequiresReview = !complete
+                };
+                Assert.True(store.SaveOperation(op).Recorded);
+                var inc = new FailureIncident
+                {
+                    OperationId = op.OperationId, ModelScopeKey = m.ModelScopeKey, RevitYear = 2027,
+                    Source = "native", NativeAction = "synchronize", NativeContextHash = "ctx",
+                    OperationContext = "synchronize", RequestHash = op.RequestHash, DocumentRevision = "live:1",
+                    State = "open", Action = action, Complete = complete
+                };
+                Assert.True(store.RecordIncident(inc).Recorded);
+                return inc;
+            }
+
+            var deadHostSync = MakeSync("dead-host");
+            var deadHostCrash = MakeSync("dead-host", action: "outcome_unknown", complete: false);
+            var liveHostSync1 = MakeSync("live-host");
+            var liveHostSync2 = MakeSync("live-host");
+            var warningInc = Incident(store, m.ModelScopeKey, Operation(store, m.ModelScopeKey, "rolled_back"), action: "rolled_back");
+
+            // Startup cleanup expires only dead-host clean sync blocks.
+            Assert.Equal(1, store.ExpireStaleSyncApprovalIncidents(new HashSet<string> { "live-host" }));
+            Assert.Equal("resolved_abandoned", store.GetIncident(deadHostSync.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(deadHostCrash.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(liveHostSync1.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(liveHostSync2.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(warningInc.IncidentId).State);
+
+            // Supersede keeps only the newest clean sync block.
+            Assert.Equal(1, store.SupersedeOpenSyncApprovals(m.ModelScopeKey, liveHostSync2.IncidentId));
+            Assert.Equal("resolved_abandoned", store.GetIncident(liveHostSync1.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(liveHostSync2.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(deadHostCrash.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(warningInc.IncidentId).State);
+
+            // Expiring one stale sync incident closes it without affecting warnings or incomplete crashes.
+            Assert.True(store.ExpireOpenSyncIncident(liveHostSync2.IncidentId));
+            Assert.Equal("resolved_abandoned", store.GetIncident(liveHostSync2.IncidentId).State);
+            Assert.False(store.ExpireOpenSyncIncident(deadHostCrash.IncidentId));
+            Assert.False(store.ExpireOpenSyncIncident(warningInc.IncidentId));
+            Assert.Equal("open", store.GetIncident(deadHostCrash.IncidentId).State);
+            Assert.Equal("open", store.GetIncident(warningInc.IncidentId).State);
+
+            // Clean authorized native completion does not emit the generic warning-review prompt.
+            Assert.Equal("Authorized native action completed.", FailureCapture.NextStep(null, false, false, acceptedNative: true));
+        }
+
         public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
     }
 }

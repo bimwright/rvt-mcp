@@ -41,6 +41,8 @@ namespace RvtMcp.Plugin.Handlers
             {
                 transact.SetLockCallback(new GiveUpWhenLocked());
                 options.SetRelinquishOptions(relinquish);
+                var permit = FailureControl.Active?.SyncPermit;
+                permit?.BeginSync();
                 try { doc.SynchronizeWithCentral(transact, options); }
                 catch (Autodesk.Revit.Exceptions.ApplicationException ex)
                 {
@@ -49,11 +51,14 @@ namespace RvtMcp.Plugin.Handlers
                     FailureControl.ExplainNativeFailure(error);
                     return CommandResult.Fail(error);
                 }
+                finally { permit?.EndSync(); }
             }
             // Native pre-events may cancel even if the API returns normally.
             FailureControl.ThrowIfStopped();
 
             var warnings = new List<string>();
+            if (!string.IsNullOrEmpty(FailureControl.ActiveSyncApprovalWarning))
+                warnings.Add(FailureControl.ActiveSyncApprovalWarning);
             bool? inCentral = null;
             try { using (var header = BasicFileInfo.Extract(context.Path)) inCentral = header.AllLocalChangesSavedToCentral; }
             catch { warnings.Add("SYNC_STATE_UNAVAILABLE"); }
@@ -65,6 +70,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 action = SaveSyncPolicy.Sync,
                 synced = true,
+                approval_source = FailureControl.ActiveSyncApprovalSource,
                 mode = context.Mode,
                 path = context.Path,
                 central_path = context.CentralPath,

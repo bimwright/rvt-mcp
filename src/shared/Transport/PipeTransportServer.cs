@@ -49,6 +49,7 @@ namespace RvtMcp.Plugin
         public bool IsClientConnected => _clientConnected;
         public DateTime? LastCommandTime { get; private set; }
         public string ConnectionInfo => $"Pipe:{_pipeName}";
+        public event Action ClientDisconnected;
 
         public void Start(Action<string, TaskCompletionSource<string>> onRequest)
         {
@@ -154,7 +155,10 @@ namespace RvtMcp.Plugin
                         hadClient = hadClient || _clientConnected;
                         try { pipe?.Disconnect(); } catch { }
                         if (hadClient)
+                        {
                             Log("Client disconnected");
+                            try { ClientDisconnected?.Invoke(); } catch { }
+                        }
                         _clientConnected = false;
                     }
                 }

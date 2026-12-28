@@ -177,6 +177,7 @@ namespace RvtMcp.Plugin.Views.Toast
         private int _lastFailed;
         private int _lastImages;
         private int _lastReports;
+        private int _lastEntryCount;
         private ToastEventKind _lastLatestKind;
         private readonly RollingToastNumber _successCount = new RollingToastNumber();
         private readonly RollingToastNumber _failedCount = new RollingToastNumber();
@@ -851,12 +852,18 @@ namespace RvtMcp.Plugin.Views.Toast
             _slideTransform.BeginAnimation(TranslateTransform.YProperty,
                 new DoubleAnimation(SlideOffset, 0, duration) { EasingFunction = EaseOutCubic });
             BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = EaseOutCubic });
-            _mark.Write(from: null, MarkWaitOnNewCardMs);
-            if (!_card.IsStatus)
+            var kind = LatestKind;
+            if (kind == ToastEventKind.Waiting)
             {
-                PlayEventFeedback(!_card.LatestSuccess ? ToastEventKind.Error
-                    : _card.Reports > 0 ? ToastEventKind.Report
-                    : _card.Images > 0 ? ToastEventKind.Capture : ToastEventKind.Success, newCard: true);
+                _mark.StartWaiting();
+                if (!_card.IsStatus)
+                    PlayEventFeedback(ToastEventKind.Waiting, newCard: true);
+            }
+            else
+            {
+                _mark.Write(from: null, MarkWaitOnNewCardMs);
+                if (!_card.IsStatus)
+                    PlayEventFeedback(kind, newCard: true);
             }
         }
 
@@ -943,6 +950,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 // stop the card would stay where the last rendered frame left it; set the target again.
                 Top = top;
                 Left = left;
+                ResumeWaitingMarkIfNeeded();
             };
             BeginAnimation(TopProperty, move);
             BeginAnimation(LeftProperty, new DoubleAnimation(fromLeft, left, duration) { EasingFunction = EaseOutCubic, FillBehavior = FillBehavior.Stop });
@@ -952,7 +960,8 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             if (double.IsNaN(top) || double.IsInfinity(top) || double.IsNaN(left) || double.IsInfinity(left)) return;
             ++_positionGeneration;
-            if (IsPositionAnimating || HasAnimatedProperties)
+            var interruptedMove = IsPositionAnimating || HasAnimatedProperties;
+            if (interruptedMove)
             {
                 IsPositionAnimating = false;
                 BeginAnimation(TopProperty, null);
@@ -960,12 +969,14 @@ namespace RvtMcp.Plugin.Views.Toast
             }
             Top = top;
             Left = left;
+            if (interruptedMove) ResumeWaitingMarkIfNeeded();
         }
 
         internal void SetPositionPixels(int leftPx, int topPx)
         {
             ++_positionGeneration;
-            if (IsPositionAnimating || HasAnimatedProperties)
+            var interruptedMove = IsPositionAnimating || HasAnimatedProperties;
+            if (interruptedMove)
             {
                 IsPositionAnimating = false;
                 BeginAnimation(TopProperty, null);
@@ -975,9 +986,15 @@ namespace RvtMcp.Plugin.Views.Toast
             if (hwnd != IntPtr.Zero)
             {
                 if (GetWindowRect(hwnd, out var current) && current.Left == leftPx && current.Top == topPx)
+                {
+                    if (interruptedMove) ResumeWaitingMarkIfNeeded();
                     return;
+                }
                 if (SetWindowPos(hwnd, IntPtr.Zero, leftPx, topPx, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate))
+                {
+                    if (interruptedMove) ResumeWaitingMarkIfNeeded();
                     return;
+                }
             }
             var source = hwnd != IntPtr.Zero ? PresentationSource.FromVisual(this) : null;
             if (source?.CompositionTarget != null)
@@ -986,6 +1003,7 @@ namespace RvtMcp.Plugin.Views.Toast
                 Top = dip.Y;
                 Left = dip.X;
             }
+            if (interruptedMove) ResumeWaitingMarkIfNeeded();
         }
 
         internal bool TryGetWindowDeviceRect(out Point topLeftPx, out Size sizePx)
@@ -1162,6 +1180,7 @@ namespace RvtMcp.Plugin.Views.Toast
             FlushDeferredThumbnail();
             DragEnded?.Invoke();
             ReconcileDragPointer();
+            ResumeWaitingMarkIfNeeded();
             return dragged;
         }
 
@@ -1181,7 +1200,15 @@ namespace RvtMcp.Plugin.Views.Toast
                 FlushDeferredThumbnail();
                 DragEnded?.Invoke();
                 ReconcileDragPointer();
+                ResumeWaitingMarkIfNeeded();
             }
+        }
+
+        private void ResumeWaitingMarkIfNeeded()
+        {
+            if (!_isClosing && !_handlersDetached && !_closedCallbackRaised
+                && !_card.IsStatus && IsVisible && _motionEnabled() && LatestKind == ToastEventKind.Waiting)
+                _mark.StartWaiting();
         }
 
         private void OnDragCaptureLost(object sender, MouseEventArgs e)
@@ -2245,7 +2272,7 @@ namespace RvtMcp.Plugin.Views.Toast
             : column == ReportDockColumn ? _card.Reports : 0;
 
         private static bool MatchesDockColumn(ToastActivityEntry entry, int column) =>
-            column == 0 ? entry.Success : column == 1 ? !entry.Success : column == 2 ? entry.IsCapture
+            column == 0 ? entry.Success : column == 1 ? entry.IsError : column == 2 ? entry.IsCapture
             : column == ReportDockColumn ? entry.IsReport : true;
 
         /// <summary>The card's results for the activity list: all of them, or only the filtered column's (incrementally cached).</summary>
@@ -2435,35 +2462,49 @@ namespace RvtMcp.Plugin.Views.Toast
             _toolText.Opacity = 1;
         }
 
-        /// <summary>What the newest result was. A failed capture or report is a failure.</summary>
+        /// <summary>What the newest result or approval state was. A failed capture or report is a failure.</summary>
         private ToastEventKind LatestKind
         {
             get
             {
-                var entries = _card.RecentEntries;
-                var latest = entries.Count > 0 ? entries[entries.Count - 1] : null;
-                return !_card.LatestSuccess ? ToastEventKind.Error
-                    : latest?.IsReport == true ? ToastEventKind.Report
-                    : latest?.IsCapture == true ? ToastEventKind.Capture : ToastEventKind.Success;
+                if (_card.IsStatus)
+                    return ToastEventKind.Success;
+                switch (_card.LatestOutcome)
+                {
+                    case ToastActivityOutcome.Waiting:
+                        return ToastEventKind.Waiting;
+                    case ToastActivityOutcome.Cancelled:
+                        return ToastEventKind.Cancelled;
+                    case ToastActivityOutcome.Error:
+                        return ToastEventKind.Error;
+                    default:
+                        var entries = _card.RecentEntries;
+                        var latest = entries.Count > 0 ? entries[entries.Count - 1] : null;
+                        return latest?.IsReport == true ? ToastEventKind.Report
+                            : latest?.IsCapture == true ? ToastEventKind.Capture : ToastEventKind.Success;
+                }
             }
         }
 
         /// <summary>
-        /// A changed kind and every failure are written out; the same success again only gets a light. During a burst
-        /// <see cref="PlayEventFeedback"/> skips this, so the card shows the finished mark.
+        /// A changed kind and every failure are written out; waiting spins smoothly; the same success again only gets a light.
+        /// During a burst <see cref="PlayEventFeedback"/> skips this, so the card shows the finished mark.
         /// </summary>
         private void PlayMark()
         {
             if (!_motionEnabled() || _closedCallbackRaised || _dragPending)
                 _mark.Settle();
-            else if (_mark.Kind != _lastLatestKind || _mark.Kind == ToastEventKind.Error)
+            else if (_mark.Kind == ToastEventKind.Waiting)
+                _mark.StartWaiting();
+            else if (_mark.Kind != _lastLatestKind || _mark.Kind == ToastEventKind.Error || _mark.Kind == ToastEventKind.Cancelled)
                 _mark.Write(from: _lastLatestKind);
             else
                 _mark.PassLight();
         }
 
         private static int EventFeedbackRank(ToastEventKind kind) =>
-            kind == ToastEventKind.Error ? 2 : kind == ToastEventKind.Report ? 1 : 0;
+            kind == ToastEventKind.Error || kind == ToastEventKind.Waiting ? 2
+            : kind == ToastEventKind.Report || kind == ToastEventKind.Cancelled ? 1 : 0;
 
         /// <summary>
         /// Calm, coalesced 0-shader optical feedback: the mark, then a 4-colour orb ripple + subtle orb pop as it is finished.
@@ -2572,6 +2613,7 @@ namespace RvtMcp.Plugin.Views.Toast
             CancelDetailsHideTimer();
             var duration = TimeSpan.FromMilliseconds(160);
             CancelHeaderDrag();
+            SettleStatusEffects();
             _slideTransform.BeginAnimation(TranslateTransform.YProperty,
                 new DoubleAnimation(_slideTransform.Y, SlideOffset, duration) { EasingFunction = EaseInQuad });
             var fade = new DoubleAnimation(Opacity, 0, duration) { EasingFunction = EaseInQuad };
@@ -2613,19 +2655,27 @@ namespace RvtMcp.Plugin.Views.Toast
         private void RenderCard(bool preserveSnapshot = false)
         {
             var kind = LatestKind;
+            var dragging = _dragPending;
+            var animate = !preserveSnapshot && !dragging && IsVisible && _motionEnabled();
             if (!_hasRenderedSnapshot || kind != _lastLatestKind)
             {
                 _iconText.Foreground = ToastStatusMark.Ink(_palette, kind);
-                _mark.Show(kind);
+                if (kind == ToastEventKind.Waiting && animate)
+                    _mark.StartWaiting();
+                else
+                    _mark.Show(kind);
+            }
+            else if (kind == ToastEventKind.Waiting && animate && !_mark.IsWaitingSpinning)
+            {
+                _mark.StartWaiting();
             }
 
-            var dragging = _dragPending;
-            var animate = !preserveSnapshot && !dragging && IsVisible && _motionEnabled();
             var isLiveUpdate = _hasRenderedSnapshot && !preserveSnapshot;
             var failedIncreased = isLiveUpdate && _card.Failed > _lastFailed;
             var imagesIncreased = isLiveUpdate && _card.Images > _lastImages;
             var succeededIncreased = isLiveUpdate && _card.Succeeded > _lastSucceeded;
             var reportsIncreased = isLiveUpdate && _card.Reports > _lastReports;
+            var entryAdded = isLiveUpdate && _card.RecentEntries.Count > _lastEntryCount;
             var titleChanged = isLiveUpdate && !string.Equals(_card.Title, _lastRenderedTitle, StringComparison.Ordinal);
 
             // On an activity card it would cover the counters below, and the newest row has the same text.
@@ -2696,8 +2746,10 @@ namespace RvtMcp.Plugin.Views.Toast
                 PlayGlassSwap();
 
             var anyCounterIncreased = failedIncreased || imagesIncreased || succeededIncreased || reportsIncreased;
-            if (isLiveUpdate && animate && anyCounterIncreased)
+            var noticeUpdated = entryAdded && (kind == ToastEventKind.Waiting || kind == ToastEventKind.Cancelled);
+            if (isLiveUpdate && animate && (anyCounterIncreased || noticeUpdated))
                 PlayEventFeedback(failedIncreased ? ToastEventKind.Error
+                    : noticeUpdated ? kind
                     : reportsIncreased ? ToastEventKind.Report
                     : imagesIncreased ? ToastEventKind.Capture : ToastEventKind.Success);
             else if (isLiveUpdate && animate && kind != _lastLatestKind)
@@ -2709,6 +2761,7 @@ namespace RvtMcp.Plugin.Views.Toast
             _lastFailed = _card.Failed;
             _lastImages = _card.Images;
             _lastReports = _card.Reports;
+            _lastEntryCount = _card.RecentEntries.Count;
             _lastLatestKind = kind;
             if (_islandExpanded || countsChanged)
                 UpdateDockFilterState();

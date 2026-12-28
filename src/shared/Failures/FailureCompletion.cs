@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace RvtMcp.Failures
 {
@@ -33,6 +34,30 @@ namespace RvtMcp.Failures
             errorCode == "REVIT_OPERATION_REQUIRES_USER"
             && (nativeOutcome == "unknown" || nativeOutcome == "cancelled")
             && !guardCancelled;
+
+        /// <summary>
+        /// True when the operation was cleanly blocked by the pre-event native-action guard and recorded
+        /// an open native approval incident for the user in Revit History -> Issues (as opposed to an
+        /// unexplained open/activate cancellation or post-event failure).
+        /// </summary>
+        public static bool IsPendingIssuesApproval(string errorCode, bool guardCancelled, bool storageFailed,
+            IEnumerable<FailureIncident> incidents)
+        {
+            if (!guardCancelled || storageFailed || string.IsNullOrEmpty(errorCode)
+                || !errorCode.StartsWith("REVIT_OPERATION_REQUIRES_USER", StringComparison.Ordinal)
+                || incidents == null)
+                return false;
+            foreach (var incident in incidents)
+            {
+                if (incident != null
+                    && string.Equals(incident.Source, "native", StringComparison.Ordinal)
+                    && string.Equals(incident.State, "open", StringComparison.Ordinal)
+                    && string.Equals(incident.Action, "cancelled", StringComparison.Ordinal)
+                    && incident.Complete)
+                    return true;
+            }
+            return false;
+        }
 
         public static void Apply(FailureOperation operation, FailureCompletionFacts facts)
         {

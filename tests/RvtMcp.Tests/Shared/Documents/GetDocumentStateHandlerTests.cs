@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Newtonsoft.Json.Linq;
+using RvtMcp.Plugin;
 using RvtMcp.Plugin.Documents;
 using Xunit;
 
@@ -116,6 +117,45 @@ public class GetDocumentStateHandlerTests
         }
     }
 
+    [Fact]
+    public void Workshared_local_policy_reports_sync_approval_ask_allow_project_and_allow_all()
+    {
+        Directory.CreateDirectory(root);
+        var localPath = Path.Combine(root, "WorksharedLocal.rvt");
+        var centralPath = Path.Combine(root, "WorksharedCentral.rvt");
+        File.WriteAllText(localPath, "local");
+        File.WriteAllText(centralPath, "central");
+        var approvalsPath = Path.Combine(root, "documents", "sync-approvals.json");
+        var previousOverride = SyncApprovalStore.PathOverrideForTests;
+        try
+        {
+            SyncApprovalStore.PathOverrideForTests = approvalsPath;
+
+            var askResult = Run("active-workshared");
+            Assert.True(askResult.Value<bool>("success"), askResult.ToString());
+            Assert.Equal("workshared_local", askResult["data"]["policy"].Value<string>("mode"));
+            Assert.Equal("ask", askResult["data"]["policy"].Value<string>("sync_approval"));
+
+            var store = new SyncApprovalStore(approvalsPath);
+            var centralPhysical = HistoryFileIdentity.TryGet(centralPath);
+            Assert.False(string.IsNullOrEmpty(centralPhysical));
+            Assert.True(store.GrantProject(centralPhysical, "scope_ws", "WorksharedLocal", "WorksharedCentral.rvt",
+                "claude-code", "user-a", "alice", DateTimeOffset.UtcNow));
+
+            var projectResult = Run("active-workshared");
+            Assert.Equal("allow_project", projectResult["data"]["policy"].Value<string>("sync_approval"));
+
+            Assert.True(store.GrantAll("claude-code", "user-a", "alice", DateTimeOffset.UtcNow));
+            var allResult = Run("active-workshared");
+            Assert.Equal("allow_all", allResult["data"]["policy"].Value<string>("sync_approval"));
+        }
+        finally
+        {
+            SyncApprovalStore.PathOverrideForTests = previousOverride;
+            if (Directory.Exists(root)) try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
     private JObject Run(string scenario) => JObject.Parse((string)Probe.Value.Invoke(null, new object[] { scenario, root }));
 
     private static Task<T> StartWorker<T>(Func<T> action) => Task.Factory.StartNew(action,
@@ -221,6 +261,8 @@ namespace RvtMcp.Plugin.Handlers {
   internal class Versions { internal int MemorySaves, DiskSaves; internal Guid MemoryGuid, DiskGuid; internal string Status, SavedInVersion; internal bool? UpgradeOnSave; }
   internal static Context Capture(Document doc) {
    if (doc.FailState) throw new InvalidOperationException("private failure details");
+   if (doc.Title == "WorksharedLocal")
+    return new Context { Path=doc.PathName, Mode="workshared_local", CentralPath=Path.Combine(Path.GetDirectoryName(doc.PathName), "WorksharedCentral.rvt") };
    return new Context { Path=doc.PathName, Mode="local_file" };
   }
   internal static int HostYear(UIApplication app) => 2026;
@@ -232,15 +274,18 @@ namespace RvtMcp.Plugin.Handlers {
 public static class DocumentStateProbe {
  public static string Run(string scenario, string root) {
   Document D(string name) => new Document { Title=name, PathName=Path.Combine(root, name + ".rvt") };
-  var host=D("Host"); var busy=D("Busy"); var other=D("Other");
+  var host=D("Host"); var busy=D("Busy"); var other=D("Other"); var ws=D("WorksharedLocal");
   var link=D("Linked"); link.IsLinked=true; link.FailLink=scenario == "link-status-error";
   var broken=D("Broken"); broken.FailState=true;
   var app=new UIApplication();
-  app.Application.Documents.Add(host);
-  if (scenario == "broken" || scenario == "active-broken") app.Application.Documents.Add(broken);
-  else app.Application.Documents.Add(busy);
-  app.Application.Documents.Add(link); app.Application.Documents.Add(other);
-  var selected=scenario == "active-busy" ? busy : scenario == "active-broken" ? broken : host;
+  if (scenario == "active-workshared") { app.Application.Documents.Add(ws); }
+  else {
+   app.Application.Documents.Add(host);
+   if (scenario == "broken" || scenario == "active-broken") app.Application.Documents.Add(broken);
+   else app.Application.Documents.Add(busy);
+   app.Application.Documents.Add(link); app.Application.Documents.Add(other);
+  }
+  var selected=scenario == "active-workshared" ? ws : scenario == "active-busy" ? busy : scenario == "active-broken" ? broken : host;
   app.ActiveUIDocument=new UIDocument { Document=selected };
   var scope=scenario.StartsWith("active-") ? "active" : "all";
   var result=new RvtMcp.Plugin.Handlers.GetDocumentStateHandler().Execute(app, "{\"scope\":\"" + scope + "\"}");

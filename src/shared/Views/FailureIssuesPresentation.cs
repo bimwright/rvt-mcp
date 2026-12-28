@@ -182,6 +182,14 @@ namespace RvtMcp.Plugin.Views
             FailureIssuesContext context, string reason, bool verifiedModel)
         {
             var decision = CreateDecision("rework", incident, operation, context, reason, verifiedModel);
+            if (incident.NativeAction == "synchronize"
+                && context?.IsAvailable == true
+                && context.ModelScopeKey == incident.ModelScopeKey
+                && context.RevitYear == incident.RevitYear
+                && !string.IsNullOrEmpty(context.SyncDocumentRevision))
+            {
+                decision.DocumentRevision = context.SyncDocumentRevision;
+            }
             if (!incident.Complete || string.IsNullOrWhiteSpace(incident.NativeAction) || string.IsNullOrWhiteSpace(incident.NativeContextHash)
                 || string.IsNullOrWhiteSpace(incident.NativeContextDescription) || string.IsNullOrWhiteSpace(incident.RequestHash)
                 || string.IsNullOrWhiteSpace(decision.DocumentRevision))

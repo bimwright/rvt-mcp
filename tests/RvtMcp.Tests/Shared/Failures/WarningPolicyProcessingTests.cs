@@ -276,6 +276,7 @@ const int Year=2027; const string HostInstanceId="fixture-host";
 bool Stopped,StorageFailed,Persisted,IsRead;
 int OmittedWindows; readonly List<JObject> WindowsWithoutModel=new List<JObject>();
 string OpenPath,ErrorCode,FailureModelKey,_userDialogKey;
+internal JObject NativeApprovalPrompt;
 DocumentState State(Document doc)=>_state;
 void Attach(DocumentState state){}
 static string Revision(DocumentState state)=>"revision";

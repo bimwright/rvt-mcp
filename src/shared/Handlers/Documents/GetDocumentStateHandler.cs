@@ -70,6 +70,24 @@ namespace RvtMcp.Plugin.Handlers
             {
                 var value = DocumentPolicy.ForMode(context.Mode);
                 policy = new JObject { ["mode"] = value.Mode, ["rules"] = new JArray(value.Rules), ["allowed"] = new JArray(value.Allowed) };
+                if (context.Mode == "workshared_local")
+                {
+                    string centralPhysical = null;
+                    string modelScopeKey = null;
+                    try
+                    {
+                        if (!string.IsNullOrWhiteSpace(context.CentralPath) && File.Exists(context.CentralPath))
+                            centralPhysical = HistoryFileIdentity.TryGet(context.CentralPath);
+                        if (!string.IsNullOrWhiteSpace(context.Path) && File.Exists(context.Path))
+                        {
+                            var localPhysical = HistoryFileIdentity.TryGet(context.Path);
+                            if (!string.IsNullOrEmpty(localPhysical))
+                                modelScopeKey = RvtMcp.Failures.FailureCapture.Fingerprint("physical:" + localPhysical);
+                        }
+                    }
+                    catch { }
+                    policy["sync_approval"] = new SyncApprovalStore().CheckAllowed(centralPhysical, modelScopeKey) ?? "ask";
+                }
             }
 
             var path = context.Path;

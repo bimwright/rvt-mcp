@@ -781,5 +781,114 @@ namespace RvtMcp.Tests
         {
             Assert.False(Make().Reset());
         }
+
+        // --- non-counting approval notices (Waiting / Cancelled) -------------
+
+        [Fact]
+        public void RecordNotice_waiting_and_cancelled_update_in_place_without_incrementing_counters_or_has_failure()
+        {
+            var a = Make();
+            Ok(a);
+            var initial = Visible(a);
+            Assert.Equal(1, initial.Succeeded);
+            Assert.Equal(0, initial.Failed);
+            Assert.False(initial.HasFailure);
+
+            Assert.True(a.RecordNotice("Waiting for sync approval", "Respond in Antigravity to continue",
+                ToastActivityOutcome.Waiting, frameUsable: true, durationMs: 4));
+            var waiting = Visible(a);
+            Assert.Equal(initial.CardId, waiting.CardId);
+            Assert.False(waiting.IsStatus);
+            Assert.Equal(1, waiting.Succeeded);
+            Assert.Equal(0, waiting.Failed);
+            Assert.False(waiting.HasFailure);
+            Assert.Equal(ToastActivityOutcome.Waiting, waiting.LatestOutcome);
+            Assert.False(waiting.LatestSuccess);
+            Assert.Equal(2, waiting.RecentEntries.Count);
+            Assert.True(waiting.RecentEntries[1].IsWaiting);
+            Assert.False(waiting.RecentEntries[1].IsError);
+
+            Assert.True(a.RecordNotice("Sync declined", "No changes synced to central",
+                ToastActivityOutcome.Cancelled, frameUsable: true, durationMs: 2));
+            var cancelled = Visible(a);
+            Assert.Equal(initial.CardId, cancelled.CardId);
+            Assert.Equal(1, cancelled.Succeeded);
+            Assert.Equal(0, cancelled.Failed);
+            Assert.False(cancelled.HasFailure);
+            Assert.Equal(ToastActivityOutcome.Cancelled, cancelled.LatestOutcome);
+            Assert.True(cancelled.RecentEntries[2].IsCancelled);
+            Assert.False(cancelled.RecentEntries[2].IsError);
+        }
+
+        [Fact]
+        public void RecordNotice_waiting_holds_60_seconds_then_fades_cleanly()
+        {
+            // Visual waiting hold is 60s and fades cleanly if no Turn 2 arrives (e.g., user pressed Stop).
+            var a = Make();
+            _clock.At(0);
+            Assert.True(a.RecordNotice(
+                "Waiting for sync approval",
+                "Respond in Antigravity to continue",
+                ToastActivityOutcome.Waiting,
+                frameUsable: true,
+                holdSeconds: ActivityAggregator.WaitingApprovalSeconds));
+
+            var waiting = Visible(a);
+            Assert.Equal(0, waiting.Succeeded);
+            Assert.Equal(0, waiting.Failed);
+            Assert.False(waiting.HasFailure);
+            Assert.Equal(ToastActivityOutcome.Waiting, waiting.LatestOutcome);
+
+            _clock.At(59.9);
+            Assert.False(a.Tick(true));
+
+            _clock.At(60);
+            Assert.True(a.Tick(true));
+            Assert.Equal(ActivityCardPhase.Closing, a.TakeRender().Phase);
+        }
+
+        [Fact]
+        public void CancelWaitingIfActive_closes_waiting_card_on_disconnect_but_leaves_normal_card_open()
+        {
+            var a = Make();
+            _clock.At(0);
+            Ok(a);
+            Visible(a);
+            Assert.False(a.CancelWaitingIfActive());
+            Assert.Equal(ActivityCardPhase.Visible, a.TakeRender().Phase);
+
+            a.RecordNotice("Waiting for sync approval", "Respond in Antigravity to continue",
+                ToastActivityOutcome.Waiting, frameUsable: true);
+            Assert.Equal(ToastActivityOutcome.Waiting, Visible(a).LatestOutcome);
+
+            Assert.True(a.CancelWaitingIfActive());
+            Assert.Equal(ActivityCardPhase.Closing, a.TakeRender().Phase);
+        }
+
+        [Fact]
+        public void RecordResult_after_waiting_clears_waiting_hold_and_restores_normal_idle_timeout()
+        {
+            var a = Make();
+            _clock.At(0);
+            a.RecordNotice("Waiting for sync approval", "Respond in Antigravity to continue",
+                ToastActivityOutcome.Waiting, frameUsable: true,
+                holdSeconds: ActivityAggregator.WaitingApprovalSeconds);
+            var cardId = Visible(a).CardId;
+
+            _clock.At(5);
+            a.RecordResult("Save Sync", "Synced with central", true, null, true);
+            var settled = Visible(a);
+            Assert.Equal(cardId, settled.CardId);
+            Assert.Equal(1, settled.Succeeded);
+            Assert.Equal(0, settled.Failed);
+            Assert.False(settled.HasFailure);
+            Assert.Equal(ToastActivityOutcome.Success, settled.LatestOutcome);
+
+            _clock.At(24.9);
+            Assert.False(a.Tick(true));
+            _clock.At(25);
+            Assert.True(a.Tick(true));
+            Assert.Equal(ActivityCardPhase.Closing, a.TakeRender().Phase);
+        }
     }
 }

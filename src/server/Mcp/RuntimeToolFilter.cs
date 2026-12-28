@@ -34,6 +34,8 @@ namespace RvtMcp.Server
                 var targetCtx = TargetCallContext.Begin();
                 targetCtx.ClientName = normalizedClient;
                 targetCtx.ClientNameResolved = true;
+                targetCtx.McpServer = request.Server;
+                targetCtx.CallToolParams = request.Params;
                 targetCtx.Cancellation = ct;
                 PromptRequestLogging.CurrentSessionId = request.Server?.SessionId ?? "stdio";
                 try
@@ -47,6 +49,10 @@ namespace RvtMcp.Server
                             // BW-ARGS-001: innermost step, so a rejection takes the same result path as any tool error.
                             (result, rejectedArguments) = await ToolArgumentGuard.InvokeAsync(request, next, ct);
                         }
+                        catch (InputRequiredException)
+                        {
+                            throw;
+                        }
                         catch when (targetCtx.Payload != null)
                         {
                             // Even an uncaught TargetException leaves its payload on the
@@ -58,6 +64,8 @@ namespace RvtMcp.Server
                             // A tool that needs a library this process can no longer load fails before its own error handling.
                             result = TextResult(new JObject { ["success"] = false, ["error"] = GatewayFile.Message }, failed: true);
                         }
+                        if (targetCtx.PendingInputRequired != null)
+                            throw targetCtx.PendingInputRequired;
                         if (targetCtx.Payload != null)
                             result = TextResult(MetaTools.TargetEnvelope(targetCtx.Payload, targetCtx.Operation), failed: true);
                         return Apply(request.Params, result, config, session, durationMs: clock.ElapsedMilliseconds,

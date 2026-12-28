@@ -6,6 +6,15 @@ using RvtMcp.Plugin.Localization;
 
 namespace RvtMcp.Plugin.Views.Toast
 {
+    /// <summary>Outcome semantics for a toast activity entry. Waiting and Cancelled do not increment counters or set HasFailure.</summary>
+    public enum ToastActivityOutcome
+    {
+        Success,
+        Error,
+        Waiting,
+        Cancelled
+    }
+
     /// <summary>
     /// One compact, immutable outcome for the current card. Never retains a request,
     /// source code, response JSON or host object; no disk persistence is involved.
@@ -22,20 +31,26 @@ namespace RvtMcp.Plugin.Views.Toast
         private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.Compiled);
 
         public ToastActivityEntry(string title, string body, bool success, long? durationMs = null,
-            DateTimeOffset? completedAt = null, bool isCapture = false, string reportId = null)
+            DateTimeOffset? completedAt = null, bool isCapture = false, string reportId = null,
+            ToastActivityOutcome? outcome = null)
         {
             Title = Compact(title, TitleLimit);
             Body = Compact(body, BodyLimit);
-            Success = success;
-            IsCapture = success && isCapture;
-            ReportId = success && !string.IsNullOrEmpty(reportId) ? reportId : null;
+            Outcome = outcome ?? (success ? ToastActivityOutcome.Success : ToastActivityOutcome.Error);
+            Success = Outcome == ToastActivityOutcome.Success;
+            IsCapture = Success && isCapture;
+            ReportId = Success && !string.IsNullOrEmpty(reportId) ? reportId : null;
             DurationMs = durationMs.HasValue ? (long?)Math.Max(0, durationMs.Value) : null;
             CompletedAt = completedAt ?? DateTimeOffset.Now;
         }
 
         public string Title { get; }
         public string Body { get; }
+        public ToastActivityOutcome Outcome { get; }
         public bool Success { get; }
+        public bool IsError => Outcome == ToastActivityOutcome.Error;
+        public bool IsWaiting => Outcome == ToastActivityOutcome.Waiting;
+        public bool IsCancelled => Outcome == ToastActivityOutcome.Cancelled;
         /// <summary>A successful result that brought a capture; counted in Success and Capture.</summary>
         public bool IsCapture { get; }
         /// <summary>The saved agent report this result created (a click on its row opens it), or null.</summary>
@@ -53,7 +68,10 @@ namespace RvtMcp.Plugin.Views.Toast
         {
             get
             {
-                var status = L.T(Success ? "toast.activity.success" : "toast.activity.failed");
+                var statusKey = Outcome == ToastActivityOutcome.Waiting ? "toast.activity.waiting"
+                    : Outcome == ToastActivityOutcome.Cancelled ? "toast.activity.cancelled"
+                    : Success ? "toast.activity.success" : "toast.activity.failed";
+                var status = L.T(statusKey);
                 var duration = DurationMs.HasValue
                     ? " · " + DurationMs.Value.ToString(CultureInfo.CurrentCulture) + " ms"
                     : string.Empty;

@@ -80,6 +80,8 @@ namespace RvtMcp.Plugin.Views.Toast
                         return BuildSurveySuccess(category, result);
                     case "send_code_to_revit":
                         return BuildSendCodeSuccess(category, result);
+                    case "save_sync":
+                        return BuildSaveSyncSuccess(category, result, parms);
                     case ReportToolName:
                         return BuildReportSuccess(category, parms);
                     default:
@@ -245,6 +247,29 @@ namespace RvtMcp.Plugin.Views.Toast
                 default: detail = string.Empty; break;
             }
             return new ToastContent(category, summary, detail);
+        }
+
+        private static ToastContent BuildSaveSyncSuccess(string category, JObject result, JObject parms)
+        {
+            var action = ReadString(result, "action") ?? ReadString(parms, "action") ?? "save";
+            var saved = ReadBool(result, "saved");
+            var synced = ReadBool(result, "synced") == true;
+            var reason = ReadString(result, "reason");
+
+            if (saved == false || string.Equals(reason, "no_changes", StringComparison.OrdinalIgnoreCase))
+                return new ToastContent(category, L.T("toast.saveSync.noChanges"), ToolNameFormatter.Format("save_sync"));
+            if (synced || string.Equals(action, "sync", StringComparison.OrdinalIgnoreCase))
+                return new ToastContent(category, L.T("toast.saveSync.synced"), ToolNameFormatter.Format("save_sync"));
+            if (string.Equals(action, "save_as", StringComparison.OrdinalIgnoreCase))
+            {
+                var fileName = GetFileNameSafe(ReadString(result, "path"), null)
+                    ?? GetFileNameSafe(ReadString(parms, "save_as_path"), null);
+                var summary = !string.IsNullOrWhiteSpace(fileName)
+                    ? L.T("toast.saveSync.savedAs", ("fileName", fileName))
+                    : L.T("toast.saveSync.saved");
+                return new ToastContent(category, summary, ToolNameFormatter.Format("save_sync"));
+            }
+            return new ToastContent(category, L.T("toast.saveSync.saved"), ToolNameFormatter.Format("save_sync"));
         }
 
         private static ToastContent BuildSurveySuccess(string category, JObject result)

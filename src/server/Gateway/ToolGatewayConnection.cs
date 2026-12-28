@@ -49,6 +49,7 @@ namespace RvtMcp.Server
             public bool DialogAnswersProtocol;
             public bool DescribeApi;
             public bool ParameterDryRun;
+            public bool NativeApprovalProtocol;
             /// <summary>
             /// Serializes wire writes on this connection so a blocked writer (plugin
             /// not reading) stalls only this call — never <c>_connectLock</c>, so
@@ -618,6 +619,33 @@ namespace RvtMcp.Server
             return false;
         }
 
+        /// <summary>Test seam: overrides add-in native_approval_v1 capability detection when using SendOverride.</summary>
+        internal static bool? NativeApprovalCapabilityOverrideForTests;
+
+        /// <summary>Test seam: overrides the bound target_id for sync approval binding tests.</summary>
+        internal static string NativeApprovalTargetIdOverrideForTests;
+
+        internal static bool CurrentTargetSupportsNativeApproval(out string targetId)
+        {
+            if (NativeApprovalCapabilityOverrideForTests.HasValue)
+            {
+                targetId = NativeApprovalTargetIdOverrideForTests ?? "test-target";
+                return NativeApprovalCapabilityOverrideForTests.Value;
+            }
+            lock (_connectLock)
+            {
+                var snap = RevitTargetBinding.Binding.Snapshot();
+                var record = snap.Record;
+                targetId = _conn?.TargetId ?? record?.TargetId;
+                if (_conn != null && _conn.Closed == 0)
+                    return _conn.NativeApprovalProtocol;
+                if (record == null) return false;
+                var desc = AuthToken.ReadDescriptorFor(record.Pid, record.HostYear);
+                return desc?.TargetId == record.TargetId
+                    && desc.Capabilities?.Any(c => string.Equals(c, "native_approval_v1", StringComparison.OrdinalIgnoreCase)) == true;
+            }
+        }
+
         private static Conn NewConn(object transport, TargetDescriptor desc)
         {
             var conn = new Conn
@@ -635,6 +663,7 @@ namespace RvtMcp.Server
                 DialogAnswersProtocol = desc.Capabilities?.Any(c => string.Equals(c, "dialog_answers_v2", StringComparison.OrdinalIgnoreCase)) == true,
                 DescribeApi = desc.Capabilities?.Any(c => string.Equals(c, "describe_api_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 ParameterDryRun = desc.Capabilities?.Any(c => string.Equals(c, "parameter_dry_run_v1", StringComparison.OrdinalIgnoreCase)) == true,
+                NativeApprovalProtocol = desc.Capabilities?.Any(c => string.Equals(c, "native_approval_v1", StringComparison.OrdinalIgnoreCase)) == true,
             };
             if (transport is TcpClient tcp)
             {
@@ -779,6 +808,19 @@ namespace RvtMcp.Server
                                 request = requestObject.ToString(Formatting.None);
                                 if (scriptReceipt != null) scriptReceipt["wire_request_bytes"] = ScriptIdentity.Utf8Bytes(request);
                             }
+                            var nativeApproval = callCtx?.NativeApproval;
+                            if (nativeApproval != null)
+                            {
+                                requestObject["native_approval"] = nativeApproval;
+                                request = requestObject.ToString(Formatting.None);
+                            }
+                            if (callCtx?.ElicitationCapable == true
+                                && string.Equals(command, "save_sync", StringComparison.Ordinal)
+                                && conn.NativeApprovalProtocol)
+                            {
+                                requestObject["elicitation_capable"] = true;
+                                request = requestObject.ToString(Formatting.None);
+                            }
                             if (script != null)
                             {
                                 if (!conn.ScriptProtocol)
@@ -805,6 +847,8 @@ namespace RvtMcp.Server
                                 throw new TargetException(writeFailure);
                             else if (rejection == null && declared != null && !conn.DialogAnswersProtocol)
                                 rejection = "PAIRING_REQUIRED: the bound add-in does not support dialog_answers_v2. Clear declarations or update the add-in.";
+                            else if (rejection == null && nativeApproval != null && (!string.Equals(command, "save_sync", StringComparison.Ordinal) || !conn.NativeApprovalProtocol))
+                                rejection = "PAIRING_REQUIRED: the bound add-in does not support native_approval_v1 for revit_save_sync. Update the add-in or approve in Revit (History > Issues).";
                             else if (rejection == null && command != "health"
                                 && (blocking = _pending.Values.FirstOrDefault(value => value.ConnectionId == conn.Epoch && value.WaitingForUser)) != null)
                                 rejection = "REVIT_BUSY: Revit is waiting for native user input. _operation.blockedBy names the waiting operation and its dialog. Use the local failure or operation queries.";

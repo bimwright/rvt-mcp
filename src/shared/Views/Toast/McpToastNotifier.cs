@@ -214,6 +214,77 @@ namespace RvtMcp.Plugin.Views.Toast
                 ToastReportRoute.ReportIdFrom(toolName, success, resultJson));
         }
 
+        /// <summary>
+        /// Shows a calm amber waiting notice (spinning orb + floating dots) while waiting for user
+        /// approval in the MCP client or in Revit History -> Issues. Never increments Failed or sets HasFailure.
+        /// </summary>
+        public void OnApprovalWaiting(string toolName, bool fromClient, long durationMs = 0)
+        {
+            if (!_isEnabled())
+                return;
+
+            string title;
+            string body;
+            if (fromClient)
+            {
+                var agent = _host.CurrentAgentName;
+                title = StatusText("toast.approval.waiting.title", "Waiting for sync approval");
+                body = !string.IsNullOrWhiteSpace(agent)
+                    ? L.T("toast.approval.waiting.client", ("client", agent))
+                    : StatusText("toast.approval.waiting.clientFallback", "Respond in MCP client to continue");
+            }
+            else
+            {
+                var isSync = string.Equals(toolName, "save_sync", StringComparison.Ordinal);
+                title = isSync
+                    ? StatusText("toast.approval.issues.syncTitle", "Sync approval required")
+                    : StatusText("toast.approval.issues.title", "Approval required");
+                body = StatusText("toast.approval.issues.body", "Open History → Issues in Revit to allow or deny");
+            }
+
+            if (_activity.RecordNotice(title, body, ToastActivityOutcome.Waiting, IsOwnerFrameUsable(),
+                durationMs, ActivityAggregator.WaitingApprovalSeconds))
+                _host.Post(manager => manager.Render());
+        }
+
+        /// <summary>
+        /// Settles a pending approval into a neutral non-error state when the user declines, the model
+        /// changes while waiting, or the 10-minute approval window expires. Never increments Failed.
+        /// </summary>
+        public void OnApprovalCancelled(string toolName, bool stale, bool timedOut = false, long durationMs = 0)
+        {
+            if (!_isEnabled())
+                return;
+
+            string title;
+            string body;
+            if (timedOut)
+            {
+                title = StatusText("toast.approval.timedOut.title", "Sync approval timed out");
+                body = StatusText("toast.approval.timedOut.body", "No response after 10 min — treated as declined");
+            }
+            else if (stale)
+            {
+                title = StatusText("toast.approval.expired.title", "Sync approval expired");
+                body = StatusText("toast.approval.expired.body", "Model changed before sync — retry if needed");
+            }
+            else
+            {
+                title = StatusText("toast.approval.declined.title", "Sync declined");
+                body = StatusText("toast.approval.declined.body", "No changes synced to central");
+            }
+
+            if (_activity.RecordNotice(title, body, ToastActivityOutcome.Cancelled, IsOwnerFrameUsable(), durationMs))
+                _host.Post(manager => manager.Render());
+        }
+
+        /// <summary>Closes any active Waiting approval spinner when the MCP client disconnects.</summary>
+        public void OnClientDisconnected()
+        {
+            if (_activity.CancelWaitingIfActive())
+                _host.Post(manager => manager.Render());
+        }
+
         /// <summary>"rvt-mcp is ready" in the first Revit session of the day; see <see cref="DailyReadyNotice"/>.</summary>
         public void ShowReadyOncePerDay(string host, bool mcpRunning)
         {

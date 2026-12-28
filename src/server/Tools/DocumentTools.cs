@@ -11,8 +11,9 @@ namespace RvtMcp.Server
             "Save the confirmed active project or family, save it to a new file, or synchronize a workshared local copy with its central model. Follow the revit_get_document_state policy. " +
             "action=save (default) overwrites the working file and Revit keeps a backup; on a workshared local copy it saves only the local file. Older formats require explicit user approval and allow_format_upgrade=true. " +
             "action=save_as writes a new local file the user named (.rvt project, .rfa family), never overwrites one, and the document continues as the new file. " +
-            "action=sync saves the local copy, sends its changes to central for the whole team and relinquishes ownership; it cannot be undone, so ask the user first. The user must also allow each sync once in Revit (History > Issues): " +
-            "the first call returns REVIT_OPERATION_REQUIRES_USER; within 5 minutes after the user allows it, repeat exactly the same call. If someone else synchronized in between, it must be allowed again. " +
+            "action=sync saves the local copy, sends its changes to central for the whole team and relinquishes ownership; it cannot be undone, so ask the user first. The user must approve sync — " +
+            "directly in the MCP client when it supports elicitation (once, always for this project, or always for all), or as a fallback in Revit (History > Issues): " +
+            "if no client prompt is available or it is dismissed, the call falls back to REVIT_OPERATION_REQUIRES_USER; within 5 minutes after the user allows it in Revit, repeat exactly the same call. If someone else synchronized in between while waiting for approval, it must be allowed again. " +
             "A central model opened directly is always refused. A timeout may leave the operation running; inspect its status before retrying. " +
             "Examples: revit_save_sync(); revit_save_sync(action=\"save_as\", save_as_path=\"C:\\Projects\\Office-optionB.rvt\"); revit_save_sync(action=\"sync\", comment=\"Level 2 doors\").")]
         public static async Task<string> SaveSync(
@@ -27,7 +28,8 @@ namespace RvtMcp.Server
             if (blocked != null) return blocked;
             var timeoutError = ToolGateway.ValidateTimeoutSeconds(timeout_seconds);
             if (timeoutError != null) return timeoutError;
-            return await ToolGateway.CallAsync("save_sync", new { action, save_as_path, comment, relinquish_user_worksets, allow_format_upgrade }, timeout_seconds);
+            return await SyncApprovalSession.ExecuteSaveSyncAsync(
+                action, save_as_path, comment, relinquish_user_worksets, allow_format_upgrade, timeout_seconds);
         }
 
         [McpServerTool(Name = "revit_save_checkpoint", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), Description(
