@@ -48,6 +48,7 @@ namespace RvtMcp.Plugin
         public const string EnvSpillRetentionHours = "BIMWRIGHT_SPILL_RETENTION_HOURS";
         public const string EnvWarningPolicy = "BIMWRIGHT_WARNING_POLICY";
         public const string EnvFailureElementIndexLimit = "BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT";
+        public const string EnvDisableUpdateCheck = "BIMWRIGHT_DISABLE_UPDATE_CHECK";
 
         public const bool DefaultReadOnly                  = false;
         public const bool DefaultAllowLanBind              = false;
@@ -60,6 +61,7 @@ namespace RvtMcp.Plugin
         public const bool DefaultAutoStartTransport        = true;
         public const bool DefaultShowBranding              = false;
         public const bool DefaultPersistSendCodeBodies     = false;
+        public const bool DefaultDisableUpdateCheck        = false;
         public const int DefaultToastIdleSeconds           = PreferenceValues.DefaultToastIdleSeconds;
         public const int DefaultToastOpacity               = PreferenceValues.DefaultToastOpacityPercent;
         public const string DefaultToastTheme              = PreferenceValues.DefaultToastTheme;
@@ -276,6 +278,10 @@ namespace RvtMcp.Plugin
         [JsonProperty("uiLanguage")]
         public string UiLanguage { get; set; }
 
+        /// <summary>Disable GitHub release checks in both the server and the Revit add-in.</summary>
+        [JsonProperty("disableUpdateCheck")]
+        public bool? DisableUpdateCheck { get; set; }
+
         /// <summary>
         /// True when the config file existed on disk but could not be read or parsed as a valid
         /// JSON object. In this state the loader fails closed (read-only, send_code/ToolBaker/
@@ -424,6 +430,7 @@ namespace RvtMcp.Plugin
         public bool EnableToastOrDefault          => EnableToast       ?? DefaultEnableToast;
         public bool AutoStartTransportOrDefault   => AutoStartTransport ?? DefaultAutoStartTransport;
         public bool ShowBrandingOrDefault         => ShowBranding      ?? DefaultShowBranding;
+        public bool DisableUpdateCheckOrDefault   => DisableUpdateCheck ?? DefaultDisableUpdateCheck;
         public ToastPositionOptions ToastPositionOrDefault => ReadToastPosition(
             ToastHorizontalAlign, ToastVerticalAlign, ToastDragEnabled, ToastDragOffset);
         // Plugin-only UI preference: kept off the runtime options sent with every request.
@@ -579,6 +586,7 @@ namespace RvtMcp.Plugin
             config.EnablePreviewChanges = false;
             config.PersistSendCodeBodies = false;
             config.PersistSendCodeBodiesUntil = null;
+            config.DisableUpdateCheck = true;
         }
 
         private static readonly string[] StrictSecurityBooleanKeys =
@@ -589,6 +597,7 @@ namespace RvtMcp.Plugin
             "enableAdaptiveBake",
             "allowLanBind",
             "enablePreviewChanges",
+            "disableUpdateCheck",
         };
 
         private static bool TryParseAndDeserializeStrictConfig(
@@ -774,6 +783,9 @@ namespace RvtMcp.Plugin
             var autoStartTransport = ParseBool(lookup(EnvAutoStartTransport));
             if (autoStartTransport.HasValue) config.AutoStartTransport = autoStartTransport;
 
+            var disableUpdateCheck = ParseBool(lookup(EnvDisableUpdateCheck));
+            if (disableUpdateCheck.HasValue) config.DisableUpdateCheck = disableUpdateCheck;
+
             // BIMWRIGHT_UI_LANGUAGE is a Revit.exe process env var (Windows user/machine);
             // the env block in MCP client configs reaches the server, not the plugin.
             var uiLanguage = lookup(EnvUiLanguage);
@@ -900,6 +912,12 @@ namespace RvtMcp.Plugin
                         break;
                     case "--disable-preview-changes":
                         config.EnablePreviewChanges = false;
+                        break;
+                    case "--disable-update-check":
+                        config.DisableUpdateCheck = true;
+                        break;
+                    case "--enable-update-check":
+                        config.DisableUpdateCheck = false;
                         break;
                     case "--persist-send-code-bodies":
                         {

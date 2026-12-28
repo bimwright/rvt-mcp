@@ -42,10 +42,22 @@ namespace RvtMcp.Plugin
 
         public static void Write(string component, string message, string year = null)
         {
-            var safe = SecretMasker.Mask(message ?? "").Replace("\r", "\\r").Replace("\n", "\\n");
+            var safe = SanitizeMessage(message);
             if (safe.Length > 2048) safe = safe.Substring(0, 2048) + " [truncated]";
             var root = Path.Combine(LocalAppDataOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bimwright", "rvt-mcp");
             if (!Queue.TryAdd(new Entry { Component = component, Message = safe, Year = year ?? "unknown", Root = root })) Interlocked.Increment(ref _dropped);
+        }
+
+        private static string SanitizeMessage(string message)
+        {
+            try
+            {
+                return ErrorSanitizer.Sanitize(SecretMasker.Mask(message ?? "")).Replace("\r", "\\r").Replace("\n", "\\n");
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                return "[REDACTED: diagnostic message timed out during redaction]";
+            }
         }
 
         public static bool Flush(int milliseconds = 1000)
@@ -119,7 +131,7 @@ namespace RvtMcp.Plugin
             try
             {
                 // Legacy tails and repeat summaries use this path too.
-                message = SecretMasker.Mask(message ?? "").Replace("\r", "\\r").Replace("\n", "\\n");
+                message = SanitizeMessage(message);
                 if (message.Length > 2300) message = message.Substring(0, 2300) + " [truncated]";
                 var root = entry.Root;
                 Directory.CreateDirectory(root);

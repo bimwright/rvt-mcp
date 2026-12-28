@@ -52,9 +52,9 @@ Security updates are provided for the latest stable release series only. Develop
 - Discovery and log locks use per-session `Local\` mutex names, so another Windows session cannot hold or block them.
 
 ### Secret masking
-- `SecretMasker` redacts API keys, Bearer tokens, passwords, the session `auth_token`/`token`, and `secret`/`access_token`/`refresh_token`/`client_secret` values in log output, reports, toast text, failure records and bake redaction.
-- Patterns: `sk-*`, `Bearer *`, `authorization:`, `api_key=`, `password=`.
-- `ErrorSanitizer` strips Windows/UNC/Unix-home absolute paths from errors sent to the model — filenames preserved.
+- `SecretMasker` redacts API keys, Bearer tokens, PEM private key blocks (multiline, JSON-escaped, and truncated), passwords, the session `auth_token`/`token`, and `secret`/`access_token`/`refresh_token`/`client_secret` values in log output, reports, toast text, failure records and bake redaction.
+- Patterns: `sk-*`, `AKIA*`/`ASIA*`, `gh[pousr]_*`/`github_pat_*`, `-----BEGIN ... PRIVATE KEY-----` blocks, `Bearer *`, `authorization:`, `api_key=`, `password=`.
+- `ErrorSanitizer` strips Windows/UNC/Unix-home absolute paths from errors sent to the model and from shared diagnostic logs (`rvt-mcp.log`) — filenames preserved. See [PRIVACY.md](PRIVACY.md) for local storage and outbound update-check controls.
 
 ### Network binding
 - TCP listener: `127.0.0.1` only (not `0.0.0.0`).

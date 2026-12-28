@@ -15,6 +15,7 @@ namespace RvtMcp.Plugin.Update
     {
         private readonly Action<string> _log;
         private readonly Func<TimeSpan, Task<UpdateInfo>> _runCheck;
+        private readonly Func<bool> _isDisabled;
         private readonly object _gate = new object();
         private Task<UpdateInfo> _check;
         private bool _started;
@@ -27,18 +28,19 @@ namespace RvtMcp.Plugin.Update
             {
                 var current = UpdateChecker.VersionOf(typeof(UpdateNoticeCoordinator).Assembly);
                 return Task.Run(() => UpdateChecker.CheckAsync(current, checkInterval: interval));
-            })
+            }, UpdateChecker.IsDisabled)
         {
         }
 
-        internal UpdateNoticeCoordinator(Action<string> log, Func<TimeSpan, Task<UpdateInfo>> runCheck)
+        internal UpdateNoticeCoordinator(Action<string> log, Func<TimeSpan, Task<UpdateInfo>> runCheck, Func<bool> isDisabled = null)
         {
             _log = log ?? (_ => { });
             _runCheck = runCheck;
+            _isDisabled = isDisabled ?? UpdateChecker.IsDisabled;
         }
 
         /// <summary>
-        /// Triggers a non-blocking update check with a shorter cooldown (30 min)
+        /// Triggers a non-blocking update check with a shorter cooldown (4 h)
         /// when the user opens History or Reports, unless MCP is off, a notice was
         /// already shown in this session or a check is already running.
         /// </summary>
@@ -53,6 +55,12 @@ namespace RvtMcp.Plugin.Update
             lock (_gate)
             {
                 if (_disabled || _shown || (_check != null && !_check.IsCompleted)) return;
+                if (_isDisabled())
+                {
+                    _disabled = true;
+                    _log("UpdateCheck: disabled by configuration");
+                    return;
+                }
                 _check = _runCheck(interval);
             }
         }
@@ -63,8 +71,8 @@ namespace RvtMcp.Plugin.Update
             if (!_started)
             {
                 _started = true;
-                _disabled = UpdateChecker.IsDisabledByEnvironment();
-                if (_disabled) _log("UpdateCheck: disabled by " + UpdateChecker.DisableEnvVar);
+                _disabled = _isDisabled();
+                if (_disabled) _log("UpdateCheck: disabled by configuration (" + UpdateChecker.DisableEnvVar + " or disableUpdateCheck)");
                 else StartCheck(UpdateChecker.CheckInterval);
                 return;
             }

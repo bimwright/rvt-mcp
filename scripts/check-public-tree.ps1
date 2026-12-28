@@ -9,7 +9,7 @@ $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git'))) { throw 'RepoRoot must be a Git checkout root.' }
 $publicDocs = @(
     'AGENTS.md', 'ARCHITECTURE.md', 'CHANGELOG.md', 'CLAUDE.md',
-    'CODE_OF_CONDUCT.md', 'CONTRIBUTING.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md',
+    'CODE_OF_CONDUCT.md', 'CONTRIBUTING.md', 'PRIVACY.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md',
     'README.md', 'README.vi.md', 'README.ja.md', 'README.zh-CN.md',
     'docs/agent-reports.md', 'docs/bake.md', 'docs/change-survey.md', 'docs/change-tracking.md', 'docs/configuration.md', 'docs/controlled-failures.md', 'docs/dialog-answer-policy.md', 'docs/document-lifecycle.md',
     'docs/firm-profiles/README.md', 'docs/host-ui.md', 'docs/install.md', 'docs/localization.md',

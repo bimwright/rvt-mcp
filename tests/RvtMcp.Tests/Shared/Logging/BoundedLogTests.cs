@@ -333,6 +333,34 @@ public sealed class BoundedLogTests : IDisposable
     }
 
     [Fact]
+    public void Diagnostics_sanitizes_absolute_paths_and_masks_pem_and_password_secrets()
+    {
+        var previous = DiagnosticLog.LocalAppDataOverride;
+        try
+        {
+            DiagnosticLog.LocalAppDataOverride = _root;
+            DiagnosticLog.Write(
+                "Host",
+                @"Failed opening C:\Users\alice\Documents\Tower East.rvt and \\fileserver\Client\secret.rvt with password=topsecret and /Users/alice/id_rsa:" +
+                "\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFsynthetic\n-----END PRIVATE KEY-----",
+                "2026");
+            Assert.True(DiagnosticLog.Flush(5000));
+            var path = Path.Combine(_root, "Bimwright", "rvt-mcp", "rvt-mcp.log");
+            var log = File.ReadAllText(path);
+            Assert.DoesNotContain(@"C:\Users\alice", log);
+            Assert.DoesNotContain(@"\\fileserver\Client", log);
+            Assert.DoesNotContain("/Users/alice", log);
+            Assert.DoesNotContain("topsecret", log);
+            Assert.DoesNotContain("MIIEvQIBADANBgkqhkiG9w0BAQEFsynthetic", log);
+            Assert.Contains("Tower East.rvt", log);
+            Assert.Contains("secret.rvt", log);
+            Assert.Contains("password=[REDACTED]", log);
+            Assert.Contains("[REDACTED]", log);
+        }
+        finally { DiagnosticLog.LocalAppDataOverride = previous; }
+    }
+
+    [Fact]
     public void CompactDiagnostics_retries_when_log_is_briefly_held_open()
     {
         Directory.CreateDirectory(_root);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using RvtMcp.Plugin;
 using RvtMcp.Plugin.Localization;
 using RvtMcp.Plugin.Update;
 using RvtMcp.Plugin.Views.Update;
@@ -160,9 +162,14 @@ internal static class UpdateNoticeChecks
         var owner = new Window { Width = 10, Height = 10, Left = -5000, ShowInTaskbar = false, ShowActivated = false };
         var hwnd = new WindowInteropHelper(owner).EnsureHandle();
         var disabled = Environment.GetEnvironmentVariable(UpdateChecker.DisableEnvVar);
+        var prevConfigPath = RvtMcpConfig.ConfigFilePathOverride;
+        var tempConfigDir = Path.Combine(Path.GetTempPath(), "rvtmcp-update-notice-" + Guid.NewGuid().ToString("N"));
+        var tempConfigPath = Path.Combine(tempConfigDir, "rvtmcp.config.json");
         try
         {
+            RvtMcpConfig.ConfigFilePathOverride = tempConfigPath;
             Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, null);
+            Expect(UpdateChecker.InteractiveCheckInterval == TimeSpan.FromHours(4), "interactive update check interval is 4 hours");
 
             // Off when Revit starts, for whatever reason: no request and no card, also from History or Reports.
             var session = new Session(hwnd);
@@ -200,10 +207,24 @@ internal static class UpdateNoticeChecks
             session = new Session(hwnd);
             session.Idle(true, 5); session.Notice.TriggerFromUi(true);
             Expect(session.Checks == 0, "the environment variable turns the check off");
+
+            Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, null);
+            Directory.CreateDirectory(tempConfigDir);
+            File.WriteAllText(tempConfigPath, "{\"disableUpdateCheck\": true}");
+            session = new Session(hwnd);
+            session.Idle(true, 5); session.Notice.TriggerFromUi(true);
+            Expect(session.Checks == 0, "disableUpdateCheck in rvtmcp.config.json turns the check off");
+
+            Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, "0");
+            session = new Session(hwnd);
+            session.Idle(true);
+            Expect(session.Checks == 1, "BIMWRIGHT_DISABLE_UPDATE_CHECK=0 overrides disableUpdateCheck in JSON");
         }
         finally
         {
             Environment.SetEnvironmentVariable(UpdateChecker.DisableEnvVar, disabled);
+            RvtMcpConfig.ConfigFilePathOverride = prevConfigPath;
+            try { if (Directory.Exists(tempConfigDir)) Directory.Delete(tempConfigDir, true); } catch { }
             owner.Close();
         }
         Console.WriteLine("PASS: the update check and its card only run while MCP is on");

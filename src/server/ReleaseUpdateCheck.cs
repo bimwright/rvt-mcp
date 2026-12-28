@@ -30,6 +30,15 @@ internal sealed class ReleaseUpdateCheck
         ["components"] = new JObject { ["server"] = Component(gateway), ["plugin"] = Component(plugin) },
     };
 
+    internal static JObject Disabled(JObject gateway, JObject? plugin)
+    {
+        var result = NotChecked(gateway, plugin);
+        result["reason"] = "disabled_by_config";
+        foreach (var component in ((JObject)result["components"]!).Properties())
+            component.Value["comparison_reason"] = "disabled_by_config";
+        return result;
+    }
+
     internal async Task<JObject> CheckAsync(JObject gateway, JObject? plugin, CancellationToken ct)
     {
         var result = NotChecked(gateway, plugin);

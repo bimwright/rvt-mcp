@@ -193,6 +193,7 @@ Bare startup registers **68** tools (39 read-only). `install.ps1` seeds `"toolse
 | [docs/tools.md](docs/tools.md) | Full reference for all 266 built-in MCP tools across 24 toolsets |
 | [docs/configuration.md](docs/configuration.md) | CLI flags, environment variables, JSON config, response budgets, log retention |
 | [docs/safety.md](docs/safety.md) | Target/document pinning, 107-tool read-only allowlist, permissions, C# scripting, health |
+| [PRIVACY.md](PRIVACY.md) | Zero-telemetry architecture, GitHub update-check opt-out, local data inventory, AI client boundary |
 | [docs/host-ui.md](docs/host-ui.md) | Ribbon controls, activity toasts, History, Issues, Reports window, 15 UI languages |
 | [docs/workflows.md](docs/workflows.md) | Built-in MCP prompts, safe edit loop, domain guides, and smoke checklist |
 | [docs/controlled-failures.md](docs/controlled-failures.md) | Warning policy, advisory Issues, native dialog decisions, pending-operation recovery |
