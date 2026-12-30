@@ -105,7 +105,7 @@ namespace RvtMcp.Plugin.Handlers
                 TypeId = typeId,
                 TypeName = typeElement?.Name,
                 GroupId = ToValidId(member.GroupId),
-                WorksetId = ToValidWorksetId(member)
+                WorksetId = ToValidWorksetId(doc, member)
             };
         }
 
@@ -118,12 +118,13 @@ namespace RvtMcp.Plugin.Handlers
             return value;
         }
 
-        private static long? ToValidWorksetId(Element element)
+        private static long? ToValidWorksetId(Document doc, Element element)
         {
             try
             {
                 var worksetId = element.WorksetId;
-                if (worksetId == null || worksetId.IntegerValue <= 0)
+                // 0 is a real workset: the default "Workset1" can have it. A model without worksharing has none.
+                if (worksetId == null || worksetId.IntegerValue < 0 || !doc.IsWorkshared)
                     return null;
 
                 return worksetId.IntegerValue;

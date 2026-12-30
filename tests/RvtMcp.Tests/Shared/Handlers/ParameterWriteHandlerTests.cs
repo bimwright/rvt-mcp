@@ -392,6 +392,20 @@ public class ParameterWriteHandlerTests
         Assert.Contains("did not store", data["failed"]![0]!.ToString());
     }
 
+    // Revit can give the default workset id 0; it was reported as "no workset" and written again.
+    [Theory]
+    [InlineData("Shell", true)]
+    [InlineData("Core", false)]
+    public void Assigning_an_element_on_workset_0_names_the_old_workset(string target, bool changed)
+    {
+        var result = Run("AssignElementsToWorksetHandler", new { elementIds = new[] { 100 }, worksetName = target });
+        var row = Succeeded(result)["updated"]![0]!;
+        Assert.Equal(0, row.Value<int?>("oldWorksetId"));
+        Assert.Equal("Core", row.Value<string>("oldWorksetName"));
+        Assert.Equal(changed, row.Value<bool>("changed"));
+        Assert.Equal(changed, !JToken.DeepEquals(result["before"], result["after"]));
+    }
+
     [Theory]
     [InlineData("SetProjectInfoHandler", "{\"name\":\"New\",\"dry_run\":true}")]
     [InlineData("SetMaterialIdentityHandler", "{\"material_id\":400,\"cost\":\"2.5\",\"material_class\":\"Metal\",\"dry_run\":true}")]
@@ -619,7 +633,7 @@ public static class Probe {
  private const string Shared = "11111111-1111-1111-1111-111111111111";
  private static Document Model(bool comma) {
   var d = new Document { Comma = comma }; var no = Behaviour.Refuses; var ignore = Behaviour.Ignores;
-  d.Worksets.Add(new Workset { Id = new WorksetId(1), Name = "Core" }); d.Worksets.Add(new Workset { Id = new WorksetId(2), Name = "Shell" });
+  d.Worksets.Add(new Workset { Id = new WorksetId(0), Name = "Core" }); d.Worksets.Add(new Workset { Id = new WorksetId(2), Name = "Shell" });
   d.Add(new Material { Id = new ElementId(401), Name = "Concrete" });
   d.Add(new Material { Id = new ElementId(400), Name = "Steel" }).Add("Manufacturer", StorageType.String, "", b: BuiltInParameter.ALL_MODEL_MANUFACTURER).Add("Model", StorageType.String, "", b: BuiltInParameter.ALL_MODEL_MODEL, behaviour: ignore)
    .Add("Cost", StorageType.Double, 12.5, SpecTypeId.Currency, BuiltInParameter.ALL_MODEL_COST).Add("Keynote", StorageType.String, "01", b: BuiltInParameter.KEYNOTE_PARAM, readOnly: true).Add("Mark", StorageType.String, "M0", b: BuiltInParameter.ALL_MODEL_MARK);
@@ -628,7 +642,7 @@ public static class Probe {
    .Add("Type", StorageType.ElementId, new ElementId(200)).Add("Comments", StorageType.String, "").Add("Nominal Size", StorageType.Double, 50 / 304.8, SpecTypeId.PipeSize, guid: Shared)
    .Add("Body Material", StorageType.ElementId, new ElementId(401), SpecTypeId.Reference.Material, behaviour: id == 101 ? ignore : Behaviour.Stores)
    .Add("Phase Created", StorageType.ElementId, new ElementId(500), b: BuiltInParameter.PHASE_CREATED, behaviour: id == 101 ? ignore : Behaviour.Stores).Add("Phase Demolished", StorageType.ElementId, ElementId.InvalidElementId, b: BuiltInParameter.PHASE_DEMOLISHED)
-   .Add("Keynote", StorageType.String, "K1", b: BuiltInParameter.KEYNOTE_PARAM, behaviour: id == 101 ? ignore : Behaviour.Stores).Add("Workset", StorageType.Integer, 1, b: BuiltInParameter.ELEM_PARTITION_PARAM)
+   .Add("Keynote", StorageType.String, "K1", b: BuiltInParameter.KEYNOTE_PARAM, behaviour: id == 101 ? ignore : Behaviour.Stores).Add("Workset", StorageType.Integer, 0, b: BuiltInParameter.ELEM_PARTITION_PARAM)
    .Add("Refused", StorageType.String, "old", behaviour: no).Add("Ignored", StorageType.String, "old", behaviour: ignore);
   d.GetElement(new ElementId(100)).Add("Trimmed", StorageType.String, "A", behaviour: Behaviour.Trims).Add("Late", StorageType.String, "A", behaviour: Behaviour.StoresOnRegenerate).Add("Breaks", StorageType.String, "A").Add("Raw", StorageType.Double, 2.5, behaviour: ignore);
   d.Add(new Element { Id = new ElementId(103), Name = "Broken" }).Add("Breaks", StorageType.String, "A", behaviour: Behaviour.BreaksRegeneration);

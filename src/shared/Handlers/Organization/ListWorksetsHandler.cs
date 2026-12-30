@@ -73,7 +73,7 @@ namespace RvtMcp.Plugin.Handlers
 
         private static WorksetInfo BuildWorksetInfo(Workset workset, IDictionary<long, int> countByWorksetId)
         {
-            var id = ToValidWorksetId(workset.Id);
+            long id = workset.Id.IntegerValue;
             var count = 0;
             countByWorksetId?.TryGetValue(id, out count);
 
@@ -96,7 +96,8 @@ namespace RvtMcp.Plugin.Handlers
             try
             {
                 var activeId = worksetTable?.GetActiveWorksetId();
-                return activeId == null ? (long?)null : ToValidWorksetId(activeId);
+                // 0 is a real workset; Revit answers -1 when there is no active one.
+                return activeId == null || activeId.IntegerValue < 0 ? (long?)null : activeId.IntegerValue;
             }
             catch
             {
@@ -134,14 +135,6 @@ namespace RvtMcp.Plugin.Handlers
             }
 
             return counts;
-        }
-
-        private static long ToValidWorksetId(WorksetId worksetId)
-        {
-            if (worksetId == null || worksetId.IntegerValue <= 0)
-                return 0;
-
-            return worksetId.IntegerValue;
         }
 
         private class WorksetInfo
