@@ -35,6 +35,8 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
+- Fix elements on the default workset showing no workset. Revit can give "Workset1" id 0, which `revit_get_element_details`, `revit_get_assembly_members` and the old workset in `revit_assign_elements_to_workset` took for "none". Assigning such an element to the workset it is already on is now reported as `changed: false` and writes nothing. A model without worksharing still shows no workset. `revit_list_worksets` no longer reports the default workset as active when Revit gives no active workset: `activeWorksetId` is then `null`.
+
 ## v2.6.2 - 2026-12-28
 
 Document save/sync with MCP elicitation approval (`revit_save_sync` replacing `revit_save_document`), privacy documentation and unified update-check opt-out, Reports window performance and activity logging (`revit_get_report_activity`), own-thread compact activity toast, parameter write verification and dry runs, culture-invariant number handling, structural column and PDF export fixes, and non-blocking workset queries.
@@ -95,7 +97,6 @@ Document save/sync with MCP elicitation approval (`revit_save_sync` replacing `r
 - Fix `revit_export_pdf` (separate PDFs) and `revit_batch_export_sheets` (PDF) overwriting files: Revit's default name leaves out the sheet number, so sheets that share a name wrote one file and the reply still said `exported: true`. Each view is now exported under its own name (`A101 - Plan`, `FloorPlan - Level 1`, the id added if two would still match), checked on disk, and listed in `failed` with the reason when it was not written; when an older file of that name is still there, the error says so and whether it is open in another program or read-only. `file_name` also works for separate PDFs (in front of each name). Both tools take `timeout_seconds` (1-900, default 600), as `revit_export_ifc` does: a set of 55 sheets ran past the 60 s wait.
 - Fix the `DOCUMENT_CHANGED` write refusal advising a call that is refused too. After another model became active it said to confirm with `revit_switch_target(verify=true)`, which still checks the document confirmed before, so an agent following it went in a circle. The error now names both documents and the call that confirms the active one (`expectedDocumentId="<active document_id>"`), or says to open the model when none is active. What is refused has not changed.
 - Fix `revit_list_worksets` blocking Revit while it asked the central model who owns each workset, two minutes on one cloud model. The owner now comes from the open model, so it is as recent as the last synchronize or reload. It is also returned for view, family and standards worksets, and when the central model is out of reach. `includeElementCounts=true` counts all worksets in one pass over the model instead of one search per workset.
-- Fix elements on the default workset showing no workset. Revit can give "Workset1" id 0, which `revit_get_element_details`, `revit_get_assembly_members` and the old workset in `revit_assign_elements_to_workset` took for "none". Assigning such an element to the workset it is already on is now reported as `changed: false` and writes nothing. A model without worksharing still shows no workset.
 
 ## v2.6.1 - 2026-12-19
 

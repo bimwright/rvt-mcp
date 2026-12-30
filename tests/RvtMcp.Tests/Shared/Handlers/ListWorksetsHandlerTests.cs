@@ -46,6 +46,18 @@ public class ListWorksetsHandlerTests
         Assert.All(result["data"]!["worksets"]!, row => Assert.Null(row["elementCount"]));
     }
 
+    // Revit answers -1 when no workset is active; that is not the default workset, which can have id 0.
+    [Theory]
+    [InlineData(0, "Workset1")]
+    [InlineData(10, "Shell")]
+    [InlineData(-1, null)]
+    public void Tells_the_default_workset_from_no_active_workset(int active, string name)
+    {
+        var data = Probe.Value("{\"active\":" + active + "}")["data"]!;
+        Assert.Equal(active < 0 ? null : active, data.Value<int?>("activeWorksetId"));
+        Assert.Equal(name, data.Value<string>("activeWorksetName"));
+    }
+
     private static JToken Row(JObject result, string name) =>
         result["data"]!["worksets"]!.Single(row => row.Value<string>("name") == name);
 
@@ -67,7 +79,7 @@ namespace Autodesk.Revit.DB {
  public class WorksetPreview { public WorksetId Id; public string Name,Owner; }
  public class Workset:WorksetPreview { public WorksetKind Kind; public bool IsOpen,IsEditable; }
  public class WorksetTable {
-  public List<Workset> All; public WorksetId GetActiveWorksetId()=>All[0].Id;
+  public List<Workset> All; public int Active; public WorksetId GetActiveWorksetId()=>new WorksetId(Active);
   public Workset GetWorkset(WorksetId id)=>All.First(w=>w.Id.IntegerValue==id.IntegerValue);
  }
  public class ModelPath {}
@@ -107,7 +119,7 @@ public static class Probe {
  public static string Run(string request){
   WorksharingUtils.Reads=0;FilteredElementCollector.Created=0;
   Func<int,string,WorksetKind,string,Workset> workset=(id,name,kind,owner)=>new Workset{Id=new WorksetId(id),Name=name,Kind=kind,Owner=owner,IsOpen=true};
-  var doc=new Document{Table=new WorksetTable{All=new List<Workset>{
+  var doc=new Document{Table=new WorksetTable{Active=Newtonsoft.Json.Linq.JObject.Parse(request).Value<int?>("active")??0,All=new List<Workset>{
    workset(0,"Workset1",WorksetKind.UserWorkset,""),workset(10,"Shell",WorksetKind.UserWorkset,"userA"),workset(11,"Interior",WorksetKind.UserWorkset,""),workset(12,"View \"Level 1\"",WorksetKind.ViewWorkset,"userB")}}};
   foreach(var id in new[]{10,12,0,10,-1,0,0})doc.Elements.Add(new Element{WorksetId=new WorksetId(id)});
   var app=new UIApplication{ActiveUIDocument=new UIDocument{Document=doc}};
