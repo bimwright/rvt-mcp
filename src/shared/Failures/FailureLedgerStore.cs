@@ -22,6 +22,7 @@ namespace RvtMcp.Failures
         public string DatabasePath { get; }
         public static string DefaultPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bimwright", "rvt-mcp", "failures", "ledger.db"); } }
         private string PendingPath { get { return Path.Combine(Path.GetDirectoryName(DatabasePath), "pending"); } }
+        private string QuarantinePath { get { return Path.Combine(Path.GetDirectoryName(DatabasePath), "quarantine"); } }
         public FailureLedgerStore(string dbPath = null, bool readOnly = false)
         { DatabasePath = Path.GetFullPath(dbPath ?? DefaultPath); _readOnly = readOnly; }
 
@@ -201,12 +202,22 @@ AND NOT ((o.execution='completed' OR o.execution='interrupted_unknown') AND EXIS
                 new[] { existingScope, FailureCapture.Fingerprint("physical:" + newPhysicalKey) },
                 (c, tx) => WritePhysicalAlias(c, tx, existingScope, newPhysicalKey));
         }
+        private sealed class PermanentPhysicalAliasException : InvalidOperationException
+        {
+            internal readonly bool PermanentInvalidScope;
+            internal PermanentPhysicalAliasException(string message, bool permanentInvalidScope) : base(message)
+            {
+                PermanentInvalidScope = permanentInvalidScope;
+            }
+        }
         private static void WritePhysicalAlias(SqliteConnection c, SqliteTransaction tx, string scope, string physical)
         {
             var model = ReadModel(c, tx, scope);
-            if (model == null || model.IsTransient) throw new InvalidOperationException("A persistent existing model is required for a physical alias.");
+            if (model == null || model.IsTransient)
+                throw new PermanentPhysicalAliasException("A persistent existing model is required for a physical alias.", permanentInvalidScope: true);
             var existing = Scalar(c, tx, "SELECT scope FROM models WHERE physical_key=$p UNION SELECT scope FROM physical_aliases WHERE physical_key=$p;", "$p", physical) as string;
-            if (existing != null && existing != scope) throw new InvalidOperationException("Physical file already belongs to another model scope.");
+            if (existing != null && existing != scope)
+                throw new PermanentPhysicalAliasException("Physical file already belongs to another model scope.", permanentInvalidScope: false);
             Execute(c, tx, "INSERT OR IGNORE INTO physical_aliases(physical_key,scope) VALUES($p,$s);", "$p", physical, "$s", scope);
             Execute(c, tx, "UPDATE models SET revision=revision+1 WHERE scope=$s;", "$s", scope);
         }
@@ -356,8 +367,9 @@ GROUP BY m.scope," + IncidentRevitYear + " ORDER BY 2 COLLATE NOCASE,3 DESC,m.sc
                 Directory.CreateDirectory(BackupFolder);
                 var stamp = "ledger-" + localTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
                 var backup = Path.Combine(BackupFolder, stamp + ".db");
-                for (var n = 2; File.Exists(backup) || Directory.Exists(backup + ".pending"); n++) backup = Path.Combine(BackupFolder, stamp + "-" + n + ".db");
-                bool movedPending = false;
+                for (var n = 2; File.Exists(backup) || Directory.Exists(backup + ".pending") || Directory.Exists(backup + ".quarantine"); n++)
+                    backup = Path.Combine(BackupFolder, stamp + "-" + n + ".db");
+                bool movedPending = false, movedQuarantine = false;
                 var generation = Guid.NewGuid().ToString("N");
                 try
                 {
@@ -367,6 +379,7 @@ GROUP BY m.scope," + IncidentRevitYear + " ORDER BY 2 COLLATE NOCASE,3 DESC,m.sc
                         // No other database writer can commit while the snapshot and clear are in progress.
                         using (var source = Open(true)) Execute(source, null, "VACUUM INTO $p;", "$p", backup);
                         if (Directory.Exists(PendingPath)) { Directory.Move(PendingPath, backup + ".pending"); movedPending = true; }
+                        if (Directory.Exists(QuarantinePath)) { Directory.Move(QuarantinePath, backup + ".quarantine"); movedQuarantine = true; }
                         var tables = new List<string>();
                         // Our schema creates parents before dependents. Clearing dependents first
                         // avoids repeated foreign-key scans over populated child tables.
@@ -382,12 +395,22 @@ GROUP BY m.scope," + IncidentRevitYear + " ORDER BY 2 COLLATE NOCASE,3 DESC,m.sc
                 }
                 catch (Exception resetError)
                 {
-                    // Restore pending on a failed clear; the SQLite transaction has already rolled back.
+                    // Restore pending and quarantine folders on a failed clear; the SQLite transaction has already rolled back.
+                    var restoreErrors = new List<Exception>();
                     if (movedPending)
                     {
                         try { Directory.Move(backup + ".pending", PendingPath); }
-                        catch (Exception restoreError)
-                        { throw new IOException("Reset failed; pending records remain archived at " + backup + ".pending", new AggregateException(resetError, restoreError)); }
+                        catch (Exception restoreError) { restoreErrors.Add(restoreError); }
+                    }
+                    if (movedQuarantine)
+                    {
+                        try { Directory.Move(backup + ".quarantine", QuarantinePath); }
+                        catch (Exception restoreError) { restoreErrors.Add(restoreError); }
+                    }
+                    if (restoreErrors.Count > 0)
+                    {
+                        restoreErrors.Insert(0, resetError);
+                        throw new IOException("Reset failed; archived pending/quarantine records remain beside " + backup, new AggregateException(restoreErrors));
                     }
                     throw;
                 }
@@ -425,6 +448,8 @@ GROUP BY m.scope," + IncidentRevitYear + " ORDER BY 2 COLLATE NOCASE,3 DESC,m.sc
                     {
                         var pending = old.FullName + ".pending";
                         if (Directory.Exists(pending)) Directory.Delete(pending, true);
+                        var quarantine = old.FullName + ".quarantine";
+                        if (Directory.Exists(quarantine)) Directory.Delete(quarantine, true);
                         old.Delete();
                         deleted++;
                     }
@@ -1077,6 +1102,14 @@ AND ($e IS NULL OR EXISTS(SELECT 1 FROM failure_elements f WHERE f.incident_id=i
             try { EnsureInitialized(); RefreshResetState(); using (var c = Open(true)) using (var tx = c.BeginTransaction()) { write(c, tx); tx.Commit(); } return Recorded(); }
             catch (OperationBusyException)
             { return new FailurePersistenceResult { Persistence = "failed", ErrorCode = "REVIT_BUSY" }; }
+            catch (PermanentPhysicalAliasException ex)
+            {
+                // Permanent physical-alias invariant rejections can never succeed on replay;
+                // keep the in-session uncertainty fail-closed without writing a pending poison file.
+                Diagnostic?.Invoke("Failure ledger " + kind + " rejected: " + ex.GetType().Name + ": " + ex.Message);
+                lock (_sync) foreach (var scope in membership) _uncertainScopes.Add(scope);
+                return new FailurePersistenceResult { Persistence = "failed", Durable = false, ErrorCode = "FAILURE_STORAGE_FAILED" };
+            }
             catch (Exception ex)
             {
                 Diagnostic?.Invoke("Failure ledger " + kind + " write failed: " + ex.GetType().Name + ": " + ex.Message);
@@ -1111,52 +1144,149 @@ AND ($e IS NULL OR EXISTS(SELECT 1 FROM failure_elements f WHERE f.incident_id=i
             }
             return false;
         }
+        private sealed class PendingEntry
+        {
+            internal string File;
+            internal JObject Envelope;
+        }
         private static JObject ReadPending(string file)
-        { if (new FileInfo(file).Length > FailureCapture.MaxOperationBytes) throw new IOException("Pending capture is too large."); return FailureJson.Deserialize<JObject>(File.ReadAllText(file)); }
+        {
+            if (new FileInfo(file).Length > FailureCapture.MaxOperationBytes) throw new IOException("Pending capture is too large.");
+            var envelope = FailureJson.Deserialize<JObject>(File.ReadAllText(file));
+            if (envelope == null) throw new IOException("Pending capture is empty.");
+            return envelope;
+        }
+        private static void AddPendingScopes(JObject envelope, HashSet<string> target)
+        {
+            if (envelope?["scopes"] is JArray scopes)
+                foreach (var scope in scopes.Values<string>())
+                    if (!string.IsNullOrEmpty(scope)) target.Add(scope);
+        }
+        private bool TryQuarantinePending(string sourcePath, out Exception error)
+        {
+            error = null;
+            try
+            {
+                Directory.CreateDirectory(QuarantinePath);
+                var name = Path.GetFileNameWithoutExtension(sourcePath);
+                var ext = Path.GetExtension(sourcePath);
+                var destination = Path.Combine(QuarantinePath, name + ext);
+                for (var n = 2; File.Exists(destination); n++)
+                    destination = Path.Combine(QuarantinePath, name + "-" + n + ext);
+                File.Move(sourcePath, destination);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                return false;
+            }
+        }
         public int RecoverPending()
         {
             using var activity = BeginActivity();
             Writer(); if (!Directory.Exists(PendingPath)) return 0; EnsureInitialized(); int count = 0;
+            var readable = new List<PendingEntry>();
+            var recoveredScopes = new HashSet<string>(StringComparer.Ordinal);
+            var failedScopes = new HashSet<string>(StringComparer.Ordinal);
+            bool unreadablePending = false;
+            Exception firstError = null;
+            foreach (var file in Directory.EnumerateFiles(PendingPath, "*.json"))
+            {
+                try { readable.Add(new PendingEntry { File = file, Envelope = ReadPending(file) }); }
+                catch (Exception ex)
+                {
+                    unreadablePending = true;
+                    firstError ??= ex;
+                    Diagnostic?.Invoke("Failure ledger pending read failed for " + Path.GetFileName(file) + ": " + ex.GetType().Name + ": " + ex.Message);
+                }
+            }
             // Operations precede incidents for FK consistency; updates are ordered by durable timestamp.
-            var files = Directory.EnumerateFiles(PendingPath, "*.json").Select(f => new { File = f, Envelope = ReadPending(f) })
+            var files = readable
                 .OrderBy(e => e.Envelope.Value<string>("kind") == "operation" ? 1 : e.Envelope.Value<string>("kind") == "incident" ? 2 : 0)
                 .ThenBy(e => e.Envelope["payload"]?.Value<DateTimeOffset?>("updatedUtc") ?? DateTimeOffset.MinValue).ToList();
             foreach (var entry in files)
             {
-                using (var c = Open(true)) using (var tx = c.BeginTransaction())
+                try
                 {
-                    var id = entry.Envelope.Value<string>("id"); FailureCapture.RequireKey(id, "pending ID");
-                    if (Scalar(c, tx, "SELECT 1 FROM recovered WHERE id=$i;", "$i", id) == null)
+                    using (var c = Open(true)) using (var tx = c.BeginTransaction())
                     {
-                        if (entry.Envelope.Value<string>("kind") == "physical_alias")
-                            WritePhysicalAlias(c, tx, entry.Envelope["payload"].Value<string>("modelScopeKey"), entry.Envelope["payload"].Value<string>("physicalKey"));
-                        else if (entry.Envelope.Value<string>("kind") == "invalidate_grants")
-                            WriteInvalidateGrants(c, tx, entry.Envelope["payload"].Value<string>("modelScopeKey"),
-                                entry.Envelope["payload"].Value<bool?>("keepSynchronizeGrants") == true);
-                        else if (entry.Envelope.Value<string>("kind") == "operation")
+                        var id = entry.Envelope.Value<string>("id"); FailureCapture.RequireKey(id, "pending ID");
+                        if (Scalar(c, tx, "SELECT 1 FROM recovered WHERE id=$i;", "$i", id) == null)
                         {
-                            var op = entry.Envelope["payload"].ToObject<FailureOperation>();
-                            // Recovery reports uncertainty. It never replays an operation or retroactively accepts warnings.
-                            op.Complete = false; op.RequiresReview = true; op.Execution = "interrupted_unknown"; op.Outcome = "unknown"; op.MutationApplied = null;
-                            WriteOperation(c, tx, op);
-                            foreach (var scope in op.ModelScopeKeys)
-                                WriteIncident(c, tx, new FailureIncident { IncidentId = FailureCapture.Fingerprint("recovered:" + id + ":" + scope),
-                                    OperationId = op.OperationId, ModelScopeKey = scope, Source = "storage_recovery", Action = "storage_uncertainty", Complete = false, State = "open" });
+                            var kind = entry.Envelope.Value<string>("kind");
+                            if (kind == "physical_alias")
+                            {
+                                var aliasScope = entry.Envelope["payload"]?.Value<string>("modelScopeKey");
+                                var aliasPhysical = entry.Envelope["payload"]?.Value<string>("physicalKey");
+                                FailureCapture.RequireKey(aliasScope, "existing model scope");
+                                FailureCapture.RequireKey(aliasPhysical, "physical key");
+                                WritePhysicalAlias(c, tx, aliasScope, aliasPhysical);
+                            }
+                            else if (kind == "invalidate_grants")
+                                WriteInvalidateGrants(c, tx, entry.Envelope["payload"].Value<string>("modelScopeKey"),
+                                    entry.Envelope["payload"].Value<bool?>("keepSynchronizeGrants") == true);
+                            else if (kind == "operation")
+                            {
+                                var op = entry.Envelope["payload"].ToObject<FailureOperation>();
+                                // Recovery reports uncertainty. It never replays an operation or retroactively accepts warnings.
+                                op.Complete = false; op.RequiresReview = true; op.Execution = "interrupted_unknown"; op.Outcome = "unknown"; op.MutationApplied = null;
+                                WriteOperation(c, tx, op);
+                                foreach (var scope in op.ModelScopeKeys)
+                                    WriteIncident(c, tx, new FailureIncident { IncidentId = FailureCapture.Fingerprint("recovered:" + id + ":" + scope),
+                                        OperationId = op.OperationId, ModelScopeKey = scope, Source = "storage_recovery", Action = "storage_uncertainty", Complete = false, State = "open" });
+                            }
+                            else if (kind == "incident")
+                            {
+                                var incident = entry.Envelope["payload"].ToObject<FailureIncident>();
+                                incident.State = "open"; incident.Complete = false; incident.Persistence = "recorded";
+                                incident.Action = "storage_uncertainty"; WriteIncident(c, tx, incident);
+                            }
+                            else throw new IOException("Unknown pending capture kind.");
+                            Execute(c, tx, "INSERT INTO recovered(id) VALUES($i);", "$i", id);
                         }
-                        else if (entry.Envelope.Value<string>("kind") == "incident")
-                        {
-                            var incident = entry.Envelope["payload"].ToObject<FailureIncident>();
-                            incident.State = "open"; incident.Complete = false; incident.Persistence = "recorded";
-                            incident.Action = "storage_uncertainty"; WriteIncident(c, tx, incident);
-                        }
-                        else throw new IOException("Unknown pending capture kind.");
-                        Execute(c, tx, "INSERT INTO recovered(id) VALUES($i);", "$i", id);
+                        tx.Commit();
                     }
-                    tx.Commit();
+                    File.Delete(entry.File);
+                    AddPendingScopes(entry.Envelope, recoveredScopes);
+                    count++;
                 }
-                File.Delete(entry.File); count++;
+                catch (PermanentPhysicalAliasException ex) when (ex.PermanentInvalidScope)
+                {
+                    // Quarantine proven-unreplayable transient/missing-model physical_alias poison records
+                    // while keeping forensic bytes intact and letting healthy pending files recover.
+                    if (TryQuarantinePending(entry.File, out var quarantineError))
+                    {
+                        AddPendingScopes(entry.Envelope, recoveredScopes);
+                        Diagnostic?.Invoke("Quarantined unreplayable transient physical_alias pending file " + Path.GetFileName(entry.File) + ": " + ex.Message);
+                    }
+                    else
+                    {
+                        firstError ??= quarantineError ?? ex;
+                        AddPendingScopes(entry.Envelope, failedScopes);
+                        Diagnostic?.Invoke("Failed to quarantine pending file " + Path.GetFileName(entry.File) + ": " + (quarantineError ?? ex).Message);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    firstError ??= ex;
+                    AddPendingScopes(entry.Envelope, failedScopes);
+                    Diagnostic?.Invoke("Failure ledger pending recovery failed for " + Path.GetFileName(entry.File) + ": " + ex.GetType().Name + ": " + ex.Message);
+                }
             }
-            lock (_sync) _uncertainScopes.Clear();
+            lock (_sync)
+            {
+                if (!unreadablePending && failedScopes.Count == 0)
+                    _uncertainScopes.Clear();
+                else
+                {
+                    if (!unreadablePending)
+                        foreach (var scope in recoveredScopes)
+                            if (!failedScopes.Contains(scope)) _uncertainScopes.Remove(scope);
+                    foreach (var scope in failedScopes) _uncertainScopes.Add(scope);
+                }
+            }
+            if (firstError != null) throw firstError;
             return count;
         }
         private static FailurePersistenceResult Recorded() { return new FailurePersistenceResult { Persistence = "recorded", Durable = true }; }

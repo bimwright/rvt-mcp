@@ -233,7 +233,7 @@ public class Document {
  public Element GetElement(ElementId id)=>null;
  public IList<NativeFailure> GetWarnings()=>ThrowOnGetWarnings ? throw new InvalidOperationException("GetWarnings unavailable") : Warnings;
 }
-public class DocumentState {public FailureModel Model;public Document Document=new Document();public FailureElementIndex ElementIndex=new FailureElementIndex();}
+public class DocumentState {public FailureModel Model;public string LiveId="live";public Document Document=new Document();public FailureElementIndex ElementIndex=new FailureElementIndex();}
 public class FailureDefinitionId {public Guid Guid=Guid.Parse("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9");}
 public class NativeFailure {
  public FailureSeverity Severity;
@@ -290,7 +290,7 @@ public static object[] RunSnapshotResilience(bool throwAll) {
  }
  var probe=new Probe {_state=state};
  probe.SnapshotWarnings(state);
- var baseline=probe._warningBaselines["m1"];
+ var baseline=probe._warningBaselines[state.LiveId];
  return new object[]{probe.StorageFailed,baseline.Count,baseline.Contains("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",new long[]{11})};
 }
 public static string ReceiptForMixedPreExistingAndNew() {
@@ -321,10 +321,10 @@ public static object[] RunTruncatedElementCapture(FailureLedgerStore store,Failu
  probe.Operation.WarningPolicy="rollback";
  probe.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
  probe._state.ElementIndex.EnsureIndexed(probe.ElementIndexLimit,()=>2,()=>new long[]{11,12});
- probe._beforeIndexes[model.ModelScopeKey]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
+ probe._beforeIndexes[probe._state.LiveId]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
  var before=new WarningBaseline();
  before.Add("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",new long[0]);
- probe._warningBaselines[model.ModelScopeKey]=before;
+ probe._warningBaselines[probe._state.LiveId]=before;
  var accessor=new FailuresAccessor {Failure=new NativeFailure {Severity=FailureSeverity.Warning}};
  var result=probe.Process(accessor,"preprocessor");
  probe.Operation.Execution="completed";probe.Operation.Outcome="rolled_back";
@@ -346,13 +346,13 @@ public static object[] RunPreExisting(FailureLedgerStore store,FailureModel mode
  probe.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
  if(completeIndex) {
   probe._state.ElementIndex.EnsureIndexed(probe.ElementIndexLimit,()=>2,()=>new long[]{11,12});
-  probe._beforeIndexes[model.ModelScopeKey]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
+  probe._beforeIndexes[probe._state.LiveId]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
  }
  var before=new WarningBaseline();
  if(baseline=="same_or_superset") before.Add("CF531A66-C854-4E14-BB9B-FD5B6A48E5C9",new long[]{11,12});
  if(baseline=="other_elements") before.Add("cf531a66-c854-4e14-bb9b-fd5b6a48e5c9",new long[]{12});
  if(baseline=="other_definition") before.Add("b4176cef-6086-45a8-a066-c3fd424c9412",new long[]{11,12});
- probe._warningBaselines[model.ModelScopeKey]=before;
+ probe._warningBaselines[probe._state.LiveId]=before;
  var accessor=new FailuresAccessor {Failure=new NativeFailure {Severity=FailureSeverity.Warning}};
  var result=probe.Process(accessor,"preprocessor");
  probe.Operation.Execution="completed";probe.Operation.Outcome=result==FailureProcessingResult.Continue?"committed":"rolled_back";
@@ -367,7 +367,7 @@ public static object[] Run(FailureLedgerStore store,FailureModel model,string po
  probe.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
  if(!incomplete) {
   probe._state.ElementIndex.EnsureIndexed(probe.ElementIndexLimit,()=>1,()=>new long[]{11});
-  probe._beforeIndexes[model.ModelScopeKey]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
+  probe._beforeIndexes[probe._state.LiveId]=probe._state.ElementIndex.CreateBeforeView(probe.ElementIndexLimit);
  }
  var accessor=new FailuresAccessor {Failure=new NativeFailure {Severity=(FailureSeverity)Enum.Parse(typeof(FailureSeverity),severity)}};
  var result=probe.Process(accessor,"preprocessor");
