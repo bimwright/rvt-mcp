@@ -1009,6 +1009,228 @@ namespace RvtMcp.Tests
             Assert.Equal("Authorized native action completed.", FailureCapture.NextStep(null, false, false, acceptedNative: true));
         }
 
+        [Fact]
+        public void Permanent_physical_alias_rejections_fail_closed_without_writing_pending_poison_file()
+        {
+            var store = Store();
+            var transient = store.ResolveModel(new FailureModelIdentity
+            {
+                IsTransient = true, Title = "Unsaved", HostInstanceId = "host", LiveDocumentId = "doc_transient"
+            });
+            Assert.True(transient.IsTransient);
+
+            // 1. Transient scope cannot receive a physical alias, fails closed in-session, and writes NO pending file.
+            var transientResult = store.RecordPhysicalAlias(transient.ModelScopeKey, "phys_new_1");
+            Assert.False(transientResult.Recorded);
+            Assert.Equal("failed", transientResult.Persistence);
+            Assert.False(transientResult.Durable);
+            Assert.Equal("FAILURE_STORAGE_FAILED", transientResult.ErrorCode);
+            Assert.False(store.HasPendingRecords());
+            Assert.True(store.GetGate(transient.ModelScopeKey).Blocked);
+            Assert.True(store.GetGate(FailureCapture.Fingerprint("physical:phys_new_1")).Blocked);
+
+            // 2. Missing scope fails closed without writing a pending poison file.
+            var missingResult = store.RecordPhysicalAlias("missing_scope_key", "phys_new_2");
+            Assert.False(missingResult.Recorded);
+            Assert.Equal("failed", missingResult.Persistence);
+            Assert.False(store.HasPendingRecords());
+            Assert.True(store.GetGate("missing_scope_key").Blocked);
+
+            // 3. Collision with another persistent scope fails closed without writing a pending poison file.
+            var modelA = Model(store, "phys_a", "path_a");
+            var modelB = Model(store, "phys_b", "path_b");
+            var collisionResult = store.RecordPhysicalAlias(modelA.ModelScopeKey, "phys_b");
+            Assert.False(collisionResult.Recorded);
+            Assert.Equal("failed", collisionResult.Persistence);
+            Assert.False(store.HasPendingRecords());
+            Assert.True(store.GetGate(modelA.ModelScopeKey).Blocked);
+            Assert.True(store.GetGate(modelB.ModelScopeKey).Blocked);
+
+            // 4. Genuine SQLite lock on a valid persistent physical alias STILL falls back to pending and recovers cleanly.
+            var store2 = Store();
+            using (var connection = new SqliteConnection("Data Source=" + Db + ";Pooling=False"))
+            {
+                connection.Open();
+                using (var tx = connection.BeginTransaction())
+                {
+                    var locked = store2.RecordPhysicalAlias(modelA.ModelScopeKey, "phys_a_replaced");
+                    Assert.Equal("fallback", locked.Persistence);
+                    Assert.True(locked.Durable);
+                }
+            }
+            Assert.True(store2.HasPendingRecords());
+            Assert.Equal(1, store2.RecoverPending());
+            Assert.False(store2.HasPendingRecords());
+            Assert.Equal(modelA.ModelScopeKey, Model(store2, "phys_a_replaced", "path_a").ModelScopeKey);
+        }
+
+        [Fact]
+        public void RecoverPending_quarantines_transient_and_missing_physical_alias_while_recovering_healthy_pending_files()
+        {
+            var store = Store();
+            var persistent = Model(store, "phys_healthy", "path_healthy");
+            var transient = store.ResolveModel(new FailureModelIdentity
+            {
+                IsTransient = true, Title = "Transient", HostInstanceId = "host", LiveDocumentId = "doc_t"
+            });
+
+            var pending = Path.Combine(_root, "failures", "pending");
+            var quarantine = Path.Combine(_root, "failures", "quarantine");
+            Directory.CreateDirectory(pending);
+
+            // Seed two unreplayable poison physical_alias files (transient scope + missing/post-reset scope).
+            var transientPoisonBytes = new JObject
+            {
+                ["id"] = Guid.NewGuid().ToString("N"),
+                ["kind"] = "physical_alias",
+                ["scopes"] = new JArray(transient.ModelScopeKey, FailureCapture.Fingerprint("physical:phys_poison_1")),
+                ["payload"] = new JObject { ["modelScopeKey"] = transient.ModelScopeKey, ["physicalKey"] = "phys_poison_1" }
+            }.ToString(Newtonsoft.Json.Formatting.None);
+            File.WriteAllText(Path.Combine(pending, "0001-transient-poison.json"), transientPoisonBytes);
+
+            var missingPoisonBytes = new JObject
+            {
+                ["id"] = Guid.NewGuid().ToString("N"),
+                ["kind"] = "physical_alias",
+                ["scopes"] = new JArray("stale_missing_scope", FailureCapture.Fingerprint("physical:phys_poison_2")),
+                ["payload"] = new JObject { ["modelScopeKey"] = "stale_missing_scope", ["physicalKey"] = "phys_poison_2" }
+            }.ToString(Newtonsoft.Json.Formatting.None);
+            File.WriteAllText(Path.Combine(pending, "0002-missing-poison.json"), missingPoisonBytes);
+
+            // Seed healthy pending operation + incident files via a simulated lock.
+            var healthyOp = new FailureOperation { ModelScopeKeys = new List<string> { persistent.ModelScopeKey }, HostInstanceId = "host" };
+            var healthyInc = new FailureIncident
+            {
+                OperationId = healthyOp.OperationId, ModelScopeKey = persistent.ModelScopeKey,
+                Messages = new List<FailureMessage> { FailureCoreTests.Warning("warn_healthy", 42) }
+            };
+            using (var connection = new SqliteConnection("Data Source=" + Db + ";Pooling=False"))
+            {
+                connection.Open();
+                using (var tx = connection.BeginTransaction())
+                {
+                    Assert.Equal("fallback", store.SaveOperation(healthyOp).Persistence);
+                    Assert.Equal("fallback", store.RecordIncident(healthyInc).Persistence);
+                }
+            }
+
+            var diagnostics = new List<string>();
+            var prevDiag = FailureLedgerStore.Diagnostic;
+            FailureLedgerStore.Diagnostic = diagnostics.Add;
+            try
+            {
+                Assert.Equal(2, store.RecoverPending());
+            }
+            finally { FailureLedgerStore.Diagnostic = prevDiag; }
+
+            Assert.False(store.HasPendingRecords());
+            Assert.NotNull(store.GetOperation(healthyOp.OperationId));
+            Assert.Contains(store.Query(new FailureRecordQuery { OperationId = healthyOp.OperationId }).Records,
+                r => r.IncidentId == healthyInc.IncidentId);
+            Assert.True(Directory.Exists(quarantine));
+            Assert.Equal(transientPoisonBytes, File.ReadAllText(Path.Combine(quarantine, "0001-transient-poison.json")));
+            Assert.Equal(missingPoisonBytes, File.ReadAllText(Path.Combine(quarantine, "0002-missing-poison.json")));
+            Assert.Contains(diagnostics, d => d.Contains("Quarantined", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void RecoverPending_isolates_corrupt_and_collision_pending_files_while_recovering_healthy_files()
+        {
+            var store = Store();
+            var modelA = Model(store, "phys_iso_a", "path_iso_a");
+            var modelB = Model(store, "phys_iso_b", "path_iso_b");
+            var op = Operation(store, modelA.ModelScopeKey);
+            var inc = Incident(store, modelA.ModelScopeKey, op);
+            var decision = Decision(inc, "accept_once");
+            decision.Grant = new FailureGrant
+            {
+                ModelScopeKey = modelA.ModelScopeKey, DefinitionId = "warning_a", RevitYear = 2024, MaxCount = 1,
+                ExistingElementIds = new List<long> { 10 }, RequestHash = op.RequestHash, DocumentRevision = op.DocumentRevision
+            };
+            Assert.True(store.ApplyDecision(decision).Recorded);
+
+            // Queue a healthy invalidate_grants pending file under a SQLite write lock.
+            using (var connection = new SqliteConnection("Data Source=" + Db + ";Pooling=False"))
+            {
+                connection.Open();
+                using (var tx = connection.BeginTransaction())
+                    Assert.Equal("fallback", store.InvalidateGrants(modelA.ModelScopeKey).Persistence);
+            }
+
+            var pending = Path.Combine(_root, "failures", "pending");
+            var quarantine = Path.Combine(_root, "failures", "quarantine");
+            // 1. Corrupt unreadable JSON file.
+            File.WriteAllText(Path.Combine(pending, "corrupt.json"), "{not valid json");
+            // 2. Physical-alias collision between two distinct persistent models (must stay fail-closed, NOT quarantined).
+            File.WriteAllText(Path.Combine(pending, "collision.json"), new JObject
+            {
+                ["id"] = Guid.NewGuid().ToString("N"),
+                ["kind"] = "physical_alias",
+                ["scopes"] = new JArray(modelA.ModelScopeKey, modelB.ModelScopeKey),
+                ["payload"] = new JObject { ["modelScopeKey"] = modelA.ModelScopeKey, ["physicalKey"] = "phys_iso_b" }
+            }.ToString(Newtonsoft.Json.Formatting.None));
+            // 3. Malformed physical_alias missing required keys (must stay fail-closed, NOT quarantined).
+            File.WriteAllText(Path.Combine(pending, "malformed-alias.json"), new JObject
+            {
+                ["id"] = Guid.NewGuid().ToString("N"),
+                ["kind"] = "physical_alias",
+                ["scopes"] = new JArray(modelA.ModelScopeKey),
+                ["payload"] = new JObject { ["modelScopeKey"] = "", ["physicalKey"] = "phys_x" }
+            }.ToString(Newtonsoft.Json.Formatting.None));
+
+            // RecoverPending still throws because corrupt/collision/malformed files failed,
+            // yet the healthy invalidate_grants file WAS recovered and deleted.
+            Assert.ThrowsAny<Exception>(() => store.RecoverPending());
+            Assert.False(store.GetGrants(modelA.ModelScopeKey).Single().Enabled);
+            Assert.Equal(3, Directory.GetFiles(pending, "*.json").Length);
+            Assert.True(File.Exists(Path.Combine(pending, "corrupt.json")));
+            Assert.True(File.Exists(Path.Combine(pending, "collision.json")));
+            Assert.True(File.Exists(Path.Combine(pending, "malformed-alias.json")));
+            Assert.False(Directory.Exists(quarantine));
+        }
+
+        [Fact]
+        public void Reset_archives_and_restores_quarantine_folder_and_PruneBackups_cleans_quarantine_archives()
+        {
+            var store = Store();
+            var model = Model(store, "phys_q_reset", "path_q_reset");
+            Incident(store, model.ModelScopeKey, Operation(store, model.ModelScopeKey));
+            var quarantine = Path.Combine(_root, "failures", "quarantine");
+            Directory.CreateDirectory(quarantine);
+            File.WriteAllText(Path.Combine(quarantine, "poison.json"), "preserved-poison");
+
+            // Failed reset restores quarantine alongside pending.
+            using (var c = new SqliteConnection("Data Source=" + Db + ";Pooling=False"))
+            {
+                c.Open();
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = "CREATE TRIGGER prevent_reset_q BEFORE DELETE ON incidents BEGIN SELECT RAISE(ABORT,'simulated'); END;";
+                cmd.ExecuteNonQuery();
+            }
+            Assert.Throws<SqliteException>(() => store.Reset(new DateTime(2026, 12, 30, 10, 0, 0)));
+            Assert.Equal("preserved-poison", File.ReadAllText(Path.Combine(quarantine, "poison.json")));
+            using (var c = new SqliteConnection("Data Source=" + Db + ";Pooling=False"))
+            {
+                c.Open();
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = "DROP TRIGGER prevent_reset_q;";
+                cmd.ExecuteNonQuery();
+            }
+
+            // Successful reset moves quarantine beside the backup and clears live quarantine.
+            var backup = store.Reset(new DateTime(2026, 12, 30, 10, 0, 1));
+            Assert.False(Directory.Exists(quarantine));
+            Assert.Equal("preserved-poison", File.ReadAllText(Path.Combine(backup + ".quarantine", "poison.json")));
+
+            // PruneBackups removes both older backups (from the failed reset and the succeeded reset) plus .quarantine.
+            var newer = Path.Combine(store.BackupFolder, "ledger-20261230-100002.db");
+            File.WriteAllText(newer, "newer");
+            File.SetLastWriteTimeUtc(newer, DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal(2, FailureLedgerStore.PruneBackups(store.BackupFolder, newer, keep: 1));
+            Assert.False(File.Exists(backup));
+            Assert.False(Directory.Exists(backup + ".quarantine"));
+        }
+
         public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
     }
 }

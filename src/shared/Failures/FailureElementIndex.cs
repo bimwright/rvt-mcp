@@ -9,6 +9,7 @@ namespace RvtMcp.Failures
         public bool Complete { get; set; }
         public int? ElementCount { get; set; }
         public int Limit { get; set; } = FailureElementIndex.DefaultLimit;
+        public bool NotIndexedBeforeEdit { get; set; }
         public bool LimitExceeded => ElementCount.HasValue && ElementCount.Value > Limit;
         public bool NeedsFreshBaseline => !Complete;
 
@@ -21,6 +22,7 @@ namespace RvtMcp.Failures
                 ["limitExceeded"] = LimitExceeded,
                 ["needsFreshBaseline"] = NeedsFreshBaseline
             };
+            if (NotIndexedBeforeEdit) receipt["notIndexedBeforeEdit"] = true;
             if (ElementCount.HasValue) receipt["elementCount"] = ElementCount.Value;
             return receipt;
         }

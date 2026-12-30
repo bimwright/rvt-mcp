@@ -10,7 +10,19 @@ namespace RvtMcp.Plugin
     public static class McpDocument
     {
         [ThreadStatic] private static ScriptScope _scope;
+        internal static Action<Document> MutationPreparer;
         internal static IDisposable Begin(UIApplication app) => new ScriptScope(app);
+
+        /// <summary>
+        /// Ensures failure capture has a pre-transaction element index and warning baseline for
+        /// <paramref name="document"/> before a mutation begins on a background or newly opened document.
+        /// Safe and idempotent to call before starting a Transaction, TransactionGroup, EditScope, or LoadFamily.
+        /// </summary>
+        public static Document PrepareForMutation(Document document)
+        {
+            if (document != null) MutationPreparer?.Invoke(document);
+            return document;
+        }
 
         public static Document TrackOpened(Document document)
         {

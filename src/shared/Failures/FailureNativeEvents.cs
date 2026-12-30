@@ -29,7 +29,8 @@ namespace RvtMcp.Plugin.Failures
 
         private sealed class SaveIdentity
         {
-            internal string Path, Scope;
+            internal string Path, Scope, ResetGeneration;
+            internal bool IsTransient;
         }
 
         private static bool _subscribed, _applicationClosing;
@@ -93,10 +94,12 @@ namespace RvtMcp.Plugin.Failures
             catch (Exception ex) { App.DebugLog("Dialog declarations unavailable: " + ex.Message); }
 
             var controlled = application.ControlledApplication;
+            McpDocument.MutationPreparer = EnsureDocumentPrepared;
             controlled.FailuresProcessing += OnFailuresProcessing;
             controlled.DocumentChanged += OnDocumentChanged;
             controlled.DocumentOpening += OnDocumentOpening;
             controlled.DocumentOpened += OnDocumentOpened;
+            controlled.DocumentCreated += OnDocumentCreated;
             controlled.DocumentSaving += OnDocumentSaving;
             controlled.DocumentSaved += OnDocumentSaved;
             controlled.DocumentSavingAs += OnDocumentSavingAs;
@@ -117,10 +120,12 @@ namespace RvtMcp.Plugin.Failures
             if (!_subscribed) return;
             _applicationClosing = true;
             var controlled = application.ControlledApplication;
+            McpDocument.MutationPreparer = null;
             controlled.FailuresProcessing -= OnFailuresProcessing;
             controlled.DocumentChanged -= OnDocumentChanged;
             controlled.DocumentOpening -= OnDocumentOpening;
             controlled.DocumentOpened -= OnDocumentOpened;
+            controlled.DocumentCreated -= OnDocumentCreated;
             controlled.DocumentSaving -= OnDocumentSaving;
             controlled.DocumentSaved -= OnDocumentSaved;
             controlled.DocumentSavingAs -= OnDocumentSavingAs;
@@ -224,7 +229,7 @@ namespace RvtMcp.Plugin.Failures
                 var modified = args.GetModifiedElementIds();
                 if (state.ElementIndex.IsComplete)
                 {
-                    var activeBefore = Scoped() ? Active.TryGetBeforeIndex(state.Model?.ModelScopeKey) : null;
+                    var activeBefore = Scoped() ? Active.TryGetBeforeIndex(state.LiveId) : null;
                     if (!state.ElementIndex.ApplyDocumentChanges(added.Select(RevitCompat.GetId), deleted.Select(RevitCompat.GetId), activeBefore)
                         && Scoped() && state.Model != null)
                         Active.RecordElementIndexStatus(state.Model.ModelScopeKey, activeBefore != null
@@ -373,6 +378,22 @@ namespace RvtMcp.Plugin.Failures
             catch { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; }
         }
 
+        private static void OnDocumentCreated(object sender, DocumentCreatedEventArgs args)
+        {
+            if (args.Status == RevitAPIEventStatus.Succeeded) ObserveDialogDocument(args.Document, opened: true);
+            if (!Scoped()) return;
+            try
+            {
+                if (args.Status == RevitAPIEventStatus.Succeeded && args.Document != null && !args.Document.IsLinked)
+                {
+                    var state = State(args.Document, true);
+                    Active.Attach(state);
+                    Active.SaveOperation();
+                }
+            }
+            catch { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; }
+        }
+
         private static string DocumentCentralPath(Document doc)
         {
             try
@@ -388,8 +409,26 @@ namespace RvtMcp.Plugin.Failures
             DocumentState state = null;
             try
             {
+                RefreshLedgerResetState();
                 state = State(args.Document);
-                Saving[args.Document] = new SaveIdentity { Path = args.Document.PathName, Scope = state.Model.ModelScopeKey };
+                if (state != null)
+                {
+                    var currentPath = args.Document.PathName;
+                    bool isDetached = false;
+                    try { isDetached = args.Document.IsDetached; } catch { }
+                    if (state.Model != null && state.Model.IsTransient && !string.IsNullOrEmpty(currentPath) && !isDetached)
+                        state = State(args.Document, refresh: true);
+                    if (state?.Model != null)
+                    {
+                        Saving[args.Document] = new SaveIdentity
+                        {
+                            Path = currentPath,
+                            Scope = state.Model.ModelScopeKey,
+                            IsTransient = state.Model.IsTransient,
+                            ResetGeneration = _ledgerResetGeneration
+                        };
+                    }
+                }
                 if (!Scoped()) return;
                 bool risk = false; string format = Year.ToString(); string physical = null;
                 var path = args.Document.PathName;
@@ -561,12 +600,20 @@ namespace RvtMcp.Plugin.Failures
 
         private static void OnDocumentSaved(object sender, DocumentSavedEventArgs args)
         {
+            bool refreshIdentity = false;
             try
             {
                 if (args.Document != null && Saving.TryGetValue(args.Document, out var before))
                 {
                     Saving.Remove(args.Document);
+                    var currentResetGeneration = Store?.RefreshResetState();
+                    bool resetChanged = !string.Equals(before.ResetGeneration, currentResetGeneration, StringComparison.Ordinal);
+                    if (resetChanged) RefreshLedgerResetState();
+                    refreshIdentity = before.IsTransient || resetChanged;
                     if (args.Status == RevitAPIEventStatus.Succeeded
+                        && !before.IsTransient
+                        && !resetChanged
+                        && Store != null
                         && Handlers.OpenModelLocalPolicy.PathsEqual(before.Path, args.Document.PathName))
                     {
                         var physical = HistoryFileIdentity.TryGet(args.Document.PathName);
@@ -576,7 +623,7 @@ namespace RvtMcp.Plugin.Failures
                 }
             }
             catch { Active?.StorageFailure(); }
-            OnSaved(args.Status, args.Document, "save", false);
+            OnSaved(args.Status, args.Document, "save", refreshIdentity);
         }
 
         private static void OnDocumentSavedAs(object sender, DocumentSavedAsEventArgs args)

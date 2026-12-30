@@ -88,6 +88,29 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public void HistoryFileIdentity_is_quiet_on_missing_relative_and_uri_paths_but_logs_unexpected_io_errors()
+        {
+            Directory.CreateDirectory(_root);
+            var logged = new System.Collections.Generic.List<string>();
+
+            Assert.Null(HistoryFileIdentity.TryGet(Path.Combine(_root, "does-not-exist.rvt"), logged.Add));
+            Assert.Null(HistoryFileIdentity.TryGet(Path.Combine(_root, "no-such-dir", "model.rvt"), logged.Add));
+            Assert.Null(HistoryFileIdentity.TryGet("Model1.rvt", logged.Add));
+            Assert.Null(HistoryFileIdentity.TryGet("RSN://server/project/model.rvt", logged.Add));
+            Assert.Null(HistoryFileIdentity.TryGet("autodesk://project/model.rvt", logged.Add));
+            Assert.Null(HistoryFileIdentity.TryGet(@"C:\bad|path\model.rvt", logged.Add));
+            Assert.Empty(logged);
+
+            // An unexpected sharing violation (IOException) is still diagnosed through HistoryDiagnostics.
+            var locked = Path.Combine(_root, "locked.rvt");
+            using (var lockStream = new FileStream(locked, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Null(HistoryFileIdentity.TryGet(locked, logged.Add));
+            }
+            Assert.Contains(logged, line => line.Contains("history_file_identity: IOException", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void Continuation_cycles_are_rejected_and_existing_decision_survives()
         {
             var store = Store; var a = Capture(@"C:\fixture\a.rvt", "a"); var b = Capture(@"C:\fixture\b.rvt", "b");

@@ -167,6 +167,10 @@ namespace RvtMcp.Failures
                 case "FAILURE_CAPTURE_INCOMPLETE":
                     if (elementIndex != null && !elementIndex.Complete)
                     {
+                        if (elementIndex.NotIndexedBeforeEdit)
+                            return "This document was not indexed before its transaction began (for example, a background or newly opened document modified via reflection or a delegate). "
+                                + "Call RvtMcp.Plugin.McpDocument.PrepareForMutation(doc) before starting a Transaction or edit scope on that document. "
+                                + "Inspect the model with read tools before retrying. " + admission + review;
                         var reason = elementIndex.LimitExceeded && elementIndex.ElementCount.HasValue
                             ? "The host document has " + elementIndex.ElementCount.Value + " elements, exceeding the configured failureElementIndexLimit ("
                               + elementIndex.Limit + "). Raise failureElementIndexLimit (or BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT / --failure-element-index-limit) and rerun to build a fresh baseline without restarting Revit. "

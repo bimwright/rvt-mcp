@@ -8,11 +8,23 @@ namespace RvtMcp.Plugin
 {
     public static class HistoryFileIdentity
     {
+        private static readonly char[] InvalidWindowsPathChars = { '<', '>', '"', '|', '?', '*' };
+
         // No file content is read and nothing is written. File IDs distinguish copies;
         // Revit GUIDs alone do not. Unsupported/unavailable evidence stays unknown.
         public static string TryGet(string path, Action<string> log = null)
         {
             if (string.IsNullOrWhiteSpace(path) || Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
+            if (path.IndexOf("://", StringComparison.Ordinal) >= 0) return null;
+            if (path.IndexOfAny(InvalidWindowsPathChars) >= 0 || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
+            try
+            {
+                if (!Path.IsPathRooted(path)) return null;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
             try
             {
                 using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -37,6 +49,14 @@ namespace RvtMcp.Plugin
                         + ":" + info.CreationHigh.ToString("x8") + info.CreationLow.ToString("x8");
                     return ChangeHistoryIdentity.Create(fingerprint, "physical-file", null).Value<string>("key");
                 }
+            }
+            catch (FileNotFoundException)
+            {
+                return null;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return null;
             }
             catch (Exception ex)
             {

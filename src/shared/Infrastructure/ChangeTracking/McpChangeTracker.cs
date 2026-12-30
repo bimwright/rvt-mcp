@@ -39,15 +39,42 @@ namespace RvtMcp.Plugin
 
         private static JObject ModelIdentity(Document doc)
         {
+            if (doc == null || !doc.IsValidObject) return null;
             // A detached session must not write history into the source central's database.
             if (doc.IsDetached) return null;
             if (doc.IsModelInCloud)
             {
-                var cloud = doc.GetCloudModelPath();
-                return ChangeHistoryIdentity.Create(cloud.GetProjectGUID() + "/" + cloud.GetModelGUID(), "cloud", doc.Title);
+                try
+                {
+                    var cloud = doc.GetCloudModelPath();
+                    if (cloud == null || cloud.Empty) return null;
+                    return ChangeHistoryIdentity.Create(cloud.GetProjectGUID() + "/" + cloud.GetModelGUID(), "cloud", doc.Title);
+                }
+                catch (Exception ex)
+                {
+                    HistoryDiagnostics.Report("history_identity_cloud", ex, log: App.DebugLog);
+                    return null;
+                }
             }
-            var path = doc.IsWorkshared
-                ? ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath()) : doc.PathName;
+            string path;
+            if (doc.IsWorkshared)
+            {
+                try
+                {
+                    var central = doc.GetWorksharingCentralModelPath();
+                    if (central == null || central.Empty) return null;
+                    path = ModelPathUtils.ConvertModelPathToUserVisiblePath(central);
+                }
+                catch (Exception ex)
+                {
+                    HistoryDiagnostics.Report("history_identity_central", ex, log: App.DebugLog);
+                    return null;
+                }
+            }
+            else
+            {
+                path = doc.PathName;
+            }
             return ChangeHistoryIdentity.Create(path, doc.IsWorkshared ? "central" : "file", doc.Title, path);
         }
 
@@ -56,13 +83,11 @@ namespace RvtMcp.Plugin
             JObject identity = null;
             try { identity = ModelIdentity(doc); }
             catch (Exception ex) { try { App.DebugLog("Report model identity failed: " + ex.Message); } catch { } }
-            var kind = identity?.Value<string>("kind") ?? (doc.IsDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved);
-            string centralPath = null;
-            if (kind == ReportDocumentKinds.Central)
-            {
-                try { centralPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath()); }
-                catch (Exception ex) { try { App.DebugLog("Report central path failed: " + ex.Message); } catch { } }
-            }
+            bool isDetached = false;
+            try { isDetached = doc.IsDetached; }
+            catch { }
+            var kind = identity?.Value<string>("kind") ?? (isDetached ? ReportDocumentKinds.Detached : ReportDocumentKinds.Unsaved);
+            string centralPath = kind == ReportDocumentKinds.Central ? identity?.Value<string>("path") : null;
             return new ReportDocument
             {
                 Token = DocumentTargetGuard.GetOrCreateToken(doc),
@@ -138,13 +163,14 @@ namespace RvtMcp.Plugin
 
             internal static JObject Identity(Document doc)
             {
-                if (doc == null) return null;
+                if (doc == null || !doc.IsValidObject) return null;
                 try
                 {
                     var identity = ModelIdentity(doc);
                     if (identity != null)
                     {
-                        identity["physicalKey"] = HistoryFileIdentity.TryGet(identity.Value<string>("path"), App.DebugLog);
+                        var kind = identity.Value<string>("kind");
+                        identity["physicalKey"] = kind == "cloud" ? null : HistoryFileIdentity.TryGet(identity.Value<string>("path"), App.DebugLog);
                         // Optional evidence must not discard an otherwise valid model key.
                         try
                         {
@@ -158,12 +184,17 @@ namespace RvtMcp.Plugin
                             identity["lineageKey"] = string.IsNullOrEmpty(lineage) ? null : ChangeHistoryIdentity.Create(lineage, "revit-lineage", null).Value<string>("key");
                         }
                         catch (Exception ex) { HistoryDiagnostics.Report("history_lineage_identity", ex, log: App.DebugLog); }
-                        identity["workshared"] = doc.IsWorkshared;
-                        if (!doc.IsFamilyDocument)
+                        try
                         {
-                            identity["projectName"] = BakeRedactor.RedactForBake(doc.ProjectInformation?.Name ?? "");
-                            identity["projectNumber"] = BakeRedactor.RedactForBake(doc.ProjectInformation?.Number ?? "");
+                            identity["workshared"] = doc.IsWorkshared;
+                            if (!doc.IsFamilyDocument)
+                            {
+                                var info = doc.ProjectInformation;
+                                identity["projectName"] = BakeRedactor.RedactForBake(info?.Name ?? "");
+                                identity["projectNumber"] = BakeRedactor.RedactForBake(info?.Number ?? "");
+                            }
                         }
+                        catch (Exception ex) { HistoryDiagnostics.Report("history_identity_metadata", ex, log: App.DebugLog); }
                     }
                     return identity;
                 }

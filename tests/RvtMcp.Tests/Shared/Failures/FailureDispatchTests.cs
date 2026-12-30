@@ -117,7 +117,7 @@ public sealed class FakeDocument { public string PathName = "sample.rvt", Title 
 public sealed class FakeUiDocument { public FakeDocument Document = new FakeDocument(); }
 public sealed class FakeApplication { public FakeUiDocument ActiveUIDocument = new FakeUiDocument(); }
 public sealed class FakeRequest { public string CommandName = "send_code_to_revit"; }
-public sealed class DocumentState { public FailureModel Model; }
+public sealed class DocumentState { public FailureModel Model; public string LiveId = "live"; }
 private static class App { public static void DebugLog(string text) { } }
 private static class UserDialogBuffer { public static string Key(string path, string title) => "context"; }
 private FailureLedgerStore Store;
@@ -128,6 +128,7 @@ private readonly HashSet<string> UncertainModels = new HashSet<string>();
 private readonly FailureOperation Operation = new FailureOperation { Tool="send_code_to_revit", RequestHash="same_request" };
 private readonly List<FailureIncident> Incidents = new List<FailureIncident>();
 private readonly Dictionary<string, FailureElementIndexStatus> _elementIndexStatuses = new Dictionary<string, FailureElementIndexStatus>(StringComparer.Ordinal);
+private readonly HashSet<string> _preparedDocuments = new HashSet<string>(StringComparer.Ordinal);
 private const string HostInstanceId="host";
 private sealed class DialogBuffer { public JObject Take(string key) => null; }
 private readonly DialogBuffer UserDialogs = new DialogBuffer();

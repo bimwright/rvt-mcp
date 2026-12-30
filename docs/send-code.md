@@ -103,6 +103,7 @@ dynamic dispatch, conditional access, method-group delegates and precompiled hel
 not automatically instrumented; conditional syntax and null short-circuiting stay intact. For those cases, explicitly wrap the open result with
 `RvtMcp.Plugin.McpDocument.TrackOpened(...)` and close via
 `RvtMcp.Plugin.McpDocument.Close(document, false)` in the same call.
+Similarly, direct `Transaction`, `TransactionGroup`, `EditScope` (`StairsEditScope`, `SketchEditScope`), and `Document.LoadFamily`/`LoadFamilySymbol` mutations on background, secondary, or newly opened/created documents are lazily prepared for failure capture right before the transaction begins (with no overhead on read-only opens). When mutating a non-active document through reflection, delegates, or conditional access, call `RvtMcp.Plugin.McpDocument.PrepareForMutation(document)` before starting the transaction or edit scope.
 Revit's own restrictions, such as not closing the active UI document or a document with an
 open transaction, still apply. Check the returned Boolean; the plugin does not force a close.
 
