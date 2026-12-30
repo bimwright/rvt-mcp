@@ -123,6 +123,40 @@ namespace RvtMcp.Tests
             AssertKeepsResults(result, results, rolledBack: true);
         }
 
+        // The add-in's group rollback left deleted elements deleted: its own code and ids reach the client, not BATCH_ROLLED_BACK.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Batch_whose_rollback_left_elements_deleted_keeps_the_add_ins_error_and_ids(bool continueOnError)
+        {
+            using var hostA = StartConfirmableA();
+            await using var rpc = await ToolArgumentGuardTests.Harness.StartAsync(SwitchMcpConfig(), useGateway: true);
+            await ConfirmA(rpc);
+            const string stillDeleted = "MODEL_MAY_HAVE_CHANGED: a command failed and the batch was rolled back, but Revit did not bring back 1 deleted element(s)";
+            var results = new JArray(Step(0, true), Step(1, false));
+            hostA.ResponseOverride = request =>
+            {
+                if (request.Value<string>("command") != "batch_execute") return null;
+                var answer = BatchAnswer(request, results, rolledBack: false, stillDeleted);
+                answer["data"]["still_deleted_count"] = 1;
+                answer["data"]["still_deleted_ids"] = new JArray(401);
+                answer["_operation"]["outcome"] = "partial";
+                answer["_operation"]["complete"] = false;
+                return answer;
+            };
+
+            var result = await rpc.CallAsync("revit_batch_execute",
+                new JObject { ["commands"] = ThreeCommands, ["continueOnError"] = continueOnError }.ToString(Formatting.None));
+
+            Assert.True(result.IsError, result.Text);
+            Assert.False(result.Data.Value<bool>("success"));
+            Assert.Equal(stillDeleted, result.Data.Value<string>("error"));
+            Assert.False(result.Data.Value<bool>("rolledBack"));
+            Assert.Equal(new[] { 401 }, result.Data["still_deleted_ids"].Values<int>());
+            Assert.Equal("partial", result.Data["_operation"].Value<string>("outcome"));
+            Assert.True(JToken.DeepEquals(results, result.Data["results"]), result.Text);
+        }
+
         // Q1/A2: every command succeeded, so the batch is a success. An ok field inside a command's own
         // data is host data, not a batch failure.
         [Theory]

@@ -137,7 +137,7 @@ namespace RvtMcp.Plugin.Handlers
 
             var hadFailure = false;
             var rollback = WorkflowSupport.Rollback("TransactionGroup", false, "Committed successfully.");
-            using (Failures.FailureControl.BeginBatch())
+            using (Failures.FailureControl.BeginBatch(doc))
             using (var group = new TransactionGroup(doc, "RvtMcp: workflow sheet set"))
             {
                 group.Start();

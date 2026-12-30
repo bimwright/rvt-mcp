@@ -304,6 +304,7 @@ readonly RequestInfo Request = new RequestInfo();
 readonly DialogBuffer UserDialogs = new DialogBuffer();
 readonly Stack<bool> GroupStates = new Stack<bool>();
 readonly CommittedLogStub CommittedLog = new CommittedLogStub();
+void RecordGroupDeletions(object document, IEnumerable<long> added, IEnumerable<long> deleted) {}
 int _capturedMessages, _capturedReferences, _capturedBytes, _cycle, OmittedWindows;
 readonly List<JObject> WindowsWithoutModel = new List<JObject>();
 bool Stopped, StorageFailed, Persisted, IsRead, AnyCommitted, BatchRolledBack;

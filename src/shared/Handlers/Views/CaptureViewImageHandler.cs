@@ -71,7 +71,7 @@ namespace RvtMcp.Plugin.Handlers
             string exportError = null;
             var marksRestored = true;
             var alreadyInBatch = FailureControl.IsInBatch;
-            using (alreadyInBatch ? null : FailureControl.BeginBatch())
+            using (alreadyInBatch ? null : FailureControl.BeginBatch(doc))
             {
                 if (hideMarks)
                 {

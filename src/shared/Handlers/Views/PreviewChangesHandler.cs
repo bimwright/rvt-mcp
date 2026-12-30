@@ -54,7 +54,7 @@ namespace RvtMcp.Plugin.Handlers
             {
                 BatchExecutor.Outcome outcome = null;
                 string beforePath = null, afterPath = null;
-                using (FailureControl.BeginBatch())
+                using (FailureControl.BeginBatch(doc))
                 {
                     // The frame must hold the old and the new place, so the changed state is exported first.
                     camera.Include(request.ElementIds);

@@ -341,7 +341,7 @@ namespace Autodesk.Revit.UI { public class UIDocument {public Document Document;
 namespace RvtMcp.Plugin.Failures {
  public static class FailureControl {
   public static int Depth,Rollbacks;
-  public static IDisposable BeginBatch(){Depth++;return new Marker();}
+  public static IDisposable BeginBatch(Document doc){Depth++;return new Marker();}
   public static void NotifyBatchRolledBack(){if(Depth<=0)throw new InvalidOperationException("Missing group marker");Rollbacks++;}
   class Marker:IDisposable {public void Dispose(){Depth--;}}
  }

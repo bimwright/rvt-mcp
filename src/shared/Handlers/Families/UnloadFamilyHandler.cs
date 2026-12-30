@@ -155,6 +155,9 @@ namespace RvtMcp.Plugin.Handlers
                 });
             }
 
+            var batchRefusal = WorksharedBatchDelete.Refusal(doc, new Element[] { family });
+            if (batchRefusal != null) return CommandResult.Fail(batchRefusal);
+
             // Execute deletion inside one transaction.
             int actuallyDeletedInstances = 0;
             int actuallyRemovedTypes = typesRemoved;
