@@ -178,13 +178,15 @@ namespace RvtMcp.Plugin
                     new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true) { AutoFlush = true },
                     () => { try { client.Close(); } catch { } });
                 int authenticated = 0;
+                int closingIdle = 0;
                 using var idleGuard = new Timer(_ =>
                 {
                     var limit = Volatile.Read(ref authenticated) == 0 ? PreAuthIdleLimit : IdleLimit;
                     if (!writer.IsIdleFor(limit)) return;
+                    if (Interlocked.Exchange(ref closingIdle, 1) != 0) return;
                     Log(Volatile.Read(ref authenticated) == 0 ? "Closing unauthenticated idle client" : "Closing idle client");
                     try { client.Close(); } catch { }
-                }, null, PreAuthCheckPeriod, PreAuthCheckPeriod);
+                }, null, IdleCheckPeriod, IdleCheckPeriod);
 
                 var requestTimestamps = new System.Collections.Generic.Queue<DateTime>();
                 const int RateLimitMax = 20;
@@ -212,9 +214,9 @@ namespace RvtMcp.Plugin
                         }
                         if (line == null) break; // Client disconnected
                     }
-                    catch (IOException) // idle guard closed the socket, or broken pipe
+                    catch (IOException)
                     {
-                        Log("Client read timeout or broken pipe");
+                        if (_running && Volatile.Read(ref closingIdle) == 0) Log("Client read ended");
                         break;
                     }
                     catch
@@ -308,9 +310,9 @@ namespace RvtMcp.Plugin
 
         private const int MaxLineBytes = 1024 * 1024; // 1 MiB
         // A truly idle gateway is released so another one can connect; a connection with a request in flight is never closed.
-        private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(120);
-        private static readonly TimeSpan PreAuthIdleLimit = TimeSpan.FromSeconds(15);
-        private static readonly TimeSpan PreAuthCheckPeriod = TimeSpan.FromSeconds(2);
+        internal TimeSpan IdleLimit { get; set; } = TimeSpan.FromSeconds(120);
+        internal TimeSpan PreAuthIdleLimit { get; set; } = TimeSpan.FromSeconds(15);
+        internal TimeSpan IdleCheckPeriod { get; set; } = TimeSpan.FromSeconds(2);
 
         private static string ReadLineBounded(StreamReader reader, int maxBytes, out bool overflow)
             => BoundedLineReader.ReadLine(reader, maxBytes, out overflow);
