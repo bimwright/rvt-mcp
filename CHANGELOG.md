@@ -35,6 +35,8 @@ Install only the [latest GitHub Release](https://github.com/bimwright/rvt-mcp/re
 
 ## Unreleased
 
+- Fix elements on the default workset showing no workset. Revit can give "Workset1" id 0, which `revit_get_element_details`, `revit_get_assembly_members` and the old workset in `revit_assign_elements_to_workset` took for "none". Assigning such an element to the workset it is already on is now reported as `changed: false` and writes nothing. A model without worksharing still shows no workset. `revit_list_worksets` no longer reports the default workset as active when Revit gives no active workset: `activeWorksetId` is then `null`.
+
 ## v2.6.2 - 2026-12-28
 
 Document save/sync with MCP elicitation approval (`revit_save_sync` replacing `revit_save_document`), privacy documentation and unified update-check opt-out, Reports window performance and activity logging (`revit_get_report_activity`), own-thread compact activity toast, parameter write verification and dry runs, culture-invariant number handling, structural column and PDF export fixes, and non-blocking workset queries.

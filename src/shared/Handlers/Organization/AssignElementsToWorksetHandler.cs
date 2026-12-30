@@ -303,7 +303,8 @@ namespace RvtMcp.Plugin.Handlers
             try
             {
                 var worksetId = element.WorksetId;
-                if (worksetId == null || worksetId.IntegerValue <= 0)
+                // 0 is a real workset: the default "Workset1" can have it. Only a negative id means none.
+                if (worksetId == null || worksetId.IntegerValue < 0)
                     return null;
 
                 string worksetName = null;
