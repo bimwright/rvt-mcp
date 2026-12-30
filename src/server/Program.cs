@@ -27,7 +27,7 @@ namespace RvtMcp.Server
             // A9 3-layer config precedence (JSON < env < CLI). A3 toolsets gating uses RvtMcpConfig.
             if (!LegacyDataMigration.TryMigrateOnce(Console.Error.WriteLine))
             { Environment.ExitCode = 1; return; }
-            DiagnosticLog.MaintainLegacyLogs();
+            DiagnosticLog.MaintainLegacyLogs("server");
             AuthToken.CleanupLegacyDiscoveryFiles();
             var config = RvtMcpConfig.Load(args);
             if (config.IsConfigCorrupt)

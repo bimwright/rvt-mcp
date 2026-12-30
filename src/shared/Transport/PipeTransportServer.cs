@@ -221,14 +221,16 @@ namespace RvtMcp.Plugin
                     // within Dispose's drain deadline, so the peer can read the terminal frame first.
                     () => { if (_running && pipe.IsConnected) pipe.WaitForPipeDrain(); });
                 int authenticated = 0;
+                int closingIdle = 0;
                 using var idleGuard = new Timer(_ =>
                 {
                     var limit = Volatile.Read(ref authenticated) == 0 ? PreAuthIdleLimit : IdleLimit;
                     if (!writer.IsIdleFor(limit)) return;
+                    if (Interlocked.Exchange(ref closingIdle, 1) != 0) return;
                     Log(Volatile.Read(ref authenticated) == 0 ? "Closing unauthenticated idle client" : "Closing idle client");
                     try { CancelIoEx(pipe.SafePipeHandle, IntPtr.Zero); } catch { }
                     try { pipe.Disconnect(); } catch { }
-                }, null, PreAuthCheckPeriod, PreAuthCheckPeriod);
+                }, null, IdleCheckPeriod, IdleCheckPeriod);
 
                 var requestTimestamps = new System.Collections.Generic.Queue<DateTime>();
                 const int RateLimitMax = 20;
@@ -258,7 +260,7 @@ namespace RvtMcp.Plugin
                     }
                     catch (IOException)
                     {
-                        if (_running) Log("Client read ended");
+                        if (_running && Volatile.Read(ref closingIdle) == 0) Log("Client read ended");
                         break;
                     }
                     catch
@@ -350,9 +352,9 @@ namespace RvtMcp.Plugin
         }
 
         private const int MaxLineBytes = 1024 * 1024; // 1 MiB
-        private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(120);
-        private static readonly TimeSpan PreAuthIdleLimit = TimeSpan.FromSeconds(15);
-        private static readonly TimeSpan PreAuthCheckPeriod = TimeSpan.FromSeconds(2);
+        internal TimeSpan IdleLimit { get; set; } = TimeSpan.FromSeconds(120);
+        internal TimeSpan PreAuthIdleLimit { get; set; } = TimeSpan.FromSeconds(15);
+        internal TimeSpan IdleCheckPeriod { get; set; } = TimeSpan.FromSeconds(2);
 
         private static string ReadLineBounded(StreamReader reader, int maxBytes, out bool overflow)
             => BoundedLineReader.ReadLine(reader, maxBytes, out overflow);

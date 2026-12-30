@@ -292,5 +292,139 @@ namespace RvtMcp.Tests
             stale.Dispose();
             fresh.Dispose();
         }
+
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        public async Task Idle_close_logs_closing_idle_once_without_spurious_read_error(bool usePipe, bool authenticated)
+        {
+            var pipeName = "rvtmcp-idle-" + Guid.NewGuid().ToString("N");
+            var idle = TimeSpan.FromMilliseconds(150);
+            var check = TimeSpan.FromMilliseconds(25);
+            using ITransportServer server = usePipe
+                ? new PipeTransportServer(_dir, Sink, pipeName) { IdleLimit = idle, PreAuthIdleLimit = idle, IdleCheckPeriod = check }
+                : new TcpTransportServer(_dir, Sink) { IdleLimit = idle, PreAuthIdleLimit = idle, IdleCheckPeriod = check };
+            server.Start(RespondOk);
+
+            Stream stream;
+            TcpClient tcp = null;
+            NamedPipeClientStream pipe = null;
+            if (usePipe)
+            {
+                pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut);
+                pipe.Connect(5000);
+                stream = pipe;
+            }
+            else
+            {
+                tcp = new TcpClient();
+                tcp.Connect("127.0.0.1", ((TcpTransportServer)server).Port);
+                stream = tcp.GetStream();
+            }
+
+            try
+            {
+                if (authenticated)
+                {
+                    Authenticate(stream);
+                    Assert.True(SpinWait.SpinUntil(() => server.IsClientConnected, 2000));
+                }
+
+                await AssertClientEnded(() => stream.ReadByte());
+                var expected = authenticated ? "Closing idle client" : "Closing unauthenticated idle client";
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    lock (_logGate) return _logs.Contains(expected);
+                }, 2000), "Expected idle close log entry was not emitted.");
+                // Give HandleClient's catch/finally a moment to complete before asserting absence of read errors.
+                Assert.True(SpinWait.SpinUntil(() => !server.IsClientConnected, 2000));
+                Thread.Sleep(50);
+
+                lock (_logGate)
+                {
+                    Assert.Equal(1, _logs.Count(l => l == expected));
+                    Assert.DoesNotContain(_logs, l => l.Contains("Client read timeout or broken pipe"));
+                    Assert.DoesNotContain(_logs, l => l.Contains("Client read ended"));
+                }
+            }
+            finally
+            {
+                server.Stop();
+                tcp?.Dispose();
+                pipe?.Dispose();
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Clean_stop_with_connected_client_never_logs_client_read_error(bool usePipe)
+        {
+            var pipeName = "rvtmcp-cleanstop-" + Guid.NewGuid().ToString("N");
+            using ITransportServer server = usePipe
+                ? new PipeTransportServer(_dir, Sink, pipeName)
+                : new TcpTransportServer(_dir, Sink);
+            server.Start(RespondOk);
+
+            TcpClient tcp = null;
+            NamedPipeClientStream pipe = null;
+            try
+            {
+                if (usePipe)
+                {
+                    pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut);
+                    pipe.Connect(5000);
+                    Authenticate(pipe);
+                }
+                else
+                {
+                    tcp = new TcpClient();
+                    tcp.Connect("127.0.0.1", ((TcpTransportServer)server).Port);
+                    Authenticate(tcp.GetStream());
+                }
+                Assert.True(SpinWait.SpinUntil(() => server.IsClientConnected, 2000));
+                server.Stop();
+
+                lock (_logGate)
+                {
+                    Assert.Contains(_logs, l => l == "Stopped");
+                    Assert.DoesNotContain(_logs, l => l.Contains("Client read timeout or broken pipe"));
+                    Assert.DoesNotContain(_logs, l => l.Contains("Client read ended"));
+                }
+            }
+            finally
+            {
+                server.Dispose();
+                tcp?.Dispose();
+                pipe?.Dispose();
+            }
+        }
+
+        [Fact]
+        public void Tcp_abrupt_peer_reset_logs_neutral_client_read_ended()
+        {
+            using var server = new TcpTransportServer(_dir, Sink);
+            server.Start(RespondOk);
+            var client = new TcpClient();
+            client.Connect("127.0.0.1", server.Port);
+            Authenticate(client.GetStream());
+            Assert.True(SpinWait.SpinUntil(() => server.IsClientConnected, 2000));
+
+            // Abort the underlying socket with SO_LINGER(on, 0) so Winsock emits TCP RST
+            // rather than a graceful FIN, triggering IOException on the server's read loop.
+            client.Client.LingerState = new LingerOption(true, 0);
+            client.Client.Close();
+            Assert.True(SpinWait.SpinUntil(() => !server.IsClientConnected, 3000));
+            server.Stop();
+
+            lock (_logGate)
+            {
+                Assert.Contains(_logs, l => l == "Client read ended");
+                Assert.DoesNotContain(_logs, l => l.Contains("Client read timeout or broken pipe"));
+                Assert.DoesNotContain(_logs, l => l.Contains("Closing idle client"));
+            }
+        }
     }
 }
