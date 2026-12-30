@@ -131,7 +131,7 @@ namespace RvtMcp.Plugin.Failures {
  public static class FailureControl {
   public static bool IsStopped => false;
   public static bool IsInBatch => false;
-  public static IDisposable BeginBatch() => null;
+  public static IDisposable BeginBatch(Document doc) => null;
   public static void NotifyBatchRolledBack() {}
  }
 }

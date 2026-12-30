@@ -103,7 +103,7 @@ namespace RvtMcp.Plugin.Handlers
             State[] after;
             // Keep committed inner edits reversible until final placement is known.
             // BeginBatch also preserves the failure ledger's outer-group accounting.
-            using (FailureControl.BeginBatch())
+            using (FailureControl.BeginBatch(doc))
             using (var group = new TransactionGroup(doc, rotate ? "MCP: Rotate elements" : "MCP: Move elements"))
             {
                 if (group.Start() != TransactionStatus.Started)

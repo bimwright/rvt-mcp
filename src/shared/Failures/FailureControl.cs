@@ -79,8 +79,9 @@ namespace RvtMcp.Plugin.Failures
         public static void NotifyBatchRolledBack()
         {
             if (Active == null) return;
-            // Revit said the group rolled back, but elements it deleted are gone: never report rolled_back.
-            if (Active.CheckRolledBackDeletions()) { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; return; }
+            // Revit said the group rolled back, but part of it is still in the model: never report rolled_back.
+            var deletions = Active.CheckRolledBackDeletions();
+            if (Active.CheckRolledBackWorksets() || deletions) { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; return; }
             Active.AnyCommitted = Active.GroupStates.Count > 0 && Active.GroupStates.Peek();
             Active.BatchRolledBack = !Active.AnyCommitted;
         }
@@ -91,6 +92,12 @@ namespace RvtMcp.Plugin.Failures
         /// </summary>
         public static IReadOnlyList<long> DeletedDespiteRollback { get { return Active?.DeletedDespiteRollback ?? (IReadOnlyList<long>)new long[0]; } }
 
+        /// <summary>
+        /// Names of the view and family worksets that a rolled-back group of this call left checked out, which shows that Revit kept
+        /// its changes (workshared models only). Read after <see cref="NotifyBatchRolledBack"/>.
+        /// </summary>
+        public static IReadOnlyList<string> CheckedOutDespiteRollback { get { return Active?.CheckedOutDespiteRollback ?? (IReadOnlyList<string>)new string[0]; } }
+
         // Dynamic code that failed to compile never ran, so the operation did not start.
         public static void NotifyCompileFailed()
         {
@@ -98,12 +105,20 @@ namespace RvtMcp.Plugin.Failures
                 Active.ExecutionStarted = false;
         }
 
-        public static IDisposable BeginBatch() { return new BatchMarker(Active); }
+        /// <summary>Marks the start of a transaction group on <paramref name="doc"/>. Call it before the group changes anything.</summary>
+        public static IDisposable BeginBatch(Document doc) { return new BatchMarker(Active, doc); }
         private sealed class BatchMarker : IDisposable
         {
             private readonly Scope _scope;
-            internal BatchMarker(Scope scope) { _scope = scope; if (scope != null) { scope.GroupStates.Push(scope.AnyCommitted); scope.GroupMarks.Push(scope.GroupDeletions.Mark); } }
-            public void Dispose() { if (_scope != null) { _scope.GroupStates.Pop(); _scope.GroupMarks.Pop(); } }
+            internal BatchMarker(Scope scope, Document doc)
+            {
+                _scope = scope;
+                if (scope == null) return;
+                scope.GroupWorksets.Push(new LockedWorksets(doc));
+                scope.GroupStates.Push(scope.AnyCommitted);
+                scope.GroupMarks.Push(scope.GroupDeletions.Mark);
+            }
+            public void Dispose() { if (_scope != null) { _scope.GroupStates.Pop(); _scope.GroupMarks.Pop(); _scope.GroupWorksets.Pop(); } }
         }
 
         private static DocumentState State(Document doc, bool refresh = false)
@@ -869,6 +884,8 @@ namespace RvtMcp.Plugin.Failures
             internal readonly Stack<int> GroupMarks = new Stack<int>();
             internal readonly GroupDeletionLog GroupDeletions = new GroupDeletionLog();
             internal readonly List<long> DeletedDespiteRollback = new List<long>();
+            internal readonly Stack<LockedWorksets> GroupWorksets = new Stack<LockedWorksets>();
+            internal readonly List<string> CheckedOutDespiteRollback = new List<string>();
             private Document _groupDocument;
             internal readonly CommittedTransactionLog CommittedLog = new CommittedTransactionLog();
             internal readonly HashSet<string> OpeningPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1272,6 +1289,15 @@ namespace RvtMcp.Plugin.Failures
                 return missing.Count > 0;
             }
 
+            /// <summary>After the innermost group rolled back: true when it checked out view or family worksets, whose changes stay.</summary>
+            internal bool CheckRolledBackWorksets()
+            {
+                if (GroupWorksets.Count == 0) return false;
+                var checkedOut = GroupWorksets.Peek().CheckedOut();
+                foreach (var name in checkedOut) if (!CheckedOutDespiteRollback.Contains(name)) CheckedOutDespiteRollback.Add(name);
+                return checkedOut.Count > 0;
+            }
+
             internal void Complete(CommandResult result)
             {
                 if (_finished) return;
@@ -1314,8 +1340,8 @@ namespace RvtMcp.Plugin.Failures
                 if (Stopped && result != null)
                 {
                     result.Success = false;
-                    // The batch's own error says which elements the rollback left deleted; the stop code would claim a clean rollback.
-                    if (DeletedDespiteRollback.Count == 0 || result.Error == null) result.Error = ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK";
+                    // The batch's own error says what the rollback left changed; the stop code would claim a clean rollback.
+                    if ((DeletedDespiteRollback.Count == 0 && CheckedOutDespiteRollback.Count == 0) || result.Error == null) result.Error = ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK";
                 }
             }
 

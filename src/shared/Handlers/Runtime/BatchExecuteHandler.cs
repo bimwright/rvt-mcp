@@ -61,7 +61,7 @@ namespace RvtMcp.Plugin.Handlers
             var continueOnError = request.Value<bool?>("continueOnError") ?? false;
             var expectedDocument = DocumentTargetGuard.Capture(app).Value<string>("document_id");
 
-            using (FailureControl.BeginBatch())
+            using (FailureControl.BeginBatch(doc))
             using (var tg = new TransactionGroup(doc, "MCP: batch_execute"))
             {
                 tg.Start();
@@ -76,12 +76,21 @@ namespace RvtMcp.Plugin.Handlers
                         return CommandResult.Fail("Batch rollback was not confirmed (status: " + rollbackStatus + ").");
                     FailureControl.NotifyBatchRolledBack();
                     var stillDeleted = FailureControl.DeletedDespiteRollback;
-                    if (stillDeleted.Count > 0)
+                    var checkedOut = FailureControl.CheckedOutDespiteRollback;
+                    if (stillDeleted.Count > 0 || checkedOut.Count > 0)
                         return new CommandResult
                         {
                             Success = false,
-                            Error = BatchExecutor.StillDeletedMessage(stillDeleted),
-                            Data = new { results = outcome.Results, rolledBack = false, still_deleted_count = stillDeleted.Count, still_deleted_ids = stillDeleted.Take(200).ToList() }
+                            Error = BatchExecutor.NotRolledBackMessage(stillDeleted, checkedOut),
+                            Data = new
+                            {
+                                results = outcome.Results,
+                                rolledBack = false,
+                                still_deleted_count = stillDeleted.Count,
+                                still_deleted_ids = stillDeleted.Take(200).ToList(),
+                                checked_out_count = checkedOut.Count,
+                                checked_out_worksets = checkedOut.Take(200).ToList()
+                            }
                         };
                     rolledBack = true;
                 }

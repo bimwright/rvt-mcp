@@ -45,11 +45,24 @@ namespace RvtMcp.Tests.Shared.Failures
         [Fact]
         public void The_batch_message_names_the_missing_elements_and_never_says_no_changes_were_kept()
         {
-            var message = BatchExecutor.StillDeletedMessage(new List<long> { 11, 401 });
+            var message = BatchExecutor.NotRolledBackMessage(new List<long> { 11, 401 }, new List<string>());
             Assert.StartsWith("MODEL_MAY_HAVE_CHANGED", message);
             Assert.Contains("did not bring back 2 deleted element(s) of this workshared model, e.g. 11, 401", message);
             Assert.Contains("earlier commands may still be in the model", message);
             Assert.DoesNotContain("no command's changes were kept", message);
+            Assert.DoesNotContain("checked out from", message);
+        }
+
+        [Fact]
+        public void The_batch_message_names_the_views_whose_changes_were_kept()
+        {
+            var renamed = BatchExecutor.NotRolledBackMessage(new List<long>(), new List<string> { "View \"Plan\"" });
+            Assert.StartsWith("MODEL_MAY_HAVE_CHANGED", renamed);
+            Assert.Contains("but Revit kept changes to 1 view(s) or family(ies) that the batch checked out from the central model, e.g. View \"Plan\".", renamed);
+            Assert.DoesNotContain("did not bring back", renamed);
+
+            var both = BatchExecutor.NotRolledBackMessage(new List<long> { 401 }, new List<string> { "View \"Plan\"" });
+            Assert.Contains("e.g. 401, and kept changes to 1 view(s)", both);
         }
     }
 }

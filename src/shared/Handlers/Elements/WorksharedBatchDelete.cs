@@ -11,7 +11,7 @@ namespace RvtMcp.Plugin.Handlers
     /// Deletes that a batch could not undo. On a workshared model a commit that deletes a view, view template or family and has
     /// to borrow it from the central model is not undone when the transaction group around it is rolled back, although Revit
     /// reports the rollback as done; what the group changed before it stays too (measured on Revit 2027). A level takes its plan
-    /// views with it, so it counts. Walls, rooms, types, materials, filters and edits do come back, and so do a view that is not
+    /// views with it, so it counts. Walls, rooms, types, materials, filters and most edits do come back, and so do a view that is not
     /// in the central model yet and anything in a detached copy.
     /// So inside a batch such a delete is refused before it commits: one failing step later would leave it deleted.
     /// </summary>
@@ -26,13 +26,19 @@ namespace RvtMcp.Plugin.Handlers
         public static string Refusal(Document doc, IEnumerable<Element> deleted)
         {
             if (!Applies(doc)) return null;
-            var stuck = deleted.Where(e => (e is View || e is Family)
-                && WorksharingUtils.GetModelUpdatesStatus(doc, e.Id) != ModelUpdatesStatus.NotYetInCentral).ToList();
+            var stuck = deleted.Where(e => (e is View || e is Family) && MayBeInCentral(doc, e.Id)).ToList();
             if (stuck.Count == 0) return null;
             return Code + ": this would delete " + stuck.Count.ToString(CultureInfo.InvariantCulture) + " views or families ("
                 + string.Join(", ", stuck.Take(5).Select(e => "'" + e.Name + "' " + RevitCompat.GetId(e.Id).ToString(CultureInfo.InvariantCulture)))
                 + (stuck.Count > 5 ? ", ..." : string.Empty) + ") on a workshared model, and Revit cannot bring those back if a later step of the batch"
                 + " fails. Nothing was deleted by this command. Run it on its own, outside the batch; Revit Undo then restores it.";
+        }
+
+        // Revit asks the central model. When it cannot be reached, the delete could not be undone either: refuse.
+        private static bool MayBeInCentral(Document doc, ElementId id)
+        {
+            try { return WorksharingUtils.GetModelUpdatesStatus(doc, id) != ModelUpdatesStatus.NotYetInCentral; }
+            catch (Exception) { return true; }
         }
 
         /// <summary>The same for ids of any element, whose delete can take others with it: a trial delete, rolled back, shows what it takes.</summary>

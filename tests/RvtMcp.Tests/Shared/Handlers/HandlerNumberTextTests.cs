@@ -285,7 +285,7 @@ namespace Autodesk.Revit.DB.Electrical { public class ElectricalSystem : MEPSyst
 namespace Autodesk.Revit.DB.Plumbing { public class PipingSystem : MEPSystem {} public class PipingSystemType : ElementType {} public class PipeType : ElementType {}
  public class Pipe : MEPCurve { public double Diameter; public static Pipe Create(Document d, ElementId s, ElementId t, ElementId l, XYZ a, XYZ b) => null; public static Pipe Create(Document d, ElementId t, ElementId l, Connector c, XYZ b) => null; } }
 namespace Autodesk.Revit.UI { public class UIDocument { public Document Document; } public class UIApplication { public UIDocument ActiveUIDocument; } }
-namespace RvtMcp.Plugin.Failures { public static class FailureControl { public static bool IsStopped => false; public static IDisposable BeginBatch() => null; public static void NotifyBatchRolledBack() {} } }
+namespace RvtMcp.Plugin.Failures { public static class FailureControl { public static bool IsStopped => false; public static IDisposable BeginBatch(Autodesk.Revit.DB.Document doc) => null; public static void NotifyBatchRolledBack() {} } }
 namespace RvtMcp.Plugin {
  public interface IRevitCommand { CommandResult Execute(UIApplication app, string paramsJson); }
  public class CommandResult { public bool Success; public string Error; public object Data; public static CommandResult Fail(string e) => new CommandResult { Error = e }; public static CommandResult Ok(object d) => new CommandResult { Success = true, Data = d }; }

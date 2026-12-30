@@ -43,6 +43,16 @@ public class WorksharedBatchDeleteHandlerTests
     }
 
     [Theory]
+    [MemberData(nameof(Deletes))]
+    public void It_is_refused_too_when_the_central_model_cannot_be_reached(string tool, string request, string named)
+    {
+        var result = Run(tool, request, "batch workshared offline");
+        Assert.StartsWith("WORKSHARED_DELETE_IN_BATCH: this would delete 1 views or families (" + named + ")", result.Value<string>("error"));
+        Assert.Empty(result["missing"]!);
+        Assert.Equal(0, result.Value<int>("commits"));
+    }
+
+    [Theory]
     [InlineData("workshared")] // not in a batch: Revit Undo restores it
     [InlineData("batch")] // no worksharing
     [InlineData("batch workshared detached")]
@@ -107,9 +117,9 @@ namespace Autodesk.Revit.DB {
  public enum SectionType { Body } public class SectionData { public int NumberOfRows; } public class TableData { public SectionData GetSectionData(SectionType t)=>null; }
  public class ViewSchedule:View { public TableData GetTableData()=>null; }
  public enum ModelUpdatesStatus { CurrentWithCentral, NotYetInCentral }
- public static class WorksharingUtils { public static ModelUpdatesStatus GetModelUpdatesStatus(Document d,ElementId id)=>d.New?ModelUpdatesStatus.NotYetInCentral:ModelUpdatesStatus.CurrentWithCentral; }
+ public static class WorksharingUtils { public static ModelUpdatesStatus GetModelUpdatesStatus(Document d,ElementId id)=>d.Offline?throw new InvalidOperationException("central not reachable"):d.New?ModelUpdatesStatus.NotYetInCentral:ModelUpdatesStatus.CurrentWithCentral; }
  public class Document {
-  public bool IsWorkshared,IsDetached,New; public View ActiveView=>null; public int Commits; public Dictionary<int,Element> Elements=new Dictionary<int,Element>(); public Dictionary<int,Element> Before;
+  public bool IsWorkshared,IsDetached,New,Offline; public View ActiveView=>null; public int Commits; public Dictionary<int,Element> Elements=new Dictionary<int,Element>(); public Dictionary<int,Element> Before;
   public T Add<T>(int id,string name,T element) where T:Element { element.Id=new ElementId(id); element.Name=name; Elements[id]=element; return element; }
   public Element GetElement(ElementId id)=>Elements.TryGetValue(id.IntegerValue,out var e)?e:null;
   public ICollection<ElementId> Delete(ICollection<ElementId> ids)=>ids.SelectMany(Delete).ToList();
@@ -163,7 +173,7 @@ namespace RvtMcp.Plugin.Handlers {
 public static class Probe {
  public static string Run(string scenario){
   var part=scenario.Split('|'); var state=part[2].Split(' ');
-  var doc=new Document{IsWorkshared=state.Contains("workshared"),IsDetached=state.Contains("detached"),New=state.Contains("new")};
+  var doc=new Document{IsWorkshared=state.Contains("workshared"),IsDetached=state.Contains("detached"),New=state.Contains("new"),Offline=state.Contains("offline")};
   doc.Add(1,"Level",new Level()); doc.Add(2,"Plan",new View()); doc.Add(3,"Template",new View{IsTemplate=true}); doc.Add(4,"Wall",new Element()); doc.Add(5,"Link",new RevitLinkType());
   doc.Add(21,"Chair",new Family{Types={20}}); doc.Add(20,"Chair type",new FamilySymbol());
   var all=doc.Elements.Keys.ToList();
