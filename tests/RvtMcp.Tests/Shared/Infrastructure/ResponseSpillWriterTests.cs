@@ -146,6 +146,22 @@ namespace RvtMcp.Tests
             Assert.True(Encoding.UTF8.GetByteCount(spill.Envelope.ToString(Newtonsoft.Json.Formatting.None)) < ResponseSizeGuard.EnforcementBudgetBytes);
         }
 
+        [Theory]
+        [InlineData("{\"name\":\"\u05D7\u05D3\u05E8 \u05E9\u05D9\u05E0\u05D4\",\"id\":123456,\"note\":\"a \\\"quoted\\\" word\"}\n")]
+        [InlineData("{\"name\":\"Room\",\"id\":1}\n")]
+        public void Preview_stays_small_on_the_wire_after_escaping(string line)
+        {
+            var payload = string.Concat(Enumerable.Repeat(line, 5000));
+
+            var spill = new ResponseSpillWriter(_directory).Write("batch_execute", payload, ResponseSpillFormat.Text);
+
+            Assert.True(spill.PreviewTruncated);
+            Assert.True(Encoding.UTF8.GetByteCount(spill.Preview) <= ResponseSpillWriter.PreviewMaxBytes);
+            Assert.True(ResponseSpillWriter.WireBytes(spill.Preview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+            Assert.True(spill.Preview.Length > 1000);
+            Assert.DoesNotContain("\uFFFD", spill.Preview);
+        }
+
         private void WriteAged(string name, DateTime now, double ageHours)
         {
             Directory.CreateDirectory(_directory);
