@@ -75,6 +75,42 @@ return "unused";
 """, secondScope: true));
     }
 
+    [Theory]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); var tx=new Transaction(bg, \"Edit\"); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); var tx=new Transaction(name: \"Edit\", document: bg); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); Transaction tx=new(bg, \"Edit\"); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); Transaction tx=new(name: \"Edit\", document: bg); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); var tg=new TransactionGroup(bg, \"Group\"); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); var s=new StairsEditScope(bg, \"Stairs\"); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); var sk=new SketchEditScope(bg, \"Sketch\"); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); bg.LoadFamily(\"sample.rfa\"); return PreparedLog;")]
+    [InlineData("var bg=app.Application.OpenDocumentFile(\"new\"); bg.LoadFamilySymbol(\"sample.rfa\", \"Sym\"); return PreparedLog;")]
+    public void Mutation_entry_points_lazily_prepare_their_target_document(string script)
+    {
+        Assert.Equal("new", Execute(script));
+    }
+
+    [Theory]
+    [InlineData("var fam=app.Application.OpenDocumentFile(\"new\"); var target=app.ActiveUIDocument.Document; fam.LoadFamily(target); return PreparedLog;")]
+    [InlineData("var fam=app.Application.OpenDocumentFile(\"new\"); var target=app.ActiveUIDocument.Document; fam.LoadFamily(familyLoadOptions: null, targetDocument: target); return PreparedLog;")]
+    public void Family_load_into_target_document_prepares_the_target_not_the_source_family(string script)
+    {
+        Assert.Equal("active", Execute(script));
+    }
+
+    [Fact]
+    public void Read_only_opens_and_non_Revit_transactions_do_not_trigger_preparation_and_receivers_evaluate_once()
+    {
+        Assert.Equal("|1", Execute("""
+var bg=app.Application.OpenDocumentFile("new");
+var fam=app.ActiveUIDocument.Document.EditFamily(null);
+var nonRevit=new OtherTransaction(bg);
+var logBeforeLoad=PreparedLog;
+Get(bg).LoadFamily("sample.rfa");
+return logBeforeLoad + "|" + Count;
+"""));
+    }
+
     private static string Execute(string body, bool secondScope = false, [CallerFilePath] string file = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "..", ".."));
@@ -83,8 +119,10 @@ return "unused";
 using System; using Autodesk.Revit.DB; using Autodesk.Revit.UI;
 public class Script {
  static int Count;
+ static string PreparedLog => string.Join(",", Probe.Prepared);
  static Document Get(Document doc) { Count++; return doc; }
  class Other { public string Close(bool value) => "stream"; }
+ class OtherTransaction { public OtherTransaction(Document doc) {} }
  public static string Run(UIApplication app) {
 """ + body + "}}");
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
@@ -103,14 +141,33 @@ public class Script {
 using System; using System.Collections.Generic; using Autodesk.Revit.DB; using Autodesk.Revit.UI;
 namespace Autodesk.Revit.DB {
  public class Document {
+  public string Tag = "new";
   public bool IsValidObject {get;set;} = true;
   public bool Modified;
   public Autodesk.Revit.ApplicationServices.Application App;
   public Document EditFamily(object family) => App.OpenDocumentFile("new");
+  public bool LoadFamily(string path) => true;
+  public bool LoadFamilySymbol(string path, string name) => true;
+  public object LoadFamily(Document targetDocument) => new object();
+  public object LoadFamily(Document targetDocument, object familyLoadOptions) => new object();
   public bool Close(bool saveModified) {
    if (Modified && !RvtMcp.Plugin.McpDocument.IsDiscardAuthorized(this)) return false;
    IsValidObject=false; return true;
   }
+ }
+ public class Transaction {
+  public Transaction(Document document) {}
+  public Transaction(Document document, string name) {}
+ }
+ public class TransactionGroup {
+  public TransactionGroup(Document document, string transGroupName) {}
+ }
+ public class EditScope {}
+ public class StairsEditScope : EditScope {
+  public StairsEditScope(Document document, string transactionName) {}
+ }
+ public class SketchEditScope : EditScope {
+  public SketchEditScope(Document document, string transactionName) {}
  }
 }
 namespace Autodesk.Revit.ApplicationServices {
@@ -118,7 +175,7 @@ namespace Autodesk.Revit.ApplicationServices {
   public List<Document> Documents = new List<Document>();
   public Document OpenDocumentFile(string path) {
    if(path=="existing") return Documents[0];
-   var doc=new Document {App=this}; Documents.Add(doc); return doc;
+   var doc=new Document {App=this, Tag=path}; Documents.Add(doc); return doc;
   }
   public Document NewFamilyDocument(string path) => OpenDocumentFile("new");
   public Document NewProjectDocument(string path) => OpenDocumentFile("new");
@@ -132,14 +189,20 @@ namespace Autodesk.Revit.UI {
  }
 }
 public class Probe {
+ public static readonly List<string> Prepared = new List<string>();
  public static string Run(bool secondScope) {
-  var app=new UIApplication();
-  app.ActiveUIDocument=new UIDocument {Document=app.Application.OpenDocumentFile("new")};
-  string result;
-  using(RvtMcp.Plugin.McpDocument.Begin(app)) result=Script.Run(app);
-  if(!secondScope)return result;
-  using(RvtMcp.Plugin.McpDocument.Begin(app))
-   return RvtMcp.Plugin.McpDocument.Close(app.Application.Documents[1],false).ToString();
+  Prepared.Clear();
+  RvtMcp.Plugin.McpDocument.MutationPreparer = doc => Prepared.Add(doc.Tag);
+  try {
+   var app=new UIApplication();
+   app.ActiveUIDocument=new UIDocument {Document=app.Application.OpenDocumentFile("active")};
+   string result;
+   using(RvtMcp.Plugin.McpDocument.Begin(app)) result=Script.Run(app);
+   if(!secondScope)return result;
+   using(RvtMcp.Plugin.McpDocument.Begin(app))
+    return RvtMcp.Plugin.McpDocument.Close(app.Application.Documents[1],false).ToString();
+  }
+  finally { RvtMcp.Plugin.McpDocument.MutationPreparer = null; }
  }
 }
 """;

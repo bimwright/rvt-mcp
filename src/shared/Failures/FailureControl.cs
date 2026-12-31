@@ -130,8 +130,21 @@ namespace RvtMcp.Plugin.Failures
             var path = doc.PathName ?? "";
             if (state.Model != null && !refresh && state.Path == path) return state;
             var identity = McpChangeTracker.Scope.Identity(doc);
-            bool transient = doc.IsDetached || string.IsNullOrEmpty(path);
-            var physical = transient ? null : HistoryFileIdentity.TryGet(path, App.DebugLog);
+            bool isDetached = false;
+            bool isCloud = false;
+            try { isDetached = doc.IsDetached; } catch { }
+            try { isCloud = doc.IsModelInCloud; } catch { }
+            bool transient = isDetached || string.IsNullOrEmpty(path);
+            string physical = null;
+            if (!transient && !isCloud)
+            {
+                // Reuse the physical key already probed when identity targets the same local file;
+                // workshared identity points to the central model while the ledger scopes by the local file.
+                var kind = identity?.Value<string>("kind");
+                physical = kind == "file"
+                    ? identity.Value<string>("physicalKey")
+                    : HistoryFileIdentity.TryGet(path, App.DebugLog);
+            }
             var modelKey = transient ? null : identity?.Value<string>("key");
             state.Model = Store.ResolveModel(new FailureModelIdentity
             {
@@ -813,6 +826,17 @@ namespace RvtMcp.Plugin.Failures
             }
         }
 
+        /// <summary>
+        /// Lazily prepares a background, secondary, or newly opened/created document right before its
+        /// first mutation in the active write scope. Safe and O(1) when already prepared or mid-transaction.
+        /// </summary>
+        internal static void EnsureDocumentPrepared(Document doc)
+        {
+            var scope = Active;
+            if (scope == null || scope.IsRead || scope.Stopped || _applicationClosing) return;
+            scope.EnsurePrepared(doc);
+        }
+
         internal static Scope Begin(UIApplication app, PendingRequest request,
             string warningPolicy = WarningPolicyModes.Rollback,
             int elementIndexLimit = FailureElementIndex.DefaultLimit)
@@ -869,6 +893,7 @@ namespace RvtMcp.Plugin.Failures
             private readonly Dictionary<string, BeforeEditElementIndex> _beforeIndexes = new Dictionary<string, BeforeEditElementIndex>(StringComparer.Ordinal);
             private readonly Dictionary<string, FailureElementIndexStatus> _elementIndexStatuses = new Dictionary<string, FailureElementIndexStatus>(StringComparer.Ordinal);
             private readonly Dictionary<string, WarningBaseline> _warningBaselines = new Dictionary<string, WarningBaseline>(StringComparer.Ordinal);
+            private readonly HashSet<string> _preparedDocuments = new HashSet<string>(StringComparer.Ordinal);
             internal readonly bool IsRead;
             private readonly bool _opensModel;
             internal bool Stopped, Cancelled, GuardCancelled, BatchRolledBack, AnyCommitted, NativeCommitted, StorageFailed, Persisted, ExecutionStarted;
@@ -958,9 +983,15 @@ namespace RvtMcp.Plugin.Failures
                             {
                                 IndexAndBaseline(state);
                                 SnapshotWarnings(state);
-                                AttachExistingOpenIndexes(state.Model.ModelScopeKey);
+                                _preparedDocuments.Add(state.LiveId);
+                                AttachExistingOpenIndexes(state.LiveId);
                             }
                         }
+                    }
+                    else if (!IsRead && !_opensModel)
+                    {
+                        Reserve();
+                        if (!Stopped) AttachExistingOpenIndexes(null);
                     }
                     if (!IsRead && !Persisted && !Stopped) Reserve();
                 }
@@ -971,10 +1002,32 @@ namespace RvtMcp.Plugin.Failures
                 }
             }
 
-            internal BeforeEditElementIndex TryGetBeforeIndex(string modelScopeKey)
+            internal void EnsurePrepared(Document doc)
             {
-                if (string.IsNullOrEmpty(modelScopeKey)) return null;
-                return _beforeIndexes.TryGetValue(modelScopeKey, out var before) ? before : null;
+                if (IsRead || Stopped || doc == null) return;
+                try
+                {
+                    if (!doc.IsValidObject || doc.IsLinked || doc.IsModifiable) return;
+                    var state = State(doc);
+                    if (state?.Model == null) return;
+                    if (_preparedDocuments.Contains(state.LiveId)) return;
+                    Attach(state);
+                    if (Stopped) return;
+                    IndexAndBaseline(state);
+                    if (Stopped) return;
+                    SnapshotWarnings(state);
+                    _preparedDocuments.Add(state.LiveId);
+                }
+                catch (Exception ex)
+                {
+                    App.DebugLog("Failure document preparation failed for " + Request.CommandName + ": " + ex.GetType().Name + ": " + ex.Message);
+                }
+            }
+
+            internal BeforeEditElementIndex TryGetBeforeIndex(string liveDocumentId)
+            {
+                if (string.IsNullOrEmpty(liveDocumentId)) return null;
+                return _beforeIndexes.TryGetValue(liveDocumentId, out var before) ? before : null;
             }
 
             internal void RecordElementIndexStatus(string modelScopeKey, FailureElementIndexStatus status)
@@ -983,14 +1036,14 @@ namespace RvtMcp.Plugin.Failures
                 _elementIndexStatuses[modelScopeKey] = status;
             }
 
-            private void AttachExistingOpenIndexes(string activeScopeKey)
+            private void AttachExistingOpenIndexes(string activeLiveDocumentId)
             {
                 foreach (var other in Documents.Values)
                 {
-                    var key = other?.Model?.ModelScopeKey;
-                    if (string.IsNullOrEmpty(key) || key == activeScopeKey || _beforeIndexes.ContainsKey(key)) continue;
+                    var liveId = other?.LiveId;
+                    if (string.IsNullOrEmpty(liveId) || liveId == activeLiveDocumentId || _beforeIndexes.ContainsKey(liveId)) continue;
                     if (other.ElementIndex.IsComplete && other.ElementIndex.Count <= ElementIndexLimit)
-                        _beforeIndexes[key] = other.ElementIndex.CreateBeforeView(ElementIndexLimit);
+                        _beforeIndexes[liveId] = other.ElementIndex.CreateBeforeView(ElementIndexLimit);
                 }
             }
 
@@ -1025,8 +1078,10 @@ namespace RvtMcp.Plugin.Failures
                             return collector.ToElementIds().Select(RevitCompat.GetId);
                     });
 
+                var liveId = state.LiveId;
                 var key = state.Model.ModelScopeKey;
-                _beforeIndexes[key] = state.ElementIndex.CreateBeforeView(ElementIndexLimit);
+                if (!_beforeIndexes.TryGetValue(liveId, out var existingBefore) || !existingBefore.IsComplete)
+                    _beforeIndexes[liveId] = state.ElementIndex.CreateBeforeView(ElementIndexLimit);
                 _elementIndexStatuses[key] = state.ElementIndex.CaptureStatus(ElementIndexLimit);
 
                 if (!state.BaselineWarningsMeasured)
@@ -1036,16 +1091,18 @@ namespace RvtMcp.Plugin.Failures
                     if (warnings.Count > 0)
                     {
                         var baseline = NewIncident(state, "baseline", "existing warnings", "observed", "baseline");
+                        int baselineReferences = 0;
+                        int baselineBytes = 0;
                         foreach (var warning in warnings.Take(5000))
                         {
                             var message = new FailureMessage { Source = "baseline", Severity = "Warning" };
                             try { message.DefinitionId = warning.GetFailureDefinitionId().Guid.ToString(); message.Description = Bounded(warning.GetDescriptionText());
-                                message.FailingElementIds = warning.GetFailingElements().Select(RevitCompat.GetId).Take(Math.Max(0, 50000 - _capturedReferences)).ToList();
-                                _capturedReferences += message.FailingElementIds.Count; }
+                                message.FailingElementIds = warning.GetFailingElements().Select(RevitCompat.GetId).Take(Math.Max(0, 50000 - baselineReferences)).ToList();
+                                baselineReferences += message.FailingElementIds.Count; }
                             catch { message.Complete = false; baseline.Complete = false; }
                             baseline.Messages.Add(message);
-                            _capturedMessages++; _capturedBytes += Encoding.UTF8.GetByteCount(FailureJson.Serialize(message));
-                            if (_capturedBytes > 30 * 1024 * 1024 || _capturedReferences >= 50000) { baseline.Complete = false; break; }
+                            baselineBytes += Encoding.UTF8.GetByteCount(FailureJson.Serialize(message));
+                            if (baselineBytes > 16 * 1024 * 1024 || baselineReferences >= 50000) { baseline.Complete = false; break; }
                         }
                         baseline.MessageCount = warnings.Count;
                         baseline.Complete &= warnings.Count <= 5000;
@@ -1086,7 +1143,7 @@ namespace RvtMcp.Plugin.Failures
                 {
                     App.DebugLog("Warning baseline snapshot failed for " + Request.CommandName + ": " + ex.GetType().Name + ": " + ex.Message);
                 }
-                _warningBaselines[state.Model.ModelScopeKey] = baseline;
+                _warningBaselines[state.LiveId] = baseline;
             }
 
             internal FailureIncident NewIncident(DocumentState state, string source, string transaction, string status = "open", string action = "rolled_back")
@@ -1180,13 +1237,17 @@ namespace RvtMcp.Plugin.Failures
                         try { CaptureIds(failure.GetAdditionalElementIds(), message.AdditionalElementIds, refs, incident, message); } catch { message.Complete = false; }
                         if (OpenPath != null)
                             message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct().ToList();
-                        else if (_beforeIndexes.TryGetValue(state.Model.ModelScopeKey, out var before) && before.IsComplete)
+                        else if (_beforeIndexes.TryGetValue(state.LiveId, out var before) && before.IsComplete)
                             message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Where(before.ExistedBeforeOperation).Distinct().ToList();
                         else
                         {
                             message.ExistingElementIds = message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct().ToList();
                             message.Complete = false;
-                            var indexStatus = before != null ? before.Status : state.ElementIndex.CaptureStatus(ElementIndexLimit);
+                            var indexStatus = before != null
+                                ? before.Status
+                                : state.ElementIndex.IsComplete || state.ElementIndex.LastMeasuredCount.HasValue
+                                    ? state.ElementIndex.CaptureStatus(ElementIndexLimit)
+                                    : new FailureElementIndexStatus { Complete = false, Limit = ElementIndexLimit, NotIndexedBeforeEdit = true };
                             _elementIndexStatuses[state.Model.ModelScopeKey] = indexStatus;
                         }
                         foreach (var id in message.FailingElementIds.Concat(message.AdditionalElementIds).Distinct())
@@ -1209,7 +1270,7 @@ namespace RvtMcp.Plugin.Failures
                         incident.Messages.Add(message);
                     }
                     bool openingWarnings = OpenPath != null && incident.Messages.All(m => m.Severity == "Warning") && incident.Complete;
-                    if (OpenPath == null && _warningBaselines.TryGetValue(state.Model.ModelScopeKey, out var warningBaseline))
+                    if (OpenPath == null && _warningBaselines.TryGetValue(state.LiveId, out var warningBaseline))
                         warningBaseline.MarkPreExisting(incident.Messages);
                     bool preExistingOnly = OpenPath == null && incident.Complete && incident.Messages.Count > 0 && incident.Messages.All(FailurePolicy.IsPreExisting);
                     var accumulated = Incidents.Where(i => i.ModelScopeKey == incident.ModelScopeKey && i.OperationContext == incident.OperationContext

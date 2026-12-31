@@ -505,6 +505,154 @@ public sealed class BoundedLogTests : IDisposable
         Assert.Empty(Directory.GetFiles(_root, "*.compact-*"));
     }
 
+    [Fact]
+    public void Legacy_cleanup_is_quiet_on_noop_and_never_repeats_retained_tail_for_already_bounded_file()
+    {
+        var previousRoot = DiagnosticLog.LocalAppDataOverride;
+        var previousNow = DiagnosticLog.MaintenanceUtcNow;
+        var previousCooldown = DiagnosticLog.MaintenanceCooldown;
+        var now = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        try
+        {
+            Assert.True(DiagnosticLog.Flush(5000));
+            DiagnosticLog.LocalAppDataOverride = _root;
+            DiagnosticLog.MaintenanceUtcNow = () => now;
+            DiagnosticLog.MaintenanceCooldown = TimeSpan.FromHours(6);
+
+            var current = Path.Combine(_root, "Bimwright", "rvt-mcp");
+            var logPath = Path.Combine(current, "rvt-mcp.log");
+            var legacyDir = Path.Combine(_root, "RvtMcp");
+            Directory.CreateDirectory(legacyDir);
+            var boundedLegacy = Path.Combine(legacyDir, "revit-mcp.log");
+            File.WriteAllText(boundedLegacy, "already small line\n");
+
+            // 1. Clean no-op startup with already-bounded legacy file stays completely silent and writes stamp.
+            DiagnosticLog.MaintainLegacyLogs("server");
+            Assert.True(DiagnosticLog.Flush(5000));
+            Assert.False(File.Exists(logPath));
+            Assert.True(File.Exists(Path.Combine(current, ".log-maintenance.stamp")));
+
+            // 2. Oversized legacy file after cooldown expires compacts ONCE and emits Retained tail ONCE.
+            now = now.AddHours(7);
+            File.WriteAllText(boundedLegacy, string.Concat(Enumerable.Repeat("oversized legacy line\n", 5000)) + "final marker\n");
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            DiagnosticLog.MaintainLegacyLogs("server");
+            Assert.True(DiagnosticLog.Flush(5000));
+            Assert.True(new FileInfo(boundedLegacy).Length <= 64 * 1024);
+            var firstLines = File.ReadAllLines(logPath);
+            Assert.Equal(1, firstLines.Count(l => l.Contains("Retained tail from RvtMcp/revit-mcp.log")));
+            Assert.Equal(1, firstLines.Count(l => l.Contains("Legacy cleanup status=complete")));
+
+            // 3. Another startup after another 7 hours sees the already-compacted <=64 KiB file -> ZERO new Retained tail or status lines.
+            now = now.AddHours(7);
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            DiagnosticLog.MaintainLegacyLogs("server");
+            Assert.True(DiagnosticLog.Flush(5000));
+            var afterLines = File.ReadAllLines(logPath);
+            Assert.Equal(firstLines.Length, afterLines.Length);
+        }
+        finally
+        {
+            DiagnosticLog.Flush(5000);
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            DiagnosticLog.MaintenanceCooldown = previousCooldown;
+            DiagnosticLog.MaintenanceUtcNow = previousNow;
+            DiagnosticLog.LocalAppDataOverride = previousRoot;
+        }
+    }
+
+    [Fact]
+    public void Legacy_cleanup_enforces_cooldown_per_role_keep_all_notice_single_flight_and_invalidation()
+    {
+        var previousRoot = DiagnosticLog.LocalAppDataOverride;
+        var previousNow = DiagnosticLog.MaintenanceUtcNow;
+        var previousCooldown = DiagnosticLog.MaintenanceCooldown;
+        var previousKeepAll = LogRetentionPolicy.KeepAllOverride;
+        var now = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        try
+        {
+            Assert.True(DiagnosticLog.Flush(5000));
+            DiagnosticLog.LocalAppDataOverride = _root;
+            DiagnosticLog.MaintenanceUtcNow = () => now;
+            DiagnosticLog.MaintenanceCooldown = TimeSpan.FromHours(6);
+            LogRetentionPolicy.KeepAllOverride = true;
+
+            var current = Path.Combine(_root, "Bimwright", "rvt-mcp");
+            var logPath = Path.Combine(current, "rvt-mcp.log");
+            Directory.CreateDirectory(current);
+
+            // 1. First server startup logs [LogRetention] once (revit=server) and stays silent on no-op cleanup.
+            DiagnosticLog.MaintainLegacyLogs("server");
+            Assert.True(DiagnosticLog.Flush(5000));
+            var lines1 = File.ReadAllLines(logPath);
+            Assert.Single(lines1);
+            Assert.Contains("revit=server [LogRetention]", lines1[0]);
+
+            // 2. Repeated server spawns within 6h cooldown emit ZERO lines.
+            now = now.AddMinutes(10);
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            DiagnosticLog.MaintainLegacyLogs("server");
+            Assert.True(DiagnosticLog.Flush(5000));
+            Assert.Single(File.ReadAllLines(logPath));
+
+            // 3. A different role (Revit 2027 add-in) within cooldown gets its own single [LogRetention] notice.
+            now = now.AddMinutes(5);
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            DiagnosticLog.MaintainLegacyLogs("2027");
+            Assert.True(DiagnosticLog.Flush(5000));
+            var lines3 = File.ReadAllLines(logPath);
+            Assert.Equal(2, lines3.Length);
+            Assert.Contains("revit=2027 [LogRetention]", lines3[1]);
+
+            // 4. Turning KeepAll OFF invalidates cooldown immediately and prunes old archives without waiting 6h.
+            var oldArchive = Path.Combine(current, "usage-20200101-000000.jsonl");
+            File.WriteAllText(oldArchive, "expired archive\n");
+            File.SetLastWriteTimeUtc(oldArchive, DateTime.UtcNow.AddDays(-31));
+            LogRetentionPolicy.KeepAllOverride = false;
+            now = now.AddMinutes(5);
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            DiagnosticLog.MaintainLegacyLogs("server");
+            Assert.True(DiagnosticLog.Flush(5000));
+            Assert.False(File.Exists(oldArchive));
+            Assert.Contains(File.ReadAllLines(logPath), l => l.Contains("Legacy cleanup status=complete"));
+
+            // 5. Single-flight mutex held by another process causes non-blocking skip with zero log spam.
+            now = now.AddHours(7);
+            LogRetentionPolicy.KeepAllOverride = true;
+            var linesBeforeHold = File.ReadAllLines(logPath).Length;
+            var lockPath = Path.Combine(current, ".log-maintenance.lock");
+            using (var held = new Mutex(false, BoundedLogFile.MutexName(lockPath)))
+            {
+                Assert.True(held.WaitOne(TimeSpan.FromSeconds(2)));
+                try
+                {
+                    DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+                    var sw = Stopwatch.StartNew();
+                    DiagnosticLog.MaintainLegacyLogs("server");
+                    Assert.True(DiagnosticLog.Flush(5000));
+                    Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+                    Assert.Equal(linesBeforeHold, File.ReadAllLines(logPath).Length);
+                }
+                finally { held.ReleaseMutex(); }
+            }
+
+            // 6. After release and past cooldown, [LogRetention] notice is logged again.
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            DiagnosticLog.MaintainLegacyLogs("server");
+            Assert.True(DiagnosticLog.Flush(5000));
+            Assert.Equal(linesBeforeHold + 1, File.ReadAllLines(logPath).Length);
+        }
+        finally
+        {
+            DiagnosticLog.Flush(5000);
+            DiagnosticLog.ResetMaintenanceDeduplicationForTests();
+            LogRetentionPolicy.KeepAllOverride = previousKeepAll;
+            DiagnosticLog.MaintenanceCooldown = previousCooldown;
+            DiagnosticLog.MaintenanceUtcNow = previousNow;
+            DiagnosticLog.LocalAppDataOverride = previousRoot;
+        }
+    }
+
     private static byte[] BuildOversizedLogBytes(out string lastLine)
     {
         var pad = new string('x', 40);

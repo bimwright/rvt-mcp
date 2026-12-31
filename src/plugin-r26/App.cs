@@ -58,7 +58,7 @@ namespace RvtMcp.Plugin
 
             McpLogger.Initialize();
             if (!LegacyDataMigration.TryMigrateOnce(DebugLog)) return Result.Failed;
-            DiagnosticLog.MaintainLegacyLogs();
+            DiagnosticLog.MaintainLegacyLogs(AuthToken.RevitVersion);
             SessionLog = new McpSessionLog();
             Config = RvtMcpConfig.Load(args: null);
             if (Config.IsConfigCorrupt)
