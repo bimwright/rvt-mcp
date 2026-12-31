@@ -48,7 +48,13 @@ namespace RvtMcp.Plugin
     /// </summary>
     public sealed class ResponseSpillWriter
     {
-        public const int PreviewMaxBytes = 48 * 1024;
+        /// <summary>
+        /// The preview is a JSON string inside the response, so quotes and non-ASCII text are escaped on the wire and can
+        /// more than double it. The file holds everything; the preview is a glimpse, cut to <see cref="PreviewMaxBytes"/> of
+        /// UTF-8 and then to <see cref="PreviewMaxWireBytes"/> once escaped.
+        /// </summary>
+        public const int PreviewMaxBytes = 16 * 1024;
+        public const int PreviewMaxWireBytes = 24 * 1024;
         public const int SchemaMaxBytes = 64 * 1024;
         /// <summary>
         /// A spill file is the only full copy of an output the agent got a preview of, so it is kept at
@@ -230,7 +236,7 @@ namespace RvtMcp.Plugin
             var path = BuildPath(commandName, extension);
             File.WriteAllText(path, content, Utf8NoBom);
             Cleanup(DateTime.UtcNow, path);
-            var preview = TakeUtf8Prefix(content, PreviewMaxBytes, out var previewTruncated);
+            var preview = TakePreview(content, out var previewTruncated);
             var result = new ResponseSpillResult
             {
                 Path = path,
@@ -361,7 +367,7 @@ namespace RvtMcp.Plugin
                 previewObject[table.Name] = previewRows;
             }
 
-            var preview = TakeUtf8Prefix(previewObject.ToString(Formatting.None), PreviewMaxBytes, out var previewTruncated);
+            var preview = TakePreview(previewObject.ToString(Formatting.None), out var previewTruncated);
             var result = new ResponseSpillResult
             {
                 Path = path,
@@ -776,6 +782,22 @@ namespace RvtMcp.Plugin
                 + omitted.ToString(CultureInfo.InvariantCulture) + ".";
             return bounded;
         }
+
+        public static string TakePreview(string value, out bool truncated)
+        {
+            var preview = TakeUtf8Prefix(value ?? string.Empty, PreviewMaxBytes, out truncated);
+            var maxBytes = Utf8NoBom.GetByteCount(preview);
+            while (maxBytes > 0 && WireBytes(preview) > PreviewMaxWireBytes)
+            {
+                maxBytes = maxBytes * 3 / 4;
+                preview = TakeUtf8Prefix(preview, maxBytes, out _);
+                truncated = true;
+            }
+            return preview;
+        }
+
+        public static int WireBytes(string value) =>
+            Utf8NoBom.GetByteCount(JsonConvert.ToString(value, '"', StringEscapeHandling.EscapeNonAscii));
 
         private static string TakeUtf8Prefix(string value, int maxBytes, out bool truncated)
         {
