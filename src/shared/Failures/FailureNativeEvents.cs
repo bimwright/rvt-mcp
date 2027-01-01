@@ -99,6 +99,7 @@ namespace RvtMcp.Plugin.Failures
             controlled.DocumentChanged += OnDocumentChanged;
             controlled.DocumentOpening += OnDocumentOpening;
             controlled.DocumentOpened += OnDocumentOpened;
+            controlled.DocumentCreating += OnDocumentCreating;
             controlled.DocumentCreated += OnDocumentCreated;
             controlled.DocumentSaving += OnDocumentSaving;
             controlled.DocumentSaved += OnDocumentSaved;
@@ -125,6 +126,7 @@ namespace RvtMcp.Plugin.Failures
             controlled.DocumentChanged -= OnDocumentChanged;
             controlled.DocumentOpening -= OnDocumentOpening;
             controlled.DocumentOpened -= OnDocumentOpened;
+            controlled.DocumentCreating -= OnDocumentCreating;
             controlled.DocumentCreated -= OnDocumentCreated;
             controlled.DocumentSaving -= OnDocumentSaving;
             controlled.DocumentSaved -= OnDocumentSaved;
@@ -376,6 +378,15 @@ namespace RvtMcp.Plugin.Failures
                 else ObserveCancelledOrFailed(args.Status, "open", null, attempt?.Model);
             }
             catch { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; }
+        }
+
+        /// <summary>
+        /// A stopped call rolls back every later transaction, including the internal one Revit needs to load a
+        /// template. Revit then discards the half-loaded document and crashes, so refuse it before it starts.
+        /// </summary>
+        private static void OnDocumentCreating(object sender, DocumentCreatingEventArgs args)
+        {
+            if (Scoped() && Active.Stopped && !string.IsNullOrEmpty(args.Template) && args.Cancellable) args.Cancel();
         }
 
         private static void OnDocumentCreated(object sender, DocumentCreatedEventArgs args)
