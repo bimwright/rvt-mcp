@@ -39,10 +39,23 @@ public class FailureDocumentLifetimeTests
         Assert.Equal(authorized ? 0 : 1, values[1]);
     }
 
+    [Theory]
+    [InlineData(true, true, "template.rft", true)]
+    [InlineData(true, true, "", false)] // NewProjectDocument(UnitSystem) loads no file and works after a stop.
+    [InlineData(true, false, "template.rft", false)]
+    [InlineData(false, true, "template.rft", false)]
+    public void Actual_creating_handler_refuses_a_template_only_after_the_call_stopped(
+        bool inMcpCall, bool stopped, string template, bool expectedCancelled)
+    {
+        var cancelled = (bool)CompileProbe().DeclaringType!.GetMethod("CreatingProbe")!
+            .Invoke(null, new object[] { inMcpCall, stopped, template })!;
+        Assert.Equal(expectedCancelled, cancelled);
+    }
+
     private static MethodInfo CompileProbe([CallerFilePath] string file = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "..", ".."));
-        var names = new[] { "OnDocumentClosed", "OnDocumentClosing", "PruneClosedDocuments", "PruneDocuments", "IsLiveDocument" };
+        var names = new[] { "OnDocumentClosed", "OnDocumentClosing", "OnDocumentCreating", "PruneClosedDocuments", "PruneDocuments", "IsLiveDocument" };
         var methods = string.Join("\n", new[] { "FailureControl.cs", "FailureNativeEvents.cs" }
             .SelectMany(name => CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "src/shared/Failures", name)))
                 .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
@@ -81,6 +94,14 @@ static Dictionary<int,DocumentState> Closing = new();
 static bool InScope, Stopped, Authorized;
 static int StateCalls;
 static bool Scoped() => InScope;
+static class Active {public static bool Stopped=>Probe.Stopped;}
+public class DocumentCreatingEventArgs { public string Template; public bool Cancellable=>true; public bool Cancelled; public void Cancel()=>Cancelled=true; }
+public static bool CreatingProbe(bool inScope,bool stopped,string template) {
+ InScope=inScope;Stopped=stopped;
+ var args=new DocumentCreatingEventArgs {Template=template};
+ OnDocumentCreating(null,args);
+ return args.Cancelled;
+}
 static class McpDocument {public static bool IsDiscardAuthorized(Document doc)=>Authorized;}
 static DocumentState State(Document doc) {StateCalls++;return new DocumentState {Document=doc};}
 static void DenyIncomplete(DocumentClosingEventArgs args,DocumentState state,string action,string description) {args.Cancelled=true;}
