@@ -15,6 +15,14 @@ namespace RvtMcp.Plugin.Handlers
     /// </summary>
     public static class BatchExecutor
     {
+        internal enum BatchPayloadKind
+        {
+            Succeeded,
+            PartiallySucceeded,
+            Failed,
+            DiagnosticOrReadOnly
+        }
+
         public class Outcome
         {
             public List<object> Results { get; set; } = new List<object>();
@@ -205,27 +213,14 @@ namespace RvtMcp.Plugin.Handlers
 
                 if (r.Success)
                 {
-                    if (TryGetPayloadFailure(r.Data, out var payloadError))
+                    var payloadKind = AssessSuccessPayload(cmdName, r.Data, out var payloadError);
+                    if (payloadKind == BatchPayloadKind.Failed || payloadKind == BatchPayloadKind.PartiallySucceeded)
                     {
                         outcome.Results.Add(new
                         {
                             index = i,
                             ok = false,
                             error = payloadError,
-                            data = r.Data
-                        });
-                        outcome.AnyFailed = true;
-                        if (!continueOnError) return outcome;
-                        continue;
-                    }
-
-                    if (!ToolReadPolicy.IsReadOnly(cmdName) && TryGetPartialFailureCount(r.Data, out var failedCount))
-                    {
-                        outcome.Results.Add(new
-                        {
-                            index = i,
-                            ok = false,
-                            error = $"Command completed with {failedCount} partial failure(s).",
                             data = r.Data
                         });
                         outcome.AnyFailed = true;
@@ -316,95 +311,235 @@ namespace RvtMcp.Plugin.Handlers
             return null;
         }
 
-        private static bool TryGetPayloadFailure(object data, out string error)
+        /// <summary>
+        /// Unified host-free classification for a sub-command payload returned with <c>Success == true</c>.
+        /// Evaluates explicit payload failures first (all commands), exempts read-only commands and
+        /// <c>dry_report</c> diagnostics, normalizes <c>WorkflowSupport.Envelope</c> <c>status</c>
+        /// (<c>failed</c> / non-dry-run <c>partial</c>), and finally checks normalized partial-failure counters.
+        /// </summary>
+        internal static BatchPayloadKind AssessSuccessPayload(string cmdName, object data, out string error)
         {
             error = null;
-            if (data == null)
-                return false;
+            var isReadOnly = ToolReadPolicy.IsReadOnly(cmdName);
+            if (!TryAsJObject(data, out var obj))
+                return isReadOnly ? BatchPayloadKind.DiagnosticOrReadOnly : BatchPayloadKind.Succeeded;
 
+            if (TryGetPayloadFailure(obj, out error))
+                return BatchPayloadKind.Failed;
+
+            if (isReadOnly)
+                return BatchPayloadKind.DiagnosticOrReadOnly;
+
+            if (obj["dry_report"]?.Type == JTokenType.Boolean && obj.Value<bool>("dry_report"))
+                return BatchPayloadKind.DiagnosticOrReadOnly;
+
+            if (TryAssessWorkflowEnvelope(obj, out var workflowKind, out error))
+                return workflowKind;
+
+            if (TryGetPartialFailureCount(obj, out var failedCount))
+            {
+                error = $"Command completed with {failedCount} partial failure(s).";
+                return BatchPayloadKind.PartiallySucceeded;
+            }
+
+            return BatchPayloadKind.Succeeded;
+        }
+
+        private static bool TryAsJObject(object data, out JObject obj)
+        {
+            obj = data as JObject;
+            if (obj != null)
+                return true;
+            if (data == null || data is JToken)
+                return false;
             try
             {
-                var obj = data as JObject ?? JObject.FromObject(data);
-                var successToken = obj["success"];
-                if (successToken != null && successToken.Type == JTokenType.Boolean && !successToken.Value<bool>())
-                {
-                    error = obj.Value<string>("message")
-                        ?? obj.Value<string>("error")
-                        ?? obj.Value<string>("error_code")
-                        ?? "Command reported success=false.";
-                    return true;
-                }
-
-                var errorToken = obj["error"];
-                if (errorToken != null && errorToken.Type == JTokenType.String)
-                {
-                    var errText = errorToken.Value<string>();
-                    if (!string.IsNullOrWhiteSpace(errText))
-                    {
-                        error = errText;
-                        return true;
-                    }
-                }
-
-                return false;
+                obj = JObject.FromObject(data);
+                return obj != null;
             }
             catch
             {
-                error = null;
+                obj = null;
                 return false;
             }
         }
 
-        private static bool TryGetPartialFailureCount(object data, out int failedCount)
+        private static bool TryGetPayloadFailure(JObject obj, out string error)
+        {
+            error = null;
+            if (obj == null)
+                return false;
+
+            var successToken = obj["success"];
+            if (successToken != null && successToken.Type == JTokenType.Boolean && !successToken.Value<bool>())
+            {
+                error = TryGetNonEmptyStringProperty(obj, "message")
+                    ?? TryGetNonEmptyStringProperty(obj, "error")
+                    ?? TryGetNonEmptyStringProperty(obj, "error_code")
+                    ?? "Command reported success=false.";
+                return true;
+            }
+
+            var errText = TryGetNonEmptyStringProperty(obj, "error");
+            if (errText != null)
+            {
+                error = errText;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryAssessWorkflowEnvelope(JObject obj, out BatchPayloadKind kind, out string error)
+        {
+            kind = BatchPayloadKind.Succeeded;
+            error = null;
+
+            var workflowName = TryGetStringProperty(obj, "workflow");
+            if (string.IsNullOrWhiteSpace(workflowName))
+                return false;
+            if (!(obj["steps"] is JArray steps))
+                return false;
+
+            var statusRaw = TryGetStringProperty(obj, "status");
+            if (statusRaw == null)
+                return false;
+
+            workflowName = workflowName.Trim();
+            var status = statusRaw.Trim();
+            var isDryRun = obj["dry_run"]?.Type == JTokenType.Boolean && obj.Value<bool>("dry_run");
+
+            if (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase))
+            {
+                var detail = ExtractWorkflowFailureDetail(steps, obj, isPartial: false);
+                error = string.IsNullOrWhiteSpace(detail)
+                    ? $"Workflow '{workflowName}' reported status 'failed'."
+                    : $"Workflow '{workflowName}' reported status 'failed': {detail}";
+                kind = BatchPayloadKind.Failed;
+                return true;
+            }
+
+            if (string.Equals(status, "partial", StringComparison.OrdinalIgnoreCase))
+            {
+                if (isDryRun)
+                {
+                    kind = BatchPayloadKind.DiagnosticOrReadOnly;
+                    return true;
+                }
+
+                var detail = ExtractWorkflowFailureDetail(steps, obj, isPartial: true);
+                error = string.IsNullOrWhiteSpace(detail)
+                    ? $"Workflow '{workflowName}' completed with partial failures (status 'partial')."
+                    : $"Workflow '{workflowName}' completed with partial failures (status 'partial'): {detail}";
+                kind = BatchPayloadKind.PartiallySucceeded;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static string ExtractWorkflowFailureDetail(JArray steps, JObject envelope, bool isPartial)
+        {
+            string fallbackStepError = null;
+            for (var i = 0; i < steps.Count; i++)
+            {
+                if (!(steps[i] is JObject step))
+                    continue;
+
+                var stepError = TryGetNonEmptyStringProperty(step, "error");
+                if (stepError == null)
+                    continue;
+
+                var stepStatus = TryGetStringProperty(step, "status");
+                if (string.Equals(stepStatus?.Trim(), "failed", StringComparison.OrdinalIgnoreCase))
+                    return stepError.Trim();
+
+                if (fallbackStepError == null)
+                    fallbackStepError = stepError.Trim();
+            }
+
+            if (fallbackStepError != null)
+                return fallbackStepError;
+
+            var firstWarning = TryGetFirstNonEmptyWarning(envelope);
+            if (isPartial && firstWarning != null)
+                return firstWarning;
+
+            if (envelope["rollback"] is JObject rollback)
+            {
+                var rolledBack = rollback["rolled_back"]?.Type == JTokenType.Boolean && rollback.Value<bool>("rolled_back");
+                if (!isPartial || rolledBack)
+                {
+                    var reason = TryGetNonEmptyStringProperty(rollback, "reason");
+                    if (reason != null)
+                        return reason.Trim();
+                }
+            }
+
+            return firstWarning;
+        }
+
+        private static string TryGetFirstNonEmptyWarning(JObject envelope)
+        {
+            if (!(envelope?["warnings"] is JArray warnings))
+                return null;
+
+            for (var i = 0; i < warnings.Count; i++)
+            {
+                if (warnings[i]?.Type == JTokenType.String)
+                {
+                    var text = warnings[i].Value<string>();
+                    if (!string.IsNullOrWhiteSpace(text))
+                        return text.Trim();
+                }
+            }
+
+            return null;
+        }
+
+        private static string TryGetNonEmptyStringProperty(JObject obj, string propertyName)
+        {
+            var value = TryGetStringProperty(obj, propertyName);
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+
+        private static string TryGetStringProperty(JObject obj, string propertyName)
+        {
+            var token = obj?[propertyName];
+            return token != null && token.Type == JTokenType.String ? token.Value<string>() : null;
+        }
+
+        private static bool TryGetPartialFailureCount(JObject obj, out int failedCount)
         {
             failedCount = 0;
-            if (data == null)
+            if (obj == null)
                 return false;
 
-            try
+            if (TryGetPositiveInt(obj["failedCount"], out failedCount))
+                return true;
+
+            if (TryGetPositiveInt(obj["failed_count"], out failedCount))
+                return true;
+
+            var failedToken = obj["failed"];
+            if (TryGetPositiveInt(failedToken, out failedCount))
+                return true;
+
+            if (failedToken is JArray failedArr && failedArr.Count > 0)
             {
-                var obj = data as JObject;
-                if (obj == null)
-                {
-                    if (data is JToken)
-                        return false;
-                    obj = JObject.FromObject(data);
-                }
-
-                if (obj["dry_report"]?.Type == JTokenType.Boolean && obj.Value<bool>("dry_report"))
-                    return false;
-
-                if (TryGetPositiveInt(obj["failedCount"], out failedCount))
-                    return true;
-
-                if (TryGetPositiveInt(obj["failed_count"], out failedCount))
-                    return true;
-
-                var failedToken = obj["failed"];
-                if (TryGetPositiveInt(failedToken, out failedCount))
-                    return true;
-
-                if (failedToken is JArray failedArr && failedArr.Count > 0)
-                {
-                    failedCount = failedArr.Count;
-                    return true;
-                }
-
-                var failedViewportsToken = obj["failed_viewports"];
-                if (failedViewportsToken is JArray failedViewportsArr && failedViewportsArr.Count > 0)
-                {
-                    failedCount = failedViewportsArr.Count;
-                    return true;
-                }
-
-                failedCount = 0;
-                return false;
+                failedCount = failedArr.Count;
+                return true;
             }
-            catch
+
+            var failedViewportsToken = obj["failed_viewports"];
+            if (failedViewportsToken is JArray failedViewportsArr && failedViewportsArr.Count > 0)
             {
-                failedCount = 0;
-                return false;
+                failedCount = failedViewportsArr.Count;
+                return true;
             }
+
+            failedCount = 0;
+            return false;
         }
 
         private static bool TryGetPositiveInt(JToken token, out int count)

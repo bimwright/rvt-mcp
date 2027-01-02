@@ -47,6 +47,7 @@ namespace RvtMcp.Server
             public bool AgentReports;
             public bool ReportProvenance;
             public bool ReportMedia;
+            public bool BatchStepBinding;
             public bool DialogAnswersProtocol;
             public bool DescribeApi;
             public bool ParameterDryRun;
@@ -122,6 +123,38 @@ namespace RvtMcp.Server
         internal static int? ConnectedPid => _conn is { Alive: true } c ? c.Pid : (int?)null;
         internal static bool ConnectedSupportsAgentReports => _conn is { Alive: true } c && c.AgentReports;
         internal static bool ConnectedSupportsReportMedia => _conn is { Alive: true } c && c.ReportMedia;
+        internal static bool ConnectedSupportsBatchStepBinding => _conn is { Alive: true } c && c.BatchStepBinding;
+
+        internal static bool RequiresBatchStepBindingCapability(string command, JObject parameters)
+        {
+            if (parameters == null || string.IsNullOrWhiteSpace(command)) return false;
+            var normalizedCommand = command.Trim();
+            if (!string.Equals(normalizedCommand, "batch_execute", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(normalizedCommand, "preview_changes", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var commands = parameters["commands"];
+            if (commands is JArray cmds)
+            {
+                for (var i = 0; i < cmds.Count; i++)
+                {
+                    if (cmds[i] is JObject item)
+                    {
+                        if (RvtMcp.Plugin.Handlers.BatchStepBinding.ContainsBinding(item["params"]))
+                            return true;
+                    }
+                    else if (RvtMcp.Plugin.Handlers.BatchStepBinding.ContainsBinding(cmds[i]))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            return RvtMcp.Plugin.Handlers.BatchStepBinding.ContainsBinding(commands);
+        }
 
         internal static bool RequiresReportMediaCapability(string command, JObject parameters)
         {
@@ -765,6 +798,7 @@ namespace RvtMcp.Server
                 AgentReports = desc.Capabilities?.Any(c => string.Equals(c, "agent_reports_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 ReportProvenance = desc.Capabilities?.Any(c => string.Equals(c, "agent_report_provenance_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 ReportMedia = desc.Capabilities?.Any(c => string.Equals(c, "report_media_v1", StringComparison.OrdinalIgnoreCase)) == true,
+                BatchStepBinding = desc.Capabilities?.Any(c => string.Equals(c, "batch_step_binding_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 DialogAnswersProtocol = desc.Capabilities?.Any(c => string.Equals(c, "dialog_answers_v2", StringComparison.OrdinalIgnoreCase)) == true,
                 DescribeApi = desc.Capabilities?.Any(c => string.Equals(c, "describe_api_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 ParameterDryRun = desc.Capabilities?.Any(c => string.Equals(c, "parameter_dry_run_v1", StringComparison.OrdinalIgnoreCase)) == true,
@@ -946,6 +980,8 @@ namespace RvtMcp.Server
                                 rejection = "AGENT_REPORT_PROVENANCE_REQUIRED: Explicit call selection requires a matching gateway and Revit add-in with provenance support.";
                             if (rejection == null && !conn.ReportMedia && RequiresReportMediaCapability(command, requestParameters))
                                 rejection = "REPORT_MEDIA_CAPABILITY_REQUIRED: Report attachments and Lightbox options require a matching gateway and Revit add-in with report_media_v1 support. Update the gateway and Revit add-in together from the same rvt-mcp Setup release, restart Revit, and reconnect/restart the MCP client.";
+                            if (rejection == null && !conn.BatchStepBinding && RequiresBatchStepBindingCapability(command, requestParameters))
+                                rejection = "PAIRING_REQUIRED: The pinned Revit add-in does not support batch step bindings ($step[i] / ${step[i]}). Nothing was sent. Update the gateway and Revit add-in together from the same rvt-mcp Setup release, restart Revit, and reconnect/restart the MCP client.";
                             if (rejection == null && (!ToolReadPolicy.IsReadOnly(command) || requireWriteCapabilities) && (!conn.FailureProtocol || !conn.DocumentGuard))
                                 rejection = ToolReadPolicy.AddinPairingRequired;
                             else if (rejection == null && !ToolReadPolicy.IsReadOnly(command)

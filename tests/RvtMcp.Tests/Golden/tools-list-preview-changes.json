@@ -746,7 +746,7 @@
     },
     {
       "name": "revit_batch_execute",
-      "description_hash": "sha256:f0672499715de9280428e11cf440e5cd9564f416484f4e3b781fa5b0fe762dae",
+      "description_hash": "sha256:9b8f82453f5f55d3fd544caff1bcb7679996466917b211d83f48fef8501c2573",
       "inputSchema": {
         "properties": {
           "commands": {
@@ -6775,7 +6775,7 @@
     },
     {
       "name": "revit_preview_changes",
-      "description_hash": "sha256:74dfec2ff485692a810c7f8b838e685c4b9da1fe885cf01ab856b2de2de3a6a3",
+      "description_hash": "sha256:72dabbb035d0224da1e31fa0781582dc00e4ae29a76e12ed5aa0c1ef4ef7c439",
       "inputSchema": {
         "properties": {
           "commands": {

@@ -72,6 +72,51 @@ namespace RvtMcp.Plugin.Handlers
         }
 
         /// <summary>
+        /// Returns <c>true</c> when <paramref name="token"/> contains any <c>$step[</c> or
+        /// <c>${step</c> binding marker inside a string value (up to <see cref="MaxDepth"/>).
+        /// Fails closed (<c>true</c>) if nesting exceeds <see cref="MaxDepth"/> so deeply nested
+        /// payloads cannot bypass capability gating.
+        /// </summary>
+        public static bool ContainsBinding(JToken token)
+        {
+            return ContainsBindingCore(token, 0);
+        }
+
+        private static bool ContainsBindingCore(JToken token, int depth)
+        {
+            if (token == null || token.Type == JTokenType.Null)
+                return false;
+
+            if (depth > MaxDepth)
+                return true;
+
+            if (token is JObject obj)
+            {
+                foreach (var prop in obj.Properties())
+                {
+                    if (ContainsBindingCore(prop.Value, depth + 1))
+                        return true;
+                }
+                return false;
+            }
+
+            if (token is JArray arr)
+            {
+                for (var i = 0; i < arr.Count; i++)
+                {
+                    if (ContainsBindingCore(arr[i], depth + 1))
+                        return true;
+                }
+                return false;
+            }
+
+            if (token is JValue val && val.Type == JTokenType.String)
+                return HasBindingMarker(val.Value<string>());
+
+            return false;
+        }
+
+        /// <summary>
         /// Pre-validates all <c>$step[...]</c> and <c>${step[...]}</c> bindings across every command's
         /// <c>params</c> before any <c>TransactionGroup</c> starts or any command executes.
         /// Rejects malformed syntax, excessive depth/segments, negative indices, self-references,

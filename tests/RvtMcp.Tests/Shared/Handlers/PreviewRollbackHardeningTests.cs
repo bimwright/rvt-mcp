@@ -305,6 +305,76 @@ public class PreviewRollbackHardeningTests
         Assert.DoesNotContain(203L, queried);
     }
 
+    [Fact]
+    public void F03_PreviewOwnershipTracker_skips_preowned_and_added_before_isOwnedAfter_and_sorts_only_outputs()
+    {
+        var tracker = new PreviewOwnershipTracker();
+        tracker.RecordPreChecked(100, ownedByCurrentUser: true);
+        tracker.RecordPreChecked(200, ownedByCurrentUser: false);
+
+        tracker.RecordDocumentChanges(
+            added: new long[] { 300 },
+            modified: new long[] { 100, 200, 300, 400 },
+            deleted: Array.Empty<long>());
+
+        var queriedOwnedIds = new List<long>();
+        var queriedWorksetIds = new List<long>();
+
+        var report = tracker.EvaluatePostRollback(
+            id =>
+            {
+                queriedOwnedIds.Add(id);
+                return id == 200 || id == 400;
+            },
+            id =>
+            {
+                queriedWorksetIds.Add(id);
+                return 20;
+            });
+
+        Assert.Equal(2, queriedOwnedIds.Count);
+        Assert.Contains(200L, queriedOwnedIds);
+        Assert.Contains(400L, queriedOwnedIds);
+        Assert.DoesNotContain(100L, queriedOwnedIds);
+        Assert.DoesNotContain(300L, queriedOwnedIds);
+
+        Assert.Equal(new long[] { 400 }, queriedWorksetIds);
+        Assert.Equal(new long[] { 200 }, report.ConfirmedBorrowed);
+        Assert.Equal(new long[] { 400 }, report.IndirectOwnedTouched);
+
+        // Verify output lists are still sorted ascending regardless of insertion order.
+        var unsorted = new PreviewOwnershipTracker();
+        unsorted.RecordPreChecked(250, ownedByCurrentUser: false);
+        unsorted.RecordPreChecked(210, ownedByCurrentUser: false);
+        unsorted.RecordDocumentChanges(
+            added: Array.Empty<long>(),
+            modified: new long[] { 450, 250, 410, 210 },
+            deleted: Array.Empty<long>());
+
+        var sortedReport = unsorted.EvaluatePostRollback(_ => true, _ => 20);
+        Assert.Equal(new long[] { 210, 250 }, sortedReport.ConfirmedBorrowed);
+        Assert.Equal(new long[] { 410, 450 }, sortedReport.IndirectOwnedTouched);
+
+        // Two-call sequence where an ID is recorded modified before being recorded added:
+        // EvaluatePostRollback's _addedIds.Contains(id) guard must still skip it before callbacks.
+        var modifiedThenAdded = new PreviewOwnershipTracker();
+        modifiedThenAdded.RecordDocumentChanges(
+            added: Array.Empty<long>(),
+            modified: new long[] { 300, 400 },
+            deleted: Array.Empty<long>());
+        modifiedThenAdded.RecordDocumentChanges(
+            added: new long[] { 300 },
+            modified: Array.Empty<long>(),
+            deleted: Array.Empty<long>());
+
+        var queriedLater = new List<long>();
+        var laterReport = modifiedThenAdded.EvaluatePostRollback(
+            id => { queriedLater.Add(id); return true; },
+            _ => 20);
+        Assert.Equal(new long[] { 400 }, queriedLater);
+        Assert.Equal(new long[] { 400 }, laterReport.IndirectOwnedTouched);
+    }
+
     private static readonly Lazy<Func<string, JObject>> OwnershipProbe = new(() => HandlerProbe.Compile(
         OwnershipSeam,
         new[]

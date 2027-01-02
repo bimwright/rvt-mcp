@@ -395,9 +395,11 @@ namespace RvtMcp.Server
             "Run up to 20 MCP commands atomically inside one Revit TransactionGroup (single undo on success); subcommands may also overwrite files or shared parameter data that Revit Undo cannot restore, so back up affected files first. " +
             "send_code_to_revit and run_baked_tool must be called directly, outside a batch. " +
             "At most 20 commands; split larger jobs. " +
-            "Input: commands — JSON array of {command, params}, e.g. " +
+            "Input: commands - JSON array of {command, params}, e.g. " +
             "'[{\"command\":\"create_level\",\"params\":{\"elevation\":3000}}, " +
             "{\"command\":\"create_grid\",\"params\":{\"startX\":0,\"startY\":0,\"endX\":5000,\"endY\":0}}]'. " +
+            "Step outputs can be bound into later steps' params with \"$step[i].field\" (whole-token, preserves JSON type) or \"${step[i].field}\" (string interpolation), supporting nested paths and array indexes like \"$step[0].results[0].element_id\". " +
+            "References must point to earlier steps and are validated before execution; referencing a failed step fails and rolls back unless continueOnError=true. " +
             "On any failure the whole group rolls back unless continueOnError=true. " +
             "Returns: {results: [{index, ok, data|error}], rolledBack}. With inline output a failed command makes the call an error (success=false, BATCH_ROLLED_BACK, or BATCH_STEP_FAILED when continueOnError kept the other commands' changes) that still lists every result. output=file writes NDJSON to a local same-machine absolute path with bounded preview (check each command's ok there); remote clients receive preview only. " +
             "Check revit_get_operation_status before retrying after a timeout. Call revit_survey_change_impact before modifying existing elements and read back the result.")]
