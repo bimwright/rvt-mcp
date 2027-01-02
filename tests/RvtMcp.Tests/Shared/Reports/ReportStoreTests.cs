@@ -372,5 +372,169 @@ namespace RvtMcp.Tests.Shared.Reports
             };
             Assert.Throws<ArgumentException>(() => store.Save(tooMany));
         }
+
+        [Fact]
+        public void LoadById_loads_local_report_even_outside_top_500_and_refuses_imported()
+        {
+            var store = new ReportStore(dir);
+            var oldestPath = WriteReportFile(0, "oldest-report");
+            var oldestId = Path.GetFileNameWithoutExtension(oldestPath).Split('-').Last();
+            for (var i = 1; i <= 505; i++)
+                WriteReportFile(i, "newer-" + i);
+
+            Assert.DoesNotContain(store.LoadNewest(500), r => r.ReportId == oldestId);
+
+            // LoadById finds the older local report (case-insensitive hex).
+            var loaded = store.LoadById(oldestId.ToUpperInvariant());
+            Assert.NotNull(loaded);
+            Assert.Equal(oldestId, loaded.ReportId);
+            Assert.Equal("oldest-report", loaded.Summary);
+
+            // Refuses imported reports under reports\imported\ and malformed IDs.
+            var imported = new AgentReport
+            {
+                TaskId = "imp",
+                Outcome = "completed",
+                Summary = "Shared",
+                CreatedUtc = "2026-12-15T00:00:00.0000000Z",
+                Share = new ReportShare { SourceProduct = "rvt-mcp", SourceReportId = Guid.NewGuid().ToString("N") }
+            };
+            var savedImported = store.SaveImported(imported);
+            Assert.Null(store.LoadById(savedImported.ReportId));
+            Assert.Null(store.LoadById("not-a-valid-id"));
+            Assert.Null(store.LoadById(Guid.NewGuid().ToString("N")));
+
+            // Refuses a report with Share != null even if placed in top-level reports\.
+            var plantedId = Guid.NewGuid().ToString("N");
+            var planted = new AgentReport
+            {
+                ReportId = plantedId,
+                TaskId = "planted",
+                Outcome = "completed",
+                Summary = "Planted",
+                CreatedUtc = "2026-12-15T00:00:00.0000000Z",
+                Share = new ReportShare { SourceProduct = "rvt-mcp", SourceReportId = plantedId }
+            };
+            File.WriteAllText(Path.Combine(dir, "20261215T010000000Z-" + plantedId + ".json"), ReportJson.Serialize(planted));
+            Assert.Null(store.LoadById(plantedId));
+        }
+
+        // RV-PRF-03: ReportStore.Delete removes report-media\<id>\, report-media\temp\<id>\, and report-plans\<id>.json.
+        [Fact]
+        public void Delete_removes_active_media_temp_media_and_plan_sidecars()
+        {
+            var dataRoot = Path.Combine(dir, "root");
+            var reportsDir = Path.Combine(dataRoot, "reports");
+            var store = new ReportStore(reportsDir);
+            var media = new ReportMediaStore(dataRoot);
+            var saved = store.Save(Report("with-artifacts", "Has media"));
+
+            var activeDir = media.ReportMediaDirectory(saved.ReportId);
+            var tempDir = media.ReportTempMediaDirectory(saved.ReportId);
+            var planPath = media.PlanFilePath(saved.ReportId);
+            Directory.CreateDirectory(activeDir);
+            Directory.CreateDirectory(tempDir);
+            Directory.CreateDirectory(media.PlansRoot);
+            File.WriteAllBytes(Path.Combine(activeDir, "a-12345678.png"), new byte[] { 1, 2, 3 });
+            File.WriteAllBytes(Path.Combine(tempDir, "a-12345678.thumb.jpg"), new byte[] { 4, 5, 6 });
+            File.WriteAllText(planPath, "{\"steps\":[]}");
+
+            store.Delete(saved.ReportId);
+
+            Assert.False(store.Exists(saved.ReportId));
+            Assert.False(Directory.Exists(activeDir));
+            Assert.False(Directory.Exists(tempDir));
+            Assert.False(File.Exists(planPath));
+        }
+
+        // P1-01: Cross-process named mutex serializes store access and recovers safely from AbandonedMutexException.
+        [Fact]
+        public async Task P1_01_ReportStoreLock_serializes_concurrent_delete_and_recovers_from_abandoned_mutex()
+        {
+            var dataRoot = Path.Combine(dir, "lock-root");
+            var reportsDir = Path.Combine(dataRoot, "reports");
+            var store = new ReportStore(reportsDir);
+            var saved = store.Save(Report("lock-task", "Locked"));
+
+            var deleteStarted = new ManualResetEventSlim(false);
+            var deleteFinished = new ManualResetEventSlim(false);
+            Task deleteTask;
+            using (ReportStoreLock.Acquire(dataRoot))
+            {
+                deleteTask = Task.Run(() =>
+                {
+                    deleteStarted.Set();
+                    store.Delete(saved.ReportId);
+                    deleteFinished.Set();
+                });
+
+                Assert.True(deleteStarted.Wait(TimeSpan.FromSeconds(5)));
+                // While ReportStoreLock is held on this thread, Delete on another thread MUST wait.
+                Assert.False(deleteFinished.Wait(TimeSpan.FromMilliseconds(120)));
+                Assert.True(store.Exists(saved.ReportId));
+            }
+
+            Assert.True(deleteFinished.Wait(TimeSpan.FromSeconds(5)));
+            await deleteTask;
+            Assert.False(store.Exists(saved.ReportId));
+
+            // Abandon the named mutex on a background thread and verify ReportStoreLock.Acquire recovers cleanly.
+            var mutexName = ReportStoreLock.MutexNameForDataRoot(dataRoot);
+            var abandoner = new Thread(() =>
+            {
+                var m = new Mutex(initiallyOwned: false, name: mutexName);
+                m.WaitOne(TimeSpan.FromSeconds(5));
+                // Intentionally exit thread without releasing m -> triggers AbandonedMutexException for next waiter.
+            }) { IsBackground = true };
+            abandoner.Start();
+            Assert.True(abandoner.Join(TimeSpan.FromSeconds(5)));
+
+            using (var recovered = ReportStoreLock.Acquire(dataRoot, TimeSpan.FromSeconds(5)))
+            {
+                Assert.NotNull(recovered);
+            }
+        }
+
+        // P2-02: ValidateShowReportTarget rejects missing report, imported report, missing attachment_id, and open_lightbox on attachment-free report.
+        [Fact]
+        public void P2_02_ValidateShowReportTarget_validates_attachment_id_and_open_lightbox()
+        {
+            var store = new ReportStore(dir);
+            var withAtt = new AgentReport
+            {
+                TaskId = "with-att",
+                Outcome = "completed",
+                Summary = "With attachment",
+                Attachments = new List<ReportAttachment>
+                {
+                    new ReportAttachment { Id = "plan_1", File = "plan_1-12345678.png", ThumbFile = "plan_1-12345678.thumb.jpg" }
+                }
+            };
+            var savedWithAtt = store.Save(withAtt);
+            var savedNoAtt = store.Save(Report("no-att", "Plain"));
+            var savedImported = store.SaveImported(new AgentReport
+            {
+                TaskId = "imp",
+                Outcome = "completed",
+                Summary = "Shared",
+                CreatedUtc = "2027-01-02T00:00:00.0000000Z",
+                Share = new ReportShare { SourceProduct = "rvt-mcp", SourceReportId = Guid.NewGuid().ToString("N") }
+            });
+
+            Assert.StartsWith("REPORT_NOT_FOUND:", store.ValidateShowReportTarget(Guid.NewGuid().ToString("N"), null, false));
+            Assert.StartsWith("REPORT_NOT_FOUND:", store.ValidateShowReportTarget(savedImported.ReportId, "plan_1", true));
+
+            Assert.Null(store.ValidateShowReportTarget(savedWithAtt.ReportId, null, false));
+            Assert.Null(store.ValidateShowReportTarget(savedWithAtt.ReportId, "plan_1", false));
+            Assert.Null(store.ValidateShowReportTarget(savedWithAtt.ReportId, "PLAN_1", true));
+            Assert.Null(store.ValidateShowReportTarget(savedWithAtt.ReportId, null, true));
+
+            Assert.StartsWith("ATTACHMENT_NOT_FOUND:", store.ValidateShowReportTarget(savedWithAtt.ReportId, "missing_shot", false));
+            Assert.StartsWith("ATTACHMENT_NOT_FOUND:", store.ValidateShowReportTarget(savedWithAtt.ReportId, "missing_shot", true));
+
+            Assert.Null(store.ValidateShowReportTarget(savedNoAtt.ReportId, null, false));
+            Assert.StartsWith("ATTACHMENT_NOT_FOUND:", store.ValidateShowReportTarget(savedNoAtt.ReportId, null, true));
+            Assert.StartsWith("ATTACHMENT_NOT_FOUND:", store.ValidateShowReportTarget(savedNoAtt.ReportId, "plan_1", false));
+        }
     }
 }

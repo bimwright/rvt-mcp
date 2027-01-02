@@ -245,5 +245,63 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Empty(parsed.Links);
             Assert.All(Assert.Single(parsed.Blocks).Inlines, node => Assert.Equal(MarkdownInlineKind.Text, node.Kind));
         }
+
+        // RV-SEC-03: attachment syntax is parsed in Raw/Stored modes while external URLs/paths stay literal plain text.
+        [Theory]
+        [InlineData("![web](https://example.invalid/pic.png)")]
+        [InlineData("![web](http://example.invalid/pic.png)")]
+        [InlineData("![local](file:///C:/temp/pic.png)")]
+        [InlineData("![inline](data:image/png;base64,AAAA)")]
+        [InlineData(@"![disk](C:\temp\pic.png)")]
+        public void External_and_non_attachment_images_remain_literal_plain_text(string body)
+        {
+            var raw = MarkdownLiteParser.Parse(body, ReportParseMode.Raw);
+            Assert.Empty(raw.Attachments);
+            Assert.Equal(body, raw.ToPlainText());
+            Assert.All(Assert.Single(raw.Blocks).Inlines, node => Assert.Equal(MarkdownInlineKind.Text, node.Kind));
+
+            var stored = MarkdownLiteParser.Parse(body, ReportParseMode.Stored, storedLinkCount: 0, storedAttachmentCount: 5);
+            Assert.Empty(stored.Attachments);
+            Assert.Equal(body, stored.ToPlainText());
+        }
+
+        [Fact]
+        public void Attachment_references_canonicalize_to_indices_and_rewrite_unresolved_targets()
+        {
+            const string body = "Before ![Level 1](attachment:plan_1) and ![Missing](attachment:ghost) and ![Bad](attachment:CON)";
+            var parsed = MarkdownLiteParser.Parse(body, ReportParseMode.Raw);
+            Assert.Equal(3, parsed.Attachments.Count);
+            Assert.Equal("plan_1", parsed.Attachments[0].AttachmentId);
+            Assert.Null(parsed.Attachments[0].Reason);
+            Assert.Equal("ghost", parsed.Attachments[1].AttachmentId);
+            Assert.Null(parsed.Attachments[1].Reason);
+            Assert.Equal("bad_syntax", parsed.Attachments[2].Reason);
+
+            var canonical = ReportBodyCanonicalizer.Canonicalize(
+                parsed.Body,
+                parsed.Links,
+                new System.Collections.Generic.Dictionary<int, int>(),
+                parsed.Attachments,
+                new System.Collections.Generic.Dictionary<string, int> { ["plan_1"] = 0 },
+                out var unresolved);
+
+            Assert.Equal("Before ![Level 1](attachment:#0) and ![Missing](attachment-ghost) and ![Bad](attachment-CON)", canonical);
+            Assert.Equal(2, unresolved.Count);
+            Assert.Equal("attachment_not_found", unresolved[0].Reason);
+            Assert.Equal("ghost", unresolved[0].AttachmentId);
+            Assert.Equal("bad_syntax", unresolved[1].Reason);
+
+            var storedWithOne = MarkdownLiteParser.Parse(canonical, ReportParseMode.Stored, storedLinkCount: 0, storedAttachmentCount: 1);
+            var att = Assert.Single(storedWithOne.Attachments);
+            Assert.Equal(0, att.StoredIndex);
+            var inline = Assert.Single(storedWithOne.Blocks[0].Inlines, n => n.Kind == MarkdownInlineKind.Attachment);
+            Assert.Equal("Level 1", inline.Text);
+            Assert.Equal(0, inline.AttachmentIndex);
+
+            // Imported reports pass storedAttachmentCount = 0 so attachment:#0 becomes plain text.
+            var storedWithZero = MarkdownLiteParser.Parse(canonical, ReportParseMode.Stored, storedLinkCount: 0, storedAttachmentCount: 0);
+            Assert.Empty(storedWithZero.Attachments);
+            Assert.DoesNotContain(storedWithZero.Blocks[0].Inlines, n => n.Kind == MarkdownInlineKind.Attachment);
+        }
     }
 }

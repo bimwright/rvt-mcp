@@ -9,6 +9,7 @@
     <Compile Include="../../src/shared/Reports/Model/**/*.cs" LinkBase="Reports/Model" />
     <Compile Include="../../src/shared/Reports/Presentation/**/*.cs" LinkBase="Reports/Presentation" />
     <Compile Include="../../src/shared/Reports/Views/**/*.cs" LinkBase="Reports/Views" />
+    <Compile Include="../../src/shared/Reports/Revit/ReportThumbnailEncoder.cs" Link="Reports/Revit/ReportThumbnailEncoder.cs" />
     <Compile Include="../../src/shared/Config/ReportsWindowState.cs" Link="Config/ReportsWindowState.cs" />
     <!-- ToastPlacement.Clamp uses ToastPositionOptions.Finite. -->
     <Compile Include="../../src/shared/Config/ToastPositionOptions.cs" Link="Config/ToastPositionOptions.cs" />
@@ -30,5 +31,6 @@
       <LogicalName>RvtMcp.Localization.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.34" Condition="'$(TargetFramework)' == 'net8.0-windows' or '$(TargetFramework)' == 'net8.0-windows7.0'" />
   </ItemGroup>
 </Project>

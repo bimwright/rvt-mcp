@@ -45,7 +45,7 @@ namespace RvtMcp.Plugin.Reports.Views
             if (ReferenceEquals(detail, _detail)) return;
             _detail = detail;
             Document = detail == null ? new FlowDocument() : ReportFlowDocumentBuilder.Build(detail.Body, detail.Links,
-                detail.ExpandedBodySections, detail.BodyTablePages, _palette);
+                detail.ExpandedBodySections, detail.BodyTablePages, _palette, detail.Attachments);
         }
 
         private void OnLinkBringIntoView(object sender, RequestBringIntoViewEventArgs e)

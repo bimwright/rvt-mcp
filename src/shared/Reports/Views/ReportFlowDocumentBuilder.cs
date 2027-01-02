@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using RvtMcp.Plugin.Localization;
@@ -13,6 +14,8 @@ using RvtMcp.Plugin.Reports.Presentation;
 
 namespace RvtMcp.Plugin.Reports.Views
 {
+    // The plugin shells also compile RvtMcp.Plugin.Reports.Binding; name the WPF type explicitly.
+    using Binding = System.Windows.Data.Binding;
     /// <summary>
     /// Builds the report body <see cref="FlowDocument"/> from the stored-mode parse tree.
     /// Only <c>revit:#n</c> links with a matching <c>Links[n]</c> become hyperlinks; never an external URL.
@@ -28,7 +31,8 @@ namespace RvtMcp.Plugin.Reports.Views
         internal const int DeferredCellBudget = 200;
 
         public static FlowDocument Build(MarkdownParseResult body, IReadOnlyList<ReportLinkViewModel> links,
-            IDictionary<int, bool> expandedSections = null, IDictionary<int, int> tablePages = null, ReportsPalette palette = null)
+            IDictionary<int, bool> expandedSections = null, IDictionary<int, int> tablePages = null, ReportsPalette palette = null,
+            IReadOnlyList<ReportAttachmentViewModel> attachments = null)
         {
             var p = palette ?? ReportsPalette.Light;
             var document = new FlowDocument
@@ -38,6 +42,7 @@ namespace RvtMcp.Plugin.Reports.Views
             };
             if (body == null) return document;
             links = links ?? new ReportLinkViewModel[0];
+            attachments = attachments ?? new ReportAttachmentViewModel[0];
             expandedSections = expandedSections ?? new Dictionary<int, bool>();
             tablePages = tablePages ?? new Dictionary<int, int>();
             var defer = body.Blocks.Sum(b => b.Kind == MarkdownBlockKind.Table ? (long)b.Rows.Count * (b.Rows.FirstOrDefault()?.Count ?? 0) : 0) > DeferredCellBudget;
@@ -49,11 +54,11 @@ namespace RvtMcp.Plugin.Reports.Views
                 {
                     var end = i + 1;
                     while (end < body.Blocks.Count && !(body.Blocks[end].Kind == MarkdownBlockKind.Heading && body.Blocks[end].Level <= 2)) end++;
-                    document.Blocks.Add(BuildSection(body.Blocks, i, end, sectionNumber++ < 2, links, expandedSections, tablePages, p));
+                    document.Blocks.Add(BuildSection(body.Blocks, i, end, sectionNumber++ < 2, links, attachments, expandedSections, tablePages, p));
                     i = end - 1;
                     continue;
                 }
-                var built = BuildBlock(block, links, document.Blocks.Count == 0, p, i, tablePages);
+                var built = BuildBlock(block, links, attachments, document.Blocks.Count == 0, p, i, tablePages);
                 if (built != null) document.Blocks.Add(built);
             }
             return document;
@@ -68,10 +73,11 @@ namespace RvtMcp.Plugin.Reports.Views
         }
 
         private static Section BuildSection(IReadOnlyList<MarkdownBlock> blocks, int start, int end, bool initiallyOpen,
-            IReadOnlyList<ReportLinkViewModel> links, IDictionary<int, bool> expanded, IDictionary<int, int> pages, ReportsPalette p)
+            IReadOnlyList<ReportLinkViewModel> links, IReadOnlyList<ReportAttachmentViewModel> attachments,
+            IDictionary<int, bool> expanded, IDictionary<int, int> pages, ReportsPalette p)
         {
             var section = new Section { Margin = new Thickness(0) };
-            var heading = (Paragraph)BuildBlock(blocks[start], links, false, p);
+            var heading = (Paragraph)BuildBlock(blocks[start], links, attachments, false, p);
             var title = new TextRange(heading.ContentStart, heading.ContentEnd).Text.Trim();
             var arrow = new Run();
             var toggle = new Hyperlink(arrow) { Tag = "ReportSectionToggle", Foreground = p.Text, TextDecorations = null };
@@ -96,7 +102,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 if (!open) return;
                 for (var i = start + 1; i < end; i++)
                 {
-                    var built = BuildBlock(blocks[i], links, false, p, i, pages);
+                    var built = BuildBlock(blocks[i], links, attachments, false, p, i, pages);
                     if (built != null) section.Blocks.Add(built);
                 }
             }
@@ -121,7 +127,8 @@ namespace RvtMcp.Plugin.Reports.Views
             return false;
         }
 
-        private static Block BuildBlock(MarkdownBlock block, IReadOnlyList<ReportLinkViewModel> links, bool first,
+        private static Block BuildBlock(MarkdownBlock block, IReadOnlyList<ReportLinkViewModel> links,
+            IReadOnlyList<ReportAttachmentViewModel> attachments, bool first,
             ReportsPalette p, int index = 0, IDictionary<int, int> pages = null)
         {
             if (block == null) return null;
@@ -136,11 +143,11 @@ namespace RvtMcp.Plugin.Reports.Views
                         Margin = new Thickness(0, first ? 4 : 12, 0, 5)
                     };
                     if (block.Level >= 3) heading.Foreground = p.TextSecondary;
-                    AddInlines(heading.Inlines, block.Inlines, links, p);
+                    AddInlines(heading.Inlines, block.Inlines, links, attachments, p);
                     return heading;
                 }
                 case MarkdownBlockKind.List:
-                    return block.Items.Count == 0 ? null : BuildList(block.Items, links, p);
+                    return block.Items.Count == 0 ? null : BuildList(block.Items, links, attachments, p);
                 case MarkdownBlockKind.CodeFence:
                 {
                     var code = new Paragraph
@@ -162,18 +169,19 @@ namespace RvtMcp.Plugin.Reports.Views
                         { Margin = new Thickness(0) };
                 case MarkdownBlockKind.Table:
                     return block.Rows.Count == 0 ? null : block.Rows.Count <= TablePageRows + 1
-                        ? (Block)BuildTable(block.Rows, links, p) : BuildPagedTable(block.Rows, links, index, pages ?? new Dictionary<int, int>(), p);
+                        ? (Block)BuildTable(block.Rows, links, attachments, p) : BuildPagedTable(block.Rows, links, attachments, index, pages ?? new Dictionary<int, int>(), p);
                 default:
                 {
                     var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 8) };
-                    AddInlines(paragraph.Inlines, block.Inlines, links, p);
+                    AddInlines(paragraph.Inlines, block.Inlines, links, attachments, p);
                     return paragraph;
                 }
             }
         }
 
         /// <summary>A deeper item nests in a child list of the previous item, one level at a time.</summary>
-        private static List BuildList(List<MarkdownListItem> items, IReadOnlyList<ReportLinkViewModel> links, ReportsPalette p)
+        private static List BuildList(List<MarkdownListItem> items, IReadOnlyList<ReportLinkViewModel> links,
+            IReadOnlyList<ReportAttachmentViewModel> attachments, ReportsPalette p)
         {
             var root = NewList(items[0]);
             root.Margin = new Thickness(0, 0, 0, 8);
@@ -193,7 +201,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 }
                 var paragraph = new Paragraph { Margin = new Thickness(0) };
                 if (list.MarkerStyle == TextMarkerStyle.None) paragraph.Inlines.Add(new Run(item.Number + ". "));
-                AddInlines(paragraph.Inlines, item.Inlines, links, p);
+                AddInlines(paragraph.Inlines, item.Inlines, links, attachments, p);
                 list.ListItems.Add(new ListItem(paragraph) { Margin = new Thickness(0, 2, 0, 2) });
             }
             return root;
@@ -213,7 +221,8 @@ namespace RvtMcp.Plugin.Reports.Views
             return list;
         }
 
-        private static Section BuildPagedTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links, int index, IDictionary<int, int> pages, ReportsPalette p)
+        private static Section BuildPagedTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links,
+            IReadOnlyList<ReportAttachmentViewModel> attachments, int index, IDictionary<int, int> pages, ReportsPalette p)
         {
             var section = new Section { Margin = new Thickness(0) };
             var previous = new Hyperlink(new Run(L.T("reports.body.previous"))) { Tag = "ReportTablePrevious", Foreground = p.Primary };
@@ -228,7 +237,7 @@ namespace RvtMcp.Plugin.Reports.Views
             {
                 pages[index] = page;
                 if (section.Blocks.FirstBlock is Table oldTable) section.Blocks.Remove(oldTable);
-                var table = BuildTable(rows, links, p, page * TablePageRows, TablePageRows);
+                var table = BuildTable(rows, links, attachments, p, page * TablePageRows, TablePageRows);
                 // Keep the focused pager attached while replacing the data rows.
                 if (pager.Parent == null) { section.Blocks.Add(table); section.Blocks.Add(pager); }
                 else section.Blocks.InsertBefore(pager, table);
@@ -243,7 +252,8 @@ namespace RvtMcp.Plugin.Reports.Views
             return section;
         }
 
-        private static Table BuildTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links, ReportsPalette p, int offset = 0, int count = int.MaxValue)
+        private static Table BuildTable(List<MarkdownTableRow> rows, IReadOnlyList<ReportLinkViewModel> links,
+            IReadOnlyList<ReportAttachmentViewModel> attachments, ReportsPalette p, int offset = 0, int count = int.MaxValue)
         {
             var columns = rows[0].Count;
             var table = new Table { CellSpacing = 0, Margin = new Thickness(0, 4, 0, 10), FontSize = 12 };
@@ -265,7 +275,7 @@ namespace RvtMcp.Plugin.Reports.Views
                 for (var c = 0; c < columns; c++)
                 {
                     var paragraph = new Paragraph { Margin = new Thickness(0) };
-                    if (source != null && c < source.Count) AddInlines(paragraph.Inlines, source[c], links, p);
+                    if (source != null && c < source.Count) AddInlines(paragraph.Inlines, source[c], links, attachments, p);
                     // Left/top edges only on the first column/row, so neighbouring cells never draw a double line.
                     row.Cells.Add(new TableCell(paragraph)
                     {
@@ -279,7 +289,8 @@ namespace RvtMcp.Plugin.Reports.Views
         }
 
         /// <summary>Iterative walk with an explicit stack: input depth never becomes call depth.</summary>
-        private static void AddInlines(InlineCollection target, IReadOnlyList<MarkdownInline> inlines, IReadOnlyList<ReportLinkViewModel> links, ReportsPalette p)
+        private static void AddInlines(InlineCollection target, IReadOnlyList<MarkdownInline> inlines,
+            IReadOnlyList<ReportLinkViewModel> links, IReadOnlyList<ReportAttachmentViewModel> attachments, ReportsPalette p)
         {
             if (inlines == null) return;
             var frames = new Stack<Frame>();
@@ -315,10 +326,47 @@ namespace RvtMcp.Plugin.Reports.Views
                     case MarkdownInlineKind.Link:
                         AddLink(frames, frame, inline, links, p);
                         break;
+                    case MarkdownInlineKind.Attachment:
+                        AddAttachment(frame, inline, attachments, p);
+                        break;
                     default:
                         frame.Target.Add(Styled(new Run(inline.Text ?? ""), frame));
                         break;
                 }
+            }
+        }
+
+        private static void AddAttachment(Frame frame, MarkdownInline inline, IReadOnlyList<ReportAttachmentViewModel> attachments, ReportsPalette p)
+        {
+            var index = inline.AttachmentIndex ?? inline.Attachment?.StoredIndex;
+            var attachment = index.HasValue && attachments != null && index.Value >= 0 && index.Value < attachments.Count
+                ? attachments[index.Value]
+                : null;
+            var label = !string.IsNullOrWhiteSpace(inline.Text)
+                ? inline.Text
+                : !string.IsNullOrWhiteSpace(attachment?.DisplayCaption) ? attachment.DisplayCaption : inline.Attachment?.Caption ?? "";
+            if (attachment == null)
+            {
+                frame.Target.Add(Styled(new Run(label), frame));
+                return;
+            }
+            // RV-UI-01: never embed Image controls inside FlowDocument; inline attachment references render as clickable hyperlinks.
+            var hyperlink = CreateLink(attachment, attachment.OpenLightboxCommand, "", p);
+            hyperlink.Tag = "ReportAttachmentLink";
+            hyperlink.SetBinding(
+                FrameworkContentElement.ToolTipProperty,
+                new Binding(nameof(ReportAttachmentViewModel.TooltipText)) { Mode = BindingMode.OneWay });
+            AutomationProperties.SetName(hyperlink, label);
+            hyperlink.Inlines.Add(new Run(label));
+            frame.Target.Add(Styled(hyperlink, frame));
+            if (!string.IsNullOrEmpty(attachment.KindBadgeText))
+            {
+                frame.Target.Add(new InlineUIContainer(new Border
+                {
+                    Style = ReportsStyles.TagStyleFor(p),
+                    DataContext = attachment,
+                    Child = new TextBlock { Text = attachment.KindBadgeText }
+                }) { BaselineAlignment = BaselineAlignment.Center });
             }
         }
 

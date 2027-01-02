@@ -33,6 +33,7 @@ namespace RvtMcp.Plugin.Reports.Views
 
         private readonly ReportsViewModel _vm;
         private readonly ReportsPalette _palette;
+        private readonly ReportBitmapCache _bitmapCache;
         private readonly ComboBox _filter;
         private readonly Button _import;
         private readonly TextBlock _count, _empty;
@@ -57,10 +58,11 @@ namespace RvtMcp.Plugin.Reports.Views
             public string FocusedReport;
         }
 
-        public ReportsCompactView(ReportsViewModel viewModel, ReportsPalette palette = null)
+        public ReportsCompactView(ReportsViewModel viewModel, ReportsPalette palette = null, ReportBitmapCache bitmapCache = null)
         {
             _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             _palette = palette ?? ReportsPalette.Light;
+            _bitmapCache = bitmapCache ?? new ReportBitmapCache();
             var dict = ReportsStyles.DictionaryFor(_palette);
 
             _filter = new ComboBox { FontSize = 12, MinWidth = 140, VerticalAlignment = VerticalAlignment.Center };
@@ -196,7 +198,7 @@ namespace RvtMcp.Plugin.Reports.Views
             if (detail == null) return null;
             if (_body != null && ReferenceEquals(_body.Detail, detail)) return _body;
             _body?.Dispose();
-            _body = new CompactCardBody(_vm, detail, _palette);
+            _body = new CompactCardBody(_vm, detail, _palette, _bitmapCache);
             return _body;
         }
 
@@ -629,6 +631,7 @@ namespace RvtMcp.Plugin.Reports.Views
         private readonly ReportsViewModel _vm;
         private readonly ReportsPalette _palette;
         private readonly ReportBodyView _body;
+        private readonly ReportImagesStrip _images;
         private readonly ReportHistoryView _history;
         private readonly ToggleButton _quickPreview;
         private readonly Button _chip, _delete, _share;
@@ -637,7 +640,7 @@ namespace RvtMcp.Plugin.Reports.Views
         private readonly Border _changesHost;
         private bool _disposed;
 
-        public CompactCardBody(ReportsViewModel viewModel, ReportDetailViewModel detail, ReportsPalette palette = null)
+        public CompactCardBody(ReportsViewModel viewModel, ReportDetailViewModel detail, ReportsPalette palette = null, ReportBitmapCache bitmapCache = null)
         {
             _vm = viewModel;
             _palette = palette ?? ReportsPalette.Light;
@@ -674,6 +677,9 @@ namespace RvtMcp.Plugin.Reports.Views
             _body = new ReportBodyView(_palette) { Margin = new Thickness(0, 8, 0, 0) };
             _body.SetDetail(detail);
             Children.Add(_body);
+            _images = new ReportImagesStrip(bitmapCache, _palette, compact: true, () => _vm.IsWindowVisible, _vm.MediaRuntime);
+            _images.SetDetail(detail);
+            Children.Add(_images);
             _history = new ReportHistoryView(_vm, _palette);
             _history.SetDetail(detail);
             // Imported reports have no History on this machine (RC-UI-03).
@@ -714,6 +720,7 @@ namespace RvtMcp.Plugin.Reports.Views
 
         public ReportDetailViewModel Detail { get; }
         internal ReportBodyView Body => _body;
+        internal ReportImagesStrip Images => _images;
         internal Button Chip => _chip;
         internal ToggleButton QuickPreviewButton => _quickPreview;
         internal Button DeleteButton => _delete;
@@ -759,6 +766,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _delete.Command = null;
             _share.Command = null;
             _banner.Dispose();
+            _images.Dispose();
             _history.Dispose();
             if (Parent is Border host) host.Child = null;
         }

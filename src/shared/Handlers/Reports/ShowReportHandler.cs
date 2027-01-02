@@ -1,6 +1,7 @@
 using System;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
+using RvtMcp.Plugin.Reports.Model;
 using RvtMcp.Plugin.Reports.Revit;
 
 namespace RvtMcp.Plugin.Handlers
@@ -13,29 +14,51 @@ namespace RvtMcp.Plugin.Handlers
     {
         public string Name => "show_report";
         public string Description => "Open the Reports window on one saved agent report; changes nothing.";
-        public string ParametersSchema => @"{""type"":""object"",""properties"":{""report_id"":{""type"":""string""}},""required"":[""report_id""]}";
+        public string ParametersSchema => @"{""type"":""object"",""properties"":{""report_id"":{""type"":""string""},""attachment_id"":{""type"":""string""},""open_lightbox"":{""type"":""boolean""}},""required"":[""report_id""]}";
 
         public CommandResult Execute(UIApplication app, string paramsJson)
         {
             string reportId;
-            try { reportId = JObject.Parse(string.IsNullOrWhiteSpace(paramsJson) ? "{}" : paramsJson).Value<string>("report_id"); }
+            string attachmentId;
+            bool openLightbox;
+            try
+            {
+                var request = JObject.Parse(string.IsNullOrWhiteSpace(paramsJson) ? "{}" : paramsJson);
+                reportId = request.Value<string>("report_id");
+                attachmentId = request.Value<string>("attachment_id");
+                openLightbox = request.Value<bool?>("open_lightbox") == true;
+            }
             catch (Exception ex) { return CommandResult.Fail("Invalid JSON parameters: " + ex.Message); }
             if (reportId?.Length != 32 || !Guid.TryParseExact(reportId, "N", out _))
                 return CommandResult.Fail("INVALID_ARGUMENT: report_id must be the 32-character hexadecimal report_id returned by revit_report_task_result.");
             reportId = reportId.ToLowerInvariant(); // saved IDs are lowercase and the window matches them exactly
 
-            bool exists;
-            try { exists = ReportServices.Store.Exists(reportId); }
-            catch (Exception ex) { return CommandResult.Fail("REPORT_STORAGE_FAILED: the local reports folder could not be read: " + ex.Message); }
-            if (!exists) return CommandResult.Fail("REPORT_NOT_FOUND: no saved report has this report_id. It may have been deleted by the user or by retention.");
-            if (!ReportsModule.ShowReport(reportId, "show_report")) return CommandResult.Fail("UI_UNAVAILABLE: the Reports window is not available in this Revit session.");
-
-            return CommandResult.Ok(new
+            if (!string.IsNullOrWhiteSpace(attachmentId))
             {
-                shown = true,
-                report_id = reportId,
-                note = "The Reports window is open on this report. Nothing was changed."
-            });
+                attachmentId = attachmentId.Trim();
+                if (!ReportAttachmentLimits.IsValidAttachmentId(attachmentId))
+                    return CommandResult.Fail("INVALID_ARGUMENT: attachment_id must match ^[a-z0-9][a-z0-9_-]{0,31}$ and must not be a reserved Windows device name.");
+            }
+            else
+            {
+                attachmentId = null;
+            }
+
+            string targetError;
+            try { targetError = ReportServices.Store.ValidateShowReportTarget(reportId, attachmentId, openLightbox); }
+            catch (Exception ex) { return CommandResult.Fail("REPORT_STORAGE_FAILED: the local reports folder could not be read: " + ex.Message); }
+            if (targetError != null) return CommandResult.Fail(targetError);
+            if (!ReportsModule.ShowReport(reportId, "show_report", attachmentId, openLightbox)) return CommandResult.Fail("UI_UNAVAILABLE: the Reports window is not available in this Revit session.");
+
+            var response = new JObject
+            {
+                ["shown"] = true,
+                ["report_id"] = reportId,
+                ["note"] = "The Reports window is open on this report. Nothing was changed."
+            };
+            if (attachmentId != null) response["attachment_id"] = attachmentId;
+            if (openLightbox) response["open_lightbox"] = true;
+            return CommandResult.Ok(response);
         }
     }
 }

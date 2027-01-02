@@ -294,5 +294,60 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.All(result.Blocks, block => Assert.Equal(MarkdownBlockKind.Paragraph, block.Kind));
             Assert.Equal("one\ntwo\nthree\n\nfour", result.ToPlainText());
         }
+
+        [Theory]
+        [InlineData("![web](http://example.invalid/a.png)")]
+        [InlineData("![tls](https://example.invalid/a.png)")]
+        [InlineData("![file](file:///C:/temp/a.png)")]
+        [InlineData("![data](data:image/png;base64,AAAA)")]
+        [InlineData("![local](C:\\temp\\a.png)")]
+        public void External_and_local_path_image_targets_stay_literal_plain_text(string body)
+        {
+            var raw = MarkdownLiteParser.Parse(body, ReportParseMode.Raw);
+            Assert.Empty(raw.Attachments);
+            var rawInlines = Assert.Single(raw.Blocks).Inlines;
+            Assert.DoesNotContain(rawInlines, n => n.Kind == MarkdownInlineKind.Attachment);
+            Assert.Equal(body, raw.ToPlainText());
+
+            var stored = MarkdownLiteParser.Parse(body, ReportParseMode.Stored, storedLinkCount: 0, storedAttachmentCount: 5);
+            Assert.Empty(stored.Attachments);
+            var storedInlines = Assert.Single(stored.Blocks).Inlines;
+            Assert.DoesNotContain(storedInlines, n => n.Kind == MarkdownInlineKind.Attachment);
+            Assert.Equal(body, stored.ToPlainText());
+        }
+
+        [Theory]
+        [InlineData("![bad](attachment:#0)")]
+        [InlineData("![bad](attachment:con)")]
+        [InlineData("![bad](attachment:nul)")]
+        [InlineData("![bad](attachment:com1)")]
+        [InlineData("![bad](attachment:lpt9)")]
+        [InlineData("![bad](attachment:UpperCase)")]
+        [InlineData("![bad](attachment:../evil)")]
+        public void Raw_mode_rejects_stored_indices_reserved_names_and_invalid_attachment_ids(string body)
+        {
+            var parsed = MarkdownLiteParser.Parse(body, ReportParseMode.Raw);
+            var att = Assert.Single(parsed.Attachments);
+            Assert.Equal("bad_syntax", att.Reason);
+            Assert.Null(att.AttachmentId);
+            Assert.DoesNotContain(Assert.Single(parsed.Blocks).Inlines, n => n.Kind == MarkdownInlineKind.Attachment);
+        }
+
+        [Fact]
+        public void Stored_mode_with_zero_or_smaller_storedAttachmentCount_keeps_attachment_tokens_plain_text()
+        {
+            var zero = MarkdownLiteParser.Parse("![Shot](attachment:#0)", ReportParseMode.Stored, storedLinkCount: 0, storedAttachmentCount: 0);
+            Assert.Empty(zero.Attachments);
+            Assert.DoesNotContain(Assert.Single(zero.Blocks).Inlines, n => n.Kind == MarkdownInlineKind.Attachment);
+            Assert.Equal("![Shot](attachment:#0)", zero.ToPlainText());
+
+            var one = MarkdownLiteParser.Parse("![First](attachment:#0) ![OutOfRange](attachment:#1)", ReportParseMode.Stored, storedLinkCount: 0, storedAttachmentCount: 1);
+            var valid = Assert.Single(one.Attachments);
+            Assert.Equal(0, valid.StoredIndex);
+            var attachmentInlines = Assert.Single(one.Blocks).Inlines.FindAll(n => n.Kind == MarkdownInlineKind.Attachment);
+            Assert.Single(attachmentInlines);
+            Assert.Equal(0, attachmentInlines[0].AttachmentIndex);
+            Assert.Contains("![OutOfRange](attachment:#1)", one.ToPlainText());
+        }
     }
 }

@@ -30,11 +30,19 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private readonly HashSet<TaskCompletionSource<bool>> _pendingPosts = new HashSet<TaskCompletionSource<bool>>();
         private bool _loading, _pending, _rebuildingVisible;
         private volatile bool _windowVisible = true;
-        private bool _activeDirty, _firstLoadDone;
+        private bool _activeDirty, _dirty, _firstLoadDone;
         private volatile bool _disposed;
         private long _generation;
         private Task _refreshTask;
         private string _pendingReportId;
+        private string _pendingAttachmentId;
+        private bool _pendingOpenLightbox;
+        private string _lastTriedLoadById;
+        private long _pendingLoadByIdVersion;
+        private AgentReport _pinnedByIdReport;
+        private bool _isLightboxOpen;
+        private int _lightboxIndex = -1;
+        private ReportAttachmentViewModel _lightboxAttachment;
         private string _selectionTrigger;
         private ReportFilter _filter = ReportFilter.ActiveModel;
         private DisplayMode _mode;
@@ -63,6 +71,9 @@ namespace RvtMcp.Plugin.Reports.Presentation
             ShareCommand = new RelayCommand(() => ShareRequested?.Invoke(this, EventArgs.Empty), () => !_disposed && SelectedReport != null);
             CopyAgentPromptCommand = new RelayCommand(CopyAgentPrompt, () => CanOfferAgentRebind);
             ImportCommand = new RelayCommand(() => ImportRequested?.Invoke(this, EventArgs.Empty), () => !_disposed);
+            LightboxPrevCommand = new RelayCommand(PrevLightbox, () => CanLightboxPrev);
+            LightboxNextCommand = new RelayCommand(NextLightbox, () => CanLightboxNext);
+            LightboxCloseCommand = new RelayCommand(() => CloseLightbox("user"), () => !_disposed && _isLightboxOpen);
             runtime.ReportsChanged += OnReportsChanged;
             runtime.ActiveDocumentChanged += OnActiveDocumentChanged;
             runtime.HostStatusChanged += OnHostStatusChanged;
@@ -75,8 +86,13 @@ namespace RvtMcp.Plugin.Reports.Presentation
         public event EventHandler<ReportListUpdateEventArgs> ListUpdating;
         public event EventHandler<ReportListUpdateEventArgs> ListUpdated;
         public event EventHandler RevealRequested;
+        /// <summary>Raised when the window hides so retained WPF bitmap caches and image sources can be released immediately.</summary>
+        public event EventHandler MediaCacheClearRequested;
         public RelayCommand DeleteCommand { get; }
         public RelayCommand QuickPreviewCommand { get; }
+        public RelayCommand LightboxPrevCommand { get; }
+        public RelayCommand LightboxNextCommand { get; }
+        public RelayCommand LightboxCloseCommand { get; }
         /// <summary>Opens the Share dialog for the selected report (the window owns the dialog).</summary>
         public RelayCommand ShareCommand { get; }
         public event EventHandler ShareRequested;
@@ -105,8 +121,107 @@ namespace RvtMcp.Plugin.Reports.Presentation
         private bool CanOfferAgentRebind => !_disposed && _selectedDetail != null && _selectedDetail.IsImported && _selectedDetail.Links.Count > 0;
         /// <summary>The background delete started by the last confirmed Delete, if any (tests await it).</summary>
         internal Task PendingDelete { get; private set; } = Task.CompletedTask;
+        /// <summary>The background load-by-ID lookup started for a report outside the top 500, if any (tests await it).</summary>
+        internal Task PendingLoadById { get; private set; } = Task.CompletedTask;
         /// <summary>The refresh running now, or a completed task (tests await it).</summary>
         internal Task PendingRefresh { get { lock (_gate) return _loading ? _refreshTask : Task.CompletedTask; } }
+
+        public bool IsWindowVisible => _windowVisible;
+        internal IReportMediaRuntime MediaRuntime => _runtime as IReportMediaRuntime;
+
+        public bool IsLightboxOpen => _isLightboxOpen;
+        public ReportAttachmentViewModel LightboxAttachment => _lightboxAttachment;
+        public int LightboxIndex => _lightboxIndex;
+        public int LightboxCount => _selectedDetail?.Attachments?.Count ?? 0;
+        public bool CanLightboxPrev => !_disposed && _isLightboxOpen && _lightboxIndex > 0;
+        public bool CanLightboxNext => !_disposed && _isLightboxOpen && _lightboxIndex >= 0 && _lightboxIndex < LightboxCount - 1;
+
+        public void OpenLightbox(int index, string trigger = "user")
+        {
+            if (_disposed || !_windowVisible || _selectedDetail == null || _selectedDetail.Attachments == null) return;
+            if (index < 0 || index >= _selectedDetail.Attachments.Count) return;
+            var attachment = _selectedDetail.Attachments[index];
+            _isLightboxOpen = true;
+            _lightboxIndex = index;
+            _lightboxAttachment = attachment;
+            RaiseLightboxStateChanged();
+            EmitActivity(new ReportActivityEvent
+            {
+                Action = "lightbox_opened",
+                ReportId = _selectedDetail.Report.ReportId,
+                AttachmentId = attachment.Id,
+                IsImported = _selectedDetail.IsImported,
+                Trigger = string.IsNullOrWhiteSpace(trigger) ? "user" : trigger
+            });
+        }
+
+        public void OpenLightboxById(string attachmentId, string trigger = "user")
+        {
+            if (_disposed) return;
+            if (_selectedDetail == null || _selectedDetail.Attachments == null || string.IsNullOrWhiteSpace(attachmentId))
+            {
+                CloseLightbox("attachment_not_found");
+                return;
+            }
+            var targetId = attachmentId.Trim();
+            for (var i = 0; i < _selectedDetail.Attachments.Count; i++)
+            {
+                if (string.Equals(_selectedDetail.Attachments[i].Id, targetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    OpenLightbox(i, trigger);
+                    return;
+                }
+            }
+            CloseLightbox("attachment_not_found");
+        }
+
+        public void CloseLightbox(string trigger = "user")
+        {
+            if (!_isLightboxOpen) return;
+            var reportId = _selectedDetail?.Report?.ReportId;
+            var isImported = _selectedDetail?.IsImported == true;
+            var attachmentId = _lightboxAttachment?.Id;
+            _isLightboxOpen = false;
+            _lightboxIndex = -1;
+            _lightboxAttachment = null;
+            RaiseLightboxStateChanged();
+            if (!_disposed)
+            {
+                EmitActivity(new ReportActivityEvent
+                {
+                    Action = "lightbox_closed",
+                    ReportId = reportId,
+                    AttachmentId = attachmentId,
+                    IsImported = isImported,
+                    Trigger = string.IsNullOrWhiteSpace(trigger) ? "user" : trigger
+                });
+            }
+        }
+
+        public void PrevLightbox()
+        {
+            if (!CanLightboxPrev) return;
+            OpenLightbox(_lightboxIndex - 1, "lightbox_nav");
+        }
+
+        public void NextLightbox()
+        {
+            if (!CanLightboxNext) return;
+            OpenLightbox(_lightboxIndex + 1, "lightbox_nav");
+        }
+
+        private void RaiseLightboxStateChanged()
+        {
+            OnPropertyChanged(nameof(IsLightboxOpen));
+            OnPropertyChanged(nameof(LightboxAttachment));
+            OnPropertyChanged(nameof(LightboxIndex));
+            OnPropertyChanged(nameof(LightboxCount));
+            OnPropertyChanged(nameof(CanLightboxPrev));
+            OnPropertyChanged(nameof(CanLightboxNext));
+            LightboxPrevCommand.RaiseCanExecuteChanged();
+            LightboxNextCommand.RaiseCanExecuteChanged();
+            LightboxCloseCommand.RaiseCanExecuteChanged();
+        }
         internal void InitializeZoomPercent(int percent)
         {
             SetProperty(ref _zoomPercent, ReportsZoomScale.Normalize(percent), nameof(ZoomPercent));
@@ -238,10 +353,35 @@ namespace RvtMcp.Plugin.Reports.Presentation
             while (true)
             {
                 long generation;
-                lock (_gate) { generation = _generation; _pending = false; }
+                string pinnedId;
+                lock (_gate)
+                {
+                    generation = _generation;
+                    _pending = false;
+                    pinnedId = _pinnedByIdReport?.ReportId;
+                }
                 IReadOnlyList<AgentReport> loaded = null;
+                AgentReport refreshedPinned = null;
+                var queriedPinned = false;
                 Exception error = null;
-                try { loaded = _runtime.LoadReports(); }
+                try
+                {
+                    loaded = _runtime.LoadReports();
+                    if (!string.IsNullOrEmpty(pinnedId)
+                        && _runtime is IReportMediaRuntime mediaRuntime
+                        && (loaded == null || !loaded.Any(r => r != null && string.Equals(r.ReportId, pinnedId, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        try
+                        {
+                            refreshedPinned = mediaRuntime.LoadReportById(pinnedId);
+                            queriedPinned = true;
+                        }
+                        catch
+                        {
+                            // Transient read error: retain existing pinned snapshot until next refresh.
+                        }
+                    }
+                }
                 catch (Exception ex) { error = ex; }
                 try
                 {
@@ -250,6 +390,11 @@ namespace RvtMcp.Plugin.Reports.Presentation
                         lock (_gate)
                         {
                             if (_disposed || generation != _generation) return;
+                            if (!_windowVisible)
+                            {
+                                _dirty = true;
+                                return;
+                            }
                             if (!_firstLoadDone)
                             {
                                 _firstLoadDone = true;
@@ -266,12 +411,30 @@ namespace RvtMcp.Plugin.Reports.Presentation
                                 if (report == null) continue;
                                 if (report.ReportId != null && previous.TryGetValue(report.ReportId, out var kept)
                                     && string.Equals(kept.Report.UpdatedUtc, report.UpdatedUtc, StringComparison.Ordinal)
-                                    && string.Equals(kept.Report.Share?.ImportedUtc, report.Share?.ImportedUtc, StringComparison.Ordinal))
+                                    && string.Equals(kept.Report.Share?.ImportedUtc, report.Share?.ImportedUtc, StringComparison.Ordinal)
+                                    && AttachmentsUnchanged(kept.Report.Attachments, report.Attachments))
                                 {
                                     previous.Remove(report.ReportId);
                                     _all.Add(kept);
                                 }
                                 else _all.Add(new ReportListItemViewModel(report, () => _runtime.ActiveDocument, () => _runtime.Now));
+                            }
+                            if (queriedPinned && string.Equals(_pinnedByIdReport?.ReportId, pinnedId, StringComparison.OrdinalIgnoreCase))
+                                _pinnedByIdReport = refreshedPinned;
+                            if (_pinnedByIdReport != null
+                                && _all.Any(r => string.Equals(r.ReportId, _pinnedByIdReport.ReportId, StringComparison.OrdinalIgnoreCase)))
+                                _pinnedByIdReport = null;
+                            if (_pinnedByIdReport != null
+                                && (string.Equals(_selectedReport?.ReportId, _pinnedByIdReport.ReportId, StringComparison.OrdinalIgnoreCase)
+                                    || string.Equals(_pendingReportId, _pinnedByIdReport.ReportId, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                if (_pinnedByIdReport.ReportId != null && previous.TryGetValue(_pinnedByIdReport.ReportId, out var keptPinned)
+                                    && string.Equals(keptPinned.Report.UpdatedUtc, _pinnedByIdReport.UpdatedUtc, StringComparison.Ordinal)
+                                    && string.Equals(keptPinned.Report.Share?.ImportedUtc, _pinnedByIdReport.Share?.ImportedUtc, StringComparison.Ordinal)
+                                    && AttachmentsUnchanged(keptPinned.Report.Attachments, _pinnedByIdReport.Attachments))
+                                    _all.Add(keptPinned);
+                                else
+                                    _all.Add(new ReportListItemViewModel(_pinnedByIdReport, () => _runtime.ActiveDocument, () => _runtime.Now));
                             }
                             RebuildVisible(true);
                         }
@@ -335,7 +498,17 @@ namespace RvtMcp.Plugin.Reports.Presentation
         {
             if (_disposed) return;
             _windowVisible = visible;
-            if (!visible) return;
+            if (!visible)
+            {
+                CloseLightbox("window_hidden");
+                MediaCacheClearRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+            if (_dirty)
+            {
+                _dirty = false;
+                _lastTriedLoadById = null;
+            }
             if (_activeDirty)
             {
                 _activeDirty = false;
@@ -353,18 +526,49 @@ namespace RvtMcp.Plugin.Reports.Presentation
             else SelectedReport = report;
         }
 
-        public void ShowReport(string reportId)
+        public void ShowReport(string reportId, string attachmentId = null, bool openLightbox = false)
         {
             if (_disposed || string.IsNullOrEmpty(reportId)) return;
+            var normalizedAttachmentId = string.IsNullOrWhiteSpace(attachmentId) ? null : attachmentId.Trim();
+            var shouldOpenLightbox = openLightbox || !string.IsNullOrEmpty(normalizedAttachmentId);
             _pendingReportId = reportId;
+            _pendingAttachmentId = normalizedAttachmentId;
+            _pendingOpenLightbox = shouldOpenLightbox;
+            _lastTriedLoadById = null;
             _revealKeepsStatus = false;
-            if (_all.Any(r => string.Equals(r.ReportId, reportId, StringComparison.Ordinal))) RebuildVisible();
+
+            if (!_windowVisible)
+            {
+                _dirty = true;
+                return;
+            }
+
+            bool refreshInFlight;
+            lock (_gate) refreshInFlight = _loading;
+            var existing = _all.FirstOrDefault(r => string.Equals(r.ReportId, reportId, StringComparison.OrdinalIgnoreCase));
+            var canTakeFastPath = existing != null && !refreshInFlight;
+            if (canTakeFastPath && shouldOpenLightbox)
+            {
+                var existingAttachments = existing.Report?.Attachments;
+                if (normalizedAttachmentId != null)
+                {
+                    canTakeFastPath = existingAttachments != null && existingAttachments.Any(
+                        a => a != null && string.Equals(a.Id, normalizedAttachmentId, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    canTakeFastPath = existingAttachments != null && existingAttachments.Count > 0;
+                }
+            }
+
+            if (canTakeFastPath) RebuildVisible();
             else _ = RefreshAsync();
         }
 
         public void RefreshDates()
         {
             if (_disposed) return;
+            if (!_windowVisible) { _dirty = true; return; }
             var zone = _runtime.LocalTimeZone;
             if (_calendarDate == _runtime.Now.Date && Equals(_calendarZone, zone) && _calendarLanguageVersion == L.Version) return;
             RebuildVisible();
@@ -388,9 +592,11 @@ namespace RvtMcp.Plugin.Reports.Presentation
         {
             var reveal = false;
             var desiredId = _selectedReport?.ReportId;
-            if (_pendingReportId != null)
+            string applyAttachmentId = null;
+            var applyOpenLightbox = false;
+            if (_pendingReportId != null && _windowVisible)
             {
-                var target = _all.FirstOrDefault(r => string.Equals(r.ReportId, _pendingReportId, StringComparison.Ordinal));
+                var target = _all.FirstOrDefault(r => string.Equals(r.ReportId, _pendingReportId, StringComparison.OrdinalIgnoreCase));
                 if (target != null)
                 {
                     if (_filter == ReportFilter.ActiveModel && target.IsOtherModel)
@@ -400,8 +606,20 @@ namespace RvtMcp.Plugin.Reports.Presentation
                         CancelDelete();
                     }
                     desiredId = target.ReportId;
+                    applyAttachmentId = _pendingAttachmentId;
+                    applyOpenLightbox = _pendingOpenLightbox;
                     _pendingReportId = null;
+                    _pendingAttachmentId = null;
+                    _pendingOpenLightbox = false;
+                    _lastTriedLoadById = null;
                     reveal = true;
+                }
+                else if (fromRefresh
+                    && _runtime is IReportMediaRuntime mediaRuntime
+                    && !string.Equals(_lastTriedLoadById, _pendingReportId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastTriedLoadById = _pendingReportId;
+                    PendingLoadById = LoadPendingReportByIdAsync(_pendingReportId, mediaRuntime);
                 }
             }
             var zone = _runtime.LocalTimeZone;
@@ -435,26 +653,87 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 while (Reports.Count > visible.Count) Reports.RemoveAt(Reports.Count - 1);
             }
             finally { _rebuildingVisible = false; }
-            var selected = Reports.FirstOrDefault(r => string.Equals(r.ReportId, desiredId, StringComparison.Ordinal));
+            var selected = Reports.FirstOrDefault(r => string.Equals(r.ReportId, desiredId, StringComparison.OrdinalIgnoreCase));
             if (selected == null && Mode == DisplayMode.Wide && Reports.Count > 0) selected = Reports[0];
             var retainedSelection = selected != null && ReferenceEquals(_selectedReport, selected);
             if (reveal) _selectionTrigger = "show_report";
             try { SetSelection(selected); }
             finally { if (reveal) _selectionTrigger = null; }
+            if (reveal && applyOpenLightbox)
+            {
+                if (!string.IsNullOrEmpty(applyAttachmentId))
+                    OpenLightboxById(applyAttachmentId, "show_report");
+                else if (_selectedDetail?.Attachments?.Count > 0)
+                    OpenLightbox(0, "show_report");
+                else
+                    CloseLightbox("attachment_not_found");
+            }
             if (reveal || fromRefresh) _revealKeepsStatus = false;
             if (retainedSelection) OnPropertyChanged(nameof(SelectedReport));
             OnPropertyChanged(nameof(EmptyText));
             return reveal;
         }
 
+        private async Task LoadPendingReportByIdAsync(string reportId, IReportMediaRuntime mediaRuntime)
+        {
+            long version;
+            lock (_gate) version = ++_pendingLoadByIdVersion;
+            AgentReport loaded = null;
+            try { loaded = await Task.Run(() => mediaRuntime.LoadReportById(reportId)).ConfigureAwait(false); }
+            catch { }
+            if (_disposed) return;
+
+            await PostAsync(() =>
+            {
+                lock (_gate)
+                {
+                    if (_disposed || version != _pendingLoadByIdVersion) return;
+                    if (!string.Equals(_pendingReportId, reportId, StringComparison.OrdinalIgnoreCase)) return;
+                    if (loaded == null)
+                    {
+                        _pendingReportId = null;
+                        _pendingAttachmentId = null;
+                        _pendingOpenLightbox = false;
+                        _lastTriedLoadById = null;
+                        return;
+                    }
+                    if (!_windowVisible)
+                    {
+                        _dirty = true;
+                        _pinnedByIdReport = loaded;
+                        return;
+                    }
+                    _pinnedByIdReport = loaded;
+                    if (!_all.Any(r => string.Equals(r.ReportId, loaded.ReportId, StringComparison.OrdinalIgnoreCase)))
+                        _all.Add(new ReportListItemViewModel(loaded, () => _runtime.ActiveDocument, () => _runtime.Now));
+                    RebuildVisible(false);
+                }
+            }).ConfigureAwait(false);
+        }
+
         private void SetSelection(ReportListItemViewModel selected)
         {
-            var changedId = !string.Equals(_selectedReport?.ReportId, selected?.ReportId, StringComparison.Ordinal);
+            var changedId = !string.Equals(_selectedReport?.ReportId, selected?.ReportId, StringComparison.OrdinalIgnoreCase);
             if (ReferenceEquals(_selectedReport, selected)) return;
             var previousDetail = _selectedDetail;
+            var wasLightboxOpen = _isLightboxOpen;
+            var openLightboxAttachmentId = _lightboxAttachment?.Id;
+            var openLightboxIndex = _lightboxIndex;
+            if (changedId && _isLightboxOpen) CloseLightbox("report_changed");
+            if (changedId)
+            {
+                lock (_gate)
+                {
+                    if (_pinnedByIdReport != null
+                        && !string.Equals(_pinnedByIdReport.ReportId, selected?.ReportId, StringComparison.OrdinalIgnoreCase))
+                        _pinnedByIdReport = null;
+                }
+            }
+
             _selectedReport = selected;
             _selectedDetail = selected == null ? null : new ReportDetailViewModel(selected.Report, _navigation,
-                () => _runtime.ActiveDocument, () => _runtime.Now, () => ReportsZoomScale.Factor(_zoomPercent));
+                () => _runtime.ActiveDocument, () => _runtime.Now, () => ReportsZoomScale.Factor(_zoomPercent),
+                _runtime as IReportMediaRuntime, OpenLightbox, OpenAttachmentExternal);
             if (!changedId && previousDetail != null && _selectedDetail != null)
             {
                 _selectedDetail.HistoryExpanded = previousDetail.HistoryExpanded;
@@ -470,6 +749,42 @@ namespace RvtMcp.Plugin.Reports.Presentation
             OnPropertyChanged(nameof(SelectedReport));
             OnPropertyChanged(nameof(SelectedDetail));
             OnPropertyChanged(nameof(RebindBannerText));
+            if (!changedId && wasLightboxOpen)
+            {
+                // Live replacement safety (BW-REPORT-002 §7.1): re-bind open Lightbox to updated attachment without throwing.
+                var nextAttachments = _selectedDetail?.Attachments;
+                var nextIndex = -1;
+                if (nextAttachments != null && nextAttachments.Count > 0)
+                {
+                    if (!string.IsNullOrEmpty(openLightboxAttachmentId))
+                    {
+                        for (var i = 0; i < nextAttachments.Count; i++)
+                        {
+                            if (string.Equals(nextAttachments[i].Id, openLightboxAttachmentId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                nextIndex = i;
+                                break;
+                            }
+                        }
+                    }
+                    if (nextIndex < 0 && openLightboxIndex >= 0 && openLightboxIndex < nextAttachments.Count)
+                        nextIndex = openLightboxIndex;
+                }
+                if (nextIndex >= 0)
+                {
+                    _lightboxIndex = nextIndex;
+                    _lightboxAttachment = nextAttachments[nextIndex];
+                    RaiseLightboxStateChanged();
+                }
+                else
+                {
+                    CloseLightbox("report_updated");
+                }
+            }
+            else
+            {
+                OnPropertyChanged(nameof(LightboxCount));
+            }
             if (changedId)
             {
                 CancelDelete();
@@ -493,6 +808,43 @@ namespace RvtMcp.Plugin.Reports.Presentation
             ShareCommand.RaiseCanExecuteChanged();
             CopyAgentPromptCommand.RaiseCanExecuteChanged();
             RaiseQuickPreviewStateChanged();
+        }
+
+        private static bool AttachmentsUnchanged(List<ReportAttachment> a, List<ReportAttachment> b)
+        {
+            var countA = a?.Count ?? 0;
+            var countB = b?.Count ?? 0;
+            if (countA != countB) return false;
+            for (var i = 0; i < countA; i++)
+            {
+                var x = a[i];
+                var y = b[i];
+                if (ReferenceEquals(x, y)) continue;
+                if (x == null || y == null) return false;
+                if (!string.Equals(x.Id, y.Id, StringComparison.Ordinal)
+                    || !string.Equals(x.File, y.File, StringComparison.Ordinal)
+                    || !string.Equals(x.ThumbFile, y.ThumbFile, StringComparison.Ordinal)
+                    || !string.Equals(x.Storage, y.Storage, StringComparison.Ordinal)
+                    || !string.Equals(x.Sha256, y.Sha256, StringComparison.Ordinal)
+                    || !string.Equals(x.Caption, y.Caption, StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
+        private void OpenAttachmentExternal(ReportAttachmentViewModel attachment)
+        {
+            if (_disposed || attachment == null) return;
+            attachment.RefreshResolution();
+            var mediaRuntime = _runtime as IReportMediaRuntime;
+            var path = attachment.PreferredLightboxPath;
+            if (mediaRuntime == null || string.IsNullOrEmpty(path) || string.IsNullOrEmpty(attachment.TrustedRoot))
+            {
+                SetStatus(L.T("reports.media.openExternalFailed"), ReportStatusTone.Error);
+                return;
+            }
+            if (!mediaRuntime.TryOpenAttachmentExternal(path, attachment.TrustedRoot, out _))
+                SetStatus(L.T("reports.media.openExternalFailed"), ReportStatusTone.Error);
         }
 
         private void Delete()
@@ -582,6 +934,9 @@ namespace RvtMcp.Plugin.Reports.Presentation
                 else SetStatus(L.T("reports.status.importedMany", ("imported", done.Count), ("skipped", skipped)),
                     done.Count == 0 ? ReportStatusTone.Error : skipped > 0 ? ReportStatusTone.Warning : ReportStatusTone.Success);
                 if (done.Count == 0) return;
+                _pendingAttachmentId = null;
+                _pendingOpenLightbox = false;
+                _lastTriedLoadById = null;
                 _pendingReportId = done[done.Count - 1].ReportId;
                 _revealKeepsStatus = true;
                 _ = RefreshAsync();
@@ -878,6 +1233,12 @@ namespace RvtMcp.Plugin.Reports.Presentation
             ShareCommand.RaiseCanExecuteChanged();
             CopyAgentPromptCommand.RaiseCanExecuteChanged();
             ImportCommand.RaiseCanExecuteChanged();
+            _isLightboxOpen = false;
+            _lightboxIndex = -1;
+            _lightboxAttachment = null;
+            LightboxPrevCommand.RaiseCanExecuteChanged();
+            LightboxNextCommand.RaiseCanExecuteChanged();
+            LightboxCloseCommand.RaiseCanExecuteChanged();
         }
     }
 }

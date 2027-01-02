@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
@@ -9,7 +10,7 @@ using RvtMcp.Plugin.Reports.Views;
 using RvtMcp.Plugin.Views.Toast;
 
 /// <summary>Reports in memory; no store, watcher, clipboard or user profile access.</summary>
-internal sealed class FakeReportsRuntime : IReportsRuntime
+internal sealed class FakeReportsRuntime : IReportsRuntime, IReportMediaRuntime
 {
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly object _gate = new object();
@@ -96,6 +97,139 @@ internal sealed class FakeReportsRuntime : IReportsRuntime
     {
         ActiveDocument = active;
         ActiveDocumentChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Optional older local reports outside LoadReports() top-500, served by LoadReportById.</summary>
+    public Dictionary<string, AgentReport> OlderReportsById { get; } = new Dictionary<string, AgentReport>(StringComparer.OrdinalIgnoreCase);
+    public int LoadByIdCount { get; private set; }
+    public string MediaRoot { get; set; }
+    public List<string> ExternalOpens { get; } = new List<string>();
+    public bool ExternalOpenResult { get; set; } = true;
+    public int ReadBytesCount { get; private set; }
+    public Action<string> BeforeReadBytes { get; set; }
+
+    public AgentReport LoadReportById(string reportId)
+    {
+        lock (_gate)
+        {
+            LoadByIdCount++;
+            if (string.IsNullOrEmpty(reportId)) return null;
+            return OlderReportsById.TryGetValue(reportId, out var report) ? report : null;
+        }
+    }
+
+    public ReportMediaFileInfo ResolveAttachmentFile(string reportId, ReportAttachment attachment, bool thumbnail)
+    {
+        if (attachment == null || string.IsNullOrWhiteSpace(reportId) || string.IsNullOrWhiteSpace(MediaRoot))
+            return new ReportMediaFileInfo(null, ReportMediaState.Missing, MediaRoot);
+
+        var isTemp = string.Equals(attachment.Storage, ReportAttachmentStorage.Temp, StringComparison.OrdinalIgnoreCase);
+        var fileName = thumbnail ? attachment.ThumbFile : attachment.File;
+        if (string.IsNullOrWhiteSpace(fileName))
+            return new ReportMediaFileInfo(null, isTemp ? ReportMediaState.Expired : ReportMediaState.Missing, MediaRoot);
+
+        var dir = isTemp
+            ? Path.Combine(MediaRoot, "temp", reportId)
+            : Path.Combine(MediaRoot, reportId);
+        var fullPath = Path.GetFullPath(Path.Combine(dir, fileName));
+
+        if (File.Exists(fullPath))
+            return new ReportMediaFileInfo(fullPath, ReportMediaState.Available, MediaRoot);
+        if (isTemp)
+            return new ReportMediaFileInfo(null, ReportMediaState.Expired, MediaRoot);
+        return Directory.Exists(dir)
+            ? new ReportMediaFileInfo(null, ReportMediaState.Missing, MediaRoot)
+            : new ReportMediaFileInfo(null, ReportMediaState.Pruned, MediaRoot);
+    }
+
+    public bool TryReadAttachmentBytes(string path, string trustedRoot, long maxBytes, out byte[] bytes)
+    {
+        bytes = null;
+        if (string.IsNullOrWhiteSpace(path) || maxBytes <= 0) return false;
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)) return false;
+
+        var root = !string.IsNullOrWhiteSpace(MediaRoot) ? MediaRoot : trustedRoot;
+        if (string.IsNullOrWhiteSpace(root)) return false;
+
+        string canonicalPath;
+        string canonicalRoot;
+        try
+        {
+            canonicalPath = Path.GetFullPath(path);
+            canonicalRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (!canonicalPath.StartsWith(canonicalRoot, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(trustedRoot))
+        {
+            try
+            {
+                var canonicalTrusted = Path.GetFullPath(trustedRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
+                if (!canonicalPath.StartsWith(canonicalTrusted, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        BeforeReadBytes?.Invoke(canonicalPath);
+
+        try
+        {
+            using (var stream = new FileStream(canonicalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (stream.CanSeek && (stream.Length <= 0 || stream.Length > maxBytes))
+                    return false;
+
+                using (var ms = new MemoryStream())
+                {
+                    var buffer = new byte[16384];
+                    long total = 0;
+                    int read;
+                    while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        total += read;
+                        if (total > maxBytes) return false;
+                        ms.Write(buffer, 0, read);
+                    }
+                    if (total <= 0) return false;
+                    bytes = ms.ToArray();
+                    lock (_gate) ReadBytesCount++;
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public bool TryOpenAttachmentExternal(string validatedPath, string trustedRoot, out string error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(validatedPath) || string.IsNullOrWhiteSpace(trustedRoot) || !File.Exists(validatedPath))
+        {
+            error = "File not found.";
+            return false;
+        }
+        ExternalOpens.Add(validatedPath);
+        if (!ExternalOpenResult)
+        {
+            error = "Simulated viewer failure.";
+            return false;
+        }
+        return true;
     }
 }
 

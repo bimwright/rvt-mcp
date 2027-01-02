@@ -69,6 +69,8 @@ namespace RvtMcp.Plugin.Reports.Views
         private readonly Ellipse _statusDot;
         private readonly DispatcherTimer _statusFadeTimer;
         private readonly DispatcherTimer _deleteConfirmTimer;
+        private readonly ReportBitmapCache _bitmapCache = new ReportBitmapCache();
+        private readonly ReportLightboxOverlay _lightboxOverlay;
         private ReportsPalette _palette;
         private ReportsWindowState _state;
         private DisplayMode _mode;
@@ -306,6 +308,9 @@ namespace RvtMcp.Plugin.Reports.Views
                 Grid.SetRow(_loadingCover, 1);
                 root.Children.Add(_loadingCover);
             }
+            _lightboxOverlay = new ReportLightboxOverlay(_vm, _palette);
+            Grid.SetRow(_lightboxOverlay, 1);
+            root.Children.Add(_lightboxOverlay);
             root.Children.Add(_status);
             _frame = new Border { BorderThickness = new Thickness(1), Child = root };
             Content = _frame;
@@ -322,6 +327,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _vm.PropertyChanged += OnViewModelChanged;
             _vm.ShareRequested += OnShareRequested;
             _vm.ImportRequested += OnImportRequested;
+            _vm.MediaCacheClearRequested += OnMediaCacheClearRequested;
             L.Changed += OnLanguageChanged;
             IsVisibleChanged += OnVisibleChanged;
             Activated += OnActivated;
@@ -339,6 +345,8 @@ namespace RvtMcp.Plugin.Reports.Views
         internal bool IsDarkTheme => _palette.IsDark;
         internal FrameworkElement View => _view;
         internal ReportsLoadingCover LoadingCover => _loadingCover;
+        internal ReportBitmapCache BitmapCache => _bitmapCache;
+        internal ReportLightboxOverlay LightboxOverlay => _lightboxOverlay;
         internal ToggleButton WideButton => _wideButton;
         internal ToggleButton CompactButton => _compactButton;
         internal Button MinimizeButton => _minimizeButton;
@@ -413,6 +421,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _vm.PropertyChanged -= OnViewModelChanged;
             _vm.ShareRequested -= OnShareRequested;
             _vm.ImportRequested -= OnImportRequested;
+            _vm.MediaCacheClearRequested -= OnMediaCacheClearRequested;
             PreviewDragEnter -= OnPreviewDragOver;
             PreviewDragOver -= OnPreviewDragOver;
             DragEnter -= OnBubbleDragOver;
@@ -428,6 +437,8 @@ namespace RvtMcp.Plugin.Reports.Views
             _caption.MouseRightButtonUp -= OnCaptionMouseRightButtonUp;
             _caption.MouseEnter -= OnCaptionMouseEnter;
             _caption.MouseLeave -= OnCaptionMouseLeave;
+            _lightboxOverlay.Dispose();
+            _bitmapCache.Clear();
             (_view as IDisposable)?.Dispose();
             _view = null;
             _viewHost.Child = null;
@@ -475,6 +486,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _titleTopHighlight.Background = _palette.GlassInnerTopHighlight;
             _status.BorderBrush = _palette.BorderBrush;
             _loadingCover?.ApplyPalette(_palette);
+            _lightboxOverlay?.ApplyPalette(_palette);
 
             _modeTrack.Background = _palette.LensTrackBackground;
             _modeTrack.BorderBrush = _palette.LensTrackBorder;
@@ -567,6 +579,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _zoomHintWider.Text = L.T("reports.zoom.hintWider");
             _zoomHintTighter.Text = L.T("reports.zoom.hintTighter");
             _resetZoomButton.Content = L.T("reports.zoom.reset");
+            _lightboxOverlay?.ApplyLocalization();
             SyncMaximizeButton();
             SyncTextScale();
             SyncZoomPercent();
@@ -621,6 +634,27 @@ namespace RvtMcp.Plugin.Reports.Views
         protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
             base.OnPreviewKeyDown(e);
+            if (!e.Handled && _vm.IsLightboxOpen)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    _vm.CloseLightbox("keyboard");
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Left)
+                {
+                    if (_vm.CanLightboxPrev) _vm.PrevLightbox();
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Right)
+                {
+                    if (_vm.CanLightboxNext) _vm.NextLightbox();
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (!e.Handled && TextSizeKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
         }
 
@@ -664,8 +698,8 @@ namespace RvtMcp.Plugin.Reports.Views
         {
             (_view as IDisposable)?.Dispose();
             _view = _mode == DisplayMode.Compact
-                ? (FrameworkElement)new ReportsCompactView(_vm, _palette)
-                : new ReportsWideView(_vm, _wideChangesExpanded, expanded => _wideChangesExpanded = expanded, _palette);
+                ? (FrameworkElement)new ReportsCompactView(_vm, _palette, _bitmapCache)
+                : new ReportsWideView(_vm, _wideChangesExpanded, expanded => _wideChangesExpanded = expanded, _palette, _bitmapCache);
             _viewHost.Child = _view;
         }
 
@@ -999,6 +1033,16 @@ namespace RvtMcp.Plugin.Reports.Views
             catch { } // A failed save must never block hiding or closing.
         }
 
+        private void OnMediaCacheClearRequested(object sender, EventArgs e) => ClearRetainedMedia();
+
+        private void ClearRetainedMedia()
+        {
+            _lightboxOverlay?.ClearSource();
+            (_view as ReportsWideView)?.Images?.ClearImageSources();
+            (_view as ReportsCompactView)?.OpenBody?.Images?.ClearImageSources();
+            _bitmapCache.Clear();
+        }
+
         private void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (!_disposed && !IsVisible)
@@ -1016,6 +1060,8 @@ namespace RvtMcp.Plugin.Reports.Views
                 Place(mode, current, current == null ? (ToastBounds?)null : Rect(current));
             }
             _vm.SetWindowVisible(true);
+            (_view as ReportsWideView)?.Images?.ReloadIfCleared();
+            (_view as ReportsCompactView)?.OpenBody?.Images?.ReloadIfCleared();
         }
 
         private void OnActivated(object sender, EventArgs e) { if (!_disposed) _vm.RefreshDates(); }

@@ -8,6 +8,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
     {
         public string Action { get; set; }
         public string ReportId { get; set; }
+        public string AttachmentId { get; set; }
         public bool IsImported { get; set; }
         public string Summary { get; set; }
         public string Trigger { get; set; }

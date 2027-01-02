@@ -9,5 +9,6 @@ namespace RvtMcp.Plugin.Reports.Revit
         private static readonly Lazy<ReportStore> SharedStore = new Lazy<ReportStore>(() => new ReportStore(log: App.DebugLog));
 
         internal static ReportStore Store => SharedStore.Value;
+        internal static ReportMediaStore MediaStore => SharedStore.Value.MediaStore;
     }
 }

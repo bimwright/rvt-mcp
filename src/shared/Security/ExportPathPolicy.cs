@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace RvtMcp.Plugin
 {
@@ -458,7 +459,7 @@ namespace RvtMcp.Plugin
         /// longest existing prefix of <paramref name="fullPath"/> using GetFinalPathNameByHandleW
         /// (with GetLongPathNameW as fallback), then re-appends any non-existing trailing segments.
         /// </summary>
-        private static string ResolveCanonicalPathBestEffort(string fullPath)
+        internal static string ResolveCanonicalPathBestEffort(string fullPath)
         {
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || string.IsNullOrWhiteSpace(fullPath))
                 return fullPath;
@@ -491,6 +492,34 @@ namespace RvtMcp.Plugin
             return fullPath;
         }
 
+        /// <summary>
+        /// Resolves the canonical final path of an already-opened file handle via
+        /// GetFinalPathNameByHandleW and normalizes DOS/loopback-UNC prefixes so callers can
+        /// close the TOCTOU window after opening a FileStream. Returns null on non-Windows or
+        /// when the handle is invalid or cannot be queried.
+        /// </summary>
+        public static string TryGetFinalPathName(SafeFileHandle handle)
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || handle == null || handle.IsInvalid || handle.IsClosed)
+                return null;
+
+            bool addedRef = false;
+            try
+            {
+                handle.DangerousAddRef(ref addedRef);
+                return TryGetFinalPathNameFromRawHandle(handle.DangerousGetHandle(), 260);
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (addedRef)
+                    handle.DangerousRelease();
+            }
+        }
+
         private static string TryGetFinalPathName(string existingPath)
         {
             // Ensure drive roots like "X:" have a trailing backslash for CreateFileW.
@@ -509,25 +538,30 @@ namespace RvtMcp.Plugin
 
             try
             {
-                var sb = new StringBuilder(Math.Max(260, openPath.Length + 64));
-                var len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, VolumeNameDos);
-                if (len == 0)
-                    return null;
-
-                if (len >= sb.Capacity)
-                {
-                    sb.EnsureCapacity((int)len + 1);
-                    len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, VolumeNameDos);
-                    if (len == 0 || len >= sb.Capacity)
-                        return null;
-                }
-
-                return NormalizeFinalPathPrefix(sb.ToString());
+                return TryGetFinalPathNameFromRawHandle(handle, openPath.Length + 64);
             }
             finally
             {
                 CloseHandle(handle);
             }
+        }
+
+        private static string TryGetFinalPathNameFromRawHandle(IntPtr handle, int initialCapacity)
+        {
+            var sb = new StringBuilder(Math.Max(260, initialCapacity));
+            var len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, VolumeNameDos);
+            if (len == 0)
+                return null;
+
+            if (len >= sb.Capacity)
+            {
+                sb.EnsureCapacity((int)len + 1);
+                len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, VolumeNameDos);
+                if (len == 0 || len >= sb.Capacity)
+                    return null;
+            }
+
+            return NormalizeFinalPathPrefix(sb.ToString());
         }
 
         internal static string NormalizeFinalPathPrefix(string finalPath)

@@ -180,10 +180,14 @@ namespace RvtMcp.Plugin
                     Tcs = tcs
                 };
 
+                Reports.Revit.ReportMediaPreStager.StageIfNeeded(pending);
                 _handler.Enqueue(pending);
                 var raiseStatus = _externalEvent.Raise();
                 if (raiseStatus != ExternalEventRequest.Accepted && raiseStatus != ExternalEventRequest.Pending)
-                    PendingRequestLifecycle.For(tcs).FailRaiseRejected(raiseStatus.ToString());
+                {
+                    if (PendingRequestLifecycle.For(tcs).FailRaiseRejected(raiseStatus.ToString()))
+                        Reports.Revit.ReportMediaPreStager.CleanupIfRejected(pending);
+                }
             });
             Transport = tcp;
         }

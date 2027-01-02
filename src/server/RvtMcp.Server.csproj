@@ -29,8 +29,16 @@
 
   <ItemGroup>
     <Compile Include="..\shared\Reports\History\ReportHistoryLookup.cs" Link="Shared\Reports\ReportHistoryLookup.cs" />
+    <Compile Include="..\shared\Reports\History\ReportLookup.cs" Link="Shared\Reports\ReportLookup.cs" />
     <Compile Include="..\shared\Reports\Activity\ReportActivityLog.cs" Link="Shared\Reports\ReportActivityLog.cs" />
     <Compile Include="..\shared\Reports\Changes\ReportCallContext.cs" Link="Shared\Reports\ReportCallContext.cs" />
+    <Compile Include="..\shared\Reports\Model\AgentReport.cs" Link="Shared\Reports\Model\AgentReport.cs" />
+    <Compile Include="..\shared\Reports\Model\ReportAttachment.cs" Link="Shared\Reports\Model\ReportAttachment.cs" />
+    <Compile Include="..\shared\Reports\Model\ReportChanges.cs" Link="Shared\Reports\Model\ReportChanges.cs" />
+    <Compile Include="..\shared\Reports\Model\ReportDocument.cs" Link="Shared\Reports\Model\ReportDocument.cs" />
+    <Compile Include="..\shared\Reports\Model\ReportJson.cs" Link="Shared\Reports\Model\ReportJson.cs" />
+    <Compile Include="..\shared\Reports\Model\ReportLink.cs" Link="Shared\Reports\Model\ReportLink.cs" />
+    <Compile Include="..\shared\Reports\Storage\ReportMediaStore.cs" Link="Shared\Reports\Storage\ReportMediaStore.cs" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 

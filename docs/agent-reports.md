@@ -46,6 +46,7 @@ may never read this tool's:
 | `summary` | 1-120 characters, one line; the report title in the list and the toast |
 | `body` | Optional Markdown subset (below), at most 32 KiB as UTF-8 |
 | `call_ids` | Optional JSON string array of at most 256 capture IDs, selected explicitly for this job on its first report |
+| `attachments` | Optional JSON array of up to 12 PNG/JPEG images from `captures\` (`{id, source_path, expected_sha256?, kind?, caption?, view_name?, option_id?}`; max 4 MiB/file, 24 MiB total, <= 4096 px per edge and <= 16,777,216 pixels) |
 
 The server checks these limits before anything is sent to Revit.
 
@@ -101,8 +102,16 @@ The body is a small Markdown subset, parsed by the add-in itself:
 - a line of three or more `-` as a rule.
 
 `_` is always a literal character. A backslash escapes `` \ ` * _ [ ] ( ) | # - ``.
-HTML, images, block quotes and autolinks show as plain text. Links to anything other
-than `revit:` show their label as plain text and do not open a browser.
+HTML, external images (`https://`, `file://`, `data:`), block quotes and autolinks show as plain text. Links to anything other than `revit:` show their label as plain text and do not open a browser. Local report images use `![caption](attachment:<id>)` and render as clickable Lightbox links (never inline bitmaps inside the rich-text body).
+
+## Image attachments and Lightbox
+
+When both the gateway and the Revit add-in advertise `report_media_v1`, `revit_report_task_result` accepts an optional `attachments` JSON array referencing PNG or JPEG files under the `captures\` folder (older add-ins return `REPORT_MEDIA_CAPABILITY_REQUIRED`). Validation, handle-based TOCTOU verification, SHA-256 hashing, and mandatory <= 320 px / <= 32 KiB JPEG thumbnail generation run on the transport worker thread before Revit's `ExternalEvent`.
+
+- **IDs and storage:** each `attachment_id` matches `^[a-z0-9][a-z0-9_-]{0,31}$` and rejects Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`). Files are stored content-addressed under `%LOCALAPPDATA%\Bimwright\rvt-mcp\report-media\<report_id>\<id>-<sha8>.<ext>` alongside `<id>-<thumb_sha8>.thumb.jpg`. Replacing an attachment writes new hash-named files and deletes unreferenced old files only after the report JSON saves atomically.
+- **Body references:** `![caption](attachment:<id>)` is canonicalized to `![caption](attachment:#<index>)`; unresolved references are rewritten to an inert `attachment-<suffix>` form and listed under `attachments.unresolved` in the response alongside `attachments.saved` and `attachments.rejected`.
+- **Viewer UI:** the Reports window shows a fixed-cell thumbnail strip below the body (`120x84` DIP in Wide, `88x64` DIP in Compact) and opens a Lightbox overlay when the user clicks a thumbnail or `![caption](attachment:...)` hyperlink. Decoding runs off the UI thread with non-locking share flags (`FileShare.ReadWrite | FileShare.Delete`), long-edge/total-pixel caps, a bounded thumbnail LRU (<= 32 items / <= 12 MiB), and full release when the window hides.
+- **Offline agent read-back (`revit_get_report`):** read-only tool in `meta`, no Revit connection required. Omit `report_id` to list newest-first local reports (`offset >= 0`, `limit` 1-50, default 20); pass `report_id` to read the report body, links, changes, and live attachment statuses; pass `report_id` + `attachment_id` with `variant="full"|"thumbnail"` and `include_image=true` (default) to attach one verified inline `ImageContentBlock` within the MCP response cap. When `full` exceeds the transport budget, the call still succeeds with `image_delivery.attached: false`, `reason: "exceeds_response_cap"`, and `thumbnail_available: true` so the agent can retry with `variant="thumbnail"`. Imported `.bwreport` files under `reports\imported\` are never returned.
 
 ## Links
 
@@ -201,10 +210,10 @@ A click never opens a transaction or shows a Revit dialog. Model groups, detail 
 
 ## Opening a report
 
-`revit_show_report(report_id)` opens the Reports window on one saved report, the
+`revit_show_report(report_id, attachment_id=null, open_lightbox=false)` opens the Reports window on one saved report, the
 same way a click on its report row in the toast does: the window is created or brought to the front,
 the model filter switches to all models when the report belongs to another model,
-and the report is selected. It is in `meta`, does not change the model and stays
+and the report is selected. Passing `attachment_id` or `open_lightbox=true` requires `report_media_v1` (otherwise the gateway returns `REPORT_MEDIA_CAPABILITY_REQUIRED`) and opens the Lightbox overlay on that attachment (or the first attachment when `attachment_id` is omitted). It is in `meta`, does not change the model and stays
 available with `--read-only`.
 
 Use it when the user asks to see a report. Do not call it after every
@@ -219,9 +228,9 @@ opens by itself after each job gets in the way.
 | `REPORT_NOT_FOUND` | No saved report has this ID; the user or retention deleted it. |
 | `REPORT_STORAGE_FAILED` | The reports folder could not be read. |
 | `UI_UNAVAILABLE` | The Reports window did not start in this Revit session. |
+| `REPORT_MEDIA_CAPABILITY_REQUIRED` | `attachment_id` or `open_lightbox=true` was sent to an older add-in lacking `report_media_v1`. |
 
-The window lists the newest 500 reports, so an older report that still exists on
-disk opens the window without selecting it.
+The window lists the newest 500 reports, and `revit_show_report` loads older local reports directly by ID when they still exist on disk.
 
 ## Recorded changes
 
@@ -331,10 +340,9 @@ reduced motion scrolls immediately and does not animate layout heights.
 **Share** (in the report's actions) saves the report as a `.bwreport` file to send to
 someone else. The dialog asks for **From** (up to 80 characters; the window remembers
 it as `reportsShareFrom` in `rvtmcp.config.json`), an optional note (up to 500
-characters) and, when the report has recorded changes, whether to include them. The
-file keeps the summary, body, links, element identities (`id`, `unique_id`,
-category, name) and model titles. It leaves out session tokens, model keys, call IDs
-and History; summary, body, From and note pass through secret masking again.
+characters) and, when the report has recorded changes, whether to include them. The file keeps the summary, body, links, element identities (`id`, `unique_id`,
+category, name) and model titles. It leaves out session tokens, model keys, call IDs,
+History, local `attachments`, and `options`; summary, body, From and note pass through secret masking again. On import, `ReportShareFile.Parse` actively strips `attachments`, `options`, and `plan*` fields so shared reports never reference local media or executable plans.
 
 **Import** (beside the list filter), or dropping files on the window, adds `.bwreport`
 files: at most 20 at a time and 2 MiB each. A file from another bimwright product, a
@@ -342,7 +350,7 @@ newer format, or one that fails the report limits is refused with a status messa
 changes nothing. Imported reports are kept under `reports\imported\` (at most 200; the
 oldest goes first). Importing the same report again replaces it. An imported report
 shows **Shared**, the sender and note, and the Revit year it was made in; it has no
-History, and the agent's report tools (`revit_show_report`, `revit_get_report_history`)
+History, and the agent's report tools (`revit_get_report`, `revit_show_report`, `revit_get_report_history`)
 never read it.
 
 Links of an imported report open elements by `unique_id`. When the open model has
@@ -354,7 +362,7 @@ for confirmation and saves a new report with `revit_report_task_result`. It neve
 changes the model.
 ## Report interaction log
 
-Every user interaction in the Reports window (opening or closing the window, selecting a report, clicking a body link or **Actual changes** item, toggling **Quick Preview**, switching filter, layout mode, or element zoom, paging **History evidence**, deleting, exporting, importing, or copying a re-link prompt) is appended asynchronously to `%LOCALAPPDATA%\Bimwright\rvt-mcp\report-activity.jsonl` (rotated daily, 5 MiB per file, 100 MiB / 30-day cap, obeying `BIMWRIGHT_KEEP_ALL_LOGS=1`).
+Every user interaction in the Reports window (opening or closing the window, selecting a report, clicking a body link or **Actual changes** item, opening or closing the Lightbox (`lightbox_opened`, `lightbox_closed`), toggling **Quick Preview**, switching filter, layout mode, or element zoom, paging **History evidence**, deleting, exporting, importing, or copying a re-link prompt) is appended asynchronously to `%LOCALAPPDATA%\Bimwright\rvt-mcp\report-activity.jsonl` (rotated daily, 5 MiB per file, 100 MiB / 30-day cap, obeying `BIMWRIGHT_KEEP_ALL_LOGS=1`).
 
 Link clicks and Quick Preview records include the report ID, source (`body_link` or `actual_change`), `zoom_percent`, active and chosen view, outcome, elapsed time, and per-element diagnostics (CLR type, category, category type, parent `group_id` / `assembly_id`, visibility) whenever an issue occurs or a group/assembly is involved. For imported `.bwreport` files, untrusted text fields (`label`, `summary`, sender, note) are omitted.
 
@@ -363,13 +371,12 @@ Link clicks and Quick Preview records include the report ID, source (`body_link`
 ## Storage and privacy
 
 - **Location:** `%LOCALAPPDATA%\Bimwright\rvt-mcp\reports\`, one JSON file per
-  report. Every Revit process reads the folder, so a report written by one process
+  report, plus sidecar attachment files under `%LOCALAPPDATA%\Bimwright\rvt-mcp\report-media\<report_id>\` (and temporary thumbnails under `report-media\temp\<report_id>\`). Every Revit process reads the folder, so a report written by one process
   shows in the others.
-- **Window:** shows the newest 500 reports.
-- **Retention:** reports are deleted after 30 days, when the add-in starts. Change this
-  with `reportRetentionDays` (1-3650) in `rvtmcp.config.json`. Age is the only reason
-  for automatic deletion; the user can also delete a report from the window.
-  `BIMWRIGHT_KEEP_ALL_LOGS=1` in the Revit process environment turns automatic deletion off.
+- **Window:** shows the newest 500 reports (older local reports remain openable by ID via `revit_show_report`).
+- **Retention and media quota:** reports are deleted after 30 days, when the add-in starts. Change this
+  with `reportRetentionDays` (1-3650) in `rvtmcp.config.json`. Active media under `report-media\` obeys a global FIFO quota (`reportMediaMaxMb` in `rvtmcp.config.json`, `BIMWRIGHT_REPORT_MEDIA_MAX_MB`, or `--report-media-max-mb`; 50-4096 MiB, default 500 MiB): oldest media directories older than 5 minutes are pruned first while keeping the JSON reports intact (the UI shows a pruned state). Temporary media under `report-media\temp\` obeys a 7-day TTL and a 50 MiB FIFO cap, and orphan media/staging folders older than 5 minutes are swept automatically. Deleting a report also deletes its media and sidecar plan files.
+  `BIMWRIGHT_KEEP_ALL_LOGS=1` in the Revit process environment turns automatic deletion and quota pruning off.
 - **Privacy:** `summary` and `body` pass through secret masking before they are
   stored. Reports stay on the user's machine. They can contain project and element
   names, so do not copy them into issues or tests.

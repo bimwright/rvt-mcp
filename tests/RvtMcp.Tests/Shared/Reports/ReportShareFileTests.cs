@@ -545,5 +545,67 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.False(ReportDocumentMatch.Matches(new ReportDocument { Token = "token-a", ModelKey = "key-a", MatchName = "MEP_TowerA" }, active));
             Assert.False(ReportDocumentMatch.Matches(new ReportDocument { MatchName = "Other" }, active));
         }
+
+        // RV-SEC-03: Export omits local attachments, and Parse strips attachments/options/plan* fields from untrusted .bwreport payloads.
+        [Fact]
+        public void Export_omits_local_attachments_and_Parse_strips_attachments_options_and_plan_fields()
+        {
+            var report = LocalReport();
+            report.Attachments = new List<ReportAttachment>
+            {
+                new ReportAttachment
+                {
+                    Id = "plan_1",
+                    File = "plan_1-abcdef01.png",
+                    ThumbFile = "plan_1-abcdef01.thumb.jpg",
+                    MimeType = "image/png",
+                    Sha256 = new string('a', 64),
+                    ThumbSha256 = new string('b', 64),
+                    ByteSize = 1024,
+                    ThumbByteSize = 512,
+                    Width = 800,
+                    Height = 600
+                }
+            };
+
+            var exported = Package(report);
+            var exportedReport = (JObject)exported["report"];
+            Assert.Null(exportedReport["attachments"]);
+            Assert.Null(exportedReport["options"]);
+            Assert.DoesNotContain("plan_1-abcdef01.png", exported.ToString());
+
+            // Inject attachments, options, and plan* properties directly into a crafted .bwreport payload.
+            exportedReport["attachments"] = new JArray
+            {
+                new JObject { ["id"] = "crafted", ["file"] = "crafted-12345678.png", ["mime_type"] = "image/png" }
+            };
+            exportedReport["options"] = new JArray
+            {
+                new JObject { ["option_id"] = "opt-a", ["commands"] = new JArray("delete_element") }
+            };
+            exportedReport["plan"] = new JObject { ["commands"] = new JArray("delete_element") };
+            exportedReport["plans"] = new JArray();
+            exportedReport["plan_sha256"] = new string('c', 64);
+            exportedReport["plan-payload"] = "evil";
+            exportedReport["planSha256"] = new string('d', 64);
+            exportedReport["planSteps"] = new JArray("move_elements");
+
+            var imported = Import(exported);
+            Assert.Equal(ReportShareError.None, imported.Error);
+            Assert.NotNull(imported.Report);
+            Assert.NotNull(imported.Report.Share);
+            Assert.Null(imported.Report.Attachments);
+
+            // Re-serializing the imported report never resurrects stripped attachment/option/plan fields.
+            var serialized = ReportJson.Serialize(imported.Report);
+            Assert.DoesNotContain("\"attachments\"", serialized);
+            Assert.DoesNotContain("\"options\"", serialized);
+            Assert.DoesNotContain("\"plan\"", serialized);
+            Assert.DoesNotContain("\"plans\"", serialized);
+            Assert.DoesNotContain("\"plan_sha256\"", serialized);
+            Assert.DoesNotContain("\"plan-payload\"", serialized);
+            Assert.DoesNotContain("\"planSha256\"", serialized);
+            Assert.DoesNotContain("\"planSteps\"", serialized);
+        }
     }
 }

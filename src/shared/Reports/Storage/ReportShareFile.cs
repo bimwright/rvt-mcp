@@ -81,6 +81,8 @@ namespace RvtMcp.Plugin.Reports.Storage
                 Documents = (report.Documents ?? new List<ReportDocument>()).Where(d => d != null).Select(d => new ReportDocument
                     { Ref = d.Ref, Title = d.Title, MatchName = d.MatchName ?? ReportMatchName.Normalize(d.Title), IsFamily = d.IsFamily, Kind = d.Kind }).ToList(),
                 Links = report.Links ?? new List<ReportLink>(),
+                // RV-SEC-03: .bwreport v1 never carries local attachments or executable options.
+                Attachments = null,
                 Changes = includeChanges && report.Changes != null ? new ReportChanges
                 {
                     Scope = report.Changes.Scope, Complete = report.Changes.Complete, Truncated = report.Changes.Truncated,
@@ -93,6 +95,8 @@ namespace RvtMcp.Plugin.Reports.Storage
                 json = JObject.Load(reader);
             json["source"] = report.Source == null || report.Source.HostYear <= 0 ? (JToken)JValue.CreateNull()
                 : new JObject { ["host_year"] = report.Source.HostYear };
+            json.Remove("attachments");
+            json.Remove("options");
             foreach (var document in json["documents"].OfType<JObject>())
             {
                 document.Remove("token");
@@ -180,6 +184,18 @@ namespace RvtMcp.Plugin.Reports.Storage
             if (!IsOptionalString(root["shared_by"]) || !IsOptionalString(root["shared_note"]) || !IsOptionalString(root["exported_utc"]))
                 return Fail(ReportShareError.InvalidFormat);
 
+            // RV-SEC-03: actively strip attachments, options, and plan* fields before deserialization
+            // so an imported .bwreport can never accept local media or executable references.
+            foreach (var prop in reportJson.Properties().ToList())
+            {
+                if (string.Equals(prop.Name, "attachments", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(prop.Name, "options", StringComparison.OrdinalIgnoreCase)
+                    || prop.Name.StartsWith("plan", StringComparison.OrdinalIgnoreCase))
+                {
+                    prop.Remove();
+                }
+            }
+
             AgentReport report;
             try
             {
@@ -221,6 +237,7 @@ namespace RvtMcp.Plugin.Reports.Storage
                 report.Changes.Calls = null;
                 report.Changes.CaptureSequence = null;
             }
+            report.Attachments = null;
             report.Source = report.Source == null || report.Source.HostYear <= 0 ? null : new ReportSource { HostYear = report.Source.HostYear };
             report.Share = new ReportShare
             {

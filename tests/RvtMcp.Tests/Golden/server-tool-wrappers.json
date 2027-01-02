@@ -4184,7 +4184,7 @@
       "calls": [
         {
           "command": "report_task_result",
-          "params": "{\"task_id\":\"probe\",\"outcome\":\"completed\",\"summary\":\"probe\",\"body\":null,\"call_ids\":null}",
+          "params": "{\"task_id\":\"probe\",\"outcome\":\"completed\",\"summary\":\"probe\",\"body\":null,\"call_ids\":null,\"attachments\":null}",
           "timeout": null
         }
       ],
@@ -4194,7 +4194,7 @@
       "calls": [
         {
           "command": "report_task_result",
-          "params": "{\"task_id\":\"probe\",\"outcome\":\"completed\",\"summary\":\"probe\",\"body\":null,\"call_ids\":null}",
+          "params": "{\"task_id\":\"probe\",\"outcome\":\"completed\",\"summary\":\"probe\",\"body\":null,\"call_ids\":null,\"attachments\":null}",
           "timeout": null
         }
       ],
@@ -4910,7 +4910,7 @@
       "calls": [
         {
           "command": "show_report",
-          "params": "{\"report_id\":\"0123456789abcdef0123456789abcdef\"}",
+          "params": "{\"report_id\":\"0123456789abcdef0123456789abcdef\",\"attachment_id\":null,\"open_lightbox\":null}",
           "timeout": null
         }
       ],
@@ -4920,7 +4920,7 @@
       "calls": [
         {
           "command": "show_report",
-          "params": "{\"report_id\":\"0123456789abcdef0123456789abcdef\"}",
+          "params": "{\"report_id\":\"0123456789abcdef0123456789abcdef\",\"attachment_id\":null,\"open_lightbox\":null}",
           "timeout": null
         }
       ],

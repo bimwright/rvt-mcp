@@ -16,10 +16,11 @@ internal static class Program
             if (args.Length == 1 && args[0] == "--demo") return Snapshots.Demo();
             if (args.Length == 2 && args[0] == "--snapshot") return Snapshots.Save(args[1]);
             if (args.Length == 2 && args[0] == "--check") return RunChecks(args[1]);
+            if (args.Length == 1 && args[0] == "--benchmark") return Benchmark.Run("use");
             if (args.Length == 2 && args[0] == "--bench") return Benchmark.Run(args[1]);
             if (args.Length != 0)
             {
-                Console.Error.WriteLine("usage: [--demo | --snapshot <folder> | --check <number> | --bench <open|open-warm|use>]");
+                Console.Error.WriteLine("usage: [--demo | --snapshot <folder> | --check <number> | --benchmark | --bench <open|open-warm|use>]");
                 return 2;
             }
             return RunChecks();
@@ -81,6 +82,7 @@ internal static class Program
             Check("36 Change list builds only visible rows", ReportChangeListChecks.VisibleRows),
             Check("37 Warm-up on its own thread", ReportWarmUpChecks.WarmUp),
             Check("38 Loading cover", ReportLoadingChecks.Cover),
+            Check("39 Report media strip, Lightbox, anti-lag & LRU", ReportMediaChecks.All),
         };
         if (number != null)
         {

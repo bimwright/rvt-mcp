@@ -28,6 +28,7 @@ After changing server flags or `rvtmcp.config.json`, restart the MCP client conn
 | Transport cap | `--max-response-bytes` | `BIMWRIGHT_MAX_RESPONSE_BYTES` | `maxResponseBytes` |
 | Spill retention (default 36 h) | `--spill-retention-hours <n>` | `BIMWRIGHT_SPILL_RETENTION_HOURS` | `spillRetentionHours` |
 | Agent report retention (default 30 days) | - | - | `reportRetentionDays` |
+| Agent report active media quota (default 500 MiB, `50`-`4096`) | `--report-media-max-mb <n>` | `BIMWRIGHT_REPORT_MEDIA_MAX_MB` | `reportMediaMaxMb` |
 | Keep all logs (default off; gateway and Revit process) | - | `BIMWRIGHT_KEEP_ALL_LOGS=1` | - |
 | Disable GitHub release update checks (server and plugin; default off) | `--disable-update-check` / `--enable-update-check` | `BIMWRIGHT_DISABLE_UPDATE_CHECK=1` | `disableUpdateCheck` |
 | Disable Revit modal-dialog Win32 window probe (plugin; default on) | - | `BIMWRIGHT_RVT_WINDOW_PROBE=0` | - |
