@@ -855,5 +855,369 @@ namespace RvtMcp.Tests
 
             Assert.False(boxedEnum.AnyFailed);
         }
+
+        // --- F-01: normalized workflow envelope & outcome classification -----
+
+        private static JObject MakeWorkflowEnvelope(
+            string workflow,
+            bool dryRun,
+            string status,
+            string stepError = null,
+            string rollbackReason = null)
+        {
+            var steps = new JArray
+            {
+                new JObject
+                {
+                    ["name"] = "Validate",
+                    ["tool"] = workflow,
+                    ["status"] = "succeeded",
+                    ["inputs_summary"] = "validate inputs",
+                    ["result"] = new JObject { ["ok"] = true },
+                    ["error"] = JValue.CreateNull()
+                },
+                new JObject
+                {
+                    ["name"] = "Execute",
+                    ["tool"] = workflow,
+                    ["status"] = status == "succeeded" ? "succeeded" : "failed",
+                    ["inputs_summary"] = "execute workflow step",
+                    ["result"] = JValue.CreateNull(),
+                    ["error"] = stepError == null ? JValue.CreateNull() : new JValue(stepError)
+                }
+            };
+
+            return new JObject
+            {
+                ["workflow"] = workflow,
+                ["dry_run"] = dryRun,
+                ["status"] = status,
+                ["steps"] = steps,
+                ["created_ids"] = new JArray(),
+                ["modified_ids"] = new JArray(),
+                ["warnings"] = new JArray(),
+                ["rollback"] = new JObject
+                {
+                    ["strategy"] = "TransactionGroup",
+                    ["rolled_back"] = status == "failed",
+                    ["reason"] = rollbackReason ?? string.Empty
+                }
+            };
+        }
+
+        public static IEnumerable<object[]> MutatingWorkflowFailureCases()
+        {
+            var workflows = new[]
+            {
+                "workflow_sheet_set",
+                "workflow_room_documentation",
+                "workflow_clash_review",
+                "workflow_data_roundtrip",
+                "workflow_naming_normalization",
+                "workflow_takeoff_report",
+                "workflow_view_cleanup"
+            };
+
+            foreach (var workflow in workflows)
+            {
+                foreach (var status in new[] { "partial", "failed" })
+                {
+                    foreach (var continueOnError in new[] { false, true })
+                        yield return new object[] { workflow, status, continueOnError };
+                }
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(MutatingWorkflowFailureCases))]
+        public void Run_MutatingWorkflowEnvelopePartialOrFailed_FailsStep_PreservesData_AndRespectsContinueOnError(
+            string workflow,
+            string status,
+            bool continueOnError)
+        {
+            var invoked = new List<string>();
+            var envelope = MakeWorkflowEnvelope(
+                workflow,
+                dryRun: false,
+                status: status,
+                stepError: "Element 42 could not be updated.",
+                rollbackReason: "Workflow step error.");
+
+            var outcome = BatchExecutor.Run(
+                Cmds((workflow, null), ("create_grid", null)),
+                continueOnError,
+                (cmd, _) =>
+                {
+                    invoked.Add(cmd);
+                    return cmd == workflow
+                        ? BatchExecutor.InvokeResult.Ok(envelope)
+                        : BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                });
+
+            Assert.True(outcome.AnyFailed);
+            Assert.Equal(!continueOnError, outcome.ShouldRollBack(continueOnError));
+            Assert.Equal(continueOnError ? 2 : 1, invoked.Count);
+            Assert.Equal(continueOnError ? 2 : 1, outcome.Results.Count);
+
+            var first = JObject.FromObject(outcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains(workflow, first.Value<string>("error"));
+            Assert.Contains(status, first.Value<string>("error"));
+            Assert.Contains("Element 42 could not be updated.", first.Value<string>("error"));
+            Assert.Equal(status, first["data"]?.Value<string>("status"));
+            Assert.Equal(workflow, first["data"]?.Value<string>("workflow"));
+
+            if (continueOnError)
+                Assert.True(JObject.FromObject(outcome.Results[1]).Value<bool>("ok"));
+        }
+
+        [Theory]
+        [InlineData("workflow_sheet_set")]
+        [InlineData("workflow_naming_normalization")]
+        public void Run_WorkflowDryRunPartial_DoesNotFailOrRollBack(string workflow)
+        {
+            var invoked = new List<string>();
+            var envelope = MakeWorkflowEnvelope(
+                workflow,
+                dryRun: true,
+                status: "partial",
+                stepError: null,
+                rollbackReason: "Dry-run; no write operations attempted.");
+
+            var kind = BatchExecutor.AssessSuccessPayload(workflow, envelope, out var assessedError);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.DiagnosticOrReadOnly, kind);
+            Assert.Null(assessedError);
+
+            var outcome = BatchExecutor.Run(
+                Cmds((workflow, null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) =>
+                {
+                    invoked.Add(cmd);
+                    return cmd == workflow
+                        ? BatchExecutor.InvokeResult.Ok(envelope)
+                        : BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                });
+
+            Assert.False(outcome.AnyFailed);
+            Assert.False(outcome.ShouldRollBack(false));
+            Assert.Equal(new[] { workflow, "create_grid" }, invoked);
+            Assert.True(JObject.FromObject(outcome.Results[0]).Value<bool>("ok"));
+            Assert.True(JObject.FromObject(outcome.Results[1]).Value<bool>("ok"));
+        }
+
+        [Theory]
+        [InlineData("workflow_clash_review", "Read-only clash detection failed.")]
+        [InlineData("workflow_data_roundtrip", "Import file validation failed.")]
+        public void Run_WorkflowDryRunFailed_StillFailsAndRollsBack(string workflow, string rollbackReason)
+        {
+            var invoked = new List<string>();
+            var envelope = MakeWorkflowEnvelope(
+                workflow,
+                dryRun: true,
+                status: "failed",
+                stepError: null,
+                rollbackReason: rollbackReason);
+
+            var kind = BatchExecutor.AssessSuccessPayload(workflow, envelope, out var assessedError);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.Failed, kind);
+            Assert.Contains(rollbackReason, assessedError);
+
+            var outcome = BatchExecutor.Run(
+                Cmds((workflow, null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) =>
+                {
+                    invoked.Add(cmd);
+                    return cmd == workflow
+                        ? BatchExecutor.InvokeResult.Ok(envelope)
+                        : BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                });
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+            Assert.Equal(new[] { workflow }, invoked);
+            var first = JObject.FromObject(outcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains(rollbackReason, first.Value<string>("error"));
+        }
+
+        [Theory]
+        [InlineData("succeeded")]
+        [InlineData("partial")]
+        [InlineData("failed")]
+        public void Run_WorkflowModelAuditReadOnly_NeverFailsOnWorkflowStatus(string status)
+        {
+            var envelope = MakeWorkflowEnvelope("workflow_model_audit", dryRun: false, status: status);
+
+            var kind = BatchExecutor.AssessSuccessPayload("workflow_model_audit", envelope, out var assessedError);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.DiagnosticOrReadOnly, kind);
+            Assert.Null(assessedError);
+
+            var outcome = BatchExecutor.Run(
+                Cmds(("workflow_model_audit", null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) => cmd == "workflow_model_audit"
+                    ? BatchExecutor.InvokeResult.Ok(envelope)
+                    : BatchExecutor.InvokeResult.Ok(new { elementId = 3 }));
+
+            Assert.False(outcome.AnyFailed);
+            Assert.False(outcome.ShouldRollBack(false));
+            Assert.Equal(2, outcome.Results.Count);
+        }
+
+        [Fact]
+        public void Run_WorkflowModelAuditReadOnly_StillFailsOnExplicitPayloadFailure()
+        {
+            var explicitSuccessFalse = new JObject { ["success"] = false, ["message"] = "Audit aborted." };
+            Assert.Equal(BatchExecutor.BatchPayloadKind.Failed,
+                BatchExecutor.AssessSuccessPayload("workflow_model_audit", explicitSuccessFalse, out var err1));
+            Assert.Equal("Audit aborted.", err1);
+
+            var explicitError = new JObject { ["error"] = "Document not ready." };
+            var outcome = BatchExecutor.Run(
+                Cmds(("workflow_model_audit", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(explicitError));
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+            Assert.Equal("Document not ready.", JObject.FromObject(outcome.Results[0]).Value<string>("error"));
+        }
+
+        [Theory]
+        [InlineData("partial")]
+        [InlineData("failed")]
+        public void Run_NonWorkflowCommandWithStatusField_DoesNotTriggerWorkflowRule(string status)
+        {
+            var payload = new JObject
+            {
+                ["status"] = status,
+                ["updated"] = 1
+            };
+
+            var kind = BatchExecutor.AssessSuccessPayload("set_project_info", payload, out var assessedError);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.Succeeded, kind);
+            Assert.Null(assessedError);
+
+            var outcome = BatchExecutor.Run(
+                Cmds(("set_project_info", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(payload));
+
+            Assert.False(outcome.AnyFailed);
+            Assert.False(outcome.ShouldRollBack(false));
+            Assert.True(JObject.FromObject(outcome.Results[0]).Value<bool>("ok"));
+        }
+
+        [Fact]
+        public void Run_WorkflowRoomDocumentationPartialWithCommittedRollback_ReportsWarningNotCommittedReason()
+        {
+            var envelopeWithWarning = new JObject
+            {
+                ["workflow"] = "workflow_room_documentation",
+                ["dry_run"] = false,
+                ["status"] = "partial",
+                ["steps"] = new JArray
+                {
+                    new JObject
+                    {
+                        ["name"] = "DocumentRooms",
+                        ["tool"] = "workflow_room_documentation",
+                        ["status"] = "partial",
+                        ["error"] = JValue.CreateNull()
+                    }
+                },
+                ["warnings"] = new JArray("Room 101: elevation marker skipped."),
+                ["rollback"] = new JObject
+                {
+                    ["strategy"] = "TransactionGroup",
+                    ["rolled_back"] = false,
+                    ["reason"] = "Room documentation transaction group committed."
+                }
+            };
+
+            var outcome = BatchExecutor.Run(
+                Cmds(("workflow_room_documentation", null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) => cmd == "workflow_room_documentation"
+                    ? BatchExecutor.InvokeResult.Ok(envelopeWithWarning)
+                    : BatchExecutor.InvokeResult.Ok(new { elementId = 3 }));
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+            var err = JObject.FromObject(outcome.Results[0]).Value<string>("error");
+            Assert.Contains("Room 101: elevation marker skipped.", err);
+            Assert.DoesNotContain("committed", err, StringComparison.OrdinalIgnoreCase);
+
+            // Without warnings and with rolled_back=false, omit the committed rollback reason cleanly.
+            var envelopeNoWarnings = (JObject)envelopeWithWarning.DeepClone();
+            envelopeNoWarnings["warnings"] = new JArray();
+            var kind = BatchExecutor.AssessSuccessPayload("workflow_room_documentation", envelopeNoWarnings, out var noWarnErr);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.PartiallySucceeded, kind);
+            Assert.Equal("Workflow 'workflow_room_documentation' completed with partial failures (status 'partial').", noWarnErr);
+        }
+
+        [Fact]
+        public void Run_WorkflowStatusSucceededWithPartialFailureCount_StillFallsThroughToFailedCount()
+        {
+            var envelope = MakeWorkflowEnvelope("workflow_sheet_set", dryRun: false, status: "succeeded");
+            envelope["failedCount"] = 1;
+
+            var kind = BatchExecutor.AssessSuccessPayload("workflow_sheet_set", envelope, out var err);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.PartiallySucceeded, kind);
+            Assert.Contains("1 partial failure(s)", err);
+
+            var outcome = BatchExecutor.Run(
+                Cmds(("workflow_sheet_set", null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) => cmd == "workflow_sheet_set"
+                    ? BatchExecutor.InvokeResult.Ok(envelope)
+                    : BatchExecutor.InvokeResult.Ok(new { elementId = 3 }));
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+        }
+
+        [Fact]
+        public void Run_PayloadSuccessFalseWithEmptyMessage_FallsThroughToError()
+        {
+            var payload = new JObject
+            {
+                ["success"] = false,
+                ["message"] = "   ",
+                ["error"] = "Real failure"
+            };
+
+            var kind = BatchExecutor.AssessSuccessPayload("move_elements", payload, out var err);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.Failed, kind);
+            Assert.Equal("Real failure", err);
+        }
+
+        [Fact]
+        public void Run_WorkflowFailedWithNullStepErrorAndNullRollback_UsesCleanFallbackMessage()
+        {
+            var envelope = new JObject
+            {
+                ["workflow"] = "workflow_view_cleanup",
+                ["dry_run"] = false,
+                ["status"] = "failed",
+                ["steps"] = new JArray
+                {
+                    new JObject
+                    {
+                        ["name"] = "Cleanup",
+                        ["status"] = "failed",
+                        ["error"] = JValue.CreateNull()
+                    }
+                },
+                ["warnings"] = new JArray(),
+                ["rollback"] = JValue.CreateNull()
+            };
+
+            var kind = BatchExecutor.AssessSuccessPayload("workflow_view_cleanup", envelope, out var err);
+            Assert.Equal(BatchExecutor.BatchPayloadKind.Failed, kind);
+            Assert.Equal("Workflow 'workflow_view_cleanup' reported status 'failed'.", err);
+        }
     }
 }

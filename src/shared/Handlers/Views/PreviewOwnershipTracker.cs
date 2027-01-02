@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace RvtMcp.Plugin.Handlers
 {
@@ -101,11 +100,11 @@ namespace RvtMcp.Plugin.Handlers
             var confirmedBorrowed = new List<long>();
             var indirectOwnedTouched = new List<long>();
 
-            foreach (var id in _touchedIds.Where(id => !_addedIds.Contains(id)).OrderBy(id => id))
+            foreach (var id in _touchedIds)
             {
-                if (!isOwnedAfter(id))
+                if (_addedIds.Contains(id) || _ownedBeforeIds.Contains(id))
                     continue;
-                if (_ownedBeforeIds.Contains(id))
+                if (!isOwnedAfter(id))
                     continue;
                 if (_unownedBeforeIds.Contains(id))
                 {
@@ -119,6 +118,11 @@ namespace RvtMcp.Plugin.Handlers
 
                 indirectOwnedTouched.Add(id);
             }
+
+            if (confirmedBorrowed.Count > 1)
+                confirmedBorrowed.Sort();
+            if (indirectOwnedTouched.Count > 1)
+                indirectOwnedTouched.Sort();
 
             return new PreviewOwnershipReport(confirmedBorrowed, indirectOwnedTouched);
         }

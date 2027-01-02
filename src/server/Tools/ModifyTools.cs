@@ -14,16 +14,16 @@ namespace RvtMcp.Server
             => await ToolGateway.CallAsync("move_elements", new { elementIds, dx_mm, dy_mm, dz_mm });
 
         [McpServerTool(Name = "revit_preview_changes", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false), System.ComponentModel.Description(
-            "Show what commands would do before doing them: runs them, exports one view before and after, rolls everything back and returns before, after and diff images (old place orange, new place blue). " +
+            "Show what commands would do before doing them: runs them, exports one view before and after, attempts to roll everything back and returns before, after and diff images (old place orange, new place blue). " +
             "Use it to let the user approve a change. Call revit_survey_change_impact first, preview, and after approval send the same commands to revit_batch_execute, then read back the result. " +
             "Only move_elements can be previewed for now. " +
             "Experimental, listed only when the user turns it on (--enable-preview-changes or Settings > Experimental). " +
             "Use it for small edits: moving a few elements seen in one view. It cannot preview creating elements or compare design options, and should not be used on large workshared models yet; " +
             "for those, describe the change and use revit_survey_change_impact instead of falling back to revit_send_code_to_revit. " +
-            "Input: commands — the JSON array revit_batch_execute takes, e.g. " +
+            "Input: commands - the JSON array revit_batch_execute takes, e.g. " +
             "'[{\"command\":\"move_elements\",\"params\":{\"elementIds\":[1234],\"dx_mm\":500,\"dy_mm\":0,\"dz_mm\":0}}]'. " +
             "results[].data.before holds each element's placement; compare it with the model before committing, in case it changed since the preview. " +
-            "The model is left as it was, with nothing to Undo. On a workshared model, elements you do not already own are refused; borrowed_element_ids lists any that ended up borrowed. " +
+            "Preview attempts to roll back all model changes; if rollback cannot be confirmed or Revit retains changes (MODEL_MAY_HAVE_CHANGED, group_rolled_back=false), inspect the returned diagnostics and use Revit Undo or close without saving to restore before proceeding. On a workshared model, elements you do not already own are refused; borrowed_element_ids, confirmed_borrowed_ids, and indirect_owned_touched_ids report ownership side effects. " +
             "Returns saved paths, and the images inline when they fit the response cap (inline_images gives their order).")]
         public static async Task<string> PreviewChanges(
             string commands,

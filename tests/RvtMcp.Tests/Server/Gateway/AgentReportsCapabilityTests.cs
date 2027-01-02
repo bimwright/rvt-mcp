@@ -277,7 +277,7 @@ namespace RvtMcp.Tests
         private TcpClient _client;
         public ConcurrentQueue<JObject> Requests { get; } = new ConcurrentQueue<JObject>();
 
-        public ReportTestWire(bool agentReports, bool readOnly = false, bool confirmDocument = true, bool provenance = false, bool describeApi = false, bool parameterDryRun = false, bool reportMedia = false)
+        public ReportTestWire(bool agentReports, bool readOnly = false, bool confirmDocument = true, bool provenance = false, bool describeApi = false, bool parameterDryRun = false, bool reportMedia = false, bool batchStepBinding = false)
         {
             Directory.CreateDirectory(_root);
             _listener.Start();
@@ -289,6 +289,7 @@ namespace RvtMcp.Tests
             if (reportMedia) capabilities.Add("report_media_v1");
             if (describeApi) capabilities.Add("describe_api_v1");
             if (parameterDryRun) capabilities.Add("parameter_dry_run_v1");
+            if (batchStepBinding) capabilities.Add("batch_step_binding_v1");
             var descriptor = new JObject
             {
                 ["schema_version"] = 3, ["host_app"] = "revit", ["host_year"] = 2024,
