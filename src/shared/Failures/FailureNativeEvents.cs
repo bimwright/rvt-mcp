@@ -229,10 +229,30 @@ namespace RvtMcp.Plugin.Failures
                 var added = args.GetAddedElementIds();
                 var deleted = args.GetDeletedElementIds();
                 var modified = args.GetModifiedElementIds();
-                if (state.ElementIndex.IsComplete)
+                if (args.Operation == UndoOperation.TransactionGroupRolledBack)
+                {
+                    if (Scoped() && Active.IsTopGroupDocument(document))
+                    {
+                        Active.MarkTopGroupRollbackEvent(state);
+                    }
+                    else if (state.ElementIndex.IsComplete)
+                    {
+                        state.ElementIndex.Invalidate();
+                        if (Scoped())
+                        {
+                            var activeBefore = Active.TryGetBeforeIndex(state.LiveId);
+                            activeBefore?.MarkInvalidated();
+                            if (state.Model != null)
+                                Active.RecordElementIndexStatus(state.Model.ModelScopeKey, activeBefore != null
+                                    ? activeBefore.Status : state.ElementIndex.CaptureStatus(Active.ElementIndexLimit));
+                        }
+                    }
+                }
+                else if (state.ElementIndex.IsComplete)
                 {
                     var activeBefore = Scoped() ? Active.TryGetBeforeIndex(state.LiveId) : null;
-                    if (!state.ElementIndex.ApplyDocumentChanges(added.Select(RevitCompat.GetId), deleted.Select(RevitCompat.GetId), activeBefore)
+                    var activeGroup = Scoped() && Active.IsTopGroupDocument(document) ? Active.GetOrCreateGroupElementDelta(state) : null;
+                    if (!state.ElementIndex.ApplyDocumentChanges(added.Select(RevitCompat.GetId), deleted.Select(RevitCompat.GetId), activeBefore, activeGroup)
                         && Scoped() && state.Model != null)
                         Active.RecordElementIndexStatus(state.Model.ModelScopeKey, activeBefore != null
                             ? activeBefore.Status : state.ElementIndex.CaptureStatus(Active.ElementIndexLimit));

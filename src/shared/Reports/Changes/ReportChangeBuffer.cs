@@ -82,9 +82,18 @@ namespace RvtMcp.Plugin.Reports.Changes
 
         public bool Push(CommandChanges command, ReportCallContext context, string tool)
         {
-            if (context == null) { Push(command); return true; }
-            if (!context.IsValid) throw new ReportCaptureException("REPORT_CONTEXT_INVALID: Invalid capture metadata.");
-            if (command == null) return false;
+            return string.Equals(PushWithStatus(command, context, tool), "captured", StringComparison.Ordinal);
+        }
+
+        public string PushWithStatus(CommandChanges command, ReportCallContext context, string tool)
+        {
+            if (context != null && !context.IsValid)
+                throw new ReportCaptureException("REPORT_CONTEXT_INVALID: Invalid capture metadata.");
+            if (command == null) return "expired";
+            if (command.Documents.Count == 0 && !command.Incomplete
+                && string.Equals(tool, "preview_changes", StringComparison.Ordinal))
+                return "no_changes";
+            if (context == null) { Push(command); return "captured"; }
             lock (_lock)
             {
                 if (_captureIds.ContainsKey(context.CallId)) throw new ReportCaptureException("REPORT_CAPTURE_DUPLICATE: Capture ID already exists.");
@@ -104,7 +113,7 @@ namespace RvtMcp.Plugin.Reports.Changes
                     _lostSessions.Add(_captures.First.Value.Session);
                     RemoveCapture(_captures.First);
                 }
-                return _captureIds.ContainsKey(entry.Id);
+                return _captureIds.ContainsKey(entry.Id) ? "captured" : "expired";
             }
         }
 

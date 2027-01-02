@@ -462,5 +462,398 @@ namespace RvtMcp.Tests
             Assert.Throws<ArgumentNullException>(() =>
                 BatchExecutor.Run(new JArray(), false, null));
         }
+
+        // --- RO-FIX-04: normalized partial-failure detection ----------------
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Run_DeleteElementIntegerFailed_TriggersPartialFailureAndRespectsContinueOnError(bool continueOnError)
+        {
+            var invoked = new List<string>();
+            var dispatch = Dispatch(new Dictionary<string, Func<string, BatchExecutor.InvokeResult>>
+            {
+                ["delete_element"] = _ =>
+                {
+                    invoked.Add("delete_element");
+                    return BatchExecutor.InvokeResult.Ok(new
+                    {
+                        deleted = 1,
+                        failed = 1,
+                        deletedIds = new long[] { 100 },
+                        failedIds = new long[] { 999 }
+                    });
+                },
+                ["create_grid"] = _ =>
+                {
+                    invoked.Add("create_grid");
+                    return BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                },
+            });
+
+            var outcome = BatchExecutor.Run(
+                Cmds(("delete_element", null), ("create_grid", null)),
+                continueOnError,
+                dispatch);
+
+            Assert.True(outcome.AnyFailed);
+            Assert.Equal(!continueOnError, outcome.ShouldRollBack(continueOnError));
+            Assert.Equal(continueOnError ? 2 : 1, invoked.Count);
+            Assert.Equal(continueOnError ? 2 : 1, outcome.Results.Count);
+
+            var first = JObject.FromObject(outcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains("1 partial failure(s)", first.Value<string>("error"));
+            Assert.Equal(1, first["data"]?.Value<int>("failed"));
+            if (continueOnError)
+                Assert.True(JObject.FromObject(outcome.Results[1]).Value<bool>("ok"));
+        }
+
+        [Fact]
+        public void Run_PurgeUnusedIntegerFailed_StopsForRollback()
+        {
+            var invoked = 0;
+            var dispatch = Dispatch(new Dictionary<string, Func<string, BatchExecutor.InvokeResult>>
+            {
+                ["purge_unused"] = _ =>
+                {
+                    invoked++;
+                    return BatchExecutor.InvokeResult.Ok(new { purged = 3, failed = 2 });
+                },
+                ["create_grid"] = _ =>
+                {
+                    invoked++;
+                    return BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                },
+            });
+
+            var outcome = BatchExecutor.Run(
+                Cmds(("purge_unused", null), ("create_grid", null)),
+                continueOnError: false,
+                dispatch);
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+            Assert.Equal(1, invoked);
+            var first = JObject.FromObject(outcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains("2 partial failure(s)", first.Value<string>("error"));
+        }
+
+        [Fact]
+        public void Run_TagAllAreasSnakeCaseFailedCount_StopsForRollback()
+        {
+            var invoked = 0;
+            var dispatch = Dispatch(new Dictionary<string, Func<string, BatchExecutor.InvokeResult>>
+            {
+                ["tag_all_areas"] = _ =>
+                {
+                    invoked++;
+                    return BatchExecutor.InvokeResult.Ok(new { tagged = 4, failed_count = 1 });
+                },
+                ["create_grid"] = _ =>
+                {
+                    invoked++;
+                    return BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                },
+            });
+
+            var outcome = BatchExecutor.Run(
+                Cmds(("tag_all_areas", null), ("create_grid", null)),
+                continueOnError: false,
+                dispatch);
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+            Assert.Equal(1, invoked);
+            var first = JObject.FromObject(outcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains("1 partial failure(s)", first.Value<string>("error"));
+        }
+
+        [Theory]
+        [InlineData("set_element_phase")]
+        [InlineData("override_element_graphics")]
+        [InlineData("clear_element_overrides")]
+        [InlineData("set_system_classification")]
+        [InlineData("set_category_visibility")]
+        [InlineData("apply_keynote_to_element")]
+        [InlineData("wipe_empty_tags")]
+        [InlineData("batch_export_sheets")]
+        [InlineData("export_pdf")]
+        public void Run_ArrayBasedFailedPayloads_StopForRollback(string commandName)
+        {
+            var invoked = new List<string>();
+            var dispatch = Dispatch(new Dictionary<string, Func<string, BatchExecutor.InvokeResult>>
+            {
+                [commandName] = _ =>
+                {
+                    invoked.Add(commandName);
+                    return BatchExecutor.InvokeResult.Ok(new JObject
+                    {
+                        ["updated"] = 1,
+                        ["failed"] = new JArray(
+                            new JObject { ["element_id"] = 101, ["error"] = "Element not found." },
+                            new JObject { ["element_id"] = 102, ["error"] = "Read-only." })
+                    });
+                },
+                ["create_grid"] = _ =>
+                {
+                    invoked.Add("create_grid");
+                    return BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                },
+            });
+
+            var outcome = BatchExecutor.Run(
+                Cmds((commandName, null), ("create_grid", null)),
+                continueOnError: false,
+                dispatch);
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+            Assert.Equal(new[] { commandName }, invoked);
+            var first = JObject.FromObject(outcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains("2 partial failure(s)", first.Value<string>("error"));
+        }
+
+        [Fact]
+        public void Run_NormalizedPartialFailurePrecedence_ChecksFailedCountThenSnakeThenFailed()
+        {
+            // When failedCount > 0, it takes precedence over failed array length.
+            var outcome1 = BatchExecutor.Run(
+                Cmds(("cmd1", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(new JObject
+                {
+                    ["failedCount"] = 3,
+                    ["failed_count"] = 2,
+                    ["failed"] = new JArray(new JObject { ["id"] = 1 })
+                }));
+            Assert.True(outcome1.AnyFailed);
+            Assert.Contains("3 partial failure(s)", JObject.FromObject(outcome1.Results[0]).Value<string>("error"));
+
+            // When failedCount == 0, fall through to failed_count / non-empty failed array.
+            var outcome2 = BatchExecutor.Run(
+                Cmds(("cmd2", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(new JObject
+                {
+                    ["failedCount"] = 0,
+                    ["failed"] = new JArray(new JObject { ["id"] = 1 }, new JObject { ["id"] = 2 })
+                }));
+            Assert.True(outcome2.AnyFailed);
+            Assert.Contains("2 partial failure(s)", JObject.FromObject(outcome2.Results[0]).Value<string>("error"));
+        }
+
+        public static IEnumerable<object[]> CleanPayloads()
+        {
+            yield return new object[] { new JObject { ["deleted"] = 2, ["failed"] = 0 } };
+            yield return new object[] { new JObject { ["tagged"] = 3, ["failed_count"] = 0 } };
+            yield return new object[] { new JObject { ["updated"] = 1, ["failedCount"] = 0 } };
+            yield return new object[] { new JObject { ["updated"] = 1, ["failed"] = new JArray() } };
+            yield return new object[] { new JObject { ["updated"] = 1, ["failed"] = JValue.CreateNull() } };
+            yield return new object[] { new JObject { ["updated"] = 1, ["failed"] = false } };
+            yield return new object[] { new JObject { ["updated"] = 1, ["failed"] = "none" } };
+            yield return new object[] { new JObject { ["updated"] = 1, ["failed"] = new JObject() } };
+            yield return new object[] { new JObject { ["updated"] = 1, ["failed"] = -1 } };
+            yield return new object[] { new JArray(1, 2, 3) };
+            yield return new object[] { new JValue("ok") };
+            yield return new object[] { null };
+        }
+
+        [Theory]
+        [MemberData(nameof(CleanPayloads))]
+        public void Run_CleanPayloads_DoNotTriggerPartialFailure(object payload)
+        {
+            var outcome = BatchExecutor.Run(
+                Cmds(("clean_cmd", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(payload));
+
+            Assert.False(outcome.AnyFailed);
+            Assert.False(outcome.ShouldRollBack(false));
+            Assert.Single(outcome.Results);
+            Assert.True(JObject.FromObject(outcome.Results[0]).Value<bool>("ok"));
+        }
+
+        [Theory]
+        [InlineData("analyze_geometry_complexity")]
+        [InlineData("get_element_bounding_box")]
+        public void Run_ReadOnlyQueryWithNonEmptyFailedArray_DoesNotFailBatch_AndFeedsDownstreamStepBinding(string readOnlyCommand)
+        {
+            JObject capturedDownstream = null;
+            var commands = JArray.Parse($@"[
+                {{""command"":""{readOnlyCommand}"",""params"":{{""elementIds"":[100,999]}}}},
+                {{""command"":""move_elements"",""params"":{{""elementIds"":[""$step[0].results[0].element_id""],""dx_mm"":100,""dy_mm"":0,""dz_mm"":0}}}}
+            ]");
+
+            var outcome = BatchExecutor.Run(commands, continueOnError: false, (cmd, subParams) =>
+            {
+                if (cmd == readOnlyCommand)
+                {
+                    return BatchExecutor.InvokeResult.Ok(new JObject
+                    {
+                        ["results"] = new JArray(new JObject { ["element_id"] = 100L }),
+                        ["failed"] = new JArray(new JObject { ["element_id"] = 999L, ["error"] = "Element not found." })
+                    });
+                }
+
+                capturedDownstream = JObject.Parse(subParams);
+                return BatchExecutor.InvokeResult.Ok(new { moved = 1 });
+            });
+
+            Assert.False(outcome.AnyFailed);
+            Assert.False(outcome.ShouldRollBack(false));
+            Assert.Equal(2, outcome.Results.Count);
+            Assert.True(JObject.FromObject(outcome.Results[0]).Value<bool>("ok"));
+            Assert.True(JObject.FromObject(outcome.Results[1]).Value<bool>("ok"));
+            Assert.NotNull(capturedDownstream);
+            Assert.Equal(100L, capturedDownstream["elementIds"]![0]!.Value<long>());
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void Run_SetSystemClassification_DryReportExemptFromPartialFailure_WriteBranchTriggersRollback(bool dryReport, bool expectFailure)
+        {
+            var invoked = new List<string>();
+            var outcome = BatchExecutor.Run(
+                Cmds(("set_system_classification", null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) =>
+                {
+                    invoked.Add(cmd);
+                    if (cmd == "set_system_classification")
+                    {
+                        return BatchExecutor.InvokeResult.Ok(new JObject
+                        {
+                            ["dry_report"] = dryReport,
+                            ["added"] = new JArray(),
+                            ["failed"] = new JArray(new JObject { ["element_id"] = "999", ["error"] = "Element is not assigned to any MEP system." })
+                        });
+                    }
+                    return BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                });
+
+            Assert.Equal(expectFailure, outcome.AnyFailed);
+            Assert.Equal(expectFailure, outcome.ShouldRollBack(false));
+            Assert.Equal(expectFailure ? 1 : 2, invoked.Count);
+        }
+
+        [Fact]
+        public void Run_AlignViewportsRealPayload_FailedViewportsTriggersRollback_EmptyPasses()
+        {
+            var invoked = new List<string>();
+            var partialOutcome = BatchExecutor.Run(
+                Cmds(("align_viewports", null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) =>
+                {
+                    invoked.Add(cmd);
+                    if (cmd == "align_viewports")
+                    {
+                        return BatchExecutor.InvokeResult.Ok(new JObject
+                        {
+                            ["dry_run"] = false,
+                            ["applied"] = false,
+                            ["status"] = "partially_applied",
+                            ["moved_count"] = 1,
+                            ["planned_move_count"] = 3,
+                            ["failed_viewports"] = new JArray(
+                                new JObject { ["viewport_id"] = 201L, ["position_error_mm"] = 12.5 },
+                                new JObject { ["viewport_id"] = 202L, ["position_error_mm"] = 8.0 })
+                        });
+                    }
+                    return BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                });
+
+            Assert.True(partialOutcome.AnyFailed);
+            Assert.True(partialOutcome.ShouldRollBack(false));
+            Assert.Equal(new[] { "align_viewports" }, invoked);
+            var first = JObject.FromObject(partialOutcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains("2 partial failure(s)", first.Value<string>("error"));
+
+            var cleanOutcome = BatchExecutor.Run(
+                Cmds(("align_viewports", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(new JObject
+                {
+                    ["dry_run"] = false,
+                    ["applied"] = true,
+                    ["status"] = "applied",
+                    ["failed_viewports"] = new JArray()
+                }));
+
+            Assert.False(cleanOutcome.AnyFailed);
+            Assert.True(JObject.FromObject(cleanOutcome.Results[0]).Value<bool>("ok"));
+        }
+
+        [Fact]
+        public void Run_ReplaceFamilyTypeRealPayload_FailedCountTriggersRollback()
+        {
+            var invoked = new List<string>();
+            var outcome = BatchExecutor.Run(
+                Cmds(("replace_family_type", null), ("create_grid", null)),
+                continueOnError: false,
+                (cmd, _) =>
+                {
+                    invoked.Add(cmd);
+                    if (cmd == "replace_family_type")
+                    {
+                        return BatchExecutor.InvokeResult.Ok(new JObject
+                        {
+                            ["replaced"] = true,
+                            ["from_type_id"] = "10",
+                            ["to_type_id"] = "20",
+                            ["instance_count"] = 2,
+                            ["successfully_changed"] = 1,
+                            ["failedCount"] = 1,
+                            ["errors"] = new JArray(new JObject
+                            {
+                                ["instance_id"] = "301",
+                                ["error"] = "Target type is not valid for this instance (host-incompatible)."
+                            }),
+                            ["dry_run"] = false,
+                            ["scope"] = "model"
+                        });
+                    }
+                    return BatchExecutor.InvokeResult.Ok(new { elementId = 3 });
+                });
+
+            Assert.True(outcome.AnyFailed);
+            Assert.True(outcome.ShouldRollBack(false));
+            Assert.Equal(new[] { "replace_family_type" }, invoked);
+            var first = JObject.FromObject(outcome.Results[0]);
+            Assert.False(first.Value<bool>("ok"));
+            Assert.Contains("1 partial failure(s)", first.Value<string>("error"));
+        }
+
+        [Fact]
+        public void Run_HugeBigIntegerFailedCount_ClampsPositiveToIntMax_AndIgnoresNegative()
+        {
+            var hugePos = BatchExecutor.Run(
+                Cmds(("mutate_cmd", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(JObject.Parse("{\"failedCount\":99999999999999999999999999}")));
+
+            Assert.True(hugePos.AnyFailed);
+            Assert.Contains(int.MaxValue.ToString(), JObject.FromObject(hugePos.Results[0]).Value<string>("error"));
+
+            var hugeNeg = BatchExecutor.Run(
+                Cmds(("mutate_cmd", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(JObject.Parse("{\"failedCount\":-99999999999999999999999999}")));
+
+            Assert.False(hugeNeg.AnyFailed);
+
+            var boxedEnum = BatchExecutor.Run(
+                Cmds(("mutate_cmd", null)),
+                continueOnError: false,
+                (_, __) => BatchExecutor.InvokeResult.Ok(new JObject { ["failedCount"] = new JValue(DayOfWeek.Sunday) }));
+
+            Assert.False(boxedEnum.AnyFailed);
+        }
     }
 }

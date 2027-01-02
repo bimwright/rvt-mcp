@@ -540,6 +540,9 @@ namespace RvtMcp.Server
                 cmdObj["command"] = cmdName;
             }
 
+            if (!BatchStepBinding.ValidateStatic(parsed, out _, out var bindingError))
+                return bindingError;
+
             return null;
         }
 

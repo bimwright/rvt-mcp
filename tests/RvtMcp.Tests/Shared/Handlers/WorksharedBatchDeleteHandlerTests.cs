@@ -108,7 +108,7 @@ namespace Autodesk.Revit.DB {
   public ElementId GetTypeId()=>TypeId;
   public Element Fresh(){ var copy=(Element)MemberwiseClone(); copy.Alive=true; return copy; }
  }
- public class Level:Element {} public class RevitLinkType:Element {} public class FamilyInstance:Element {}
+ public class Level:Element {} public class RevitLinkType:Element {} public class CADLinkType:Element {} public class FamilyInstance:Element {}
  public class Viewport:Element { public ElementId ViewId; } public class ScheduleSheetInstance:Element { public ElementId ScheduleId; }
  public class Family:Element { public bool IsInPlace=>false; public bool IsEditable=>true; public List<int> Types=new List<int>(); public ISet<ElementId> GetFamilySymbolIds()=>new HashSet<ElementId>(Types.Select(t=>new ElementId(t))); }
  public class FamilySymbol:Element {}
@@ -152,7 +152,7 @@ namespace Autodesk.Revit.DB {
  }
 }
 namespace Autodesk.Revit.UI { public class UIDocument { public Document Document; } public class UIApplication { public UIDocument ActiveUIDocument; } }
-namespace RvtMcp.Plugin.Failures { public static class FailureControl { public static bool IsInBatch; } }
+namespace RvtMcp.Plugin.Failures { public static class FailureControl { public static bool IsInBatch; public static bool IsInPreview; } }
 namespace RvtMcp.Plugin {
  public interface IRevitCommand { CommandResult Execute(UIApplication app,string paramsJson); }
  public class CommandResult { public bool Success;public string Error;public object Data;

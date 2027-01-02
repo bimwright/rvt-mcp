@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace RvtMcp.Plugin.Handlers
@@ -82,6 +83,16 @@ namespace RvtMcp.Plugin.Handlers
                 return outcome;
             }
 
+            if (!BatchStepBinding.ValidateStatic(commandsArr, out var bindingErrorIndex, out var bindingError))
+            {
+                outcome.AnyFailed = true;
+                outcome.Results.Add(new { index = bindingErrorIndex, ok = false, error = bindingError });
+                return outcome;
+            }
+
+            var stepOutputs = new JToken[commandsArr.Count];
+            var stepSucceeded = new bool[commandsArr.Count];
+
             for (var i = 0; i < commandsArr.Count; i++)
             {
                 if (MarkPolicyStop(outcome, isPolicyStopped))
@@ -140,9 +151,29 @@ namespace RvtMcp.Plugin.Handlers
                 }
 
                 var paramsToken = cmd["params"];
-                var subParams = paramsToken == null || paramsToken.Type == JTokenType.Null
-                    ? "{}"
-                    : paramsToken.ToString();
+                string subParams;
+                if (paramsToken == null || paramsToken.Type == JTokenType.Null)
+                {
+                    subParams = "{}";
+                }
+                else
+                {
+                    if (!BatchStepBinding.TryResolve(
+                        paramsToken,
+                        i,
+                        stepOutputs,
+                        stepSucceeded,
+                        out var resolvedToken,
+                        out var bindError))
+                    {
+                        outcome.Results.Add(new { index = i, ok = false, error = bindError });
+                        outcome.AnyFailed = true;
+                        if (!continueOnError) return outcome;
+                        continue;
+                    }
+
+                    subParams = JsonConvert.SerializeObject(resolvedToken, Formatting.None);
+                }
                 InvokeResult r;
                 try
                 {
@@ -188,7 +219,7 @@ namespace RvtMcp.Plugin.Handlers
                         continue;
                     }
 
-                    if (TryGetPartialFailureCount(r.Data, out var failedCount))
+                    if (!ToolReadPolicy.IsReadOnly(cmdName) && TryGetPartialFailureCount(r.Data, out var failedCount))
                     {
                         outcome.Results.Add(new
                         {
@@ -202,6 +233,10 @@ namespace RvtMcp.Plugin.Handlers
                         continue;
                     }
 
+                    stepOutputs[i] = r.Data == null
+                        ? null
+                        : (r.Data as JToken ?? JToken.FromObject(r.Data));
+                    stepSucceeded[i] = true;
                     outcome.Results.Add(new { index = i, ok = true, data = r.Data });
                 }
                 else
@@ -328,19 +363,94 @@ namespace RvtMcp.Plugin.Handlers
 
             try
             {
-                var obj = data as JObject ?? JObject.FromObject(data);
-                var token = obj["failedCount"];
-                if (token == null || token.Type != JTokenType.Integer)
+                var obj = data as JObject;
+                if (obj == null)
+                {
+                    if (data is JToken)
+                        return false;
+                    obj = JObject.FromObject(data);
+                }
+
+                if (obj["dry_report"]?.Type == JTokenType.Boolean && obj.Value<bool>("dry_report"))
                     return false;
 
-                failedCount = token.Value<int>();
-                return failedCount > 0;
+                if (TryGetPositiveInt(obj["failedCount"], out failedCount))
+                    return true;
+
+                if (TryGetPositiveInt(obj["failed_count"], out failedCount))
+                    return true;
+
+                var failedToken = obj["failed"];
+                if (TryGetPositiveInt(failedToken, out failedCount))
+                    return true;
+
+                if (failedToken is JArray failedArr && failedArr.Count > 0)
+                {
+                    failedCount = failedArr.Count;
+                    return true;
+                }
+
+                var failedViewportsToken = obj["failed_viewports"];
+                if (failedViewportsToken is JArray failedViewportsArr && failedViewportsArr.Count > 0)
+                {
+                    failedCount = failedViewportsArr.Count;
+                    return true;
+                }
+
+                failedCount = 0;
+                return false;
             }
             catch
             {
                 failedCount = 0;
                 return false;
             }
+        }
+
+        private static bool TryGetPositiveInt(JToken token, out int count)
+        {
+            count = 0;
+            if (!(token is JValue val) || val.Type != JTokenType.Integer || val.Value == null)
+                return false;
+
+            if (val.Value is int i)
+            {
+                if (i <= 0) return false;
+                count = i;
+                return true;
+            }
+
+            if (val.Value is long l)
+            {
+                if (l <= 0) return false;
+                count = l > int.MaxValue ? int.MaxValue : (int)l;
+                return true;
+            }
+
+            var text = val.Value is IFormattable fmt
+                ? fmt.ToString(null, CultureInfo.InvariantCulture)
+                : val.Value.ToString();
+            if (string.IsNullOrEmpty(text) || text[0] == '-' || text == "0")
+                return false;
+
+            if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            {
+                if (parsed <= 0) return false;
+                count = parsed > int.MaxValue ? int.MaxValue : (int)parsed;
+                return true;
+            }
+
+            // Positive integer larger than Int64.MaxValue (e.g., ulong or BigInteger); reject non-digit enum names.
+            var hasNonZeroDigit = false;
+            for (var idx = 0; idx < text.Length; idx++)
+            {
+                var ch = text[idx];
+                if (ch < '0' || ch > '9') return false;
+                if (ch != '0') hasNonZeroDigit = true;
+            }
+            if (!hasNonZeroDigit) return false;
+            count = int.MaxValue;
+            return true;
         }
 
         public class InvokeResult

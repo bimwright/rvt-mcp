@@ -293,5 +293,73 @@ namespace RvtMcp.Tests.Shared.Reports
             var call = Assert.Single(restored.Changes.Calls);
             Assert.Equal(callId, call.CallId);
         }
+
+        [Fact]
+        public void RO_FIX_03_Clean_preview_rollbacks_return_no_changes_and_preserve_real_edits()
+        {
+            var buffer = new ReportChangeBuffer();
+            var session = Guid.NewGuid().ToString("N");
+            var realCall = Guid.NewGuid().ToString("N");
+            var doc = Document("a", "modified", 77, "uid-77", "Walls");
+            doc.Document.ModelKey = new string('1', 64);
+
+            Assert.Equal("captured", buffer.PushWithStatus(Command(doc),
+                new ReportCallContext { CallId = realCall, Session = session, HistoryRequested = true }, "move_elements"));
+
+            for (var i = 0; i < ReportChangeBuffer.PendingCallLimit + 1; i++)
+            {
+                var previewCall = Guid.NewGuid().ToString("N");
+                var status = buffer.PushWithStatus(new CommandChanges(),
+                    new ReportCallContext { CallId = previewCall, Session = session, HistoryRequested = true }, "preview_changes");
+                Assert.Equal("no_changes", status);
+            }
+
+            // Real edit was NOT evicted and interval remains Complete=true, Truncated=false.
+            var interval = buffer.TakeForReport("task", scope: new ReportSubmissionScope { Session = session });
+            Assert.True(interval.Changes.Complete);
+            Assert.False(interval.Changes.Truncated);
+            var onlyCall = Assert.Single(interval.Changes.Calls);
+            Assert.Equal(realCall, onlyCall.CallId);
+            Assert.Equal(new[] { 77L }, interval.Changes.Documents.Single().Modified.Select(e => e.Id));
+        }
+
+        [Fact]
+        public void RO_FIX_03_Preview_with_changes_or_incomplete_capture_still_captures()
+        {
+            var buffer = new ReportChangeBuffer();
+            var session = Guid.NewGuid().ToString("N");
+            var leakedCall = Guid.NewGuid().ToString("N");
+            var incompleteCall = Guid.NewGuid().ToString("N");
+
+            var leakedDoc = Document("a", "deleted", 401);
+            leakedDoc.Document.ModelKey = new string('2', 64);
+            Assert.Equal("captured", buffer.PushWithStatus(Command(leakedDoc),
+                new ReportCallContext { CallId = leakedCall, Session = session }, "preview_changes"));
+
+            var incompleteCmd = new CommandChanges { Incomplete = true };
+            Assert.Equal("captured", buffer.PushWithStatus(incompleteCmd,
+                new ReportCallContext { CallId = incompleteCall, Session = session }, "preview_changes"));
+
+            var result = buffer.TakeForReport("task", scope: new ReportSubmissionScope { Session = session, CallIds = new[] { leakedCall, incompleteCall } });
+            Assert.False(result.Changes.Complete);
+            Assert.Equal(2, result.Changes.Calls.Count);
+            Assert.Equal(new[] { 401L }, result.Changes.Documents.Single().Deleted.Select(e => e.Id));
+        }
+
+        [Fact]
+        public void RO_FIX_03_PushWithStatus_handles_null_command_and_null_context_preview_consistently()
+        {
+            var buffer = new ReportChangeBuffer();
+            Assert.Equal("expired", buffer.PushWithStatus(null, null, "move_elements"));
+            Assert.Equal("expired", buffer.PushWithStatus(null, null, "preview_changes"));
+            Assert.Equal("no_changes", buffer.PushWithStatus(new CommandChanges(), null, "preview_changes"));
+            Assert.Null(buffer.TakeForReport("task"));
+
+            // Non-empty preview_changes with null context still captures into process-scoped pending buffer.
+            Assert.Equal("captured", buffer.PushWithStatus(Command(Document("a", "modified", 12)), null, "preview_changes"));
+            var taken = buffer.TakeForReport("task");
+            Assert.NotNull(taken);
+            Assert.Equal(new[] { 12L }, taken.Changes.Documents.Single().Modified.Select(e => e.Id));
+        }
     }
 }
