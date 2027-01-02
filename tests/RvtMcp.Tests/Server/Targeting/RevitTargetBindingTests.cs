@@ -76,12 +76,67 @@ namespace RvtMcp.Tests
             var denied = binding.ReportConnectFailure(0, ConnectFailure.AccessDenied, Live());
 
             Assert.Equal(TargetCode.TargetUnavailable, denied.Code);
+            Assert.Equal("pipe_access_denied", denied.Reason);
             Assert.False(denied.Sent);
             Assert.Equal("not_started", denied.Outcome);
             Assert.Equal(TargetBinding.AccessDeniedNextStep(HostProduct.Revit), denied.NextStep);
             Assert.Contains("same elevation", denied.NextStep);
             Assert.StartsWith("TARGET_UNAVAILABLE: ", denied.Message);
             Assert.EndsWith(denied.NextStep, denied.Message);
+        }
+
+        [Theory]
+        [InlineData("DescriptorMissing", "descriptor_missing", "discovery file")]
+        [InlineData("PipeNotFound", "pipe_not_found", "Named Pipe is not listening")]
+        [InlineData("PipePidMismatch", "pipe_pid_mismatch", "process ID did not match")]
+        [InlineData("TcpConnectFailed", "tcp_connect_failed", "TCP connection")]
+        [InlineData("HandshakeClosed", "handshake_closed", "startup handshake")]
+        [InlineData("TokenRejected", "token_rejected", "authentication token")]
+        [InlineData("ConnectError", "connect_error", "rvt-mcp.log")]
+        [InlineData("ConnectionClosedBeforeWrite", "connection_closed", "before the command was written")]
+        public void Specific_unavailable_reasons_surface_reason_code_next_step_and_log_hint(
+            string kindName, string expectedReason, string expectedPhrase)
+        {
+            var kind = Enum.Parse<ConnectFailure>(kindName);
+            var binding = new TargetBinding(HostProduct.Revit, TargetSelector.Auto, _probe, () => DateTime.UtcNow);
+
+            var payload = binding.ReportConnectFailure(0, kind, Live(), detail: "test_detail");
+
+            Assert.Equal(TargetCode.TargetUnavailable, payload.Code);
+            Assert.Equal(expectedReason, payload.Reason);
+            Assert.False(payload.Sent);
+            Assert.Equal("not_started", payload.Outcome);
+            Assert.Contains(expectedPhrase, payload.NextStep);
+            Assert.Contains(TargetBinding.GatewayLogHint, payload.NextStep);
+            Assert.Equal(expectedReason, payload.ToJson().Value<string>("reason"));
+        }
+
+        [Fact]
+        public void Client_sandboxed_connect_failure_reports_client_sandboxed_with_no_next_tool()
+        {
+            var binding = new TargetBinding(HostProduct.Revit, TargetSelector.Auto, _probe, () => DateTime.UtcNow);
+            var originalOverride = ClientSandbox.OverrideForTests;
+            var originalIntegrity = ClientSandbox.IntegrityRidOverrideForTests;
+            try
+            {
+                ClientSandbox.OverrideForTests = ClientSandboxResult.NotDetected;
+                ClientSandbox.IntegrityRidOverrideForTests = 0x1000u;
+
+                var payload = binding.ReportConnectFailure(0, ConnectFailure.ClientSandboxed, Live());
+
+                Assert.Equal(TargetCode.ClientSandboxed, payload.Code);
+                Assert.Equal("client_sandboxed", payload.Reason);
+                Assert.False(payload.Sent);
+                Assert.Equal("not_started", payload.Outcome);
+                Assert.Null(payload.RecommendedNextTool);
+                Assert.Equal(ClientSandboxGuidance.LowIntegrityMessage, payload.Message);
+                Assert.DoesNotContain("same elevation", payload.NextStep);
+            }
+            finally
+            {
+                ClientSandbox.OverrideForTests = originalOverride;
+                ClientSandbox.IntegrityRidOverrideForTests = originalIntegrity;
+            }
         }
 
         [Fact]

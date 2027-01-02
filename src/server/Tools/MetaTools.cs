@@ -120,7 +120,12 @@ namespace RvtMcp.Server
                     message = TargetPayload.CodeName(payload.Code) + ": " + ServerState.ReadOnlyTargetGuidance;
             }
             FillWindowTitles(json);
-            if (ClientSandboxGuidance.Replaces(payload, discoveryEmpty))
+            if (payload.Code == TargetCode.ClientSandboxed)
+            {
+                var sandbox = ClientSandbox.ForPipeAccessDenied();
+                json["sandbox"] = ClientSandboxGuidance.SandboxJson(sandbox.Detected ? sandbox : ClientSandbox.LowIntegrityResult);
+            }
+            else if (ClientSandboxGuidance.Replaces(payload, discoveryEmpty))
             {
                 // FC-TGT-07: inside the client's AppContainer, NO_TARGET is reported as CLIENT_SANDBOXED.
                 json["code"] = ClientSandboxGuidance.Code;

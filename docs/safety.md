@@ -169,7 +169,8 @@ Every code except `TARGET_INTERRUPTED` means the command was **not** sent:
 | Code | Meaning | Agent action |
 |---|---|---|
 | `NO_TARGET` | No live instance matches the selector | Call `revit_list_available_targets`; start Revit/add-in or fix selector |
-| `TARGET_UNAVAILABLE` | Bound instance is alive but unreachable (listener stopped or restarting) | Retry shortly or ask the user to start MCP in that Revit; do not switch silently |
+| `CLIENT_SANDBOXED` | Gateway runs inside the MCP client's sandbox (Windows AppContainer hiding discovery/network, or Windows low-integrity process blocked from Revit 2025–2027 Named Pipes) | Report the sandbox block to the user so they can allow this server to run unsandboxed in the client settings; do not loosen pipe/file permissions or try to bypass the sandbox |
+| `TARGET_UNAVAILABLE` | Bound instance is alive but the connection check failed; `target.reason` identifies the check (`pipe_not_found`, `pipe_access_denied`, `pipe_pid_mismatch`, `tcp_connect_failed`, `handshake_closed`, `token_rejected`, `descriptor_missing`, `connect_error`, `connection_closed`) | Follow `target.next_step` for that reason; inspect `[Gateway]` lines in `%LOCALAPPDATA%\Bimwright\rvt-mcp\rvt-mcp.log`; do not switch silently |
 | `GATEWAY_RESTART_REQUIRED` | rvt-mcp was updated while this server process was running, so it can no longer load its own files | Ask the user to quit the MCP client completely, end any remaining `rvt-mcp.exe`, and start the client again; do not retry |
 | `TARGET_BUSY` | Handshake timed out (5 s); another gateway holds the connection or Revit is busy | Retry later; do not run two gateways against one instance |
 | `TARGET_LOST` | Explicitly pinned instance exited | Inspect `candidates`, confirm with the user, then switch to `pid:<n>` |
