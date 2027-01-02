@@ -133,6 +133,124 @@ namespace RvtMcp.Tests
             Assert.True((await current.Send("batch_execute", Batch(new { dry_run = true }))).Value<bool>("ok"));
         }
 
+        // RV-CAP-01: report_media_v1 gates report attachments and show_report lightbox/attachment options.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Report_attachments_require_report_media_v1_capability(bool supported)
+        {
+            using var wire = new ReportTestWire(agentReports: true, reportMedia: supported);
+            var result = await wire.Send("report_task_result", new
+            {
+                task_id = "job-media",
+                outcome = "completed",
+                summary = "Done",
+                attachments = "[{\"id\":\"shot_1\",\"source_path\":\"C:\\\\captures\\\\a.png\"}]"
+            });
+
+            if (!supported)
+            {
+                Assert.StartsWith("REPORT_MEDIA_CAPABILITY_REQUIRED:", result.Value<string>("error"));
+                Assert.Empty(wire.Requests);
+            }
+            else
+            {
+                Assert.True(result.Value<bool>("ok"));
+                Assert.Equal("report_task_result", Assert.Single(wire.Requests).Value<string>("command"));
+            }
+        }
+
+        [Theory]
+        [InlineData(false, "plan_1", false)]
+        [InlineData(false, null, true)]
+        [InlineData(true, "plan_1", true)]
+        public async Task Show_report_attachment_or_lightbox_requires_report_media_v1_capability(bool supported, string attachmentId, bool openLightbox)
+        {
+            using var wire = new ReportTestWire(agentReports: true, reportMedia: supported);
+            var result = await wire.Send("show_report", new
+            {
+                report_id = "0123456789abcdef0123456789abcdef",
+                attachment_id = attachmentId,
+                open_lightbox = openLightbox ? (bool?)true : null
+            });
+
+            if (!supported)
+            {
+                Assert.StartsWith("REPORT_MEDIA_CAPABILITY_REQUIRED:", result.Value<string>("error"));
+                Assert.Empty(wire.Requests);
+            }
+            else
+            {
+                Assert.True(result.Value<bool>("ok"));
+                Assert.Equal("show_report", Assert.Single(wire.Requests).Value<string>("command"));
+            }
+        }
+
+        [Fact]
+        public async Task Plain_report_and_show_report_still_work_without_report_media_v1()
+        {
+            using var wire = new ReportTestWire(agentReports: true, reportMedia: false);
+            var reportResult = await wire.Send("report_task_result", new
+            {
+                task_id = "job-plain",
+                outcome = "completed",
+                summary = "Done"
+            });
+            var showResult = await wire.Send("show_report", new
+            {
+                report_id = "0123456789abcdef0123456789abcdef"
+            });
+
+            Assert.True(reportResult.Value<bool>("ok"));
+            Assert.True(showResult.Value<bool>("ok"));
+            Assert.Equal(2, wire.Requests.Count);
+        }
+
+        // P2-01: batch_execute wrapping show_report(attachment_id/open_lightbox) or report_task_result(attachments)
+        // must NOT bypass report_media_v1 capability check.
+        [Fact]
+        public async Task P2_01_Batch_execute_cannot_bypass_report_media_v1_capability_check()
+        {
+            const string reportId = "0123456789abcdef0123456789abcdef";
+            object BatchWith(string subCommand, object subParams) => new
+            {
+                commands = new object[]
+                {
+                    new { command = "get_project_info", @params = new { } },
+                    new { command = subCommand, @params = subParams }
+                }
+            };
+
+            using (var old = new ReportTestWire(agentReports: true, reportMedia: false))
+            {
+                var r1 = await old.Send("batch_execute", BatchWith("show_report", new { report_id = reportId, attachment_id = "plan_1" }));
+                Assert.StartsWith("REPORT_MEDIA_CAPABILITY_REQUIRED:", r1.Value<string>("error"));
+
+                var r2 = await old.Send("batch_execute", BatchWith("show_report", new { report_id = reportId, open_lightbox = true }));
+                Assert.StartsWith("REPORT_MEDIA_CAPABILITY_REQUIRED:", r2.Value<string>("error"));
+
+                var r3 = await old.Send("batch_execute", BatchWith("report_task_result", new
+                {
+                    task_id = "job-batch",
+                    outcome = "completed",
+                    summary = "Done",
+                    attachments = "[{\"id\":\"a1\",\"source_path\":\"C:\\\\captures\\\\a.png\"}]"
+                }));
+                Assert.StartsWith("REPORT_MEDIA_CAPABILITY_REQUIRED:", r3.Value<string>("error"));
+                Assert.Empty(old.Requests);
+
+                // Plain show_report inside batch_execute without media args is still allowed without report_media_v1.
+                var plainOk = await old.Send("batch_execute", BatchWith("show_report", new { report_id = reportId }));
+                Assert.True(plainOk.Value<bool>("ok"));
+                Assert.Single(old.Requests);
+            }
+
+            using var current = new ReportTestWire(agentReports: true, reportMedia: true);
+            var ok = await current.Send("batch_execute", BatchWith("show_report", new { report_id = reportId, attachment_id = "plan_1", open_lightbox = true }));
+            Assert.True(ok.Value<bool>("ok"));
+            Assert.Single(current.Requests);
+        }
+
         [Fact]
         public async Task Fake_host_diagnostics_are_written_only_to_the_test_directory()
         {
@@ -159,7 +277,7 @@ namespace RvtMcp.Tests
         private TcpClient _client;
         public ConcurrentQueue<JObject> Requests { get; } = new ConcurrentQueue<JObject>();
 
-        public ReportTestWire(bool agentReports, bool readOnly = false, bool confirmDocument = true, bool provenance = false, bool describeApi = false, bool parameterDryRun = false)
+        public ReportTestWire(bool agentReports, bool readOnly = false, bool confirmDocument = true, bool provenance = false, bool describeApi = false, bool parameterDryRun = false, bool reportMedia = false)
         {
             Directory.CreateDirectory(_root);
             _listener.Start();
@@ -168,6 +286,7 @@ namespace RvtMcp.Tests
             var capabilities = new JArray("tool_catalog", "controlled_failures_v1", "document_target_v1");
             if (agentReports) capabilities.Add("agent_reports_v1");
             if (provenance) capabilities.Add("agent_report_provenance_v1");
+            if (reportMedia) capabilities.Add("report_media_v1");
             if (describeApi) capabilities.Add("describe_api_v1");
             if (parameterDryRun) capabilities.Add("parameter_dry_run_v1");
             var descriptor = new JObject

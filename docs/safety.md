@@ -11,9 +11,9 @@
 
 Every tool except `revit_send_code_to_revit` declares explicit MCP permission hints. Transient selection, active-view, and zoom changes count as read-only; tools that can write files are excluded from read-only mode even when their default output is inline (agent reports are allowed because they only write per-user report data).
 
-- Full standard catalog (`--toolsets all`): **266 tools**, including the 3 bake suggestion tools; `--enable-adaptive-bake` adds no tools, it only turns on the opt-in usage recording behind suggestions.
-- Bare default (`query,create,view,meta`): **68 tools** (**39** read-only).
-- Full read-only mode (`--toolsets all --read-only`): **107 read-only tools** listed below.
+- Full standard catalog (`--toolsets all`): **267 tools**, including the 3 bake suggestion tools; `--enable-adaptive-bake` adds no tools, it only turns on the opt-in usage recording behind suggestions.
+- Bare default (`query,create,view,meta`): **69 tools** (**40** read-only).
+- Full read-only mode (`--toolsets all --read-only`): **108 read-only tools** listed below.
 
 `revit_send_code_to_revit`, `revit_run_baked_tool`, and `revit_report_task_result` must be called directly; `revit_batch_execute` rejects them. `revit_send_code_to_revit` carries no read-only annotations: keep it out of automatic approvals and confirm each arbitrary-code call.
 
@@ -71,6 +71,7 @@ Never approve the broad `mcp__rvt-mcp__*` wildcard because it permits model edit
       "mcp__rvt-mcp__revit_get_panel_schedule",
       "mcp__rvt-mcp__revit_get_print_settings",
       "mcp__rvt-mcp__revit_get_project_coordinate_system",
+      "mcp__rvt-mcp__revit_get_report",
       "mcp__rvt-mcp__revit_get_report_activity",
       "mcp__rvt-mcp__revit_get_report_history",
       "mcp__rvt-mcp__revit_get_room_boundaries",
@@ -139,7 +140,7 @@ Never approve the broad `mcp__rvt-mcp__*` wildcard because it permits model edit
 
 Runtime security settings combine with the Revit add-in configuration: read-only applies if either side enables it, and `send_code` requires both sides to allow it.
 
-## C# Scripting (evit_send_code_to_revit) and Code Modules
+## C# Scripting (`revit_send_code_to_revit`) and Code Modules
 
 - `revit_send_code_to_revit` (on by default) compiles and executes full-trust C# inside the Revit process. It is not a sandbox. Use `--read-only` or `--disable-send-code` (`BIMWRIGHT_ENABLE_SEND_CODE=0`) to disable it.
 - Supports structured JSON `data`, reusable helper `modules`, `compile_only=true` validation, and `result_contract="task_v1"` with `McpTaskResult.Pass/Fail`. See [send-code.md](send-code.md).
@@ -160,7 +161,7 @@ Once bound, `auto` or year selectors cannot move the binding to another instance
 
 ### Read-Only Session Procedure
 
-`revit_switch_target` changes session routing and is excluded in `--read-only` mode (107 tools with all toolsets). Call `revit_list_available_targets`, start the gateway with `--read-only --target pid:<n>`, and restart the gateway with a new `--target` whenever the target changes.
+`revit_switch_target` changes session routing and is excluded in `--read-only` mode (108 tools with all toolsets). Call `revit_list_available_targets`, start the gateway with `--read-only --target pid:<n>`, and restart the gateway with a new `--target` whenever the target changes.
 
 ### Target Error Codes
 
@@ -183,7 +184,7 @@ Every code except `TARGET_INTERRUPTED` means the command was **not** sent:
 | `DOCUMENT_UNCONFIRMED` / `DOCUMENT_CHANGED` | Add-in refused write before execution because active document is unconfirmed or changed | Check `_target` and review the active document. First confirmation: `revit_switch_target(version="pid:<n>", verify=true)`. After a change, add `expectedDocumentId="<_target.document_id>"`; `verify=true` alone still checks the document confirmed before and is refused |
 | `PAIRING_REQUIRED` | Gateway and add-in protocol versions do not match | Update gateway and add-ins from the same release, restart Revit, and reconnect client |
 
-## Session Health (evit_health)
+## Session Health (`revit_health`)
 
 At session start, select the intended Revit instance if needed, then call `revit_health()` (offline by default; works with `--read-only` and no open model, and replies even while Revit is modal). Call `revit_health(check_updates=true)` once to compare the loaded gateway and add-in against one official stable release on `api.github.com`; missing evidence stays `unknown`. Follow `update_guidance`: only `prepare_update` with `bundle_update_proposal_allowed=true` permits an update proposal, and health never installs, closes models, or restarts processes. Document fields reflect the last UI observation (`document_observed_utc`) and do not authorize writes. After reconnect, compare fresh `initialize.serverInfo` and `tools/list` health runtime metadata with `client_verification`.
 

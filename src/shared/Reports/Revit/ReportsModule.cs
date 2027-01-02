@@ -28,6 +28,7 @@ namespace RvtMcp.Plugin.Reports.Revit
         private static string _themePreference = PreferenceValues.DefaultToastTheme;
         private static ReportsWindowMode _savedMode;
         private static bool _warmedUp;
+        private static long _lastMediaCleanupUtcTicks;
 
         /// <summary>Add-in startup: a valid API context for the ExternalEvent. Old reports are removed in the background.</summary>
         internal static void Initialize(UIControlledApplication application, RvtMcpConfig config)
@@ -42,7 +43,8 @@ namespace RvtMcp.Plugin.Reports.Revit
                 _tracker = new ActiveDocumentTracker(application, OnActiveDocumentChanged);
                 if (application != null) application.ViewActivated += OnViewActivated;
                 var retention = TimeSpan.FromDays(config?.ReportRetentionDaysOrDefault ?? RvtMcpConfig.DefaultReportRetentionDays);
-                Task.Run(() => ReportRetention.Cleanup(ReportStore.DefaultDirectory, retention, DateTime.UtcNow, App.DebugLog));
+                var mediaQuotaBytes = (config?.ReportMediaMaxMbOrDefault ?? RvtMcpConfig.DefaultReportMediaMaxMb) * 1024L * 1024L;
+                Task.Run(() => ReportRetention.Cleanup(ReportStore.DefaultDirectory, retention, DateTime.UtcNow, App.DebugLog, mediaQuotaBytes));
             }
             catch (Exception ex)
             {
@@ -103,15 +105,42 @@ namespace RvtMcp.Plugin.Reports.Revit
 
         /// <summary>Open the window on <paramref name="reportId"/>; the filter switches to all models when needed.</summary>
         /// <returns>False when the Reports module did not start, so no window can open.</returns>
-        internal static bool ShowReport(string reportId, string trigger = null)
+        internal static bool ShowReport(string reportId, string trigger = null, string attachmentId = null, bool openLightbox = false)
         {
             if (_runtime == null) return false;
             ShowOrFocus(null, trigger ?? "toast");
-            _viewModel?.ShowReport(reportId);
+            _viewModel?.ShowReport(reportId, attachmentId, openLightbox);
             return true;
         }
 
         internal static void RefreshHostStatus() => _runtime?.RefreshHostStatus();
+
+        /// <summary>
+        /// Schedules a throttled background media-quota/retention sweep after committing report media
+        /// so long-running Revit sessions enforce <c>--report-media-max-mb</c> / config quota without
+        /// waiting for a Revit restart (BW-REPORT-002 P2-03).
+        /// </summary>
+        internal static void ScheduleMediaQuotaCleanup(RvtMcpConfig config)
+        {
+            var now = DateTime.UtcNow;
+            if (!ReportRetention.ShouldRunThrottledCleanup(ref _lastMediaCleanupUtcTicks, now))
+                return;
+
+            var effective = config ?? RvtMcpConfig.LoadReadOnly();
+            var retention = TimeSpan.FromDays(effective.ReportRetentionDaysOrDefault);
+            var mediaQuotaBytes = effective.ReportMediaMaxMbOrDefault * 1024L * 1024L;
+            Task.Run(() =>
+            {
+                try
+                {
+                    ReportRetention.Cleanup(ReportStore.DefaultDirectory, retention, now, App.DebugLog, mediaQuotaBytes);
+                }
+                catch (Exception ex)
+                {
+                    App.DebugLog("Reports: background media quota cleanup failed: " + ex.Message);
+                }
+            });
+        }
 
         internal static void Shutdown()
         {
@@ -175,6 +204,7 @@ namespace RvtMcp.Plugin.Reports.Revit
             if (ev == null || string.IsNullOrEmpty(ev.Action)) return;
             var obj = new JObject { ["action"] = ev.Action };
             if (!string.IsNullOrEmpty(ev.ReportId)) obj["report_id"] = ev.ReportId;
+            if (!string.IsNullOrEmpty(ev.AttachmentId)) obj["attachment_id"] = ev.AttachmentId;
             if (ev.IsImported) obj["is_imported"] = true;
             if (!ev.IsImported && !string.IsNullOrEmpty(ev.Summary)) obj["summary"] = ev.Summary;
             if (!string.IsNullOrEmpty(ev.Trigger)) obj["trigger"] = ev.Trigger;

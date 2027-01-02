@@ -46,6 +46,7 @@ namespace RvtMcp.Server
             public bool ScriptProtocol;
             public bool AgentReports;
             public bool ReportProvenance;
+            public bool ReportMedia;
             public bool DialogAnswersProtocol;
             public bool DescribeApi;
             public bool ParameterDryRun;
@@ -120,6 +121,48 @@ namespace RvtMcp.Server
         /// <summary>PID of the instance the open connection serves, or null.</summary>
         internal static int? ConnectedPid => _conn is { Alive: true } c ? c.Pid : (int?)null;
         internal static bool ConnectedSupportsAgentReports => _conn is { Alive: true } c && c.AgentReports;
+        internal static bool ConnectedSupportsReportMedia => _conn is { Alive: true } c && c.ReportMedia;
+
+        internal static bool RequiresReportMediaCapability(string command, JObject parameters)
+        {
+            return RequiresReportMediaCapabilityCore(command, parameters, depth: 0);
+        }
+
+        private static bool RequiresReportMediaCapabilityCore(string command, JObject parameters, int depth)
+        {
+            if (parameters == null || string.IsNullOrWhiteSpace(command) || depth > 8) return false;
+            var normalizedCommand = command.Trim();
+            if (string.Equals(normalizedCommand, "batch_execute", StringComparison.OrdinalIgnoreCase))
+            {
+                if (parameters["commands"] is JArray cmds)
+                {
+                    for (var i = 0; i < cmds.Count; i++)
+                    {
+                        if (cmds[i] is JObject item
+                            && RequiresReportMediaCapabilityCore(item.Value<string>("command"), item["params"] as JObject, depth + 1))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            if (string.Equals(normalizedCommand, "report_task_result", StringComparison.OrdinalIgnoreCase))
+            {
+                var attachments = parameters["attachments"];
+                return attachments != null && attachments.Type != JTokenType.Null;
+            }
+            if (string.Equals(normalizedCommand, "show_report", StringComparison.OrdinalIgnoreCase))
+            {
+                var attachmentId = parameters["attachment_id"];
+                if (attachmentId != null && attachmentId.Type == JTokenType.String && !string.IsNullOrWhiteSpace(attachmentId.Value<string>()))
+                    return true;
+                var openLightbox = parameters["open_lightbox"];
+                if (openLightbox != null && openLightbox.Type == JTokenType.Boolean && openLightbox.Value<bool>())
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>JIT warm-up for the wire paths: request serialization, pending map,
         /// response parse, plus a private 127.0.0.1 socket pair — no Revit listener is touched.</summary>
@@ -721,6 +764,7 @@ namespace RvtMcp.Server
                 ScriptProtocol = desc.Capabilities?.Any(c => string.Equals(c, RvtMcp.Scripting.ScriptProtocol.Capability, StringComparison.OrdinalIgnoreCase)) == true,
                 AgentReports = desc.Capabilities?.Any(c => string.Equals(c, "agent_reports_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 ReportProvenance = desc.Capabilities?.Any(c => string.Equals(c, "agent_report_provenance_v1", StringComparison.OrdinalIgnoreCase)) == true,
+                ReportMedia = desc.Capabilities?.Any(c => string.Equals(c, "report_media_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 DialogAnswersProtocol = desc.Capabilities?.Any(c => string.Equals(c, "dialog_answers_v2", StringComparison.OrdinalIgnoreCase)) == true,
                 DescribeApi = desc.Capabilities?.Any(c => string.Equals(c, "describe_api_v1", StringComparison.OrdinalIgnoreCase)) == true,
                 ParameterDryRun = desc.Capabilities?.Any(c => string.Equals(c, "parameter_dry_run_v1", StringComparison.OrdinalIgnoreCase)) == true,
@@ -900,6 +944,8 @@ namespace RvtMcp.Server
                             if (rejection == null && command == "report_task_result" && parameters != null
                                 && JObject.FromObject(parameters)["call_ids"]?.Type == JTokenType.String && !conn.ReportProvenance)
                                 rejection = "AGENT_REPORT_PROVENANCE_REQUIRED: Explicit call selection requires a matching gateway and Revit add-in with provenance support.";
+                            if (rejection == null && !conn.ReportMedia && RequiresReportMediaCapability(command, requestParameters))
+                                rejection = "REPORT_MEDIA_CAPABILITY_REQUIRED: Report attachments and Lightbox options require a matching gateway and Revit add-in with report_media_v1 support. Update the gateway and Revit add-in together from the same rvt-mcp Setup release, restart Revit, and reconnect/restart the MCP client.";
                             if (rejection == null && (!ToolReadPolicy.IsReadOnly(command) || requireWriteCapabilities) && (!conn.FailureProtocol || !conn.DocumentGuard))
                                 rejection = ToolReadPolicy.AddinPairingRequired;
                             else if (rejection == null && !ToolReadPolicy.IsReadOnly(command)

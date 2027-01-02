@@ -17,6 +17,7 @@ namespace RvtMcp.Plugin
         private static readonly Dictionary<string, string> NarrowingHints =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["get_report"] = "Retry with a smaller `limit` and `offset`, or use `variant=\"thumbnail\"` / `include_image=false` when inspecting attachments.",
             ["get_available_family_types"] = "Retry with a narrower `category`.",
             ["ai_element_filter"] = "Retry with `parameterName`, `parameterValue`, and a smaller `limit`.",
             ["get_element_details"] = "Retry with fewer `elementIds`.",

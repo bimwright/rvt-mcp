@@ -5,7 +5,7 @@ using System.Collections.Generic;
 namespace RvtMcp.Plugin.Reports.Model
 {
     public enum MarkdownBlockKind { Paragraph, Heading, List, CodeFence, HorizontalRule, Table }
-    public enum MarkdownInlineKind { Text, Strong, Emphasis, Code, Link, LineBreak }
+    public enum MarkdownInlineKind { Text, Strong, Emphasis, Code, Link, LineBreak, Attachment }
 
     public sealed class MarkdownInline
     {
@@ -13,6 +13,9 @@ namespace RvtMcp.Plugin.Reports.Model
         public string Text { get; set; }
         public List<MarkdownInline> Children { get; } = new List<MarkdownInline>();
         public MarkdownLinkOccurrence Link { get; set; }
+        public int? AttachmentIndex { get; set; }
+        public string AttachmentId { get; set; }
+        public MarkdownAttachmentOccurrence Attachment { get; set; }
     }
 
     public sealed class MarkdownListItem
@@ -73,11 +76,26 @@ namespace RvtMcp.Plugin.Reports.Model
         public string Reason { get; set; }
     }
 
+    public sealed class MarkdownAttachmentOccurrence
+    {
+        public string Caption { get; set; }
+        public string Target { get; set; }
+        // UTF-16 offsets into the LF-normalized Body, including the full ![caption](target) span.
+        public int Start { get; set; }
+        public int Length { get; set; }
+        public int TargetStart { get; set; }
+        public int TargetLength { get; set; }
+        public string AttachmentId { get; set; }
+        public int? StoredIndex { get; set; }
+        public string Reason { get; set; }
+    }
+
     public sealed class MarkdownParseResult
     {
         public string Body { get; set; }
         public List<MarkdownBlock> Blocks { get; } = new List<MarkdownBlock>();
         public List<MarkdownLinkOccurrence> Links { get; } = new List<MarkdownLinkOccurrence>();
+        public List<MarkdownAttachmentOccurrence> Attachments { get; } = new List<MarkdownAttachmentOccurrence>();
         public string ToPlainText() => MarkdownLiteParser.ToPlainText(this);
     }
 }

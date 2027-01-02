@@ -143,6 +143,59 @@ namespace RvtMcp.Tests
         }
 
         [Fact]
+        public async Task Valid_and_double_encoded_attachments_are_normalized_and_forwarded()
+        {
+            var raw = "[{\"id\":\"plan_1\",\"source_path\":\"C:\\\\captures\\\\shot.png\",\"kind\":\"2D\",\"caption\":\"Level 1\"}]";
+            var doubleEncoded = Newtonsoft.Json.JsonConvert.SerializeObject(raw);
+
+            var sent = await Capture.Send(() => ReportTools.ReportTaskResult("job-att", "completed", "Done", attachments: doubleEncoded));
+            Assert.Equal("report_task_result", sent.Command);
+            var arr = JArray.Parse(sent.Json().Value<string>("attachments"));
+            var item = Assert.Single(arr);
+            Assert.Equal("plan_1", item.Value<string>("id"));
+            Assert.Equal("2d", item.Value<string>("kind"));
+            Assert.Equal("Level 1", item.Value<string>("caption"));
+        }
+
+        [Theory]
+        [InlineData("not-json")]
+        [InlineData("{}")]
+        [InlineData("[{\"id\":\"CON\",\"source_path\":\"C:\\\\a.png\"}]")]
+        [InlineData("[{\"id\":\"BadUpper\",\"source_path\":\"C:\\\\a.png\"}]")]
+        [InlineData("[{\"id\":\"a\",\"source_path\":\"\"}]")]
+        [InlineData("[{\"id\":\"a\",\"source_path\":\"C:\\\\a.png\",\"kind\":\"bogus\"}]")]
+        public async Task Invalid_attachments_return_error_without_dispatch(string badAttachments)
+        {
+            var calls = 0;
+            await Capture.WithSendOverride((_, __, ___) =>
+            {
+                calls++;
+                return Task.FromResult(new JObject());
+            }, async () =>
+            {
+                var result = await ReportTools.ReportTaskResult("job-att-bad", "completed", "Done", attachments: badAttachments);
+                Assert.StartsWith("Error:", result);
+                Assert.Equal(0, calls);
+            });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Default_toolset_exposes_get_report_with_read_only_annotations(bool readOnly)
+        {
+            var config = new RvtMcpConfig { ReadOnly = readOnly };
+            var methods = Program.ResolveRegisteredToolMethods(ToolsetFilter.Resolve(config), config);
+            var method = Assert.Single(methods, m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name == "revit_get_report");
+            var attr = method.GetCustomAttribute<McpServerToolAttribute>();
+            Assert.True(attr.ReadOnly);
+            Assert.False(attr.Destructive);
+            Assert.True(attr.Idempotent);
+            Assert.False(attr.OpenWorld);
+            Assert.Equal(ToolActivityKind.Read, ToolActivityClassifier.Classify("get_report"));
+        }
+
+        [Fact]
         public void Report_is_excluded_from_adaptive_bake_usage()
         {
             var root = Path.Combine(Path.GetTempPath(), "rvt-report-bake-" + Guid.NewGuid().ToString("N"));

@@ -2,10 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using RvtMcp.Plugin.Reports.Model;
 using RvtMcp.Plugin.Reports.Presentation;
@@ -60,61 +64,163 @@ internal static class Benchmark
 
     private static void Use()
     {
-        using (var s = new Scenario(DisplayMode.Wide, reports: Feed()).Show())
+        var mediaRoot = Path.Combine(Path.GetTempPath(), "rvt-mcp-bench-media-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(mediaRoot);
+        try
         {
-            s.ViewModel.Filter = ReportFilter.All;
-            H.Pump();
-            foreach (var rows in new[] { 0, 50, 100, 200, 400 })
-                Step($"Open a report that lists {rows} changes", 21, s, () => s.Select("empty"), () => Open(s, "rows-" + rows));
-            Step("Leave a report that lists 400 changes", 21, s, () => s.Select("rows-400"), () => Open(s, "empty"));
-
-            Button more = null;
-            Step("Press \"Show 1000 more\"", 11, s, () =>
+            var feed = Feed();
+            var mediaReport = MediaReport(mediaRoot);
+            feed.Insert(0, mediaReport);
+            using (var s = new Scenario(DisplayMode.Wide, reports: feed))
             {
-                s.Select("empty");
-                s.Select("bulk");
-                more = H.Visuals<Button>(((Border)s.Wide.Changes.Content).Child).First();
-                more.BringIntoView();
-            }, () => H.Click(more));
-
-            s.Select("rows-400");
-            var offset = 0.0;
-            Step("Scroll one wheel notch, 400 changes", 60, s, null, () =>
-            {
-                offset = offset + 31 > s.Wide.DetailScroll.ScrollableHeight ? 0 : offset + 31;
-                s.Wide.DetailScroll.ScrollToVerticalOffset(offset);
-            });
-            // Scrolled to the middle, a narrower list moves different items into view: the dearest place to resize.
-            foreach (var place in new[] { "top", "middle" })
-                Step($"Drag the window edge, 12 steps, 400 changes, list {place} in view", 9, s, () =>
+                s.Runtime.MediaRoot = mediaRoot;
+                s.Show();
+                s.ViewModel.Filter = ReportFilter.All;
+                H.Pump();
+                foreach (var rows in new[] { 0, 50, 100, 200, 400 })
+                    Step($"Open a report that lists {rows} changes", 21, s, () => s.Select("empty"), () => Open(s, "rows-" + rows));
+                Step("Leave a report that lists 400 changes", 21, s, () => s.Select("rows-400"), () => Open(s, "empty"));
+                Step("Open a report with 8 image thumbnails (warm cache)", 15, s, () => s.Select("empty"), () =>
                 {
-                    s.Window.Width = 880;
-                    s.Window.UpdateLayout();
-                    s.Wide.DetailScroll.ScrollToVerticalOffset(place == "top" ? 0 : s.Wide.DetailScroll.ScrollableHeight / 2);
+                    Open(s, mediaReport.ReportId);
+                    WaitForAsync(() => !s.Wide.Images.HasPendingDecodes);
+                });
+                Step("Open a report with 8 image thumbnails (cold decode)", 15, s, () =>
+                {
+                    s.Select("empty");
+                    s.Window.BitmapCache.Clear();
                 }, () =>
                 {
-                    for (var step = 1; step <= 12; step++)
-                    {
-                        s.Window.Width = 880 + step * 10;
-                        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
-                    }
+                    Open(s, mediaReport.ReportId);
+                    WaitForAsync(() => !s.Wide.Images.HasPendingDecodes);
+                });
+                Step("Open and close Lightbox (1024x768 image)", 11, s, () =>
+                {
+                    s.Select(mediaReport.ReportId);
+                    s.ViewModel.CloseLightbox("bench");
+                }, () =>
+                {
+                    s.ViewModel.OpenLightbox(0, "bench");
+                    WaitForAsync(() => !s.Window.LightboxOverlay.HasPendingDecode);
+                    s.ViewModel.CloseLightbox("bench");
                 });
 
-            s.Select("bulk");
-            Step("Another model becomes active, 5000 changes", 11, s, () => s.Runtime.SetActive(DemoData.ActiveB), () => s.Runtime.SetActive(DemoData.ActiveA));
-            s.Select("empty");
-            Step("Filter: this model to all models", 11, s, () => s.ViewModel.Filter = ReportFilter.ActiveModel, () => s.ViewModel.Filter = ReportFilter.All);
-            Step("Wide to Compact", 11, s, () => s.ViewModel.Mode = DisplayMode.Wide, () => s.ViewModel.Mode = DisplayMode.Compact);
-            Step("Compact: list 400 changes", 11, s, () =>
-            {
-                s.ViewModel.CompactChangesExpanded = false;
-                s.Select("empty");
+                Button more = null;
+                Step("Press \"Show 1000 more\"", 11, s, () =>
+                {
+                    s.Select("empty");
+                    s.Select("bulk");
+                    more = H.Visuals<Button>(((Border)s.Wide.Changes.Content).Child).First();
+                    more.BringIntoView();
+                }, () => H.Click(more));
+
                 s.Select("rows-400");
-            }, () => s.ViewModel.CompactChangesExpanded = true);
+                var offset = 0.0;
+                Step("Scroll one wheel notch, 400 changes", 60, s, null, () =>
+                {
+                    offset = offset + 31 > s.Wide.DetailScroll.ScrollableHeight ? 0 : offset + 31;
+                    s.Wide.DetailScroll.ScrollToVerticalOffset(offset);
+                });
+                // Scrolled to the middle, a narrower list moves different items into view: the dearest place to resize.
+                foreach (var place in new[] { "top", "middle" })
+                    Step($"Drag the window edge, 12 steps, 400 changes, list {place} in view", 9, s, () =>
+                    {
+                        s.Window.Width = 880;
+                        s.Window.UpdateLayout();
+                        s.Wide.DetailScroll.ScrollToVerticalOffset(place == "top" ? 0 : s.Wide.DetailScroll.ScrollableHeight / 2);
+                    }, () =>
+                    {
+                        for (var step = 1; step <= 12; step++)
+                        {
+                            s.Window.Width = 880 + step * 10;
+                            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+                        }
+                    });
+
+                s.Select("bulk");
+                Step("Another model becomes active, 5000 changes", 11, s, () => s.Runtime.SetActive(DemoData.ActiveB), () => s.Runtime.SetActive(DemoData.ActiveA));
+                s.Select("empty");
+                Step("Filter: this model to all models", 11, s, () => s.ViewModel.Filter = ReportFilter.ActiveModel, () => s.ViewModel.Filter = ReportFilter.All);
+                Step("Wide to Compact", 11, s, () => s.ViewModel.Mode = DisplayMode.Wide, () => s.ViewModel.Mode = DisplayMode.Compact);
+                Step("Compact: list 400 changes", 11, s, () =>
+                {
+                    s.ViewModel.CompactChangesExpanded = false;
+                    s.Select("empty");
+                    s.Select("rows-400");
+                }, () => s.ViewModel.CompactChangesExpanded = true);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(mediaRoot, recursive: true); } catch { }
         }
     }
 
+    private static AgentReport MediaReport(string mediaRoot)
+    {
+        const string id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var dir = Path.Combine(mediaRoot, id);
+        Directory.CreateDirectory(dir);
+        var attachments = new List<ReportAttachment>();
+        for (var i = 0; i < 8; i++)
+        {
+            var file = $"shot_{i}-12345678.jpg";
+            var thumb = $"shot_{i}-12345678.thumb.jpg";
+            WriteJpeg(Path.Combine(dir, file), 1024, 768, Color.FromRgb((byte)(40 + i * 22), 110, 180));
+            WriteJpeg(Path.Combine(dir, thumb), 280, 210, Color.FromRgb((byte)(40 + i * 22), 110, 180));
+            attachments.Add(new ReportAttachment
+            {
+                Id = "shot_" + i,
+                File = file,
+                ThumbFile = thumb,
+                Storage = ReportAttachmentStorage.Active,
+                Kind = i % 2 == 0 ? "2d" : "3d",
+                Caption = "View capture " + (i + 1),
+                MimeType = "image/jpeg",
+                Width = 1024,
+                Height = 768,
+                ViewName = i % 2 == 0 ? "Level 1" : "{3D}"
+            });
+        }
+        var rep = DemoData.Report(id, "completed", "Visual review with 8 captures", DemoData.Local(0, 14, 55), DemoData.DocA(),
+            body: "Reviewed ![Level 1](attachment:#0) and ![3D view](attachment:#1).", changes: new ReportChanges { Complete = true });
+        rep.Attachments = attachments;
+        return rep;
+    }
+
+    private static void WriteJpeg(string path, int width, int height, Color color)
+    {
+        var stride = width * 4;
+        var pixels = new byte[stride * height];
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = color.B;
+            pixels[i + 1] = color.G;
+            pixels[i + 2] = color.R;
+            pixels[i + 3] = 255;
+        }
+        var bmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        bmp.Freeze();
+        var encoder = new JpegBitmapEncoder { QualityLevel = 75 };
+        encoder.Frames.Add(BitmapFrame.Create(bmp));
+        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            encoder.Save(fs);
+    }
+
     private static void Open(Scenario s, string id) => s.ViewModel.SelectedReport = s.Item(id);
+
+    /// <summary>Pumps the dispatcher without a 10 ms sleep quantum so wall-clock times reflect actual async decode latency.</summary>
+    private static void WaitForAsync(Func<bool> condition, int timeoutMs = 5000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (sw.ElapsedMilliseconds > timeoutMs)
+                throw new TimeoutException("benchmark async operation did not finish");
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            Thread.Yield();
+        }
+    }
 
     private static void Step(string name, int runs, Scenario s, Action prepare, Action act)
     {

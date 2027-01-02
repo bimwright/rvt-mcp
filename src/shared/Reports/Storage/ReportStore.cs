@@ -18,6 +18,7 @@ namespace RvtMcp.Plugin.Reports.Storage
     public sealed class ReportStore
     {
         private readonly string _directory;
+        private readonly ReportMediaStore _mediaStore;
         private readonly Action<string> _log;
         private readonly object _gate = new object();
         private readonly object _importGate = new object();
@@ -32,33 +33,167 @@ namespace RvtMcp.Plugin.Reports.Storage
         public ReportStore(string directory = null, Action<string> log = null)
         {
             _directory = Path.GetFullPath(directory ?? DefaultDirectory);
+            _mediaStore = new ReportMediaStore(ReportMediaStore.DataRootFromReportsDirectory(_directory));
             _log = log;
         }
+
+        public string DataRoot => _mediaStore.DataRoot;
+        public ReportMediaStore MediaStore => _mediaStore;
 
         public ReportSaveResult Save(AgentReport report)
         {
             if (report == null) throw new ArgumentNullException(nameof(report));
             if (string.IsNullOrEmpty(report.TaskId)) throw new ArgumentException("Task ID is required.", nameof(report));
-            lock (_gate)
+            ValidateCallReferences(report.Changes?.Calls);
+            using (ReportStoreLock.Acquire(DataRoot))
             {
-                Directory.CreateDirectory(_directory);
-                var now = DateTime.UtcNow;
-                var key = ReportSource.TaskKey(report.TaskId, report.Source?.ClientSession);
-                var replaced = _tasks.TryGetValue(key, out var saved);
-                if (!replaced)
+                lock (_gate)
                 {
-                    var id = Guid.NewGuid().ToString("N");
-                    saved = new SavedReport { Id = id, CreatedUtc = ReportJson.FormatUtc(now),
-                        Path = Path.Combine(_directory, now.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture) + "-" + id + ".json") };
+                    if (!ReportMediaStore.IsSafeDirectoryChain(_directory, DataRoot))
+                        throw new IOException("Refusing to write report through an unsafe directory chain: " + _directory);
+                    Directory.CreateDirectory(_directory);
+                    var now = DateTime.UtcNow;
+                    var key = ReportSource.TaskKey(report.TaskId, report.Source?.ClientSession);
+                    var replaced = _tasks.TryGetValue(key, out var saved);
+                    if (replaced)
+                    {
+                        if (!string.IsNullOrWhiteSpace(report.ReportId)
+                            && !string.Equals(saved.Id, report.ReportId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException("Report task_id conflict with existing report_id; retry save.");
+                        }
+                    }
+                    else
+                    {
+                        var id = ReportMediaStore.IsValidReportId(report.ReportId)
+                            ? report.ReportId.ToLowerInvariant()
+                            : Guid.NewGuid().ToString("N");
+                        saved = new SavedReport { Id = id, CreatedUtc = ReportJson.FormatUtc(now),
+                            Path = Path.Combine(_directory, now.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture) + "-" + id + ".json") };
+                    }
+                    report.ReportId = saved.Id;
+                    report.CreatedUtc = saved.CreatedUtc;
+                    report.UpdatedUtc = ReportJson.FormatUtc(now);
+                    Write(saved.Path, report);
+                    _cache.Remove(saved.Path);
+                    _tasks[key] = saved;
+                    return new ReportSaveResult { ReportId = saved.Id, Replaced = replaced };
                 }
-                ValidateCallReferences(report.Changes?.Calls);
-                report.ReportId = saved.Id;
-                report.CreatedUtc = saved.CreatedUtc;
-                report.UpdatedUtc = ReportJson.FormatUtc(now);
-                Write(saved.Path, report);
-                _cache.Remove(saved.Path);
-                _tasks[key] = saved;
-                return new ReportSaveResult { ReportId = saved.Id, Replaced = replaced };
+            }
+        }
+
+        /// <summary>
+        /// Atomically synchronizes media commit, report JSON write, rollback on write failure, and
+        /// post-save old-media cleanup under both the cross-process <see cref="ReportStoreLock"/> and
+        /// in-process gate so concurrent <see cref="Delete"/> or retention cannot interleave or be
+        /// resurrected (BW-REPORT-002 P1-01).
+        /// </summary>
+        public ReportSaveResult SaveWithMedia(
+            AgentReport report,
+            string expectedExistingReportId,
+            Action<string> commitMedia = null,
+            Action<string> rollbackMedia = null,
+            Action<string> cleanupOldMedia = null)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            if (string.IsNullOrEmpty(report.TaskId)) throw new ArgumentException("Task ID is required.", nameof(report));
+            ValidateCallReferences(report.Changes?.Calls);
+
+            using (ReportStoreLock.Acquire(DataRoot))
+            {
+                lock (_gate)
+                {
+                    if (!ReportMediaStore.IsSafeDirectoryChain(_directory, DataRoot))
+                        throw new IOException("Refusing to write report through an unsafe directory chain: " + _directory);
+
+                    var key = ReportSource.TaskKey(report.TaskId, report.Source?.ClientSession);
+                    var replaced = _tasks.TryGetValue(key, out var saved);
+                    if (!string.IsNullOrWhiteSpace(expectedExistingReportId))
+                    {
+                        if (!replaced || !string.Equals(saved.Id, expectedExistingReportId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException(
+                                "REPORT_DELETED_OR_CONFLICT: prior report was deleted or replaced during update; nothing was saved.");
+                        }
+
+                        if (!File.Exists(saved.Path))
+                        {
+                            _tasks.Remove(key);
+                            _cache.Remove(saved.Path);
+                            throw new InvalidOperationException(
+                                "REPORT_DELETED_OR_CONFLICT: prior report file was deleted on disk during update; nothing was saved.");
+                        }
+                    }
+                    else if (replaced)
+                    {
+                        if (!File.Exists(saved.Path))
+                        {
+                            _tasks.Remove(key);
+                            _cache.Remove(saved.Path);
+                            throw new InvalidOperationException(
+                                "REPORT_DELETED_OR_CONFLICT: prior report file was deleted on disk during update; nothing was saved.");
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(report.ReportId)
+                            && !string.Equals(saved.Id, report.ReportId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException(
+                                "REPORT_DELETED_OR_CONFLICT: prior report was deleted or replaced during update; nothing was saved.");
+                        }
+                    }
+
+                    Directory.CreateDirectory(_directory);
+                    var now = DateTime.UtcNow;
+                    if (!replaced)
+                    {
+                        var id = ReportMediaStore.IsValidReportId(report.ReportId)
+                            ? report.ReportId.ToLowerInvariant()
+                            : Guid.NewGuid().ToString("N");
+                        saved = new SavedReport
+                        {
+                            Id = id,
+                            CreatedUtc = ReportJson.FormatUtc(now),
+                            Path = Path.Combine(_directory, now.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture) + "-" + id + ".json")
+                        };
+                    }
+
+                    var finalReportId = saved.Id;
+                    report.ReportId = finalReportId;
+                    report.CreatedUtc = saved.CreatedUtc;
+                    report.UpdatedUtc = ReportJson.FormatUtc(now);
+
+                    var mediaCommitted = false;
+                    if (commitMedia != null)
+                    {
+                        commitMedia(finalReportId);
+                        mediaCommitted = true;
+                    }
+
+                    try
+                    {
+                        Write(saved.Path, report);
+                    }
+                    catch
+                    {
+                        if (mediaCommitted && rollbackMedia != null)
+                        {
+                            try { rollbackMedia(finalReportId); }
+                            catch (Exception ex) { _log?.Invoke("Cannot roll back report media after failed save: " + ex.Message); }
+                        }
+                        throw;
+                    }
+
+                    _cache.Remove(saved.Path);
+                    _tasks[key] = saved;
+
+                    if (cleanupOldMedia != null)
+                    {
+                        try { cleanupOldMedia(finalReportId); }
+                        catch (Exception ex) { _log?.Invoke("Cannot clean replaced report media: " + ex.Message); }
+                    }
+
+                    return new ReportSaveResult { ReportId = finalReportId, Replaced = replaced };
+                }
             }
         }
 
@@ -306,6 +441,56 @@ namespace RvtMcp.Plugin.Reports.Storage
         }
 
         /// <summary>
+        /// Loads one local report directly by its 32-character hexadecimal report ID from top-level
+        /// <c>reports\*-&lt;reportId&gt;.json</c>. Never reads <c>reports\imported\</c> (RC-SEC-05).
+        /// Respects <see cref="MaxReadBytes"/> (8 MiB) and <see cref="ReportJson.MaxDepth"/> (32).
+        /// </summary>
+        public AgentReport LoadById(string reportId)
+        {
+            if (reportId?.Length != 32 || !Guid.TryParseExact(reportId, "N", out var parsed)) return null;
+            var normalized = parsed.ToString("N");
+            string path;
+            try
+            {
+                if (!Directory.Exists(_directory)) return null;
+                var paths = Directory.GetFiles(_directory, "*-" + normalized + ".json");
+                if (paths.Length == 0) return null;
+                path = paths.OrderByDescending(Path.GetFileName, StringComparer.Ordinal).First();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                _log?.Invoke("Cannot locate report " + normalized + ": " + ex.Message);
+                return null;
+            }
+
+            try
+            {
+                string json;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (!TryReadBoundedUtf8(stream, MaxReadBytes, out json))
+                    {
+                        LogOnce(path, "Cannot load report (larger than 8 MiB): " + path);
+                        return null;
+                    }
+                }
+                if (!ReportJson.TryDeserialize(json, out var report, out var status) || report == null)
+                {
+                    LogOnce(path, "Cannot load report (" + status + "): " + path);
+                    return null;
+                }
+                if (!string.Equals(report.ReportId, normalized, StringComparison.OrdinalIgnoreCase) || report.Share != null)
+                    return null;
+                return report;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                LogOnce(path, "Cannot load report: " + path + ": " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
         /// True when a local report file has this 32-character report ID. Imported reports do not count: the agent's
         /// <c>revit_show_report</c> uses this, and the agent's report tools never see imported reports (RC-SEC-05).
         /// </summary>
@@ -318,29 +503,65 @@ namespace RvtMcp.Plugin.Reports.Storage
             }
         }
 
+        /// <summary>
+        /// Validates that a local report (and, when requested, its attachment or Lightbox target)
+        /// exists for <c>revit_show_report</c> (BW-REPORT-002 P2-02). Returns null when valid,
+        /// or a structured error code message (<c>REPORT_NOT_FOUND</c> / <c>ATTACHMENT_NOT_FOUND</c>).
+        /// </summary>
+        public string ValidateShowReportTarget(string reportId, string attachmentId, bool openLightbox)
+        {
+            if (!Exists(reportId))
+                return "REPORT_NOT_FOUND: no saved report has this report_id. It may have been deleted by the user or by retention.";
+
+            if (attachmentId != null || openLightbox)
+            {
+                var report = LoadById(reportId);
+                if (report == null)
+                    return "REPORT_NOT_FOUND: no saved report has this report_id. It may have been deleted by the user or by retention.";
+
+                if (attachmentId != null)
+                {
+                    var found = report.Attachments != null && report.Attachments.Any(
+                        a => a != null && string.Equals(a.Id, attachmentId, StringComparison.OrdinalIgnoreCase));
+                    if (!found)
+                        return $"ATTACHMENT_NOT_FOUND: report '{reportId}' has no attachment '{attachmentId}'.";
+                }
+                else if (openLightbox && (report.Attachments == null || report.Attachments.Count == 0))
+                {
+                    return $"ATTACHMENT_NOT_FOUND: report '{reportId}' has no attachments to open in Lightbox.";
+                }
+            }
+
+            return null;
+        }
+
         public void Delete(string reportId)
         {
             if (reportId?.Length != 32 || !Guid.TryParseExact(reportId, "N", out var parsed)) return;
             var normalized = parsed.ToString("N");
-            lock (_gate)
+            using (ReportStoreLock.Acquire(DataRoot))
             {
-                if (Directory.Exists(_directory))
-                    foreach (var path in Directory.GetFiles(_directory, "*-" + normalized + ".json"))
-                    {
-                        File.Delete(path);
-                        _cache.Remove(path);
-                    }
-                foreach (var key in _tasks.Where(kv => string.Equals(kv.Value.Id, normalized, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList())
-                    _tasks.Remove(key);
-            }
-            lock (_importGate)
-            {
-                if (Directory.Exists(ImportedDirectory))
-                    foreach (var path in Directory.GetFiles(ImportedDirectory, "*-" + normalized + ".json"))
-                    {
-                        File.Delete(path);
-                        lock (_gate) _cache.Remove(path);
-                    }
+                lock (_gate)
+                {
+                    if (Directory.Exists(_directory))
+                        foreach (var path in Directory.GetFiles(_directory, "*-" + normalized + ".json"))
+                        {
+                            File.Delete(path);
+                            _cache.Remove(path);
+                        }
+                    foreach (var key in _tasks.Where(kv => string.Equals(kv.Value.Id, normalized, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList())
+                        _tasks.Remove(key);
+                    _mediaStore.DeleteReportArtifacts(normalized);
+                }
+                lock (_importGate)
+                {
+                    if (Directory.Exists(ImportedDirectory))
+                        foreach (var path in Directory.GetFiles(ImportedDirectory, "*-" + normalized + ".json"))
+                        {
+                            File.Delete(path);
+                            lock (_gate) _cache.Remove(path);
+                        }
+                }
             }
         }
 

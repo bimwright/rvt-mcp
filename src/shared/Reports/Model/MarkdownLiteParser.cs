@@ -5,10 +5,10 @@ namespace RvtMcp.Plugin.Reports.Model
 {
     public static class MarkdownLiteParser
     {
-        public static MarkdownParseResult Parse(string body, ReportParseMode mode = ReportParseMode.Raw, int storedLinkCount = 0)
+        public static MarkdownParseResult Parse(string body, ReportParseMode mode = ReportParseMode.Raw, int storedLinkCount = 0, int storedAttachmentCount = 0)
         {
             var result = new MarkdownParseResult { Body = (body ?? "").Replace("\r\n", "\n").Replace('\r', '\n') };
-            var scanner = new InlineScanner(result, mode, storedLinkCount);
+            var scanner = new InlineScanner(result, mode, storedLinkCount, storedAttachmentCount);
             MarkdownBlock paragraph = null;
             MarkdownBlock list = null;
             MarkdownListItem pendingItem = null;
@@ -259,14 +259,16 @@ namespace RvtMcp.Plugin.Reports.Model
             private readonly MarkdownParseResult _result;
             private readonly ReportParseMode _mode;
             private readonly int _storedLinkCount;
+            private readonly int _storedAttachmentCount;
             private int _validLinks;
             private int _acceptedIds;
 
-            public InlineScanner(MarkdownParseResult result, ReportParseMode mode, int storedLinkCount)
+            public InlineScanner(MarkdownParseResult result, ReportParseMode mode, int storedLinkCount, int storedAttachmentCount)
             {
                 _result = result;
                 _mode = mode;
                 _storedLinkCount = storedLinkCount;
+                _storedAttachmentCount = storedAttachmentCount;
             }
 
             public List<MarkdownInline> Parse(string text, int bodyOffset, bool inTable = false)
@@ -317,8 +319,47 @@ namespace RvtMcp.Plugin.Reports.Model
                         continue;
                     }
                     if (text[i] == '!' && i + 1 < text.Length && text[i + 1] == '[' &&
-                        CompleteLink(text, i + 1, brackets, nextParen, out _, out int imageEnd))
+                        CompleteLink(text, i + 1, brackets, nextParen, out int altEnd, out int imageEnd))
                     {
+                        string alt = DecodePlain(text.Substring(i + 2, altEnd - i - 2));
+                        int targetStart = altEnd + 2;
+                        string target = text.Substring(targetStart, imageEnd - targetStart);
+                        if (TryParseAttachmentTarget(target, _mode, _storedAttachmentCount,
+                            out string attachmentId, out int? storedIndex, out string reason))
+                        {
+                            var occurrence = new MarkdownAttachmentOccurrence
+                            {
+                                Caption = alt,
+                                Target = target,
+                                Start = bodyOffset + i,
+                                Length = imageEnd - i + 1,
+                                TargetStart = bodyOffset + targetStart,
+                                TargetLength = target.Length,
+                                AttachmentId = attachmentId,
+                                StoredIndex = storedIndex,
+                                Reason = reason
+                            };
+                            if (_mode == ReportParseMode.Raw || reason == null)
+                                _result.Attachments.Add(occurrence);
+                            if (reason == null)
+                            {
+                                FlushText(value, tokens);
+                                tokens.Add(new InlineToken
+                                {
+                                    Node = new MarkdownInline
+                                    {
+                                        Kind = MarkdownInlineKind.Attachment,
+                                        Text = alt,
+                                        AttachmentId = attachmentId,
+                                        AttachmentIndex = storedIndex,
+                                        Attachment = occurrence
+                                    }
+                                });
+                                i = imageEnd;
+                                continue;
+                            }
+                        }
+                        // All external/non-attachment or invalid image syntax stays literal plain text (RC-SEC-04).
                         value.Append(DecodePlain(text.Substring(i, imageEnd - i + 1)));
                         i = imageEnd;
                         continue;
@@ -379,6 +420,68 @@ namespace RvtMcp.Plugin.Reports.Model
                 }
                 FlushText(value, tokens);
                 return BuildInlines(tokens);
+            }
+
+            private static bool TryParseAttachmentTarget(
+                string target,
+                ReportParseMode mode,
+                int storedAttachmentCount,
+                out string attachmentId,
+                out int? storedIndex,
+                out string reason)
+            {
+                attachmentId = null;
+                storedIndex = null;
+                reason = null;
+
+                if (target == null || !target.StartsWith("attachment:", System.StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                if (mode == ReportParseMode.Stored)
+                {
+                    if (target.Length < 13 || target[11] != '#')
+                    {
+                        reason = "bad_syntax";
+                        return true;
+                    }
+
+                    var index = 0;
+                    for (var k = 12; k < target.Length; k++)
+                    {
+                        var digit = target[k] - '0';
+                        if (digit < 0 || digit > 9 || index > (int.MaxValue - digit) / 10)
+                        {
+                            reason = "bad_syntax";
+                            return true;
+                        }
+                        index = index * 10 + digit;
+                    }
+
+                    if (index < storedAttachmentCount)
+                    {
+                        storedIndex = index;
+                        return true;
+                    }
+
+                    reason = "bad_syntax";
+                    return true;
+                }
+
+                if (mode == ReportParseMode.Raw)
+                {
+                    var id = target.Substring(11);
+                    if (ReportAttachmentLimits.IsValidAttachmentId(id))
+                    {
+                        attachmentId = id;
+                        return true;
+                    }
+
+                    reason = "bad_syntax";
+                    return true;
+                }
+
+                reason = "bad_syntax";
+                return true;
             }
 
             private static bool CompleteLink(string text, int start, int[] brackets, int[] nextParen, out int labelEnd, out int linkEnd)

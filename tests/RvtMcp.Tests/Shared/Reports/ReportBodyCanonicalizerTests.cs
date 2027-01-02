@@ -133,6 +133,37 @@ namespace RvtMcp.Tests.Shared.Reports
             Assert.Equal("mở 😀\n[x](revit:#0)\n[y](revit:#1)", actual);
         }
 
+        [Fact]
+        public void Canonicalizes_valid_attachments_neutralizes_raw_indices_reserved_and_missing_ids_and_reports_unresolved()
+        {
+            const string input = "![Good](attachment:plan_after) ![RawIdx](attachment:#0) ![Res](attachment:con) ![Ghost](attachment:missing_id)";
+            var raw = MarkdownLiteParser.Parse(input, ReportParseMode.Raw);
+            Assert.Equal(4, raw.Attachments.Count);
+
+            var body = ReportBodyCanonicalizer.Canonicalize(
+                raw.Body,
+                raw.Links,
+                resolvedLinkIndices: null,
+                raw.Attachments,
+                new Dictionary<string, int> { ["plan_after"] = 0 },
+                out var unresolved);
+
+            Assert.Equal("![Good](attachment:#0) ![RawIdx](attachment-#0) ![Res](attachment-con) ![Ghost](attachment-missing_id)", body);
+            Assert.Equal(3, unresolved.Count);
+            Assert.Equal("bad_syntax", unresolved[0].Reason);
+            Assert.Equal("attachment:#0", unresolved[0].Target);
+            Assert.Equal("bad_syntax", unresolved[1].Reason);
+            Assert.Equal("attachment:con", unresolved[1].Target);
+            Assert.Equal("attachment_not_found", unresolved[2].Reason);
+            Assert.Equal("missing_id", unresolved[2].AttachmentId);
+
+            // Stored mode with storedAttachmentCount=1 activates ONLY index 0.
+            var stored = MarkdownLiteParser.Parse(body, ReportParseMode.Stored, storedLinkCount: 0, storedAttachmentCount: 1);
+            var activeAtt = Assert.Single(stored.Attachments);
+            Assert.Equal(0, activeAtt.StoredIndex);
+            Assert.Equal("Good", activeAtt.Caption);
+        }
+
         private static MarkdownLinkOccurrence Occurrence(string body, string target, string reason = null)
             => new MarkdownLinkOccurrence
             {

@@ -43,7 +43,9 @@ namespace RvtMcp.Plugin.Reports.Activity
             "report_deleted",
             "report_exported",
             "report_imported",
-            "rebind_prompt_copied"
+            "rebind_prompt_copied",
+            "lightbox_opened",
+            "lightbox_closed"
         };
 
         private static readonly HashSet<string> KnownActionSet = new HashSet<string>(KnownActions, StringComparer.Ordinal);

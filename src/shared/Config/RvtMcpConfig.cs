@@ -46,6 +46,7 @@ namespace RvtMcp.Plugin
         public const string EnvResponseBudgetBytes = "BIMWRIGHT_RESPONSE_BUDGET_BYTES";
         public const string EnvMaxResponseBytes = "BIMWRIGHT_MAX_RESPONSE_BYTES";
         public const string EnvSpillRetentionHours = "BIMWRIGHT_SPILL_RETENTION_HOURS";
+        public const string EnvReportMediaMaxMb = "BIMWRIGHT_REPORT_MEDIA_MAX_MB";
         public const string EnvWarningPolicy = "BIMWRIGHT_WARNING_POLICY";
         public const string EnvFailureElementIndexLimit = "BIMWRIGHT_FAILURE_ELEMENT_INDEX_LIMIT";
         public const string EnvDisableUpdateCheck = "BIMWRIGHT_DISABLE_UPDATE_CHECK";
@@ -68,6 +69,9 @@ namespace RvtMcp.Plugin
         public const int DefaultPersistSendCodeBodiesHours = PreferenceValues.DefaultJournalHours;
         public const int DefaultReportRetentionDays        = 30;
         public const int MaxReportRetentionDays            = 3650;
+        public const int DefaultReportMediaMaxMb           = 500;
+        public const int MinReportMediaMaxMb               = 50;
+        public const int MaxReportMediaMaxMb               = 4096;
         public const int DefaultSpillRetentionHours        = 36;
         public const int MaxSpillRetentionHours            = 24 * 365;
         public const int DefaultFailureElementIndexLimit   = FailureElementIndex.DefaultLimit;
@@ -137,6 +141,13 @@ namespace RvtMcp.Plugin
 
         [JsonProperty("reportRetentionDays")]
         public JToken ReportRetentionDays { get; set; }
+
+        /// <summary>
+        /// Global active quota for <c>report-media\</c> in MiB (50-4096, default 500). Read leniently:
+        /// missing, non-numeric, or out-of-range values fall back to the default.
+        /// </summary>
+        [JsonProperty("reportMediaMaxMb")]
+        public JToken ReportMediaMaxMb { get; set; }
 
         /// <summary>
         /// Hours a spill file is kept after it is written (default 36). Read leniently: a missing,
@@ -317,6 +328,27 @@ namespace RvtMcp.Plugin
                 && days >= 1 && days <= MaxReportRetentionDays ? days : DefaultReportRetentionDays;
         }
 
+        public int ReportMediaMaxMbOrDefault => NormalizeReportMediaMaxMb(ReportMediaMaxMb);
+
+        public static int NormalizeReportMediaMaxMb(JToken value)
+        {
+            if (value == null || (value.Type != JTokenType.Integer && value.Type != JTokenType.String))
+                return DefaultReportMediaMaxMb;
+            var raw = value.Type == JTokenType.String
+                ? value.Value<string>()
+                : Convert.ToString((value as JValue)?.Value, System.Globalization.CultureInfo.InvariantCulture);
+            var mb = ParseReportMediaMaxMb(raw);
+            return mb ?? DefaultReportMediaMaxMb;
+        }
+
+        internal static int? ParseReportMediaMaxMb(string text)
+        {
+            if (!int.TryParse(text?.Trim(), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var mb))
+                return null;
+            return mb >= MinReportMediaMaxMb && mb <= MaxReportMediaMaxMb ? mb : (int?)null;
+        }
+
         public int SpillRetentionHoursOrDefault => NormalizeSpillRetentionHours(SpillRetentionHours);
 
         public static int NormalizeSpillRetentionHours(JToken value)
@@ -386,6 +418,7 @@ namespace RvtMcp.Plugin
                 ResponseBudgetBytes = ResponseBudgetBytesOrDefault,
                 MaxResponseBytes = MaxResponseBytesOrDefault,
                 SpillRetentionHours = new JValue(SpillRetentionHoursOrDefault),
+                ReportMediaMaxMb = new JValue(ReportMediaMaxMbOrDefault),
                 WarningPolicy = WarningPolicyRuntimeOverride == null ? null : new JValue(WarningPolicyRuntimeOverride),
                 FailureElementIndexLimit = FailureElementIndexLimitRuntimeOverride.HasValue
                     ? new JValue(FailureElementIndexLimitRuntimeOverride.Value) : null
@@ -415,6 +448,7 @@ namespace RvtMcp.Plugin
             result.ResponseBudgetBytes = runtime.ResponseBudgetBytes ?? ResponseBudgetBytes;
             result.MaxResponseBytes = runtime.MaxResponseBytes ?? MaxResponseBytes;
             result.SpillRetentionHours = runtime.SpillRetentionHours ?? SpillRetentionHours;
+            result.ReportMediaMaxMb = runtime.ReportMediaMaxMb ?? ReportMediaMaxMb;
             if (runtime.WarningPolicy != null && runtime.WarningPolicy.Type != JTokenType.Null)
                 result.WarningPolicy = new JValue(runtime.WarningPolicyOrDefault);
             if (runtime.FailureElementIndexLimit != null && runtime.FailureElementIndexLimit.Type != JTokenType.Null)
@@ -756,6 +790,7 @@ namespace RvtMcp.Plugin
             config.ResponseBudgetBytes = ParseBytes(lookup(EnvResponseBudgetBytes), EnvResponseBudgetBytes) ?? config.ResponseBudgetBytes;
             config.MaxResponseBytes = ParseBytes(lookup(EnvMaxResponseBytes), EnvMaxResponseBytes) ?? config.MaxResponseBytes;
             ApplySpillRetention(config, lookup(EnvSpillRetentionHours), EnvSpillRetentionHours);
+            ApplyReportMediaMaxMb(config, lookup(EnvReportMediaMaxMb), EnvReportMediaMaxMb);
             var warningPolicy = lookup(EnvWarningPolicy);
             if (warningPolicy != null) ApplyWarningPolicyOverride(config, warningPolicy);
             var failureElementIndexLimit = lookup(EnvFailureElementIndexLimit);
@@ -878,6 +913,10 @@ namespace RvtMcp.Plugin
                     case "--spill-retention-hours":
                         ApplySpillRetention(config, i + 1 < args.Length ? args[++i] : null, arg);
                         break;
+                    case "--report-media-max-mb":
+                        ApplyReportMediaMaxMb(config, i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                            ? args[++i] : null, arg);
+                        break;
                     case "--warning-policy":
                         ApplyWarningPolicyOverride(config, i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
                             ? args[++i] : null);
@@ -987,6 +1026,19 @@ namespace RvtMcp.Plugin
             }
             config.SpillRetentionHours = null;
             Console.Error.WriteLine($"[rvt-mcp] {source}: '{text}' is not 1-{MaxSpillRetentionHours} hours; using {DefaultSpillRetentionHours}.");
+        }
+
+        private static void ApplyReportMediaMaxMb(RvtMcpConfig config, string text, string source)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var mb = ParseReportMediaMaxMb(text);
+            if (mb.HasValue)
+            {
+                config.ReportMediaMaxMb = new JValue(mb.Value);
+                return;
+            }
+            config.ReportMediaMaxMb = null;
+            Console.Error.WriteLine($"[rvt-mcp] {source}: '{text}' is not {MinReportMediaMaxMb}-{MaxReportMediaMaxMb} MiB; using {DefaultReportMediaMaxMb}.");
         }
 
         private static void ApplyWarningPolicyOverride(RvtMcpConfig config, string value)

@@ -27,6 +27,8 @@ namespace RvtMcp.Plugin.Reports.Model
         public List<ReportDocument> Documents { get; set; } = new List<ReportDocument>();
         [JsonProperty("links")]
         public List<ReportLink> Links { get; set; } = new List<ReportLink>();
+        [JsonProperty("attachments", NullValueHandling = NullValueHandling.Ignore)]
+        public List<ReportAttachment> Attachments { get; set; }
         [JsonProperty("changes")]
         public ReportChanges Changes { get; set; }
         /// <summary>Set only on a report imported from a .bwreport file (BW-REPORT-001 RC-SHR-04); a local report has none.</summary>

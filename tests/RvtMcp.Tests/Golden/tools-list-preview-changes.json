@@ -1,6 +1,6 @@
 {
   "generated_by": "ToolsListSnapshotTests",
-  "tool_count": 267,
+  "tool_count": 268,
   "tools": [
     {
       "name": "revit_accept_bake_suggestion",
@@ -4889,8 +4889,48 @@
       }
     },
     {
+      "name": "revit_get_report",
+      "description_hash": "sha256:9c40b6577249149e620e718266473fe84f8fe5ba8c113e3b4b5057452dd5a523",
+      "inputSchema": {
+        "properties": {
+          "attachment_id": {
+            "description": "",
+            "type": "String"
+          },
+          "include_image": {
+            "description": "",
+            "type": "Boolean"
+          },
+          "limit": {
+            "description": "",
+            "type": "Int32"
+          },
+          "offset": {
+            "description": "",
+            "type": "Int32"
+          },
+          "report_id": {
+            "description": "",
+            "type": "String"
+          },
+          "variant": {
+            "description": "",
+            "type": "String"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "revit_get_report_activity",
-      "description_hash": "sha256:73cfe187a194d9d96e47ca74fb745805e1b9c113c03fed8100ab144e121c5ca4",
+      "description_hash": "sha256:04f88e3d0a9dc43f363971c589b0ac5f26306bda6c73c6bb6afd21286a7cf05d",
       "inputSchema": {
         "properties": {
           "action": {
@@ -7193,9 +7233,13 @@
     },
     {
       "name": "revit_report_task_result",
-      "description_hash": "sha256:072483b9b6f475e4ea96c7446346c0764f1b7c57ddc92885d8cbc22790f3dc2f",
+      "description_hash": "sha256:3f6268ced988e0b5044fd0347a37027e34d20ae562f4c83e6b19ba44bda04e24",
       "inputSchema": {
         "properties": {
+          "attachments": {
+            "description": "",
+            "type": "String"
+          },
           "body": {
             "description": "",
             "type": "String"
@@ -8680,9 +8724,17 @@
     },
     {
       "name": "revit_show_report",
-      "description_hash": "sha256:1bf08de4ea3b4c3d88cccf4861632762a3d6bd53d49438435c7a6e1db14b942e",
+      "description_hash": "sha256:10f0e63b01f0cdc80c4ae6af764354f0884cf6638c1a4cfe32f8af9421966d74",
       "inputSchema": {
         "properties": {
+          "attachment_id": {
+            "description": "",
+            "type": "String"
+          },
+          "open_lightbox": {
+            "description": "",
+            "type": "Boolean"
+          },
           "report_id": {
             "description": "",
             "type": "String"

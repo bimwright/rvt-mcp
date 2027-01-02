@@ -108,9 +108,10 @@ namespace RvtMcp.Tests
             Assert.DoesNotContain("\"name\": \"revit_dismiss_bake_suggestion\"", captured);
 
             var count = (int)Newtonsoft.Json.Linq.JObject.Parse(captured)["tool_count"]!;
+            Assert.Contains("revit_get_report", captured);
             Assert.Contains("revit_get_report_activity", captured);
             Assert.Contains("revit_get_report_history", captured);
-            Assert.Equal(68, count);
+            Assert.Equal(69, count);
         }
 
         [Fact]

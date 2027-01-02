@@ -29,6 +29,14 @@ namespace RvtMcp.Plugin
         public JArray DialogAnswers { get; set; }
         public JObject NativeApproval { get; set; }
         public bool ElicitationCapable { get; set; }
+        private Reports.Storage.StagedMediaBatch _stagedAttachments;
+        internal Reports.Storage.StagedMediaBatch StagedAttachments
+        {
+            get => Volatile.Read(ref _stagedAttachments);
+            set => Volatile.Write(ref _stagedAttachments, value);
+        }
+        internal Reports.Storage.StagedMediaBatch TakeStagedAttachments() => Interlocked.Exchange(ref _stagedAttachments, null);
+        internal string StagedAttachmentsError { get; set; }
         public TaskCompletionSource<string> Tcs { get; set; }
     }
 
@@ -72,7 +80,10 @@ namespace RvtMcp.Plugin
             {
                 // Stale command guard: skip if TCS already completed (timeout/cancel)
                 if (!PendingRequestLifecycle.For(request.Tcs).TryStart())
+                {
+                    Reports.Revit.ReportMediaPreStager.CleanupIfRejected(request);
                     continue;
+                }
 
                 var sw = Stopwatch.StartNew();
                 // Toast title names the agent of this call; History replays keep the last one.
@@ -269,7 +280,9 @@ namespace RvtMcp.Plugin
                                 ? scriptHandler.ExecuteProtocol(app, request.ParamsJson, request.ScriptMetadata, request.ScriptState)
                                 : command is Handlers.BatchExecuteHandler batchHandler
                                     ? batchHandler.Execute(app, request.ParamsJson, runtimeConfig)
-                                    : command.Execute(app, request.ParamsJson);
+                                    : command is Handlers.ReportTaskResultHandler reportHandler
+                                        ? reportHandler.Execute(app, request.ParamsJson, request.StagedAttachments, request.StagedAttachmentsError, runtimeConfig)
+                                        : command.Execute(app, request.ParamsJson);
                             rolledBack = request.CommandName == "batch_execute"
                                 && result.Data != null && JObject.FromObject(result.Data).Value<bool>("rolledBack")
                                 // capture_view_image: the marks it hid for the export were shown again (group rolled back),
@@ -621,6 +634,7 @@ namespace RvtMcp.Plugin
                 }
                 finally
                 {
+                    Reports.Revit.ReportMediaPreStager.CleanupIfRejected(request);
                     Failures.FailureControl.ClearPendingSyncPermit();
                     failureScope?.Dispose();
                 }
@@ -638,7 +652,10 @@ namespace RvtMcp.Plugin
                         && raiseStatus.Value != Autodesk.Revit.UI.ExternalEventRequest.Pending)
                     {
                         while (_queue.TryDequeue(out var dropped))
-                            PendingRequestLifecycle.For(dropped.Tcs).FailRaiseRejected(raiseStatus.Value.ToString());
+                        {
+                            if (PendingRequestLifecycle.For(dropped.Tcs).FailRaiseRejected(raiseStatus.Value.ToString()))
+                                Reports.Revit.ReportMediaPreStager.CleanupIfRejected(dropped);
+                        }
                     }
                 }
                 catch { }
@@ -758,6 +775,7 @@ namespace RvtMcp.Plugin
         {
             while (_queue.TryDequeue(out var request))
             {
+                Reports.Revit.ReportMediaPreStager.CleanupIfRejected(request);
                 request.Tcs.TrySetCanceled();
             }
         }

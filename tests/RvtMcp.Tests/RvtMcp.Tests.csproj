@@ -34,9 +34,9 @@
     <Compile Include="..\..\src\shared\Reports\Binding\**\*.cs" LinkBase="Shared\Reports\Binding" />
     <Compile Include="..\..\src\shared\Reports\Changes\**\*.cs" Exclude="..\..\src\shared\Reports\Changes\ReportCallContext.cs" LinkBase="Shared\Reports\Changes" />
     <Compile Include="..\..\src\shared\Ribbon\RibbonIconOnly.cs" Link="Shared\Ribbon\RibbonIconOnly.cs" />
-    <Compile Include="..\..\src\shared\Reports\Storage\**\*.cs" LinkBase="Shared\Reports\Storage" />
+    <Compile Include="..\..\src\shared\Reports\Storage\**\*.cs" Exclude="..\..\src\shared\Reports\Storage\ReportMediaStore.cs" LinkBase="Shared\Reports\Storage" />
     <Compile Include="..\..\src\shared\Reports\Navigation\**\*.cs" LinkBase="Shared\Reports\Navigation" />
-    <Compile Include="..\..\src\shared\Reports\Model\**\*.cs" Exclude="..\..\src\shared\Reports\Model\ReportLimits.cs" LinkBase="Shared\Reports\Model" />
+    <Compile Include="..\..\src\shared\Reports\Model\**\*.cs" Exclude="..\..\src\shared\Reports\Model\ReportLimits.cs;..\..\src\shared\Reports\Model\AgentReport.cs;..\..\src\shared\Reports\Model\ReportAttachment.cs;..\..\src\shared\Reports\Model\ReportChanges.cs;..\..\src\shared\Reports\Model\ReportDocument.cs;..\..\src\shared\Reports\Model\ReportJson.cs;..\..\src\shared\Reports\Model\ReportLink.cs" LinkBase="Shared\Reports\Model" />
     <Compile Include="../../src/shared/Views/Toast/ToastActivityEntry.cs" Link="Shared/Views/Toast/ToastActivityEntry.cs" />
     <Compile Include="../../src/shared/Infrastructure/HostHealthSnapshot.cs" Link="Shared/Infrastructure/HostHealthSnapshot.cs" />
     <Compile Include="../../src/shared/Handlers/Schedules/ScheduleSortInput.cs" Link="Shared/Handlers/Schedules/ScheduleSortInput.cs" />

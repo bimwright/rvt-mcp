@@ -9,6 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RvtMcp.Plugin;
+using RvtMcp.Plugin.Reports.Model;
+using RvtMcp.Plugin.Reports.Storage;
 using RvtMcp.Server.Memory;
 
 namespace RvtMcp.Server
@@ -235,9 +237,20 @@ namespace RvtMcp.Server
                     result = McpSafetyResponseCompactor.Fit(final, result.IsError == true, limit);
                 }
             }
-            AttachCaptureImage(command, result, config.MaxResponseBytesOrDefault - envelopeReserve,
+            var transportLimit = config.MaxResponseBytesOrDefault - envelopeReserve;
+            AttachCaptureImage(command, result, transportLimit,
                 includeImage: WantsCaptureImage(request), captureRoots: config.CaptureRootsOrEmpty);
+            AttachReportImage(command, request, result, transportLimit,
+                includeImage: WantsCaptureImage(request), dataRootOverride: ReportTools.DataRootOverrideForTests);
             return result;
+        }
+
+        private static bool HasAttachmentIdArgument(CallToolRequestParams request)
+        {
+            if (request?.Arguments == null) return false;
+            if (!request.Arguments.TryGetValue("attachment_id", out var value)) return false;
+            return value.ValueKind == System.Text.Json.JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(value.GetString());
         }
 
         private static bool WantsCaptureImage(CallToolRequestParams request)
@@ -278,6 +291,177 @@ namespace RvtMcp.Server
         }
 
         private const int InlineImagesReserve = 128;
+        private const int ReportImageOverheadReserve = 256;
+
+        internal static void AttachReportImage(string command, CallToolRequestParams request, CallToolResult result, int limit,
+            bool includeImage = true, string dataRootOverride = null)
+        {
+            if (command != "get_report" || result.IsError == true || !includeImage || !HasAttachmentIdArgument(request)) return;
+            AttachReportImage(command, result, limit, includeImage, dataRootOverride);
+        }
+
+        // Attaches one verified ImageContentBlock for revit_get_report(report_id, attachment_id) within the
+        // transport cap (BW-REPORT-002 RV-MCP / FC-RSP-05). Oversized or unavailable files stay text-only with an
+        // explicit image_delivery receipt so the agent can retry with variant="thumbnail" without failing the call.
+        internal static void AttachReportImage(string command, CallToolResult result, int limit,
+            bool includeImage = true, string dataRootOverride = null)
+        {
+            if (command != "get_report" || result.IsError == true || !includeImage) return;
+            var block = result.Content?.OfType<TextContentBlock>().FirstOrDefault();
+            JObject data;
+            try { data = JObject.Parse(block?.Text ?? ""); } catch (JsonException) { return; }
+            if (string.IsNullOrWhiteSpace(data.Value<string>("attachment_id"))) return;
+
+            var status = data.Value<string>("status");
+            var variant = data.Value<string>("variant") ?? "full";
+            var savedPath = data.Value<string>("saved_path");
+            var expectedSha = data.Value<string>("expected_sha256") ?? data.Value<string>("sha256");
+            var mimeType = data.Value<string>("mime_type");
+            var metadataByteSize = data.Value<long?>("byte_size");
+            var thumbnailAvailable = data.Value<bool?>("thumbnail_available") == true;
+
+            if (!string.Equals(status, "available", StringComparison.OrdinalIgnoreCase))
+            {
+                var unavailableReason = string.Equals(status, "pruned", StringComparison.OrdinalIgnoreCase) ? "pruned"
+                    : string.Equals(status, "expired", StringComparison.OrdinalIgnoreCase) ? "expired"
+                    : "missing";
+                SetReportImageDeliveryFailure(result, block, data, limit, unavailableReason, variant,
+                    byteSize: metadataByteSize, maxInlineBytes: null, savedPath: null, thumbnailAvailable: thumbnailAvailable);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(savedPath)
+                || (!string.Equals(mimeType, "image/png", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(mimeType, "image/jpeg", StringComparison.OrdinalIgnoreCase))
+                || !ReportAttachmentLimits.IsValidSha256(expectedSha?.Trim()))
+            {
+                SetReportImageDeliveryFailure(result, block, data, limit, "invalid_metadata", variant,
+                    byteSize: metadataByteSize, maxInlineBytes: null, savedPath: null, thumbnailAvailable: thumbnailAvailable);
+                return;
+            }
+
+            var trustedMediaRoot = new ReportMediaStore(dataRootOverride).MediaRoot;
+            var textOnlyBytes = Encoding.UTF8.GetByteCount(Serialize(result));
+            var rawCap = Math.Max(0, ((limit - textOnlyBytes) / 4) * 3);
+            var maxInlineBytes = Math.Max(0, ((limit - textOnlyBytes - ReportImageOverheadReserve) / 4) * 3);
+
+            if (rawCap <= 0)
+            {
+                var pathFailure = CheckReportMediaPathOutsideRootOrReparse(savedPath, trustedMediaRoot);
+                if (pathFailure != null)
+                {
+                    SetReportImageDeliveryFailure(result, block, data, limit, pathFailure, variant,
+                        byteSize: metadataByteSize, maxInlineBytes: null, savedPath: null, thumbnailAvailable: thumbnailAvailable);
+                    return;
+                }
+                SetReportImageDeliveryFailure(result, block, data, limit, "exceeds_response_cap", variant,
+                    byteSize: metadataByteSize, maxInlineBytes: 0, savedPath: savedPath, thumbnailAvailable: thumbnailAvailable);
+                return;
+            }
+
+            if (!ReportMediaStore.TryReadBoundedBytes(savedPath, trustedMediaRoot, rawCap, out var bytes, out var readError))
+            {
+                if (string.Equals(readError, "too_large", StringComparison.Ordinal))
+                {
+                    SetReportImageDeliveryFailure(result, block, data, limit, "exceeds_response_cap", variant,
+                        byteSize: metadataByteSize, maxInlineBytes: maxInlineBytes, savedPath: savedPath, thumbnailAvailable: thumbnailAvailable);
+                    return;
+                }
+
+                var failureReason = string.Equals(readError, "reparse_point", StringComparison.Ordinal) ? "reparse_point"
+                    : string.Equals(readError, "outside_root", StringComparison.Ordinal) ? "outside_root"
+                    : !File.Exists(savedPath) ? "missing"
+                    : "read_failed";
+                SetReportImageDeliveryFailure(result, block, data, limit, failureReason, variant,
+                    byteSize: metadataByteSize, maxInlineBytes: null, savedPath: null, thumbnailAvailable: thumbnailAvailable);
+                return;
+            }
+
+            if (bytes == null || bytes.Length == 0)
+            {
+                SetReportImageDeliveryFailure(result, block, data, limit, "empty_file", variant,
+                    byteSize: 0, maxInlineBytes: null, savedPath: null, thumbnailAvailable: thumbnailAvailable);
+                return;
+            }
+
+            var actualSha = ReportMediaStore.ComputeSha256Hex(bytes);
+            if (!string.Equals(actualSha, expectedSha.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                SetReportImageDeliveryFailure(result, block, data, limit, "sha256_mismatch", variant,
+                    byteSize: bytes.Length, maxInlineBytes: null, savedPath: null, thumbnailAvailable: thumbnailAvailable);
+                return;
+            }
+
+            if (!ReportAttachmentLimits.TryInspectImageHeader(bytes, out _, out var detectedMime, out _, out _, out _)
+                || !string.Equals(detectedMime, mimeType, StringComparison.OrdinalIgnoreCase))
+            {
+                SetReportImageDeliveryFailure(result, block, data, limit, "mime_mismatch", variant,
+                    byteSize: bytes.Length, maxInlineBytes: null, savedPath: null, thumbnailAvailable: thumbnailAvailable);
+                return;
+            }
+
+            var beforeText = block.Text;
+            var textOnlyContent = result.Content;
+            data["image_delivery"] = new JObject
+            {
+                ["attached"] = true,
+                ["variant"] = variant,
+                ["byte_size"] = bytes.Length,
+                ["sha256"] = actualSha
+            };
+            block.Text = data.ToString(Formatting.None);
+            result.Content = textOnlyContent.Append(ImageContentBlock.FromBytes(bytes, detectedMime)).ToList();
+            if (Encoding.UTF8.GetByteCount(Serialize(result)) <= limit) return;
+
+            result.Content = textOnlyContent;
+            block.Text = beforeText;
+            SetReportImageDeliveryFailure(result, block, data, limit, "exceeds_response_cap", variant,
+                byteSize: bytes.Length, maxInlineBytes: maxInlineBytes, savedPath: savedPath, thumbnailAvailable: thumbnailAvailable);
+        }
+
+        private static string CheckReportMediaPathOutsideRootOrReparse(string path, string trustedMediaRoot)
+        {
+            var adsOrReparse = ExportPathPolicy.ValidateNoAdsOrReparsePoint(path, "path");
+            if (adsOrReparse != null)
+            {
+                return adsOrReparse.IndexOf("reparse", StringComparison.OrdinalIgnoreCase) >= 0
+                    || adsOrReparse.IndexOf("symbolic link", StringComparison.OrdinalIgnoreCase) >= 0
+                    || adsOrReparse.IndexOf("junction", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? "reparse_point"
+                    : "outside_root";
+            }
+            try
+            {
+                var canonicalRoot = ExportPathPolicy.ResolveCanonicalPathBestEffort(Path.GetFullPath(trustedMediaRoot));
+                var canonicalPath = ExportPathPolicy.ResolveCanonicalPathBestEffort(Path.GetFullPath(path));
+                return PathAllowlist.IsUnderRoot(canonicalPath, canonicalRoot) ? null : "outside_root";
+            }
+            catch
+            {
+                return "outside_root";
+            }
+        }
+
+        private static void SetReportImageDeliveryFailure(CallToolResult result, TextContentBlock block, JObject data, int limit,
+            string reason, string variant, long? byteSize, int? maxInlineBytes, string savedPath, bool thumbnailAvailable)
+        {
+            var delivery = new JObject
+            {
+                ["attached"] = false,
+                ["reason"] = reason,
+                ["variant"] = variant,
+                ["thumbnail_available"] = thumbnailAvailable
+            };
+            if (byteSize.HasValue) delivery["byte_size"] = byteSize.Value;
+            if (maxInlineBytes.HasValue) delivery["max_inline_bytes"] = maxInlineBytes.Value;
+            if (!string.IsNullOrEmpty(savedPath)) delivery["saved_path"] = savedPath;
+            data["image_delivery"] = delivery;
+            if (TrySetText(result, block, data, limit)) return;
+
+            // If a tight test cap cannot even hold saved_path in image_delivery, drop saved_path and retry.
+            delivery.Remove("saved_path");
+            TrySetText(result, block, data, limit);
+        }
 
         // image holds saved_path and sha256, and receives the reason when the file is not attached. It is data itself or a part of it.
         private static bool AttachSavedImage(CallToolResult result, TextContentBlock block, JObject data, JObject image, int limit,

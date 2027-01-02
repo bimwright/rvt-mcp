@@ -41,6 +41,7 @@ All runtime files live under `%LOCALAPPDATA%\Bimwright\rvt-mcp\` unless noted ot
 | `failures.db` and `failure-backups\` | ON | Local Revit warning/error/dialog ledger: Revit username (`Application.Username`), Windows username (`Environment.UserName`), model identity, redacted failure diagnostics | Manage or reset in Revit -> **Issues**; see [docs/controlled-failures.md](docs/controlled-failures.md) |
 | `documents\sync-approvals.json` | Only after you choose an **Always allow** option for a sync | Standing permission for `revit_save_sync(action="sync")`, for one project (model title, central file name and Windows file fingerprint, no full path) or for all projects: grant time, MCP client name, Windows username (`Environment.UserName`) and Revit username (`Application.Username`) | Kept until you edit or delete the file, which revokes the permission; see [docs/document-lifecycle.md](docs/document-lifecycle.md) |
 | `reports\` | When agent sends reports | Local clickable agent reports shown in Revit Reports window | Pruned after 30 days (`reportRetentionDays`) unless `BIMWRIGHT_KEEP_ALL_LOGS=1` |
+| `report-media\` | When agent reports include images | Content-addressed PNG/JPEG report attachments and thumbnails (`report-media\<report_id>\`), temporary thumbnails (`report-media\temp\`), and transient upload staging (`report-media\staging\`) | Global FIFO quota 500 MiB (`reportMediaMaxMb`, 50-4096 MiB); temp thumbnails 7-day TTL / 50 MiB FIFO; orphans older than 5 minutes swept unless `BIMWRIGHT_KEEP_ALL_LOGS=1` |
 | `rvt-mcp.log` and `rvt-mcp.log.1` | Always | Shared gateway/add-in diagnostics; secrets (`SecretMasker`) and absolute user/UNC paths (`ErrorSanitizer`) are redacted before writing | 10 MiB active + 10 MiB backup (unless `BIMWRIGHT_KEEP_ALL_LOGS=1`) |
 | `mcp-calls.jsonl`, `journal\*.jsonl`, `send-code-journal.jsonl` | **OFF** | Opt-in tool-call parameters/results (`--enable-call-log`) and redacted C# script bodies (`--persist-send-code-bodies`, TTL 1h-14d) | 30 days / 100 MiB per group; body journal purged 7 days after expiry (unless `BIMWRIGHT_KEEP_ALL_LOGS=1`) |
 | `usage.jsonl`, `bake-audit.jsonl`, `baked\` | **OFF** (adaptive bake) | Opt-in ToolBaker usage records (`--enable-adaptive-bake`) and user-approved personal baked tools | 30 days / 100 MiB for logs; baked tools stay until deleted |
@@ -71,7 +72,7 @@ To remove all local `rvt-mcp` data:
 ## Related Documents
 
 - [SECURITY.md](SECURITY.md): Threat model, token authentication, path policies, and secret masking.
-- [docs/safety.md](docs/safety.md): Permissions, 107-tool read-only allowlist, target/document pinning, and `revit_health`.
+- [docs/safety.md](docs/safety.md): Permissions, 108-tool read-only allowlist, target/document pinning, and `revit_health`.
 - [docs/configuration.md](docs/configuration.md): Full CLI, environment variable, and `rvtmcp.config.json` reference.
 - [docs/change-tracking.md](docs/change-tracking.md): Local change history and identity catalog details.
 - Website privacy policy (for `bimwright.dev` and feedback submissions): https://bimwright.dev/privacy

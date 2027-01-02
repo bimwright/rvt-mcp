@@ -632,6 +632,42 @@ namespace RvtMcp.Tests.Shared.Reports
             }
         }
 
+        // P2-02: OpenLightboxById closes any previously open Lightbox when target attachment_id is missing.
+        [Fact]
+        public async Task P2_02_OpenLightboxById_closes_stale_lightbox_when_attachment_id_is_missing()
+        {
+            const string docToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            var report = Report("0123456789abcdef0123456789abcdef", docToken);
+            report.Attachments = new List<ReportAttachment>
+            {
+                new ReportAttachment { Id = "shot_a", File = "shot_a-11111111.png", ThumbFile = "shot_a-11111111.thumb.jpg" },
+                new ReportAttachment { Id = "shot_b", File = "shot_b-22222222.png", ThumbFile = "shot_b-22222222.thumb.jpg" }
+            };
+            var runtime = new FakeReportsRuntime
+            {
+                ActiveDocument = new ActiveDocumentIdentity { Token = docToken, Title = "Synthetic A" },
+                Reports = new[] { report }
+            };
+            var activities = new List<ReportActivityEvent>();
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide, activities.Add))
+            {
+                await vm.RefreshAsync();
+                vm.OpenLightboxById("shot_a", "user");
+                Assert.True(vm.IsLightboxOpen);
+                Assert.Equal("shot_a", vm.LightboxAttachment?.Id);
+
+                // Calling OpenLightboxById with a missing ID MUST close the previously open Lightbox!
+                vm.OpenLightboxById("missing_shot", "show_report");
+                Assert.False(vm.IsLightboxOpen);
+                Assert.Null(vm.LightboxAttachment);
+                Assert.Equal(-1, vm.LightboxIndex);
+                Assert.Contains(activities, a => a.Action == "lightbox_closed"
+                    && a.ReportId == report.ReportId
+                    && a.AttachmentId == "shot_a"
+                    && a.Trigger == "attachment_not_found");
+            }
+        }
+
         private static AgentReport Report(string id, params string[] tokens)
         {
             return new AgentReport { ReportId = id, TaskId = "task-" + id, Summary = id, Outcome = "completed", CreatedUtc = "2026-10-28T09:00:00Z",

@@ -37,6 +37,7 @@ namespace RvtMcp.Plugin.Reports.Views
         private readonly Border _noteHost;
         private readonly ScrollViewer _scroll;
         private readonly ReportBodyView _body;
+        private readonly ReportImagesStrip _images;
         private readonly ReportHistoryView _history;
         private readonly Expander _changes;
         private readonly Border _changesContent;
@@ -45,7 +46,8 @@ namespace RvtMcp.Plugin.Reports.Views
         private bool _disposed;
         private bool _readingCaptured;
 
-        public ReportsWideView(ReportsViewModel viewModel, bool changesExpanded, Action<bool> changesExpandedChanged, ReportsPalette palette = null)
+        public ReportsWideView(ReportsViewModel viewModel, bool changesExpanded, Action<bool> changesExpandedChanged,
+            ReportsPalette palette = null, ReportBitmapCache bitmapCache = null)
         {
             _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             _palette = palette ?? ReportsPalette.Light;
@@ -162,6 +164,7 @@ namespace RvtMcp.Plugin.Reports.Views
             DockPanel.SetDock(header, Dock.Top);
 
             _body = new ReportBodyView(_palette);
+            _images = new ReportImagesStrip(bitmapCache, _palette, compact: false, () => _vm.IsWindowVisible, _vm.MediaRuntime);
             _changesHeader = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             _changesContent = new Border { Padding = new Thickness(12, 0, 12, 10) };
             _changes = new Expander
@@ -180,6 +183,7 @@ namespace RvtMcp.Plugin.Reports.Views
             scrolled.Children.Add(_banner);
             scrolled.Children.Add(_noteHost);
             scrolled.Children.Add(_body);
+            scrolled.Children.Add(_images);
             _history = new ReportHistoryView(_vm, _palette);
             scrolled.Children.Add(_history);
             _changesScope = new TextBlock
@@ -224,6 +228,7 @@ namespace RvtMcp.Plugin.Reports.Views
         internal ListBox List => _list;
         internal ScrollViewer DetailScroll => _scroll;
         internal ReportBodyView Body => _body;
+        internal ReportImagesStrip Images => _images;
         internal Expander Changes => _changes;
         internal ToggleButton QuickPreviewButton => _quickPreview;
         internal Button DeleteButton => _delete;
@@ -265,6 +270,7 @@ namespace RvtMcp.Plugin.Reports.Views
             _share.Command = null;
             _import.Command = null;
             _banner.Dispose();
+            _images.Dispose();
             _history.Dispose();
         }
 
@@ -348,6 +354,7 @@ namespace RvtMcp.Plugin.Reports.Views
             var offset = _scroll.VerticalOffset;
             _shownDetail = detail;
             _body.SetDetail(detail);
+            _images.SetDetail(detail);
             _history.SetDetail(detail);
             // Imported reports have no History on this machine (RC-UI-03).
             _history.Visibility = detail?.IsImported == true ? Visibility.Collapsed : Visibility.Visible;

@@ -13,7 +13,7 @@ namespace RvtMcp.Plugin.Reports.Revit
     /// The Reports view model's view of Revit: the shared report store and its folder watcher, the active
     /// document identity pushed by <see cref="ActiveDocumentTracker"/>, Revit's WPF dispatcher and the clipboard.
     /// </summary>
-    internal sealed class RevitReportsRuntime : IReportsRuntime, IDisposable
+    internal sealed class RevitReportsRuntime : IReportsRuntime, IReportMediaRuntime, IDisposable
     {
         private readonly Dispatcher _dispatcher;
         private readonly ReportFolderWatcher _watcher;
@@ -56,6 +56,65 @@ namespace RvtMcp.Plugin.Reports.Revit
         }
 
         public IReadOnlyList<AgentReport> LoadReports() => ReportServices.Store.LoadNewest();
+
+        public AgentReport LoadReportById(string reportId) => ReportServices.Store.LoadById(reportId);
+
+        public ReportMediaFileInfo ResolveAttachmentFile(string reportId, ReportAttachment attachment, bool thumbnail)
+        {
+            var resolved = ReportServices.MediaStore.ResolveAttachmentFile(reportId, attachment, thumbnail);
+            var state = resolved.State == AttachmentFileState.Available ? ReportMediaState.Available
+                : resolved.State == AttachmentFileState.Pruned ? ReportMediaState.Pruned
+                : resolved.State == AttachmentFileState.Expired ? ReportMediaState.Expired
+                : ReportMediaState.Missing;
+            return new ReportMediaFileInfo(resolved.Path, state, ReportServices.MediaStore.MediaRoot);
+        }
+
+        public bool TryReadAttachmentBytes(string path, string trustedRoot, long maxBytes, out byte[] bytes)
+        {
+            return ReportMediaStore.TryReadBoundedBytes(path, ReportServices.MediaStore.MediaRoot, maxBytes, out bytes, out _);
+        }
+
+        public bool TryOpenAttachmentExternal(string validatedPath, string trustedRoot, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(validatedPath) || string.IsNullOrWhiteSpace(trustedRoot))
+            {
+                error = "Invalid attachment path.";
+                return false;
+            }
+
+            if (!ReportServices.MediaStore.TryValidateExternalImagePath(validatedPath, out var canonical, out error))
+                return false;
+
+            try
+            {
+                var canonicalTrusted = ExportPathPolicy.ResolveCanonicalPathBestEffort(System.IO.Path.GetFullPath(trustedRoot));
+                if (!PathAllowlist.IsUnderRoot(canonical, canonicalTrusted))
+                {
+                    error = "Attachment path is outside trusted root.";
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+
+            try
+            {
+                using (var proc = Process.Start(new ProcessStartInfo(canonical) { UseShellExecute = true }))
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                App.DebugLog("Reports: opening attachment externally failed: " + ex.Message);
+                return false;
+            }
+        }
 
         public void DeleteReport(string reportId) => ReportServices.Store.Delete(reportId);
         public Newtonsoft.Json.Linq.JObject LoadHistory(string reportId, int callOffset, int elementOffset)

@@ -10,16 +10,23 @@ namespace RvtMcp.Plugin.Reports.Presentation
     {
         private readonly Func<DateTime> _now;
         public ReportDetailViewModel(AgentReport report, INavigationService navigation,
-            Func<ActiveDocumentIdentity> activeDocument, Func<DateTime> now, Func<double> zoomFactor = null)
+            Func<ActiveDocumentIdentity> activeDocument, Func<DateTime> now, Func<double> zoomFactor = null,
+            IReportMediaRuntime mediaRuntime = null, Action<int, string> openLightbox = null,
+            Action<ReportAttachmentViewModel> openExternal = null)
         {
             Report = report ?? throw new ArgumentNullException(nameof(report));
             _now = now ?? throw new ArgumentNullException(nameof(now));
             var links = report.Links ?? new List<ReportLink>();
             var isImported = report.Share != null;
-            Body = MarkdownLiteParser.Parse(report.Body, ReportParseMode.Stored, links.Count);
+            var attachments = isImported
+                ? new List<ReportAttachment>()
+                : (report.Attachments ?? new List<ReportAttachment>()).Where(a => a != null).ToList();
+            Body = MarkdownLiteParser.Parse(report.Body, ReportParseMode.Stored, links.Count, attachments.Count);
             Links = links.Select(link => new ReportLinkViewModel(
                 report.Documents?.FirstOrDefault(d => d != null && d.Ref == link.Doc), link, navigation, activeDocument, zoomFactor,
                 report.ReportId, "body_link", isImported)).ToList();
+            Attachments = attachments.Select((att, index) => new ReportAttachmentViewModel(
+                index, report.ReportId, att, mediaRuntime, openLightbox, openExternal)).ToList();
             Changes = new ChangeSectionViewModel(report.Changes, report.Documents, navigation, activeDocument, zoomFactor,
                 report.ReportId, isImported);
         }
@@ -52,6 +59,7 @@ namespace RvtMcp.Plugin.Reports.Presentation
         }
         public MarkdownParseResult Body { get; }
         public IReadOnlyList<ReportLinkViewModel> Links { get; }
+        public IReadOnlyList<ReportAttachmentViewModel> Attachments { get; }
         public ChangeSectionViewModel Changes { get; }
         internal bool HistoryExpanded;
         internal int HistoryCallOffset, HistoryElementOffset;
