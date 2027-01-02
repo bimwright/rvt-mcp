@@ -31,6 +31,63 @@ public class PreviewRulesTests
     public void Element_ids_are_distinct_across_commands() =>
         Assert.Equal(new long[] { 3, 1, 2 }, PreviewRules.ElementIds(new JArray(Move(3, 1)[0], Move(1, 2)[0])));
 
+    [Fact]
+    public void ExtractLiteralElementIds_skips_step_bindings_and_keeps_distinct_literals_in_order()
+    {
+        var commands = JArray.Parse(@"[
+            {""command"":""create_line_based_element"",""params"":{""elementType"":""wall"",""startX"":0,""startY"":0,""endX"":5000,""endY"":0}},
+            {""command"":""move_elements"",""params"":{""elementIds"":[101,""$step[0].elementId"",202,101],""dx_mm"":500,""dy_mm"":0,""dz_mm"":0}},
+            {""command"":""create_point_based_element"",""params"":{""typeId"":55,""host_id"":303,""x"":1000,""y"":0}},
+            {""command"":""create_point_based_element"",""params"":{""typeId"":55,""host_id"":""$step[0].elementId"",""x"":2000,""y"":0}},
+            {""command"":""custom_step"",""params"":{""element_ids"":[""$step[2].elementId"",404],""elementId"":505,""element_id"":606}}
+        ]");
+
+        Assert.Equal(new long[] { 101, 202, 303, 404, 505, 606 }, PreviewRules.ExtractLiteralElementIds(commands));
+        Assert.Empty(PreviewRules.ExtractLiteralElementIds(null));
+        Assert.Empty(PreviewRules.ExtractLiteralElementIds(new JArray()));
+    }
+
+    [Fact]
+    public void ExtractLiteralElementIds_handles_malformed_items_params_and_overflow_integers_cleanly()
+    {
+        var commands = JArray.Parse(@"[
+            123,
+            null,
+            ""raw"",
+            {""command"":""move_elements"",""params"":null},
+            {""command"":""move_elements"",""params"":[1,2]},
+            {""command"":""move_elements"",""params"":""bad""},
+            {""command"":""move_elements"",""params"":{""elementIds"":[99999999999999999999999999,42,""bad"",null]}}
+        ]");
+
+        Assert.Equal(new long[] { 42 }, PreviewRules.ExtractLiteralElementIds(commands));
+    }
+
+    [Theory]
+    [InlineData("$step[1].dx", "forward-reference")]
+    [InlineData("$step[0].dx", "itself")]
+    [InlineData("$step[-1].dx", "Invalid step reference")]
+    [InlineData("$step[0].dx\n", "Invalid step reference")]
+    public void CommandError_rejects_invalid_or_forward_step_bindings_before_preview_starts(string dxExpr, string expectedFragment)
+    {
+        var commands = new JArray(
+            new JObject
+            {
+                ["command"] = "move_elements",
+                ["params"] = new JObject { ["elementIds"] = new JArray(1), ["dx_mm"] = dxExpr, ["dy_mm"] = 0, ["dz_mm"] = 0 }
+            },
+            new JObject
+            {
+                ["command"] = "move_elements",
+                ["params"] = new JObject { ["elementIds"] = new JArray(2), ["dx_mm"] = 500, ["dy_mm"] = 0, ["dz_mm"] = 0 }
+            });
+
+        var err = PreviewRules.CommandError(commands);
+        Assert.NotNull(err);
+        Assert.Contains(expectedFragment, err, System.StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Nothing was changed.", err);
+    }
+
     private static PreviewRules.UnownedElement Unowned(long id, string holder = null) => new(id, holder);
 
     [Fact]

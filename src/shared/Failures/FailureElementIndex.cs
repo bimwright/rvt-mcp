@@ -90,9 +90,26 @@ namespace RvtMcp.Failures
             return false;
         }
 
+        public void Invalidate()
+        {
+            _elements.Clear();
+            IsComplete = false;
+            LastMeasuredCount = null;
+        }
+
         public bool ApplyDocumentChanges(IEnumerable<long> added, IEnumerable<long> deleted, BeforeEditElementIndex activeBefore = null)
         {
-            if (!IsComplete) return false;
+            return ApplyDocumentChanges(added, deleted, activeBefore, null);
+        }
+
+        public bool ApplyDocumentChanges(IEnumerable<long> added, IEnumerable<long> deleted,
+            BeforeEditElementIndex activeBefore, ElementIndexGroupDelta activeGroup)
+        {
+            if (!IsComplete)
+            {
+                activeGroup?.MarkInvalidated();
+                return false;
+            }
 
             if (deleted != null)
             {
@@ -100,6 +117,7 @@ namespace RvtMcp.Failures
                 {
                     var removed = _elements.Remove(id);
                     activeBefore?.RecordDeleted(id, removed);
+                    activeGroup?.RecordDeleted(id, removed);
                 }
             }
 
@@ -109,7 +127,43 @@ namespace RvtMcp.Failures
                 {
                     var inserted = _elements.Add(id);
                     activeBefore?.RecordAdded(id, inserted);
+                    activeGroup?.RecordAdded(id, inserted);
                 }
+            }
+
+            var currentCount = _elements.Count;
+            LastMeasuredCount = currentCount;
+            if (currentCount > Limit)
+            {
+                _elements.Clear();
+                IsComplete = false;
+                activeBefore?.MarkOverflowed(currentCount, Limit);
+                activeGroup?.MarkInvalidated();
+                return false;
+            }
+
+            return true;
+        }
+
+        public bool RollbackGroupDelta(ElementIndexGroupDelta group, BeforeEditElementIndex activeBefore = null)
+        {
+            if (!IsComplete || group == null || group.Invalidated)
+            {
+                Invalidate();
+                activeBefore?.MarkInvalidated();
+                return false;
+            }
+
+            foreach (var id in group.Added)
+            {
+                var removed = _elements.Remove(id);
+                activeBefore?.RecordDeleted(id, removed);
+            }
+
+            foreach (var id in group.Deleted)
+            {
+                var inserted = _elements.Add(id);
+                activeBefore?.RecordAdded(id, inserted);
             }
 
             var currentCount = _elements.Count;
@@ -195,11 +249,62 @@ namespace RvtMcp.Failures
             _deletedSinceStart = null;
         }
 
+        public void MarkInvalidated()
+        {
+            IsComplete = false;
+            _addedSinceStart = null;
+            _deletedSinceStart = null;
+        }
+
         public bool ExistedBeforeOperation(long id)
         {
             if (!IsComplete) return false;
             if (_deletedSinceStart != null && _deletedSinceStart.Contains(id)) return true;
             return _index.ContainsLive(id) && (_addedSinceStart == null || !_addedSinceStart.Contains(id));
+        }
+    }
+
+    /// <summary>
+    /// Tracks net element additions and deletions committed inside one transaction group so a clean
+    /// rollback can invert the live <see cref="FailureElementIndex"/> in O(m) without rescanning the model.
+    /// </summary>
+    public sealed class ElementIndexGroupDelta
+    {
+        public HashSet<long> Added { get; } = new HashSet<long>();
+        public HashSet<long> Deleted { get; } = new HashSet<long>();
+        public bool Invalidated { get; private set; }
+
+        public void RecordDeleted(long id, bool existedInLive)
+        {
+            if (Invalidated || !existedInLive) return;
+            if (Added.Remove(id)) return;
+            Deleted.Add(id);
+        }
+
+        public void RecordAdded(long id, bool addedToLive)
+        {
+            if (Invalidated || !addedToLive) return;
+            if (Deleted.Remove(id)) return;
+            Added.Add(id);
+        }
+
+        public void MarkInvalidated()
+        {
+            Invalidated = true;
+            Added.Clear();
+            Deleted.Clear();
+        }
+
+        public void MergeChild(ElementIndexGroupDelta child)
+        {
+            if (child == null || Invalidated) return;
+            if (child.Invalidated)
+            {
+                MarkInvalidated();
+                return;
+            }
+            foreach (var id in child.Deleted) RecordDeleted(id, true);
+            foreach (var id in child.Added) RecordAdded(id, true);
         }
     }
 }

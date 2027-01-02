@@ -110,6 +110,7 @@
     <Compile Include="..\..\src\shared\Views\Toast\ToastThumbnailLoader.cs" Link="Shared\Views\Toast\ToastThumbnailLoader.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\CaptureOutputResolver.cs" Link="Shared\Infrastructure\CaptureOutputResolver.cs" />
     <Compile Include="..\..\src\shared\Handlers\Views\PreviewImageDiff.cs" Link="Shared\Handlers\Views\PreviewImageDiff.cs" />
+    <Compile Include="..\..\src\shared\Handlers\Views\PreviewOwnershipTracker.cs" Link="Shared\Handlers\Views\PreviewOwnershipTracker.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\CsvCodec.cs" Link="Shared\Infrastructure\CsvCodec.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\WorkflowRoundtripValidator.cs" Link="Shared\Infrastructure\WorkflowRoundtripValidator.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\SchemaValidator.cs" Link="Shared\Infrastructure\SchemaValidator.cs" />
@@ -120,6 +121,7 @@
     <Compile Include="..\..\src\shared\Transport\TransportResponseWriter.cs" Link="Shared\Transport\TransportResponseWriter.cs" />
     <Compile Include="..\..\src\shared\Config\StatusPrivacySection.cs" Link="Shared\Config\StatusPrivacySection.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\CommandOutcome.cs" Link="Shared\Infrastructure\Execution\CommandOutcome.cs" />
+    <Compile Include="..\..\src\shared\Infrastructure\Execution\McpRollbackStatus.cs" Link="Shared\Infrastructure\Execution\McpRollbackStatus.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\McpTaskResult.cs" Link="Shared\Infrastructure\Execution\McpTaskResult.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\ScriptTaskOutcome.cs" Link="Shared\Infrastructure\Execution\ScriptTaskOutcome.cs" />
     <Compile Include="..\..\src\shared\Infrastructure\Execution\ScriptExecutionState.cs" Link="Shared\Infrastructure\Execution\ScriptExecutionState.cs" />

@@ -18,8 +18,42 @@ namespace RvtMcp.Plugin.Handlers
     internal static class WorksharedBatchDelete
     {
         public const string Code = "WORKSHARED_DELETE_IN_BATCH";
+        public const string PreviewLinkDeleteCode = "PREVIEW_DELETE_LINK_REFUSED";
 
         private static bool Applies(Document doc) => FailureControl.IsInBatch && doc.IsWorkshared && !doc.IsDetached;
+
+        /// <summary>
+        /// Refuses deleting a Revit or CAD link type inside a preview on any model (workshared or non-workshared),
+        /// because Revit deletes links outside the transaction so preview rollback cannot restore them.
+        /// </summary>
+        public static string PreviewDeleteRefusal(Document doc, IEnumerable<long> ids)
+        {
+            if (!FailureControl.IsInPreview || doc == null || ids == null) return null;
+            var links = new List<Element>();
+            var seen = new HashSet<long>();
+            foreach (var id in ids)
+            {
+                if (!seen.Add(id)) continue;
+                try
+                {
+                    if (!RevitCompat.CanRepresentElementId(id)) continue;
+                    var element = doc.GetElement(RevitCompat.ToElementId(id));
+                    if (element is RevitLinkType || element is CADLinkType)
+                        links.Add(element);
+                }
+                catch (Exception)
+                {
+                    // Leave unreadable IDs for the delete handler to report.
+                }
+            }
+            if (links.Count == 0) return null;
+            return PreviewLinkDeleteCode + ": cannot delete " + links.Count.ToString(CultureInfo.InvariantCulture)
+                + " link type(s) ("
+                + string.Join(", ", links.Take(5).Select(e => "'" + e.Name + "' " + RevitCompat.GetId(e.Id).ToString(CultureInfo.InvariantCulture)))
+                + (links.Count > 5 ? ", ..." : string.Empty)
+                + ") during preview because Revit deletes links outside the transaction, so preview rollback cannot restore them."
+                + " Nothing was deleted.";
+        }
 
         /// <summary>Why this delete cannot run inside the current batch, or null when it can.</summary>
         /// <param name="deleted">What the delete takes, read while the elements exist.</param>
@@ -56,7 +90,8 @@ namespace RvtMcp.Plugin.Handlers
                     {
                         var element = doc.GetElement(RevitCompat.ToElementId(id));
                         // Revit removes a link outside the transaction, so a trial would remove it for real.
-                        if (element != null && !(element is RevitLinkType)) taken.AddRange(doc.Delete(element.Id));
+                        if (element != null && !(element is RevitLinkType) && !(element is CADLinkType))
+                            taken.AddRange(doc.Delete(element.Id));
                     }
                     catch (Exception)
                     {

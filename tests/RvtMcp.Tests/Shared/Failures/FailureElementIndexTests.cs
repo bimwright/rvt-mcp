@@ -93,6 +93,97 @@ public class FailureElementIndexTests : IDisposable
     }
 
     [Fact]
+    public void RO_FIX_02_RollbackGroupDelta_reverts_group_mutations_and_preserves_pre_group_edits()
+    {
+        var index = new FailureElementIndex();
+        Assert.True(index.EnsureIndexed(100, () => 2, () => new long[] { 10, 20 }));
+        var before = index.CreateBeforeView(100);
+
+        // Pre-group Tx0: adds 30, deletes pre-existing 20.
+        Assert.True(index.ApplyDocumentChanges(new long[] { 30 }, new long[] { 20 }, before));
+        Assert.Equal(2, index.Count);
+
+        // Group Tx1: deletes 30 (pre-group add) and 10 (pre-op), adds 20 (pre-op deleted) and 40 (new).
+        var delta = new ElementIndexGroupDelta();
+        Assert.True(index.ApplyDocumentChanges(new long[] { 20, 40 }, new long[] { 30, 10 }, before, delta));
+        Assert.Equal(new long[] { 20, 40 }, delta.Added.OrderBy(x => x).ToArray());
+        Assert.Equal(new long[] { 10, 30 }, delta.Deleted.OrderBy(x => x).ToArray());
+
+        // Group rolls back -> exact algebraic inverse restores {10, 30} and keeps before-view exact!
+        Assert.True(index.RollbackGroupDelta(delta, before));
+        Assert.True(index.IsComplete);
+        Assert.Equal(2, index.Count);
+        Assert.Equal(2, index.LastMeasuredCount);
+        Assert.True(before.IsComplete);
+        Assert.True(before.ExistedBeforeOperation(10));
+        Assert.True(before.ExistedBeforeOperation(20));
+        Assert.False(before.ExistedBeforeOperation(30));
+        Assert.False(before.ExistedBeforeOperation(40));
+
+        // Subsequent Tx2 after rollback still tracks live and before-view accurately.
+        Assert.True(index.ApplyDocumentChanges(new long[] { 50 }, new long[] { 10 }, before));
+        Assert.Equal(2, index.Count);
+        Assert.True(before.ExistedBeforeOperation(10));
+        Assert.False(before.ExistedBeforeOperation(30));
+        Assert.False(before.ExistedBeforeOperation(50));
+    }
+
+    [Fact]
+    public void RO_FIX_02_ElementIndexGroupDelta_MergeChild_handles_nested_groups_and_invalidation()
+    {
+        var index = new FailureElementIndex();
+        Assert.True(index.EnsureIndexed(100, () => 2, () => new long[] { 1, 2 }));
+        var before = index.CreateBeforeView(100);
+
+        var outer = new ElementIndexGroupDelta();
+        Assert.True(index.ApplyDocumentChanges(new long[] { 10 }, new long[] { 1 }, before, outer));
+
+        var inner = new ElementIndexGroupDelta();
+        Assert.True(index.ApplyDocumentChanges(new long[] { 1, 20 }, new long[] { 10, 2 }, before, inner));
+        outer.MergeChild(inner);
+
+        Assert.Equal(new long[] { 20 }, outer.Added.ToArray());
+        Assert.Equal(new long[] { 2 }, outer.Deleted.ToArray());
+
+        Assert.True(index.RollbackGroupDelta(outer, before));
+        Assert.Equal(2, index.Count);
+        Assert.True(before.ExistedBeforeOperation(1));
+        Assert.True(before.ExistedBeforeOperation(2));
+        Assert.False(before.ExistedBeforeOperation(10));
+        Assert.False(before.ExistedBeforeOperation(20));
+
+        // Invalidated child propagates invalidation to parent -> RollbackGroupDelta fails closed.
+        var badChild = new ElementIndexGroupDelta();
+        badChild.MarkInvalidated();
+        outer.MergeChild(badChild);
+        Assert.True(outer.Invalidated);
+        Assert.False(index.RollbackGroupDelta(outer, before));
+        Assert.False(index.IsComplete);
+        Assert.Null(index.LastMeasuredCount);
+        Assert.False(before.IsComplete);
+    }
+
+    [Fact]
+    public void RO_FIX_02_Overflow_inside_group_invalidates_delta_and_rollback_fails_closed()
+    {
+        var index = new FailureElementIndex();
+        Assert.True(index.EnsureIndexed(3, () => 2, () => new long[] { 1, 2 }));
+        var before = index.CreateBeforeView(3);
+        var delta = new ElementIndexGroupDelta();
+
+        Assert.False(index.ApplyDocumentChanges(new long[] { 3, 4 }, Array.Empty<long>(), before, delta));
+        Assert.True(delta.Invalidated);
+        Assert.False(index.IsComplete);
+        Assert.False(before.IsComplete);
+
+        Assert.False(index.RollbackGroupDelta(delta, before));
+        Assert.False(index.IsComplete);
+        Assert.False(before.IsComplete);
+        Assert.True(before.Status.LimitExceeded);
+        Assert.Equal(4, before.Status.ElementCount);
+    }
+
+    [Fact]
     public void Actual_failure_control_reports_limit_diagnostics_and_recovers_without_reopen()
     {
         var store = new FailureLedgerStore(Db);
@@ -216,6 +307,69 @@ public class FailureElementIndexTests : IDisposable
         Assert.DoesNotContain("failureElementIndexLimit", nextStep);
     }
 
+    [Fact]
+    public void RO_FIX_02_Actual_FailureControl_reverts_on_clean_rollback_and_invalidates_on_leak_or_out_of_batch()
+    {
+        var store = new FailureLedgerStore(Db);
+        var model = store.ResolveModel(new FailureModelIdentity { PhysicalKey = "rb-probe", ModelKey = "rb-probe", Title = "Rollback Probe" });
+        var result = (object[])ProbeType.Value.GetMethod("RunGroupRollbackIndexLifecycle")!
+            .Invoke(null, new object[] { store, model })!;
+
+        // 1. Clean batch rollback reverts ElementIndex in O(m) without losing completeness, including sequential Group 2.
+        Assert.True((bool)result[0]);   // index.IsComplete after Group 1 clean rollback
+        Assert.Equal(5, (int)result[1]); // exact count restored
+        Assert.True((bool)result[2]);   // BatchRolledBack == true
+        Assert.Equal(new long[] { 2 }, (long[])result[3]); // next op sees 2 restored and 100 absent
+        Assert.True((bool)result[4]);   // index.IsComplete after Group 2 clean rollback inside same BeginBatch
+
+        // 2. Partial rollback leak after an earlier clean group clears stale BatchRolledBack=true AND invalidates index!
+        Assert.False((bool)result[5]);  // BatchRolledBack explicitly false (not stale true!)
+        Assert.Equal("unknown", result[6]); // NativeOutcome == "unknown"
+        Assert.False((bool)result[7]);  // Operation.Complete == false
+        Assert.False((bool)result[8]);  // index.IsComplete == false (invalidated)
+        Assert.False((bool)result[9]);  // before.IsComplete == false (invalidated)
+
+        // 3. Out-of-batch TransactionGroupRolledBack (both scoped like send_code_to_revit and unscoped) invalidates index.
+        Assert.False((bool)result[10]); // scoped out-of-batch -> index invalidated
+        Assert.False((bool)result[11]); // scoped out-of-batch -> before invalidated
+        Assert.False((bool)result[12]); // unscoped (non-MCP) -> index invalidated
+
+        // 4. Fail-closed safety net: group saw TransactionGroupRolledBack without NotifyBatchRolledBack -> ExitGroupElementFrame invalidates.
+        Assert.False((bool)result[13]); // index invalidated on ExitGroupElementFrame
+    }
+
+    [Fact]
+    public void RO_FIX_02_MultiDocument_GroupElementFrame_isolates_secondary_doc_and_invalidates_empty_group_on_unconfirmed()
+    {
+        var store = new FailureLedgerStore(Db);
+        var modelA = store.ResolveModel(new FailureModelIdentity { PhysicalKey = "doc-a", ModelKey = "doc-a", Title = "Doc A" });
+        var modelB = store.ResolveModel(new FailureModelIdentity { PhysicalKey = "doc-b", ModelKey = "doc-b", Title = "Doc B" });
+        var result = (object[])ProbeType.Value.GetMethod("RunMultiDocumentGroupIsolation")!
+            .Invoke(null, new object[] { store, modelA, modelB })!;
+
+        // 1. docB committed 999 while inside BeginBatch(docA); when docA rolls back cleanly, docA reverts 100
+        //    while docB RETAINS 999 and remains IsComplete=true!
+        Assert.True((bool)result[0]);   // docA.ElementIndex.IsComplete
+        Assert.Equal(5, (int)result[1]); // docA count reverted to 5
+        Assert.True((bool)result[2]);   // docB.ElementIndex.IsComplete
+        Assert.Equal(4, (int)result[3]); // docB count retained 4 (10,11,12,999)
+        Assert.Equal(new long[] { 999 }, (long[])result[4]); // docB next-op sees 999 as pre-existing!
+
+        // 2. docB firing TransactionGroupRolledBack while inside BeginBatch(docA) immediately invalidates docB
+        //    without corrupting docA; docA's own clean rollback still reverts docA's 101 cleanly!
+        Assert.False((bool)result[5]);  // docB.ElementIndex invalidated immediately
+        Assert.False((bool)result[6]);  // docB before-view invalidated immediately
+        Assert.True((bool)result[7]);   // docA.ElementIndex stays complete after docB rollback
+        Assert.True((bool)result[8]);   // docA.ElementIndex stays complete after docA clean rollback
+        Assert.Equal(5, (int)result[9]); // docA count reverted to 5
+
+        // 3. NotifyBatchRollbackUnconfirmed on an empty-Touched frame for docA STILL invalidates docA via frame.GroupDocument!
+        Assert.False((bool)result[10]); // docA.ElementIndex invalidated even with empty frame.Touched
+        Assert.False((bool)result[11]); // docA before-view invalidated
+        Assert.True((bool)result[12]);  // RollbackUnconfirmed == true
+        Assert.False((bool)result[13]); // BatchRolledBack == false
+    }
+
     private static Type CompileProbe([CallerFilePath] string file = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "..", ".."));
@@ -223,11 +377,17 @@ public class FailureElementIndexTests : IDisposable
         {
             "EnsurePrepared", "IndexAndBaseline", "SnapshotWarnings", "AttachExistingOpenIndexes",
             "TryGetBeforeIndex", "RecordElementIndexStatus",
+            "PushGroupElementFrame", "IsTopGroupDocument", "GetOrCreateGroupElementDelta", "MarkTopGroupRollbackEvent",
+            "RollbackTopGroupElementIndexes", "InvalidateTopGroupElementIndexes", "InvalidateGroupElementFrame",
+            "InvalidateDocumentElementIndex", "ExitGroupElementFrame", "NotifyBatchRolledBack", "NotifyBatchRollbackUnconfirmed",
             "Process", "CaptureIds", "Rollback", "NewIncident", "Record", "SaveOperation", "StorageFailure",
             "Stop", "Enrich", "Bounded", "ContentRevision"
         };
-        var controlMethods = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "src/shared/Failures/FailureControl.cs")))
-            .GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+        var controlRoot = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "src/shared/Failures/FailureControl.cs"))).GetRoot();
+        var groupFrameClass = controlRoot.DescendantNodes().OfType<ClassDeclarationSyntax>()
+            .Single(c => c.Identifier.ValueText == "GroupElementFrame")
+            .ToFullString();
+        var controlMethods = controlRoot.DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Where(m => controlNames.Contains(m.Identifier.ValueText))
             .Select(m => m.ToFullString());
         var eventMethod = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "src/shared/Failures/FailureNativeEvents.cs")))
@@ -236,7 +396,7 @@ public class FailureElementIndexTests : IDisposable
             .ToFullString();
 
         var text = "using System; using System.Collections.Generic; using System.Linq; using System.Text; using Newtonsoft.Json.Linq; using RvtMcp.Failures; using RvtMcp.Plugin; using FailureMessage = RvtMcp.Failures.FailureMessage; public class Probe {"
-            + string.Join("\n", controlMethods) + "\n" + eventMethod + Body + "}";
+            + groupFrameClass + "\n" + string.Join("\n", controlMethods) + "\n" + eventMethod + Body + "}";
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Append(typeof(FailureLedgerStore).Assembly.Location)
             .Append(typeof(JObject).Assembly.Location)
@@ -356,11 +516,18 @@ readonly HashSet<string> _preparedDocuments = new HashSet<string>(StringComparer
 readonly RequestInfo Request = new RequestInfo();
 readonly DialogBuffer UserDialogs = new DialogBuffer();
 readonly Stack<bool> GroupStates = new Stack<bool>();
+readonly Stack<GroupElementFrame> GroupElementFrames = new Stack<GroupElementFrame>();
+readonly List<long> DeletedDespiteRollback = new List<long>();
+readonly List<string> CheckedOutDespiteRollback = new List<string>();
+bool SimulateDeletionLeak;
+bool SimulateWorksetLeak;
+bool CheckRolledBackDeletions() { if (SimulateDeletionLeak && !DeletedDespiteRollback.Contains(999)) DeletedDespiteRollback.Add(999); return SimulateDeletionLeak; }
+bool CheckRolledBackWorksets() { if (SimulateWorksetLeak && !CheckedOutDespiteRollback.Contains("View \"Plan\"")) CheckedOutDespiteRollback.Add("View \"Plan\""); return SimulateWorksetLeak; }
 readonly CommittedLogStub CommittedLog = new CommittedLogStub();
 void RecordGroupDeletions(object document, IEnumerable<long> added, IEnumerable<long> deleted) {}
 int _capturedMessages, _capturedReferences, _capturedBytes, _cycle, OmittedWindows;
 readonly List<JObject> WindowsWithoutModel = new List<JObject>();
-bool Stopped, StorageFailed, Persisted, IsRead, AnyCommitted, BatchRolledBack;
+bool Stopped, StorageFailed, Persisted, IsRead, AnyCommitted, BatchRolledBack, RollbackUnconfirmed;
 string OpenPath, ErrorCode, FailureModelKey, _userDialogKey, NativeOutcome;
 internal JObject NativeApprovalPrompt;
 
@@ -603,6 +770,195 @@ public static object[] RunBackgroundPreparationAndBudgets(
         modDoc.CollectorCountCalls, linkedDoc.CollectorCountCalls,
         homeSecCollectorCalls, homeSecPreAction,
         resUnprepped.ToString(), scope2.ErrorCode, envUnprepped.ToString()
+    };
+}
+
+public static object[] RunGroupRollbackIndexLifecycle(FailureLedgerStore store, FailureModel model)
+{
+    Documents.Clear(); Store = store;
+    var doc = new Document { ElementIds = new List<long> { 1, 2, 3, 4, 5 } };
+    var state = new DocumentState { Document = doc, Model = model, LiveId = "rb_live" };
+    Documents[doc] = state;
+
+    // 1. Clean batch rollback (Group 1 + sequential Group 2) reverts ElementIndex in O(m).
+    var s1 = new Probe { ElementIndexLimit = 100 };
+    s1.Operation.ActiveModelBefore = model.ModelScopeKey; s1.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
+    Active = s1;
+    s1.IndexAndBaseline(state);
+    s1.GroupStates.Push(s1.AnyCommitted);
+    s1.PushGroupElementFrame(doc);
+
+    // Group 1 commits: adds 100, deletes 2.
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Added = new List<ElementId> { new ElementId(100) }, Deleted = new List<ElementId> { new ElementId(2) } });
+    // Group 1 rolls back cleanly.
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Operation = UndoOperation.TransactionGroupRolledBack });
+    NotifyBatchRolledBack();
+    var afterG1Complete = state.ElementIndex.IsComplete;
+    var afterG1Count = state.ElementIndex.Count;
+    var afterG1RolledBack = s1.BatchRolledBack;
+
+    // Group 2 commits inside same BeginBatch (like PreviewChangesHandler Before export) and rolls back cleanly.
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Added = new List<ElementId> { new ElementId(200) } });
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Operation = UndoOperation.TransactionGroupRolledBack });
+    NotifyBatchRolledBack();
+    var afterG2Complete = state.ElementIndex.IsComplete;
+    s1.ExitGroupElementFrame();
+    s1.GroupStates.Pop();
+
+    // Next operation confirms live index has exact {1..5}: warning on (2, 100) marks only 2 as pre-existing!
+    var sCheck = new Probe { ElementIndexLimit = 100 };
+    sCheck.Operation.ActiveModelBefore = model.ModelScopeKey; sCheck.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
+    Active = sCheck;
+    sCheck.IndexAndBaseline(state);
+    sCheck.Process(OverlapAccessor(doc, 2, 100), "global");
+    var existingAfterClean = sCheck.Incidents.Last().Messages[0].ExistingElementIds.ToArray();
+
+    // 2. Partial rollback leak AFTER an earlier clean group clears BatchRolledBack=false AND invalidates ElementIndex + BeforeView!
+    var s2 = new Probe { ElementIndexLimit = 100 };
+    s2.Operation.ActiveModelBefore = model.ModelScopeKey; s2.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
+    Active = s2;
+    s2.IndexAndBaseline(state);
+    s2.GroupStates.Push(s2.AnyCommitted);
+    s2.PushGroupElementFrame(doc);
+    // Group 1 clean -> sets BatchRolledBack = true.
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Added = new List<ElementId> { new ElementId(300) } });
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Operation = UndoOperation.TransactionGroupRolledBack });
+    NotifyBatchRolledBack();
+    // Group 2 leaks a workset on rollback!
+    s2.SimulateWorksetLeak = true;
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Added = new List<ElementId> { new ElementId(301) } });
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Operation = UndoOperation.TransactionGroupRolledBack });
+    NotifyBatchRolledBack();
+    var leakRolledBack = s2.BatchRolledBack;
+    var leakOutcome = s2.NativeOutcome;
+    var leakOpComplete = s2.Operation.Complete;
+    var leakIndexComplete = state.ElementIndex.IsComplete;
+    var leakBeforeComplete = s2.TryGetBeforeIndex(state.LiveId).IsComplete;
+    s2.ExitGroupElementFrame();
+    s2.GroupStates.Pop();
+
+    // 3a. Out-of-batch TransactionGroupRolledBack while Scoped (send_code_to_revit) invalidates both live index and before view.
+    var s3 = new Probe { ElementIndexLimit = 100 };
+    s3.Operation.ActiveModelBefore = model.ModelScopeKey; s3.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
+    Active = s3;
+    s3.IndexAndBaseline(state); // rebuilds index cleanly
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Operation = UndoOperation.TransactionGroupRolledBack });
+    var outOfBatchScopedIndex = state.ElementIndex.IsComplete;
+    var outOfBatchScopedBefore = s3.TryGetBeforeIndex(state.LiveId).IsComplete;
+
+    // 3b. Out-of-batch TransactionGroupRolledBack while NOT Scoped (human UI rollback) invalidates live index.
+    s3.IndexAndBaseline(state);
+    Active = null;
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Operation = UndoOperation.TransactionGroupRolledBack });
+    var outOfBatchUnscopedIndex = state.ElementIndex.IsComplete;
+
+    // 4. Unhandled rollback inside BeginBatch without NotifyBatchRolledBack fails closed on ExitGroupElementFrame.
+    var s4 = new Probe { ElementIndexLimit = 100 };
+    s4.Operation.ActiveModelBefore = model.ModelScopeKey; s4.Operation.ModelScopeKeys.Add(model.ModelScopeKey);
+    Active = s4;
+    s4.IndexAndBaseline(state);
+    s4.GroupStates.Push(s4.AnyCommitted);
+    s4.PushGroupElementFrame(doc);
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Added = new List<ElementId> { new ElementId(400) } });
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = doc, Operation = UndoOperation.TransactionGroupRolledBack });
+    // Note: NotifyBatchRolledBack is intentionally NOT called!
+    s4.ExitGroupElementFrame();
+    s4.GroupStates.Pop();
+    var unhandledExitIndex = state.ElementIndex.IsComplete;
+    Active = null;
+
+    return new object[]
+    {
+        afterG1Complete, afterG1Count, afterG1RolledBack, existingAfterClean, afterG2Complete,
+        leakRolledBack, leakOutcome, leakOpComplete, leakIndexComplete, leakBeforeComplete,
+        outOfBatchScopedIndex, outOfBatchScopedBefore, outOfBatchUnscopedIndex,
+        unhandledExitIndex
+    };
+}
+
+public static object[] RunMultiDocumentGroupIsolation(FailureLedgerStore store, FailureModel modelA, FailureModel modelB)
+{
+    Documents.Clear(); Store = store;
+    var docA = new Document { ElementIds = new List<long> { 1, 2, 3, 4, 5 } };
+    var stateA = new DocumentState { Document = docA, Model = modelA, LiveId = "doc_a_live" };
+    var docB = new Document { ElementIds = new List<long> { 10, 11, 12 } };
+    var stateB = new DocumentState { Document = docB, Model = modelB, LiveId = "doc_b_live" };
+    Documents[docA] = stateA;
+    Documents[docB] = stateB;
+
+    // 1. BeginBatch(docA): docA adds 100, docB commits 999 outside docA's group, then docA rolls back cleanly.
+    var s1 = new Probe { ElementIndexLimit = 100 };
+    s1.Operation.ActiveModelBefore = modelA.ModelScopeKey; s1.Operation.ModelScopeKeys.Add(modelA.ModelScopeKey);
+    Active = s1;
+    s1.IndexAndBaseline(stateA);
+    s1.IndexAndBaseline(stateB);
+    s1.GroupStates.Push(s1.AnyCommitted);
+    s1.PushGroupElementFrame(docA);
+
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = docA, Added = new List<ElementId> { new ElementId(100) } });
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = docB, Added = new List<ElementId> { new ElementId(999) } });
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = docA, Operation = UndoOperation.TransactionGroupRolledBack });
+    NotifyBatchRolledBack();
+
+    var docAComplete1 = stateA.ElementIndex.IsComplete;
+    var docACount1 = stateA.ElementIndex.Count;
+    var docBComplete1 = stateB.ElementIndex.IsComplete;
+    var docBCount1 = stateB.ElementIndex.Count;
+    s1.ExitGroupElementFrame();
+    s1.GroupStates.Pop();
+
+    // Next op on docB confirms 999 stayed in docB.ElementIndex!
+    var sCheckB = new Probe { ElementIndexLimit = 100 };
+    sCheckB.Operation.ActiveModelBefore = modelB.ModelScopeKey; sCheckB.Operation.ModelScopeKeys.Add(modelB.ModelScopeKey);
+    Active = sCheckB;
+    sCheckB.IndexAndBaseline(stateB);
+    sCheckB.Process(OverlapAccessor(docB, 999, 888), "global");
+    var docBExisting = sCheckB.Incidents.Last().Messages[0].ExistingElementIds.ToArray();
+
+    // 2. While inside BeginBatch(docA), docB fires TransactionGroupRolledBack -> docB invalidates immediately, docA stays exact!
+    var s2 = new Probe { ElementIndexLimit = 100 };
+    s2.Operation.ActiveModelBefore = modelA.ModelScopeKey; s2.Operation.ModelScopeKeys.Add(modelA.ModelScopeKey);
+    Active = s2;
+    s2.IndexAndBaseline(stateA);
+    s2.IndexAndBaseline(stateB);
+    s2.GroupStates.Push(s2.AnyCommitted);
+    s2.PushGroupElementFrame(docA);
+
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = docA, Added = new List<ElementId> { new ElementId(101) } });
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = docB, Operation = UndoOperation.TransactionGroupRolledBack });
+    var docBInvalidatedImmediate = stateB.ElementIndex.IsComplete;
+    var docBBeforeInvalidatedImmediate = s2.TryGetBeforeIndex(stateB.LiveId).IsComplete;
+    var docAStillComplete = stateA.ElementIndex.IsComplete;
+
+    OnDocumentChanged(null, new DocumentChangedEventArgs { Doc = docA, Operation = UndoOperation.TransactionGroupRolledBack });
+    NotifyBatchRolledBack();
+    var docAComplete2 = stateA.ElementIndex.IsComplete;
+    var docACount2 = stateA.ElementIndex.Count;
+    s2.ExitGroupElementFrame();
+    s2.GroupStates.Pop();
+
+    // 3. NotifyBatchRollbackUnconfirmed on an empty-Touched frame for docA still invalidates docA via frame.GroupDocument!
+    var s3 = new Probe { ElementIndexLimit = 100 };
+    s3.Operation.ActiveModelBefore = modelA.ModelScopeKey; s3.Operation.ModelScopeKeys.Add(modelA.ModelScopeKey);
+    Active = s3;
+    s3.IndexAndBaseline(stateA);
+    s3.GroupStates.Push(s3.AnyCommitted);
+    s3.PushGroupElementFrame(docA);
+    // No DocumentChanged events fired on docA -> frame.Touched is empty!
+    NotifyBatchRollbackUnconfirmed();
+    var emptyUnconfirmedIndex = stateA.ElementIndex.IsComplete;
+    var emptyUnconfirmedBefore = s3.TryGetBeforeIndex(stateA.LiveId).IsComplete;
+    var emptyUnconfirmedFlag = s3.RollbackUnconfirmed;
+    var emptyUnconfirmedRolledBack = s3.BatchRolledBack;
+    s3.ExitGroupElementFrame();
+    s3.GroupStates.Pop();
+    Active = null;
+
+    return new object[]
+    {
+        docAComplete1, docACount1, docBComplete1, docBCount1, docBExisting,
+        docBInvalidatedImmediate, docBBeforeInvalidatedImmediate, docAStillComplete, docAComplete2, docACount2,
+        emptyUnconfirmedIndex, emptyUnconfirmedBefore, emptyUnconfirmedFlag, emptyUnconfirmedRolledBack
     };
 }
 """;

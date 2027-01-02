@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -33,12 +34,71 @@ namespace RvtMcp.Plugin.Handlers
                     || ids.Count == 0 || ids.Any(id => id.Type != JTokenType.Integer))
                     return $"Command at index {i} needs params.elementIds, a non-empty array of integer ids. Nothing was changed.";
             }
+            if (!BatchStepBinding.ValidateStatic(commands, out _, out var bindingError))
+                return bindingError + " Nothing was changed.";
             return null;
         }
 
         /// <summary>The distinct elements the commands name, in order.</summary>
         public static List<long> ElementIds(JArray commands) =>
-            commands.SelectMany(c => c["params"]["elementIds"].Values<long>()).Distinct().ToList();
+            ExtractLiteralElementIds(commands);
+
+        /// <summary>
+        /// Distinct literal integer element IDs referenced directly in command parameters, in order.
+        /// Skips dynamic <c>$step[...]</c> strings and other non-integer entries so ownership
+        /// pre-checks never throw before runtime step bindings are resolved.
+        /// </summary>
+        public static List<long> ExtractLiteralElementIds(JArray commands)
+        {
+            var result = new List<long>();
+            if (commands == null) return result;
+            var seen = new HashSet<long>();
+
+            foreach (var item in commands)
+            {
+                var prms = (item as JObject)?["params"] as JObject;
+                if (prms == null) continue;
+
+                AddLiteralIds(prms["elementIds"], seen, result);
+                AddLiteralIds(prms["element_ids"], seen, result);
+                AddLiteralId(prms["elementId"], seen, result);
+                AddLiteralId(prms["element_id"], seen, result);
+                AddLiteralId(prms["host_id"], seen, result);
+            }
+
+            return result;
+        }
+
+        private static void AddLiteralIds(JToken token, HashSet<long> seen, List<long> result)
+        {
+            if (!(token is JArray arr)) return;
+            foreach (var entry in arr)
+                AddLiteralId(entry, seen, result);
+        }
+
+        private static void AddLiteralId(JToken token, HashSet<long> seen, List<long> result)
+        {
+            if (!(token is JValue val) || val.Type != JTokenType.Integer || val.Value == null) return;
+            long id;
+            if (val.Value is long l)
+            {
+                id = l;
+            }
+            else if (val.Value is int i)
+            {
+                id = i;
+            }
+            else
+            {
+                var text = val.Value is IFormattable fmt
+                    ? fmt.ToString(null, CultureInfo.InvariantCulture)
+                    : val.Value.ToString();
+                if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
+                    return;
+            }
+            if (seen.Add(id))
+                result.Add(id);
+        }
 
         /// <summary>An element the user does not own; Holder is who has it now, or null when it is free.</summary>
         public sealed class UnownedElement

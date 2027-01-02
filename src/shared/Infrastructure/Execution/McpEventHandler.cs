@@ -283,14 +283,13 @@ namespace RvtMcp.Plugin
                                     : command is Handlers.ReportTaskResultHandler reportHandler
                                         ? reportHandler.Execute(app, request.ParamsJson, request.StagedAttachments, request.StagedAttachmentsError, runtimeConfig)
                                         : command.Execute(app, request.ParamsJson);
-                            rolledBack = request.CommandName == "batch_execute"
-                                && result.Data != null && JObject.FromObject(result.Data).Value<bool>("rolledBack")
-                                // capture_view_image: the marks it hid for the export were shown again (group rolled back),
-                                // including when ExportImage failed after the group rolled back.
-                                // preview_changes: the previewed commands were rolled back, also when the preview itself failed.
-                                || (request.CommandName == "capture_view_image" || request.CommandName == "preview_changes")
-                                && (failureScope.BatchRolledBack
-                                    || (result.Data != null && JObject.FromObject(result.Data).Value<bool?>("group_rolled_back") == true));
+                            rolledBack = McpRollbackStatus.WasCleanRollback(
+                                request.CommandName,
+                                result.Data,
+                                failureScope.BatchRolledBack,
+                                failureScope.RollbackUnconfirmed
+                                    || Failures.FailureControl.DeletedDespiteRollback.Count > 0
+                                    || Failures.FailureControl.CheckedOutDespiteRollback.Count > 0);
                         }
                         finally
                         {
@@ -301,9 +300,13 @@ namespace RvtMcp.Plugin
                                 {
                                     var context = request.ReportContext == null ? null : new ReportCallContext { CallId = request.ReportContext.CallId,
                                         Session = request.ReportContext.Session, HistoryRequested = request.History?.IsValid == true && runtimeConfig.EnableChangeHistoryOrDefault };
-                                    var retained = Reports.Changes.ReportChangeBuffer.Shared.Push(capture.ReportSnapshot(rolledBack), context, request.CommandName);
-                                    if (context != null) reportCapture = new JObject { ["call_id"] = context.CallId, ["client_session"] = context.Session,
-                                        ["status"] = retained ? "captured" : "expired" };
+                                    var pushStatus = Reports.Changes.ReportChangeBuffer.Shared.PushWithStatus(capture.ReportSnapshot(rolledBack), context, request.CommandName);
+                                    if (context != null)
+                                    {
+                                        reportCapture = string.Equals(pushStatus, "no_changes", StringComparison.Ordinal)
+                                            ? new JObject { ["client_session"] = context.Session, ["status"] = "no_changes" }
+                                            : new JObject { ["call_id"] = context.CallId, ["client_session"] = context.Session, ["status"] = pushStatus };
+                                    }
                                 }
                             }
                             catch (Exception ex)

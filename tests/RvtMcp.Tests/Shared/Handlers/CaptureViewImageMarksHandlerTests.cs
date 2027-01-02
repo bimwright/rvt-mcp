@@ -230,11 +230,13 @@ namespace RvtMcp.Plugin.Failures {
   public static int BeginBatchCount;
   public static int OpenBatchDepth;
   public static int NotifyRollbackCount;
-  public static void Reset(){Stopped=false;SimulatedInBatch=false;BeginBatchCount=0;OpenBatchDepth=0;NotifyRollbackCount=0;}
+  public static int NotifyUnconfirmedCount;
+  public static void Reset(){Stopped=false;SimulatedInBatch=false;BeginBatchCount=0;OpenBatchDepth=0;NotifyRollbackCount=0;NotifyUnconfirmedCount=0;}
   public static bool IsStopped => Stopped;
   public static bool IsInBatch => SimulatedInBatch || OpenBatchDepth > 0;
   public static IDisposable BeginBatch(Document doc){BeginBatchCount++;OpenBatchDepth++;return new Token();}
   public static void NotifyBatchRolledBack(){NotifyRollbackCount++;}
+  public static void NotifyBatchRollbackUnconfirmed(){NotifyUnconfirmedCount++;}
   private sealed class Token:IDisposable { public void Dispose(){OpenBatchDepth--;} }
  }
 }

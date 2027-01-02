@@ -58,6 +58,9 @@ namespace RvtMcp.Plugin.Handlers
             if (commandsArr.Count > BatchExecutor.MaxCommands)
                 return CommandResult.Fail(BatchExecutor.TooManyCommandsMessage(commandsArr.Count));
 
+            if (!BatchStepBinding.ValidateStatic(commandsArr, out _, out var bindingError))
+                return CommandResult.Fail(bindingError);
+
             var continueOnError = request.Value<bool?>("continueOnError") ?? false;
             var expectedDocument = DocumentTargetGuard.Capture(app).Value<string>("document_id");
 
@@ -71,10 +74,45 @@ namespace RvtMcp.Plugin.Handlers
                 bool rolledBack;
                 if (outcome.ShouldRollBack(continueOnError) || FailureControl.IsStopped)
                 {
-                    var rollbackStatus = tg.RollBack();
+                    TransactionStatus rollbackStatus;
+                    try
+                    {
+                        rollbackStatus = tg.RollBack();
+                    }
+                    catch (Exception ex)
+                    {
+                        FailureControl.NotifyBatchRollbackUnconfirmed();
+                        return new CommandResult
+                        {
+                            Success = false,
+                            Error = "Batch rollback threw an exception and was not confirmed: " + ex.Message,
+                            Data = new { results = outcome.Results, rolledBack = false }
+                        };
+                    }
                     if (rollbackStatus != TransactionStatus.RolledBack)
-                        return CommandResult.Fail("Batch rollback was not confirmed (status: " + rollbackStatus + ").");
-                    FailureControl.NotifyBatchRolledBack();
+                    {
+                        FailureControl.NotifyBatchRollbackUnconfirmed();
+                        return new CommandResult
+                        {
+                            Success = false,
+                            Error = "Batch rollback was not confirmed (status: " + rollbackStatus + ").",
+                            Data = new { results = outcome.Results, rolledBack = false }
+                        };
+                    }
+                    try
+                    {
+                        FailureControl.NotifyBatchRolledBack();
+                    }
+                    catch (Exception ex)
+                    {
+                        FailureControl.NotifyBatchRollbackUnconfirmed();
+                        return new CommandResult
+                        {
+                            Success = false,
+                            Error = "Batch rollback verification failed and rollback was not confirmed: " + ex.Message,
+                            Data = new { results = outcome.Results, rolledBack = false }
+                        };
+                    }
                     var stillDeleted = FailureControl.DeletedDespiteRollback;
                     var checkedOut = FailureControl.CheckedOutDespiteRollback;
                     if (stillDeleted.Count > 0 || checkedOut.Count > 0)

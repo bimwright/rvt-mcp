@@ -79,8 +79,11 @@ namespace RvtMcp.Plugin.Handlers
                     {
                         marksGroup = StartHidingMarksOutsideCrop(doc, view, alreadyInBatch, hiddenMarks, out marksSkipped, out var startRollbackFailed);
                         if (startRollbackFailed)
+                        {
+                            FailureControl.NotifyBatchRollbackUnconfirmed();
                             return CommandResult.Fail("Revit did not roll back the marks hidden for the capture; they may still be hidden in the view. Check the view and use Undo. Hidden mark ids: "
                                 + string.Join(", ", hiddenMarks.Take(CaptureCropRules.MaxReportedIds)));
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -109,6 +112,8 @@ namespace RvtMcp.Plugin.Handlers
                         finally { try { marksGroup.Dispose(); } catch { } }
                         if (marksRestored)
                             FailureControl.NotifyBatchRolledBack();
+                        else
+                            FailureControl.NotifyBatchRollbackUnconfirmed();
                     }
                 }
             }

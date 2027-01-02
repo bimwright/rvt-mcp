@@ -126,6 +126,7 @@ namespace RvtMcp.Plugin.Handlers
                     category = categoryName,
                     instance_count = instanceCount,
                     successfully_changed = 0,
+                    failedCount = 0,
                     errors = new object[0],
                     dry_run = true,
                     scope = scope
@@ -144,6 +145,7 @@ namespace RvtMcp.Plugin.Handlers
                     category = categoryName,
                     instance_count = 0,
                     successfully_changed = 0,
+                    failedCount = 0,
                     errors = new object[0],
                     dry_run = false,
                     scope = scope,
@@ -245,6 +247,7 @@ namespace RvtMcp.Plugin.Handlers
                 category = categoryName,
                 instance_count = instanceCount,
                 successfully_changed = successfullyChanged,
+                failedCount = errors.Count,
                 errors = errors.ToArray(),
                 dry_run = false,
                 scope = scope

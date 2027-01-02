@@ -51,6 +51,7 @@ namespace RvtMcp.Plugin.Failures
         private static int Year { get { int.TryParse(AuthToken.RevitVersion, out var year); return year; } }
         public static bool IsStopped { get { return Active != null && Active.Stopped; } }
         public static bool IsInBatch { get { return Active != null && Active.GroupStates.Count > 0; } }
+        public static bool IsInPreview { get { return Active != null && Active.PreviewDepth > 0; } }
 
         private static string ProcessIdentity(Process process)
         {
@@ -81,9 +82,34 @@ namespace RvtMcp.Plugin.Failures
             if (Active == null) return;
             // Revit said the group rolled back, but part of it is still in the model: never report rolled_back.
             var deletions = Active.CheckRolledBackDeletions();
-            if (Active.CheckRolledBackWorksets() || deletions) { Active.NativeOutcome = "unknown"; Active.Operation.Complete = false; return; }
+            if (Active.CheckRolledBackWorksets() || deletions)
+            {
+                Active.BatchRolledBack = false;
+                Active.NativeOutcome = "unknown";
+                Active.Operation.Complete = false;
+                Active.InvalidateTopGroupElementIndexes();
+                return;
+            }
+            Active.RollbackTopGroupElementIndexes();
             Active.AnyCommitted = Active.GroupStates.Count > 0 && Active.GroupStates.Peek();
-            Active.BatchRolledBack = !Active.AnyCommitted;
+            Active.BatchRolledBack = !Active.AnyCommitted
+                && !Active.RollbackUnconfirmed
+                && Active.DeletedDespiteRollback.Count == 0
+                && Active.CheckedOutDespiteRollback.Count == 0;
+        }
+
+        /// <summary>
+        /// Marks the active call as having an unconfirmed transaction-group rollback so completion,
+        /// change capture, and the element index all fail closed instead of reporting a clean rollback.
+        /// </summary>
+        public static void NotifyBatchRollbackUnconfirmed()
+        {
+            if (Active == null) return;
+            Active.BatchRolledBack = false;
+            Active.RollbackUnconfirmed = true;
+            Active.NativeOutcome = "unknown";
+            Active.Operation.Complete = false;
+            Active.InvalidateTopGroupElementIndexes();
         }
 
         /// <summary>
@@ -106,19 +132,40 @@ namespace RvtMcp.Plugin.Failures
         }
 
         /// <summary>Marks the start of a transaction group on <paramref name="doc"/>. Call it before the group changes anything.</summary>
-        public static IDisposable BeginBatch(Document doc) { return new BatchMarker(Active, doc); }
+        public static IDisposable BeginBatch(Document doc) { return new BatchMarker(Active, doc, isPreview: false); }
+
+        /// <summary>Marks the start of a preview transaction-group sequence on <paramref name="doc"/>.</summary>
+        public static IDisposable BeginPreview(Document doc) { return new BatchMarker(Active, doc, isPreview: true); }
+
         private sealed class BatchMarker : IDisposable
         {
             private readonly Scope _scope;
-            internal BatchMarker(Scope scope, Document doc)
+            private readonly bool _isPreview;
+            private bool _disposed;
+            internal BatchMarker(Scope scope, Document doc, bool isPreview = false)
             {
                 _scope = scope;
+                _isPreview = isPreview;
                 if (scope == null) return;
+                if (_isPreview) scope.PreviewDepth++;
                 scope.GroupWorksets.Push(new LockedWorksets(doc));
                 scope.GroupStates.Push(scope.AnyCommitted);
                 scope.GroupMarks.Push(scope.GroupDeletions.Mark);
+                scope.PushGroupElementFrame(doc);
             }
-            public void Dispose() { if (_scope != null) { _scope.GroupStates.Pop(); _scope.GroupMarks.Pop(); _scope.GroupWorksets.Pop(); } }
+            public void Dispose()
+            {
+                if (_disposed || _scope == null) return;
+                _disposed = true;
+                try { _scope.ExitGroupElementFrame(); }
+                finally
+                {
+                    _scope.GroupStates.Pop();
+                    _scope.GroupMarks.Pop();
+                    _scope.GroupWorksets.Pop();
+                    if (_isPreview && _scope.PreviewDepth > 0) _scope.PreviewDepth--;
+                }
+            }
         }
 
         private static DocumentState State(Document doc, bool refresh = false)
@@ -896,7 +943,7 @@ namespace RvtMcp.Plugin.Failures
             private readonly HashSet<string> _preparedDocuments = new HashSet<string>(StringComparer.Ordinal);
             internal readonly bool IsRead;
             private readonly bool _opensModel;
-            internal bool Stopped, Cancelled, GuardCancelled, BatchRolledBack, AnyCommitted, NativeCommitted, StorageFailed, Persisted, ExecutionStarted;
+            internal bool Stopped, Cancelled, GuardCancelled, BatchRolledBack, RollbackUnconfirmed, AnyCommitted, NativeCommitted, StorageFailed, Persisted, ExecutionStarted;
             internal string ErrorCode;
             internal string FailureModelKey;
             internal string OpenPath;
@@ -905,8 +952,10 @@ namespace RvtMcp.Plugin.Failures
             internal SyncExecutionPermit SyncPermit;
             internal string SyncApprovalSourceOverride;
             internal string SyncApprovalWarningOverride;
+            internal int PreviewDepth;
             internal readonly Stack<bool> GroupStates = new Stack<bool>();
             internal readonly Stack<int> GroupMarks = new Stack<int>();
+            internal readonly Stack<GroupElementFrame> GroupElementFrames = new Stack<GroupElementFrame>();
             internal readonly GroupDeletionLog GroupDeletions = new GroupDeletionLog();
             internal readonly List<long> DeletedDespiteRollback = new List<long>();
             internal readonly Stack<LockedWorksets> GroupWorksets = new Stack<LockedWorksets>();
@@ -1332,6 +1381,154 @@ namespace RvtMcp.Plugin.Failures
                 return FailureProcessingResult.ProceedWithRollBack;
             }
 
+            internal sealed class GroupElementFrame
+            {
+                internal readonly Document GroupDocument;
+                internal readonly Dictionary<string, (DocumentState State, ElementIndexGroupDelta Delta)> Touched =
+                    new Dictionary<string, (DocumentState State, ElementIndexGroupDelta Delta)>(StringComparer.Ordinal);
+                internal bool SawGroupRollbackEvent;
+                internal bool RevertedOrInvalidated;
+
+                internal GroupElementFrame(Document groupDocument)
+                {
+                    GroupDocument = groupDocument;
+                }
+            }
+
+            internal void PushGroupElementFrame(Document doc)
+            {
+                GroupElementFrames.Push(new GroupElementFrame(doc));
+            }
+
+            internal bool IsTopGroupDocument(Document doc)
+            {
+                if (doc == null || GroupElementFrames.Count == 0) return false;
+                var groupDoc = GroupElementFrames.Peek().GroupDocument;
+                if (groupDoc == null) return false;
+                try { return groupDoc.Equals(doc); }
+                catch { return ReferenceEquals(groupDoc, doc); }
+            }
+
+            internal ElementIndexGroupDelta GetOrCreateGroupElementDelta(DocumentState state)
+            {
+                if (state == null || string.IsNullOrEmpty(state.LiveId) || !IsTopGroupDocument(state.Document)) return null;
+                var frame = GroupElementFrames.Peek();
+                frame.RevertedOrInvalidated = false;
+                if (!frame.Touched.TryGetValue(state.LiveId, out var entry))
+                {
+                    entry = (state, new ElementIndexGroupDelta());
+                    frame.Touched[state.LiveId] = entry;
+                }
+                return entry.Delta;
+            }
+
+            internal void MarkTopGroupRollbackEvent(DocumentState state)
+            {
+                if (GroupElementFrames.Count == 0) return;
+                var frame = GroupElementFrames.Peek();
+                frame.SawGroupRollbackEvent = true;
+                frame.RevertedOrInvalidated = false;
+                if (state != null && state.ElementIndex.IsComplete && !string.IsNullOrEmpty(state.LiveId)
+                    && !frame.Touched.ContainsKey(state.LiveId))
+                    frame.Touched[state.LiveId] = (state, new ElementIndexGroupDelta());
+            }
+
+            internal void RollbackTopGroupElementIndexes()
+            {
+                if (GroupElementFrames.Count == 0) return;
+                var frame = GroupElementFrames.Peek();
+                foreach (var entry in frame.Touched.Values)
+                {
+                    var before = TryGetBeforeIndex(entry.State.LiveId);
+                    if (!entry.State.ElementIndex.RollbackGroupDelta(entry.Delta, before) && entry.State.Model != null)
+                        RecordElementIndexStatus(entry.State.Model.ModelScopeKey, before != null
+                            ? before.Status : entry.State.ElementIndex.CaptureStatus(ElementIndexLimit));
+                }
+                frame.Touched.Clear();
+                frame.SawGroupRollbackEvent = false;
+                frame.RevertedOrInvalidated = true;
+            }
+
+            internal void InvalidateTopGroupElementIndexes()
+            {
+                if (GroupElementFrames.Count == 0) return;
+                InvalidateGroupElementFrame(GroupElementFrames.Peek());
+            }
+
+            internal void InvalidateGroupElementFrame(GroupElementFrame frame)
+            {
+                if (frame == null) return;
+                var invalidatedLiveIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var entry in frame.Touched.Values)
+                {
+                    InvalidateDocumentElementIndex(entry.State);
+                    entry.Delta.MarkInvalidated();
+                    if (!string.IsNullOrEmpty(entry.State?.LiveId))
+                        invalidatedLiveIds.Add(entry.State.LiveId);
+                }
+                if (frame.GroupDocument != null)
+                {
+                    DocumentState groupState = null;
+                    try
+                    {
+                        if (frame.GroupDocument.IsValidObject)
+                            Documents.TryGetValue(frame.GroupDocument, out groupState);
+                    }
+                    catch { }
+                    if (groupState != null && groupState.ElementIndex.IsComplete
+                        && (string.IsNullOrEmpty(groupState.LiveId) || !invalidatedLiveIds.Contains(groupState.LiveId)))
+                    {
+                        InvalidateDocumentElementIndex(groupState);
+                    }
+                }
+                frame.Touched.Clear();
+                frame.SawGroupRollbackEvent = false;
+                frame.RevertedOrInvalidated = true;
+            }
+
+            private void InvalidateDocumentElementIndex(DocumentState state)
+            {
+                if (state == null) return;
+                state.ElementIndex.Invalidate();
+                var before = TryGetBeforeIndex(state.LiveId);
+                before?.MarkInvalidated();
+                if (state.Model != null)
+                    RecordElementIndexStatus(state.Model.ModelScopeKey, before != null
+                        ? before.Status : state.ElementIndex.CaptureStatus(ElementIndexLimit));
+            }
+
+            internal void ExitGroupElementFrame()
+            {
+                if (GroupElementFrames.Count == 0) return;
+                var frame = GroupElementFrames.Pop();
+                if (frame.SawGroupRollbackEvent && !frame.RevertedOrInvalidated)
+                {
+                    InvalidateGroupElementFrame(frame);
+                    return;
+                }
+                if (!frame.RevertedOrInvalidated && GroupElementFrames.Count > 0)
+                {
+                    var parent = GroupElementFrames.Peek();
+                    var mergedAny = false;
+                    foreach (var pair in frame.Touched)
+                    {
+                        if (!IsTopGroupDocument(pair.Value.State?.Document)) continue;
+                        if (parent.Touched.TryGetValue(pair.Key, out var parentEntry))
+                        {
+                            parentEntry.Delta.MergeChild(pair.Value.Delta);
+                        }
+                        else
+                        {
+                            var merged = new ElementIndexGroupDelta();
+                            merged.MergeChild(pair.Value.Delta);
+                            parent.Touched[pair.Key] = (pair.Value.State, merged);
+                        }
+                        mergedAny = true;
+                    }
+                    if (mergedAny) parent.RevertedOrInvalidated = false;
+                }
+            }
+
             /// <summary>A commit inside a group on a workshared model: remember what it deleted.</summary>
             internal void RecordGroupDeletions(Document doc, IEnumerable<long> added, IEnumerable<long> deleted)
             {
@@ -1401,8 +1598,9 @@ namespace RvtMcp.Plugin.Failures
                 if (Stopped && result != null)
                 {
                     result.Success = false;
-                    // The batch's own error says what the rollback left changed; the stop code would claim a clean rollback.
-                    if ((DeletedDespiteRollback.Count == 0 && CheckedOutDespiteRollback.Count == 0) || result.Error == null) result.Error = ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK";
+                    // The batch's own error says what the rollback left changed or unconfirmed; the stop code would claim a clean rollback.
+                    if ((!RollbackUnconfirmed && DeletedDespiteRollback.Count == 0 && CheckedOutDespiteRollback.Count == 0) || result.Error == null)
+                        result.Error = ErrorCode ?? "REVIT_FAILURE_ROLLED_BACK";
                 }
             }
 

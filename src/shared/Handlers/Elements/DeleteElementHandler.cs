@@ -24,6 +24,9 @@ namespace RvtMcp.Plugin.Handlers
             if (elementIds.Length == 0)
                 return CommandResult.Fail("elementIds array is required.");
 
+            var previewRefusal = WorksharedBatchDelete.PreviewDeleteRefusal(doc, elementIds);
+            if (previewRefusal != null) return CommandResult.Fail(previewRefusal);
+
             var batchRefusal = WorksharedBatchDelete.RefusalAfterTrial(doc, elementIds);
             if (batchRefusal != null) return CommandResult.Fail(batchRefusal);
 

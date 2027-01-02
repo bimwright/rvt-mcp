@@ -133,6 +133,7 @@ namespace RvtMcp.Plugin.Failures {
   public static bool IsInBatch => false;
   public static IDisposable BeginBatch(Document doc) => null;
   public static void NotifyBatchRolledBack() {}
+  public static void NotifyBatchRollbackUnconfirmed() {}
  }
 }
 namespace RvtMcp.Plugin {
