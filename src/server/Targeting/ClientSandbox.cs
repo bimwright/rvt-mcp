@@ -28,16 +28,23 @@ namespace RvtMcp.Server
     }
 
     /// <summary>
-    /// Detects that this server runs inside the MCP client's Windows AppContainer sandbox (FC-TGT-07).
-    /// There the per-user data folder is redirected under <c>…\Packages\&lt;package&gt;\AC</c> and the
-    /// process cannot read Revit's descriptors or reach it, so discovery would silently find nothing.
-    /// Only the AppContainer case is flagged; Low integrity and restricted tokens are not.
+    /// Detects that this server runs inside the MCP client's Windows sandbox (FC-TGT-07).
+    /// <list type="bullet">
+    /// <item>AppContainer: per-user data is redirected under <c>…\Packages\&lt;package&gt;\AC</c> and the
+    /// process cannot read Revit's descriptors or reach it, so discovery would silently find nothing.</item>
+    /// <item>Low integrity (&lt; Medium RID <c>0x2000</c>): discovery and 2022–2024 TCP still work, but
+    /// Windows blocks connecting to 2025–2027 Named Pipes with <c>UnauthorizedAccessException</c>. Only that
+    /// pipe access denial is reported as <c>CLIENT_SANDBOXED</c>.</item>
+    /// </list>
     /// </summary>
     internal static class ClientSandbox
     {
         internal const string KindAppContainer = "appcontainer";
+        internal const string KindLowIntegrity = "low_integrity";
         internal const string EvidenceToken = "token_is_appcontainer";
         internal const string EvidencePath = "local_app_data_under_packages_ac";
+        internal const string EvidenceLowIntegrity = "token_integrity_low";
+        internal const uint MediumIntegrityRid = 0x2000;
 
         // "\Packages\<one segment>\AC" followed by a separator or the end of the path.
         private static readonly Regex PackagesAc = new Regex(@"\\Packages\\[^\\]+\\AC(?:\\|$)",
@@ -51,11 +58,22 @@ namespace RvtMcp.Server
             return Classify(TokenIsAppContainer(), localAppData);
         });
 
-        /// <summary>Test seam: when set, replaces the real (P/Invoke) result. null restores it.</summary>
+        private static readonly Lazy<uint?> ProbedIntegrityRid = new Lazy<uint?>(TokenIntegrityLevel);
+
+        internal static readonly ClientSandboxResult LowIntegrityResult =
+            new ClientSandboxResult(true, KindLowIntegrity, new[] { EvidenceLowIntegrity });
+
+        /// <summary>Test seam: when set, replaces the real (P/Invoke) AppContainer result. null restores it.</summary>
         internal static ClientSandboxResult? OverrideForTests;
 
-        /// <summary>Evaluated once per process, lazily.</summary>
+        /// <summary>Test seam: when set, replaces the real (P/Invoke) integrity RID. null restores it.</summary>
+        internal static uint? IntegrityRidOverrideForTests;
+
+        /// <summary>AppContainer sandbox status, evaluated once per process, lazily.</summary>
         internal static ClientSandboxResult Current => OverrideForTests ?? Probed.Value;
+
+        /// <summary>Windows mandatory integrity RID of the current process token, or null if unknown.</summary>
+        internal static uint? CurrentIntegrityRid => IntegrityRidOverrideForTests ?? ProbedIntegrityRid.Value;
 
         /// <summary>Pure classifier: either signal on its own is evidence of an AppContainer.</summary>
         internal static ClientSandboxResult Classify(bool? tokenIsAppContainer, string? resolvedLocalAppData)
@@ -67,6 +85,24 @@ namespace RvtMcp.Server
                 ? ClientSandboxResult.NotDetected
                 : new ClientSandboxResult(true, KindAppContainer, evidence);
         }
+
+        /// <summary>Pure check: true when the process runs below Windows Medium mandatory integrity (&lt; 0x2000).</summary>
+        internal static bool IsLowIntegrity(uint? integrityRid) =>
+            integrityRid.HasValue && integrityRid.Value < MediumIntegrityRid;
+
+        /// <summary>
+        /// Pure classifier for Named Pipe <see cref="UnauthorizedAccessException"/>: AppContainer takes precedence,
+        /// otherwise Low integrity explains the OS block; Medium/High returns <see cref="ClientSandboxResult.NotDetected"/>.
+        /// </summary>
+        internal static ClientSandboxResult ClassifyPipeAccessDenied(ClientSandboxResult appContainer, uint? integrityRid)
+        {
+            if (appContainer != null && appContainer.Detected) return appContainer;
+            return IsLowIntegrity(integrityRid) ? LowIntegrityResult : ClientSandboxResult.NotDetected;
+        }
+
+        /// <summary>Whether a Named Pipe access denial on this process is caused by the client's sandbox.</summary>
+        internal static ClientSandboxResult ForPipeAccessDenied() =>
+            ClassifyPipeAccessDenied(Current, CurrentIntegrityRid);
 
         internal static bool IsUnderPackagesAc(string? path)
         {
@@ -92,7 +128,42 @@ namespace RvtMcp.Server
             catch { return null; }
         }
 
+        /// <summary>Mandatory integrity RID of the current process token (e.g. 0x1000 Low, 0x2000 Medium); null off Windows or on failure.</summary>
+        internal static uint? TokenIntegrityLevel()
+        {
+            if (!OperatingSystem.IsWindows()) return null;
+            try
+            {
+                if (!OpenProcessToken(GetCurrentProcess(), TokenQuery, out var token)) return null;
+                try
+                {
+                    GetTokenInformation(token, TokenInformationIntegrityLevel, IntPtr.Zero, 0, out int length);
+                    if (length <= 0) return null;
+                    var buffer = Marshal.AllocHGlobal(length);
+                    try
+                    {
+                        if (!GetTokenInformation(token, TokenInformationIntegrityLevel, buffer, length, out _))
+                            return null;
+                        // TOKEN_MANDATORY_LABEL begins with SID_AND_ATTRIBUTES.Sid (pointer-sized).
+                        var sid = Marshal.ReadIntPtr(buffer);
+                        if (sid == IntPtr.Zero) return null;
+                        var countPtr = GetSidSubAuthorityCount(sid);
+                        if (countPtr == IntPtr.Zero) return null;
+                        var count = Marshal.ReadByte(countPtr);
+                        if (count == 0) return null;
+                        var ridPtr = GetSidSubAuthority(sid, (uint)(count - 1));
+                        if (ridPtr == IntPtr.Zero) return null;
+                        return unchecked((uint)Marshal.ReadInt32(ridPtr));
+                    }
+                    finally { Marshal.FreeHGlobal(buffer); }
+                }
+                finally { CloseHandle(token); }
+            }
+            catch { return null; }
+        }
+
         private const uint TokenQuery = 0x0008;
+        private const int TokenInformationIntegrityLevel = 25;
         private const int TokenInformationIsAppContainer = 29;
 
         [DllImport("kernel32.dll")]
@@ -106,6 +177,17 @@ namespace RvtMcp.Server
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass,
             out int tokenInformation, int tokenInformationLength, out int returnLength);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass,
+            IntPtr tokenInformation, int tokenInformationLength, out int returnLength);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint subAuthority);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -124,7 +206,23 @@ namespace RvtMcp.Server
             "in the client's settings: prefer a per-server sandbox exception; otherwise use a client permission mode that runs local MCP servers unsandboxed. " +
             "Do not loosen file or folder permissions to work around it. Agents: report this to the user and do not try to bypass the sandbox.";
 
+        internal const string LowIntegrityNextStep =
+            "rvt-mcp is running inside your MCP client's sandbox (a Windows low-integrity process), so Windows blocked it from connecting to Revit's Named Pipe. " +
+            "The command was not sent. The sandbox is how your client protects your computer by limiting what agent tools can access; " +
+            "Revit and rvt-mcp are working normally. To use rvt-mcp, a person must choose to let this one MCP server run outside the sandbox " +
+            "in the client's settings: prefer a per-server sandbox exception; otherwise use a client permission mode that runs local MCP servers unsandboxed. " +
+            "Do not loosen pipe, file, or folder permissions to work around it. Agents: report this to the user and do not try to bypass the sandbox.";
+
         internal const string Message = Code + ": " + NextStep;
+        internal const string LowIntegrityMessage = Code + ": " + LowIntegrityNextStep;
+
+        internal static string NextStepFor(ClientSandboxResult? result) =>
+            result != null && string.Equals(result.Kind, ClientSandbox.KindAppContainer, StringComparison.Ordinal)
+                ? NextStep
+                : LowIntegrityNextStep;
+
+        internal static string MessageFor(ClientSandboxResult? result) =>
+            Code + ": " + NextStepFor(result);
 
         internal static JObject SandboxJson(ClientSandboxResult result) => new JObject
         {

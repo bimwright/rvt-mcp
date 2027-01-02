@@ -1,3 +1,4 @@
+using System;
 using RvtMcp.Server;
 using Xunit;
 
@@ -96,6 +97,65 @@ namespace RvtMcp.Tests
 
             // The test runner is not an AppContainer process; off Windows the probe reports unknown.
             Assert.True(value == null || value == false);
+        }
+
+        [Theory]
+        [InlineData(0x0000u, true)]  // SECURITY_MANDATORY_UNTRUSTED_RID
+        [InlineData(0x1000u, true)]  // SECURITY_MANDATORY_LOW_RID
+        [InlineData(0x1FFFu, true)]  // below Medium
+        [InlineData(0x2000u, false)] // SECURITY_MANDATORY_MEDIUM_RID
+        [InlineData(0x3000u, false)] // SECURITY_MANDATORY_HIGH_RID
+        [InlineData(0x4000u, false)] // SECURITY_MANDATORY_SYSTEM_RID
+        public void FC_TGT_07_low_integrity_check_flags_only_levels_below_medium(uint rid, bool expectedLow)
+        {
+            Assert.Equal(expectedLow, ClientSandbox.IsLowIntegrity(rid));
+        }
+
+        [Fact]
+        public void FC_TGT_07_null_integrity_level_is_not_flagged_as_low()
+        {
+            Assert.False(ClientSandbox.IsLowIntegrity(null));
+        }
+
+        [Fact]
+        public void FC_TGT_07_pipe_access_denied_classifier_prefers_appcontainer_then_low_integrity_then_none()
+        {
+            var appContainer = ClientSandbox.Classify(true, Normal);
+
+            var both = ClientSandbox.ClassifyPipeAccessDenied(appContainer, 0x1000u);
+            Assert.True(both.Detected);
+            Assert.Equal(ClientSandbox.KindAppContainer, both.Kind);
+            Assert.Equal(new[] { ClientSandbox.EvidenceToken }, both.Evidence);
+
+            var lowOnly = ClientSandbox.ClassifyPipeAccessDenied(ClientSandboxResult.NotDetected, 0x1000u);
+            Assert.True(lowOnly.Detected);
+            Assert.Equal(ClientSandbox.KindLowIntegrity, lowOnly.Kind);
+            Assert.Equal(new[] { ClientSandbox.EvidenceLowIntegrity }, lowOnly.Evidence);
+
+            var medium = ClientSandbox.ClassifyPipeAccessDenied(ClientSandboxResult.NotDetected, 0x2000u);
+            Assert.False(medium.Detected);
+            Assert.Null(medium.Kind);
+            Assert.Empty(medium.Evidence);
+
+            var unknown = ClientSandbox.ClassifyPipeAccessDenied(ClientSandboxResult.NotDetected, null);
+            Assert.False(unknown.Detected);
+        }
+
+        [Fact]
+        public void FC_TGT_07_integrity_level_probe_reads_normal_test_process_as_medium_or_higher()
+        {
+            var rid = ClientSandbox.TokenIntegrityLevel();
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.NotNull(rid);
+                Assert.True(rid.Value >= ClientSandbox.MediumIntegrityRid,
+                    $"Expected test runner to run at Medium integrity (>= 0x2000), got 0x{rid.Value:X}");
+                Assert.False(ClientSandbox.IsLowIntegrity(rid));
+            }
+            else
+            {
+                Assert.Null(rid);
+            }
         }
     }
 }

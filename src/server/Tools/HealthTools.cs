@@ -58,9 +58,12 @@ namespace RvtMcp.Server
             }
             ct.ThrowIfCancellationRequested();
             HealthRuntimeInfo.Enrich(health, gateway, connected);
-            // FC-TGT-07: report the client sandbox whenever it is detected, connected or not.
+            // FC-TGT-07: report the client sandbox whenever it is detected, connected or not,
+            // or when a low-integrity sandbox blocked the Named Pipe connection.
             if (ClientSandbox.Current is { Detected: true } sandbox)
                 health["sandbox"] = ClientSandboxGuidance.SandboxJson(sandbox);
+            else if (health["target"]?["sandbox"] is JObject targetSandbox)
+                health["sandbox"] = targetSandbox.DeepClone();
             if (GatewayFile.Replaced) health["gateway_restart_required"] = GatewayFile.Message;
             if (ServerState.Config is { IsConfigCorrupt: true } corruptConfig)
                 health["config"] = new JObject

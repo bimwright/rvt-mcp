@@ -325,8 +325,12 @@ namespace RvtMcp.Server
                     }
                 } while (desc == null && DateTime.UtcNow < deadline);
                 if (desc == null)
-                    throw new TargetException(binding.ReportConnectFailure(
-                        effectiveGeneration, ConnectFailure.Unavailable, live));
+                {
+                    DiagnosticLog.Write("Gateway", $"Descriptor missing for {cp.Record.TargetId} after 2 s reconnect wait",
+                        cp.Record.HostYear.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    throw new TargetException(ConnectFailed(binding,
+                        effectiveGeneration, ConnectFailure.DescriptorMissing, live));
+                }
             }
             else
             {
@@ -436,11 +440,11 @@ namespace RvtMcp.Server
                 lock (_connectLock)
                     if (_busyIdentity == identity && System.Diagnostics.Stopwatch.GetTimestamp() < _busyUntil)
                         throw new TargetException(ConnectFailed(binding, effectiveGeneration, ConnectFailure.Busy, live));
-                var conn = OpenTransport(descriptor, out var failure);
+                var conn = OpenTransport(descriptor, out var failure, out var detail);
                 if (conn == null)
                 {
                     if (failure == ConnectFailure.Busy) RememberBusy(identity);
-                    throw new TargetException(ConnectFailed(binding, effectiveGeneration, failure, live));
+                    throw new TargetException(ConnectFailed(binding, effectiveGeneration, failure, live, detail));
                 }
 
                 if (!ShouldSendToolCatalog(ServerState.ToolCatalog, descriptor.Capabilities))
@@ -461,18 +465,25 @@ namespace RvtMcp.Server
                     case HandshakeResult.Closed:
                         CloseConn(conn);
                         throw new TargetException(ConnectFailed(binding,
-                            effectiveGeneration, ConnectFailure.Unavailable, live));
+                            effectiveGeneration, ConnectFailure.HandshakeClosed, live));
                     default: // TokenRejected
                         CloseConn(conn);
                         if (tokenRetried)
+                        {
+                            DiagnosticLog.Write("Gateway", $"Auth token rejected by {descriptor.TargetId} during handshake after descriptor reload", descriptor.HostYear.ToString());
                             throw new TargetException(ConnectFailed(binding,
-                                effectiveGeneration, ConnectFailure.Unavailable, live));
+                                effectiveGeneration, ConnectFailure.TokenRejected, live));
+                        }
+                        DiagnosticLog.Write("Gateway", $"Auth token rejected by {descriptor.TargetId} during handshake — reloading descriptor to retry once", descriptor.HostYear.ToString());
                         tokenRetried = true;
                         // Re-read that instance's descriptor once — the token may have rotated.
                         var fresh = AuthToken.ReadDescriptorFor(descriptor.Pid, descriptor.HostYear);
                         if (fresh == null)
+                        {
+                            DiagnosticLog.Write("Gateway", $"Auth token rejected by {descriptor.TargetId} and descriptor is no longer present", descriptor.HostYear.ToString());
                             throw new TargetException(ConnectFailed(binding,
-                                effectiveGeneration, ConnectFailure.Unavailable, live));
+                                effectiveGeneration, ConnectFailure.TokenRejected, live));
+                        }
                         descriptor = fresh;
                         break;
                 }
@@ -481,37 +492,52 @@ namespace RvtMcp.Server
 
         // A replaced gateway fails at whichever library it needs next, so no connect failure of its own can be blamed on Revit.
         private static TargetPayload ConnectFailed(TargetBinding binding, long generation, ConnectFailure failure,
-            IReadOnlyList<Bimwright.Targeting.TargetCandidate> live) =>
+            IReadOnlyList<Bimwright.Targeting.TargetCandidate> live, string detail = null) =>
             binding.ReportConnectFailure(generation,
-                failure == ConnectFailure.Unavailable && GatewayFile.Replaced ? ConnectFailure.GatewayReplaced : failure, live);
+                failure != ConnectFailure.Busy && failure != ConnectFailure.ClientSandboxed && failure != ConnectFailure.AccessDenied && GatewayFile.Replaced
+                    ? ConnectFailure.GatewayReplaced
+                    : failure,
+                live, detail);
 
         private static void RememberBusy(string identity)
         {
             lock (_connectLock) { _busyIdentity = identity; _busyUntil = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency; }
         }
 
-        /// <summary>Open the socket/pipe only; distinguishes busy from no-listener (§6.4).</summary>
-        private static Conn OpenTransport(TargetDescriptor desc, out ConnectFailure failure)
+        /// <summary>Test seam: overrides WaitNamedPipe existence probe.</summary>
+        internal static Func<string, bool> PipeExistsOverrideForTests;
+
+        /// <summary>Test seam: runs immediately before NamedPipeClientStream.ConnectAsync (e.g. to simulate AccessDenied).</summary>
+        internal static Action<string> BeforePipeConnectForTests;
+
+        /// <summary>Test seam: overrides GetNamedPipeServerProcessId verification.</summary>
+        internal static Func<NamedPipeClientStream, int, (bool Ok, uint ActualPid)> VerifyPipeServerPidOverrideForTests;
+
+        /// <summary>Open the socket/pipe only; distinguishes busy from specific unavailable reasons (§6.4).</summary>
+        private static Conn OpenTransport(TargetDescriptor desc, out ConnectFailure failure, out string detail)
         {
-            failure = ConnectFailure.Unavailable;
+            failure = ConnectFailure.ConnectError;
+            detail = null;
             NamedPipeClientStream openedPipe = null;
             TcpClient openedTcp = null;
             try
             {
                 if (desc.Transport == "pipe")
                 {
-                    // Enumerate \\.\pipe\ without opening: a missing name means no
-                    // listener; a present name that times out Connect(4500) means busy.
+                    // Probe pipe existence via WaitNamedPipeW without opening a handle: only
+                    // ERROR_FILE_NOT_FOUND (2) means no listener; busy or access-denied proceeds to ConnectAsync.
                     var name = desc.PipeName;
                     if (!PipeExists(name))
                     {
-                        DiagnosticLog.Write("Gateway", $"Pipe {name} not present — no listener", desc.HostYear.ToString());
+                        failure = ConnectFailure.PipeNotFound;
+                        DiagnosticLog.Write("Gateway", $"Pipe {name} not present (ERROR_FILE_NOT_FOUND) — no listener", desc.HostYear.ToString());
                         return null;
                     }
                     var pipe = CreatePipeClient(name);
                     openedPipe = pipe;
                     try
                     {
+                        BeforePipeConnectForTests?.Invoke(name);
                         pipe.ConnectAsync(ConnectionWait(TargetCallContext.Current, 4500), TargetCallContext.Current?.Cancellation ?? CancellationToken.None).GetAwaiter().GetResult();
                     }
                     catch (TimeoutException)
@@ -522,22 +548,43 @@ namespace RvtMcp.Server
                     }
                     catch (UnauthorizedAccessException ex)
                     {
-                        // CurrentUserOnly: the pipe owner is not this process's owner SID. An elevated
-                        // process owns objects as BUILTIN\Administrators, so a user/elevation mismatch lands here.
                         try { pipe.Dispose(); } catch { }
                         openedPipe = null;
+                        var sandbox = ClientSandbox.ForPipeAccessDenied();
+                        if (sandbox.Detected)
+                        {
+                            failure = ConnectFailure.ClientSandboxed;
+                            DiagnosticLog.Write("Gateway", $"Refused pipe {name}: blocked by client sandbox ({sandbox.Kind}): {ex.Message}", desc.HostYear.ToString());
+                            return null;
+                        }
+                        // CurrentUserOnly: the pipe owner is not this process's owner SID. An elevated
+                        // process owns objects as BUILTIN\Administrators, so a user/elevation mismatch lands here.
                         failure = ConnectFailure.AccessDenied;
                         DiagnosticLog.Write("Gateway", $"Refused pipe {name}: owner or UAC elevation mismatch (run Revit and the MCP client under the same user and elevation level): {ex.Message}", desc.HostYear.ToString());
                         return null;
                     }
-                    if (RevitTargetBinding.Probe is SystemProcessProbe
-                        && desc.Pid > 0
-                        && !VerifyPipeServerPid(pipe, desc.Pid, out var actualServerPid))
+                    if ((VerifyPipeServerPidOverrideForTests != null || RevitTargetBinding.Probe is SystemProcessProbe)
+                        && desc.Pid > 0)
                     {
-                        try { pipe.Dispose(); } catch { }
-                        openedPipe = null;
-                        DiagnosticLog.Write("Gateway", $"Refused pipe {name}: expected PID {desc.Pid}, got PID {actualServerPid}", desc.HostYear.ToString());
-                        return null;
+                        bool pidOk;
+                        uint actualServerPid;
+                        if (VerifyPipeServerPidOverrideForTests != null)
+                        {
+                            (pidOk, actualServerPid) = VerifyPipeServerPidOverrideForTests(pipe, desc.Pid);
+                        }
+                        else
+                        {
+                            pidOk = VerifyPipeServerPid(pipe, desc.Pid, out actualServerPid);
+                        }
+                        if (!pidOk)
+                        {
+                            try { pipe.Dispose(); } catch { }
+                            openedPipe = null;
+                            failure = ConnectFailure.PipePidMismatch;
+                            detail = actualServerPid > 0 ? $"expected PID {desc.Pid}, got PID {actualServerPid}" : $"expected PID {desc.Pid}";
+                            DiagnosticLog.Write("Gateway", $"Refused pipe {name}: expected PID {desc.Pid}, got PID {actualServerPid}", desc.HostYear.ToString());
+                            return null;
+                        }
                     }
                     var c = NewConn(pipe, desc);
                     openedPipe = null;
@@ -560,10 +607,16 @@ namespace RvtMcp.Server
                         failure = ConnectFailure.Busy;
                         return null;
                     }
-                    catch
+                    catch (Exception ex)
                     {
                         try { tcp.Close(); } catch { }
-                        return null; // refused → no listener → Unavailable
+                        var inner = ex is AggregateException ae && ae.InnerExceptions.Count == 1 ? ae.InnerException : ex;
+                        failure = ConnectFailure.TcpConnectFailed;
+                        detail = inner is SocketException se
+                            ? $"SocketException: {se.SocketErrorCode}"
+                            : $"{inner.GetType().Name} 0x{inner.HResult:X8}";
+                        DiagnosticLog.Write("Gateway", $"TCP connect to {desc.TargetId} on port {desc.Port} failed ({inner.GetType().Name} {inner.HResult:X8}): {inner.Message}", desc.HostYear.ToString());
+                        return null;
                     }
                     var c = NewConn(tcp, desc);
                     openedTcp = null;
@@ -579,6 +632,8 @@ namespace RvtMcp.Server
             catch (Exception ex)
             {
                 try { openedPipe?.Dispose(); openedTcp?.Dispose(); } catch { }
+                failure = ConnectFailure.ConnectError;
+                detail = $"{ex.GetType().Name} 0x{ex.HResult:X8}";
                 DiagnosticLog.Write("Gateway", $"Connect to {desc.TargetId} failed ({ex.GetType().Name} {ex.HResult:X8}): {ex.Message}" +
                     (GatewayFile.Replaced ? " The program file of this gateway was replaced while it was running; restart the MCP client." : ""), desc.HostYear.ToString());
                 return null;
@@ -593,6 +648,11 @@ namespace RvtMcp.Server
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint serverProcessId);
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true, EntryPoint = "WaitNamedPipeW")]
+        private static extern bool WaitNamedPipe(string name, uint timeoutMs);
+
+        private const int ErrorFileNotFound = 2;
+
         internal static bool VerifyPipeServerPid(NamedPipeClientStream pipe, int expectedPid, out uint actualPid)
         {
             actualPid = 0;
@@ -605,18 +665,19 @@ namespace RvtMcp.Server
             return actualPid == (uint)expectedPid;
         }
 
-        private static bool PipeExists(string name)
+        /// <summary>
+        /// True when at least one instance of the pipe exists (free, busy, or access-denied).
+        /// WaitNamedPipeW with 1 ms fails with ERROR_FILE_NOT_FOUND (2) only when no pipe exists,
+        /// avoiding Directory.GetFiles(\\.\pipe\) which fails closed in restricted tokens.
+        /// </summary>
+        internal static bool PipeExists(string name)
         {
-            try
-            {
-                foreach (var path in Directory.GetFiles(@"\\.\pipe\"))
-                {
-                    if (string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-            }
-            catch { }
-            return false;
+            if (PipeExistsOverrideForTests != null) return PipeExistsOverrideForTests(name);
+            if (string.IsNullOrEmpty(name)) return false;
+            if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
+                return true;
+            if (WaitNamedPipe(@"\\.\pipe\" + name, 1)) return true;
+            return System.Runtime.InteropServices.Marshal.GetLastWin32Error() != ErrorFileNotFound;
         }
 
         /// <summary>Test seam: overrides add-in native_approval_v1 capability detection when using SendOverride.</summary>
@@ -894,8 +955,11 @@ namespace RvtMcp.Server
                 }
                 // Nothing was written: the connection closed or was replaced in between.
                 if (attempt > 0)
-                    throw new TargetException(binding.ReportConnectFailure(
-                        effectiveGeneration, ConnectFailure.Unavailable, RevitTargetBinding.ScanNoTitles().Live));
+                {
+                    DiagnosticLog.Write("Gateway", $"Connection to {conn?.TargetId ?? "target"} closed before request write after reconnect", conn?.Year);
+                    throw new TargetException(ConnectFailed(binding,
+                        effectiveGeneration, ConnectFailure.ConnectionClosedBeforeWrite, RevitTargetBinding.ScanNoTitles().Live));
+                }
                 (conn, effectiveGeneration) = await Task.Run(() => EnsureConnectedFor(effectiveGeneration, callCtx));
             }
         }
@@ -998,6 +1062,9 @@ namespace RvtMcp.Server
         internal static void ResetForTests()
         {
             BeforeWriteForTests = null;
+            PipeExistsOverrideForTests = null;
+            BeforePipeConnectForTests = null;
+            VerifyPipeServerPidOverrideForTests = null;
             FailureTools.ClearCatalogCache();
             PreviousOperations.Clear();
             lock (_connectLock) { _busyIdentity = null; _busyUntil = 0; }

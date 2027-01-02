@@ -697,6 +697,7 @@ namespace Bimwright.Targeting
         TargetRebindRequired,
         InvalidTargetSelector,
         GatewayRestartRequired,
+        ClientSandboxed,
     }
 
     internal sealed record TargetRef(string TargetId, int Pid, int HostYear, string? WindowTitle);
@@ -714,6 +715,7 @@ namespace Bimwright.Targeting
         internal TargetRef? Current { get; set; }
         internal IReadOnlyList<CandidateInfo> Candidates { get; set; } = Array.Empty<CandidateInfo>();
         internal string? RecommendedNextTool { get; set; }
+        internal string? Reason { get; set; }
         internal string NextStep { get; set; } = "";
         internal string Message { get; set; } = "";
 
@@ -737,12 +739,13 @@ namespace Bimwright.Targeting
             TargetCode.TargetRebindRequired => "TARGET_REBIND_REQUIRED",
             TargetCode.InvalidTargetSelector => "INVALID_TARGET_SELECTOR",
             TargetCode.GatewayRestartRequired => "GATEWAY_RESTART_REQUIRED",
+            TargetCode.ClientSandboxed => "CLIENT_SANDBOXED",
             _ => c.ToString(),
         };
 
         internal JObject ToJson()
         {
-            return new JObject
+            var json = new JObject
             {
                 ["code"] = CodeName(Code),
                 ["sent"] = Sent,
@@ -767,6 +770,9 @@ namespace Bimwright.Targeting
                 ["recommended_next_tool"] = RecommendedNextTool != null ? (JToken)RecommendedNextTool : JValue.CreateNull(),
                 ["next_step"] = NextStep,
             };
+            if (!string.IsNullOrEmpty(Reason))
+                json["reason"] = Reason;
+            return json;
         }
 
         private static JToken RefToJson(TargetRef? r)
@@ -885,8 +891,24 @@ namespace Bimwright.Targeting
     internal enum BindingKind { Implicit, Explicit }
     // AccessDenied: the endpoint exists but belongs to another Windows user or elevation level,
     // so the gateway refused it before sending anything. Reported as TARGET_UNAVAILABLE with its own next step.
+    // ClientSandboxed: Named Pipe access denied because this server runs inside the client's sandbox (FC-TGT-07).
     // GatewayReplaced: this gateway could not load its own transport because its program file was replaced.
-    internal enum ConnectFailure { Busy, Unavailable, AccessDenied, GatewayReplaced }
+    internal enum ConnectFailure
+    {
+        Busy,
+        Unavailable,
+        AccessDenied,
+        ClientSandboxed,
+        GatewayReplaced,
+        DescriptorMissing,
+        PipeNotFound,
+        PipePidMismatch,
+        TcpConnectFailed,
+        HandshakeClosed,
+        TokenRejected,
+        ConnectError,
+        ConnectionClosedBeforeWrite,
+    }
 
     internal sealed record BindingRecord(
         long Generation,
@@ -1143,23 +1165,96 @@ namespace Bimwright.Targeting
         internal TargetPayload ReportConnectFailure(
             long effectiveGeneration,
             ConnectFailure kind,
-            IReadOnlyList<TargetCandidate> liveOrdered)
+            IReadOnlyList<TargetCandidate> liveOrdered,
+            string? detail = null)
         {
             var payload = ReportConnectFailureCore(effectiveGeneration, kind, liveOrdered);
-            if (kind == ConnectFailure.AccessDenied && payload.Code == TargetCode.TargetUnavailable)
-                payload.WithNextStep(AccessDeniedNextStep(_product));
-            if (kind == ConnectFailure.GatewayReplaced && payload.Code == TargetCode.TargetUnavailable)
+            if (payload.Code != TargetCode.TargetUnavailable)
+                return payload;
+
+            if (kind == ConnectFailure.GatewayReplaced)
             {
                 payload.Code = TargetCode.GatewayRestartRequired;
                 payload.RecommendedNextTool = null;
                 payload.WithNextStep(RvtMcp.Server.GatewayFile.NextStep);
+                return payload;
+            }
+
+            if (kind == ConnectFailure.ClientSandboxed)
+            {
+                var sandbox = RvtMcp.Server.ClientSandbox.ForPipeAccessDenied();
+                payload.Code = TargetCode.ClientSandboxed;
+                payload.Reason = "client_sandboxed";
+                payload.RecommendedNextTool = null;
+                payload.WithNextStep(RvtMcp.Server.ClientSandboxGuidance.NextStepFor(sandbox));
+                return payload;
+            }
+
+            var reason = ConnectFailureReason(kind);
+            if (reason != null)
+            {
+                payload.Reason = reason;
+                payload.WithNextStep(ConnectFailureNextStep(_product, kind, detail));
             }
             return payload;
         }
 
+        internal static string? ConnectFailureReason(ConnectFailure kind) => kind switch
+        {
+            ConnectFailure.AccessDenied => "pipe_access_denied",
+            ConnectFailure.DescriptorMissing => "descriptor_missing",
+            ConnectFailure.PipeNotFound => "pipe_not_found",
+            ConnectFailure.PipePidMismatch => "pipe_pid_mismatch",
+            ConnectFailure.TcpConnectFailed => "tcp_connect_failed",
+            ConnectFailure.HandshakeClosed => "handshake_closed",
+            ConnectFailure.TokenRejected => "token_rejected",
+            ConnectFailure.ConnectError => "connect_error",
+            ConnectFailure.ConnectionClosedBeforeWrite => "connection_closed",
+            _ => null,
+        };
+
+        internal const string GatewayLogHint = @"%LOCALAPPDATA%\Bimwright\rvt-mcp\rvt-mcp.log";
+
         internal static string AccessDeniedNextStep(HostProduct product) =>
             $"The {HostProducts.DisplayName(product)} instance is running, but its connection belongs to another Windows user or elevation level, so nothing was sent. " +
             "Run it and the MCP client as the same Windows user at the same elevation (both normal, or both 'Run as administrator'), then retry.";
+
+        internal static string ConnectFailureNextStep(HostProduct product, ConnectFailure kind, string? detail = null)
+        {
+            var app = HostProducts.DisplayName(product);
+            var listTool = HostProducts.ToolPrefix(product) + "_list_available_targets";
+            var suffix = string.IsNullOrWhiteSpace(detail) ? "" : $" ({detail})";
+            return kind switch
+            {
+                ConnectFailure.AccessDenied => AccessDeniedNextStep(product),
+                ConnectFailure.DescriptorMissing =>
+                    $"The bound {app} instance is running, but its discovery file was not found after waiting 2 s (the add-in listener may be stopped or restarting). " +
+                    $"Check MCP is On in {app}, call {listTool}, then retry. See [Gateway] entries in {GatewayLogHint}.",
+                ConnectFailure.PipeNotFound =>
+                    $"The {app} add-in's Named Pipe is not listening (pipe not found). " +
+                    $"Check that MCP is turned On in {app}'s Add-Ins ribbon and check running instances with {listTool}, then retry. See [Gateway] entries in {GatewayLogHint}.",
+                ConnectFailure.PipePidMismatch =>
+                    $"Refused the Named Pipe connection because the pipe server process ID did not match the selected {app} target{suffix}. " +
+                    $"Call {listTool} to inspect live instances and verify the target before retrying. See [Gateway] entries in {GatewayLogHint}.",
+                ConnectFailure.TcpConnectFailed =>
+                    $"Could not open a TCP connection to the {app} add-in{suffix}. " +
+                    $"Check that MCP is turned On in {app} and inspect live instances with {listTool}, then retry. See [Gateway] entries in {GatewayLogHint}.",
+                ConnectFailure.HandshakeClosed =>
+                    $"The {app} add-in closed the connection during the startup handshake. " +
+                    $"Check that {app} is responsive and MCP is On, then retry. See [Gateway] entries in {GatewayLogHint}.",
+                ConnectFailure.TokenRejected =>
+                    $"The {app} add-in rejected this gateway's authentication token during the handshake (even after reloading the discovery file). " +
+                    $"Turn MCP Off and back On in {app} (or restart {app}) so a fresh discovery file is written, then retry. See [Gateway] entries in {GatewayLogHint}.",
+                ConnectFailure.ConnectError =>
+                    $"Connecting to the {app} add-in failed{suffix}. " +
+                    $"Inspect [Gateway] entries in {GatewayLogHint} and call {listTool}, then retry.",
+                ConnectFailure.ConnectionClosedBeforeWrite =>
+                    $"The connection to {app} closed before the command was written (nothing was sent). " +
+                    $"Check {app} with {listTool} and retry. See [Gateway] entries in {GatewayLogHint}.",
+                _ =>
+                    $"The {app} instance appears alive but did not accept a connection. Check it with {listTool}, then retry.",
+            };
+        }
 
         private TargetPayload ReportConnectFailureCore(
             long effectiveGeneration,
